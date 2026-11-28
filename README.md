@@ -104,9 +104,9 @@ npm run demo -- --case document-compare
 
 | Recent formal release | What it enables | Verification scope |
 | --- | --- | --- |
+| [v1.0.6 · Safer linked PDF table reading](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.6) | Keeps quarterly and year-to-date columns distinct and preserves explicit currency units in supported original PDFs. | [Verification notes](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.6/docs/verification/v106-release.md) |
+| [v1.0.5 · From original PDF cells to calculated charts](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.5) | Carries exact table cell references into bounded calculations and can deliver cited text when no usable table exists. | [Verification notes](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.5/docs/verification/v105-release.md) |
 | [v1.0.4 · Interactive research workspace](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.4) | Adds chart hover details, per-turn Skill selection and bounded concurrency. | [Verification notes](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.4/docs/verification/v104-release.md) |
-| [v1.0.3 · Grounded bar and pie charts](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.3) | Renders charts from supported numeric inputs without making answer delivery depend on chart rendering. | [Verification notes](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.3/docs/verification/v103-release.md) |
-| [v1.0.2 · Scoped evidence and observability](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.2) | Adds scoped tracing, clickable citations and answer-image support. | [Verification notes](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.2/docs/verification/v102-release.md) |
 
 [All fixed versions and commands](docs/module-guide.md#versions) · [Version lineage](versions.json) · [All releases](https://github.com/hpoenixf/open-etf-agent/releases) · [Verification records](docs/verification/README.md)
 

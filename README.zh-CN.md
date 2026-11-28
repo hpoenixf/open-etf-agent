@@ -104,9 +104,9 @@ npm run demo -- --case document-compare
 
 | 最近正式 Release | 能做什么 | 验证范围 |
 | --- | --- | --- |
+| [v1.0.6 · 更可靠地读取网页链接中的 PDF 表格](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.6) | 在受支持的原始 PDF 中区分季度与年初至今列，保留明确的币种单位。 | [验证记录](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.6/docs/verification/v106-release.zh-CN.md) |
+| [v1.0.5 · 从 PDF 原始单元格到计算图表](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.5) | 用确切单元格引用做受控计算，无可用表格时仍可交付含引文的正文。 | [验证记录](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.5/docs/verification/v105-release.zh-CN.md) |
 | [v1.0.4 · 交互式研究工作台](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.4) | 补充图表悬浮详情、逐轮 Skill 选择和有界并发。 | [验证记录](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.4/docs/verification/v104-release.zh-CN.md) |
-| [v1.0.3 · 有数据依据的柱状图与饼图](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.3) | 用支持的数值输入画图，图表异常不影响正文交付。 | [验证记录](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.3/docs/verification/v103-release.zh-CN.md) |
-| [v1.0.2 · 证据回读与受控观测](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.2) | 补充受控链路记录、可点击的引用和回答图片导出。 | [验证记录](https://github.com/hpoenixf/open-etf-agent/blob/v1.0.2/docs/verification/v102-release.zh-CN.md) |
 
 [全部固定版本与命令](docs/module-guide.zh-CN.md#versions) · [版本谱系](versions.json) · [全部 Release](https://github.com/hpoenixf/open-etf-agent/releases) · [验证记录](docs/verification/README.zh-CN.md)
 
