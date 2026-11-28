@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 export const AUTO_RESEARCH_INTENT='auto-intent@1';
 export const DEEP_RESEARCH_CONTRACT='deep-evidence@1';
 export const STANDARD_RESEARCH_CONTRACT='standard-research@1';
@@ -97,7 +98,7 @@ export function readDeepResearchProgress(profile,snapshot,{deliveryReadback=fals
   const group=messages[i];
   if(group.role!=='assistant'||!Array.isArray(group.calls))continue;
   for(const [offset,call] of group.calls.entries()){
-   if(!['public_web_read','read_pdf_page','read_page'].includes(call.name))continue;
+   if(!['public_web_read','public_web_linked_pdf_page','read_pdf_page','read_page'].includes(call.name))continue;
    const reply=messages[i+1+offset];
    if(reply?.role!=='tool'||reply.callId!==call.id||reply.result?.callId!==call.id)continue;
    const {status,dispatched,value}=reply.result;
@@ -110,6 +111,15 @@ export function readDeepResearchProgress(profile,snapshot,{deliveryReadback=fals
     }else if(value?.kind==='public-web-page-unavailable@1'&&value.requestOutcome==='no-unobserved-dispatch'){
       attempts++;unavailable++;
     }
+   }else if(call.name==='public_web_linked_pdf_page'){
+    const prefix=value?.kind==='web-pdf-original-page'?'web-pdf-page:sha256:':
+      value?.kind==='web-pdf-original-cell@1'?'web-pdf-cell:sha256:':null;
+    if(prefix&&typeof value.sourceRef==='string'&&value.sourceRef.startsWith(prefix)&&originalDigest(value.sourceRef.slice(prefix.length))&&
+       typeof value.url==='string'&&value.url.startsWith('https://')&&originalDigest(value.originalSha256)&&
+       Number.isSafeInteger(value.page)&&Number.isSafeInteger(value.pages)&&value.page>=1&&value.page<=value.pages&&
+       textPresent(value.text)&&value.sha256===createHash('sha256').update(value.text).digest('hex')){
+      attempts++;originals.add('linked-pdf:'+JSON.stringify([value.url,value.originalSha256]));
+    }else if(value?.kind==='web-pdf-page-unavailable@1'&&value.status==='unavailable'){attempts++;unavailable++;}
    }else if(typeof value?.sourceId==='string'&&typeof value.documentId==='string'&&
      Number.isSafeInteger(value.page)&&value.page>0&&originalDigest(value.sha256)&&textPresent(value.text)&&
      (call.name!=='read_pdf_page'||originalDigest(value.pdf?.originalSha256))){

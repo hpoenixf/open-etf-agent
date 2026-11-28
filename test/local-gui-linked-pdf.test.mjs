@@ -32,12 +32,12 @@ test('owner run consumes HTML link, opens PDF once, cites exact physical page an
  t.after(async()=>await gui?.close());
  const options={projectDir,liveConfig:{
   gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:'synthetic',apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},
-  limits:{model:7},connectivity:{web:true,linkedPdf:true},
- },env:{ETF_GUI_PROVIDER_KEY:'synthetic-placeholder'},async fetchImpl(_url,{body}){
+  limits:{model:12},connectivity:{web:true,linkedPdf:true},
+ },env:{ETF_GUI_PROVIDER_KEY:'synthetic-placeholder',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},async fetchImpl(_url,{body}){
    modelCalls++;
    const req=JSON.parse(body), prior=req.messages.filter(m=>m.role==='tool');
    assert.ok(req.tools.some(item=>item.function.name==='public_web_linked_pdf_page'));
-   if(!prior.length)return proposal(call('html','public_web_read',{url}));
+   if(!prior.length){assert.match(req.messages.filter(m=>m.role==='system').map(m=>m.content).join(' '),/copy the exact admitted pdfLinks linkId/);return proposal(call('html','public_web_read',{url}));}
    if(prior.length===1){
     first=JSON.parse(prior[0].content).value;
     assert.equal(first.pdfLinks.schemaVersion,'web-pdf-link-inventory@1');
@@ -66,7 +66,7 @@ test('owner run consumes HTML link, opens PDF once, cites exact physical page an
  const post=(path,body)=>fetch(gui.origin+path,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(body)});
  const get=path=>fetch(gui.origin+path).then(r=>r.json());
  const {id}=await post('/api/conversations',{}).then(r=>r.json()), path='/api/conversations/'+id;
- assert.equal((await post(path+'/messages',{messageId:'reading',question:'从公开网页上按链接读取 PDF，引用第一物理页。'})).status,202);
+ assert.equal((await post(path+'/messages',{messageId:'reading',question:'分析最新财报并绘制图表，从公开网页按链接读取 PDF，引用第一物理页。',skillId:'auto',researchDepth:'auto'})).status,202);
  let status;
  for(let i=0;i<100;i++){
   status=await get(path);
@@ -76,7 +76,7 @@ test('owner run consumes HTML link, opens PDF once, cites exact physical page an
  assert.equal(status.messages[0].status,'completed',JSON.stringify(status.messages[0]));
  assert.equal(status.messages[0].output.answer,answer);
  const {definition}=await inspectResearchTask({projectDir,runId:status.messages[0].runId});
- assert.equal(definition.ownerLinkedPdfRevision,OWNER_LINKED_PDF_REVISION);
+ assert.equal(definition.ownerLinkedPdfRevision,OWNER_LINKED_PDF_LOCAL_MISS);
  assert.equal(sent(),1);
  assert.equal(network.calls.filter(value=>value.url===url).length,2);
  assert.equal(modelCalls,5);

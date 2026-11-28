@@ -517,10 +517,12 @@ function render() {
     if(sources.childElementCount)response.append(sources);
     if(state.workspace.capabilities.includes('read-web-sources')&&m.output?.publicationStatus==='published')
       response.append(readSourcesDetails(m,inline));
+    const renderedCharts=[];
     for(const chart of m.chartViews??[]){
-      try{response.append(createFinancialChartView(document,chart));}
+      try{renderedCharts.push(createFinancialChartView(document,chart));}
       catch{/* A rejected chart view must not hide the durable answer. */}
     }
+    if(renderedCharts.length)response.append(make('h3','实际交付图表 · '+renderedCharts.length+' 张'),...renderedCharts);
     const actions = make('div',undefined,'turn-actions');
     if (m.output?.report) {
       const report = m.output.report;

@@ -528,10 +528,12 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
                 }
               }
             }
-            const guard=phase==='deliver'?'Use this protected delivery turn to write the final answer. Do not call tools.':
-              phase==='output'?'Do not acquire new evidence. Use the original documents and extracted data already retained. When charts were requested, render distinct supported comparisons in batches, not a separate model round for each chart. At most eight charts can be shown. Never invent values or count an unavailable chart as delivered. Then write the answer with sources and any material gaps.':
+            const guard=phase==='deliver'?'Use this protected delivery turn to write the final answer. Do not call tools. Do not state a chart count; the interface shows the actual charts.':
+              phase==='output'?'Do not acquire new evidence. Use the original documents and extracted data already retained. When charts were requested, render distinct supported comparisons in batches, not a separate model round for each chart. At most eight charts can be shown. Never invent values or count an unavailable chart as delivered. Write the answer with exact citation markers returned by tools and state any material gaps. Do not state a chart count; the interface shows the actual charts.':
               phase==='prepare'?'Evidence work is nearing its end. Consolidate the answer and prepare necessary charts.':null;
-            for(const content of [guard,advisory])if(content){
+            const filingSources=filing&&mainTools.some(t=>t.name==='public_web_linked_pdf_page')?
+              'For this filing, prioritize the issuer investor-relations or exchange HTML announcement over media. If the intended filing is a PDF, first read its official publisher HTML page, then copy the exact admitted pdfLinks linkId into public_web_linked_pdf_page. Do not send a raw PDF to public_web_read. Cite claims with the exact returned WEB or PDF marker, never an invented marker. Do not state a chart count; the interface shows the actual charts.':null;
+            for(const content of [guard,advisory,filingSources])if(content){
               const guided=[requestMessages[0],{role:'system',content},...requestMessages.slice(1)];
               const inputBudget=state.openAISelected?gateway.directResponsesGateway?.inputBudget:gateway.inputBudget;
               if(Buffer.byteLength(JSON.stringify(guided))<=(contextBytes??1048576)&&(!inputBudget||inputBudget.measure({messages:guided,tools:mainTools})<=inputBudget.maxBytes))requestMessages=guided;
