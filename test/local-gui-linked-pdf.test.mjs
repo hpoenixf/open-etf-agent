@@ -36,7 +36,8 @@ test('owner run consumes HTML link, opens PDF once, cites exact physical page an
  },env:{ETF_GUI_PROVIDER_KEY:'synthetic-placeholder',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},async fetchImpl(_url,{body}){
    modelCalls++;
    const req=JSON.parse(body), prior=req.messages.filter(m=>m.role==='tool');
-   assert.ok(req.tools.some(item=>item.function.name==='public_web_linked_pdf_page'));
+   if(modelCalls===6)assert.deepEqual(req.tools.map(item=>item.function.name),['render_financial_chart']);
+   else assert.ok(req.tools.some(item=>item.function.name==='public_web_linked_pdf_page'));
    if(!prior.length){assert.match(req.messages.filter(m=>m.role==='system').map(m=>m.content).join(' '),/copy the exact admitted pdfLinks linkId/);return proposal(call('html','public_web_read',{url}));}
    if(prior.length===1){
     first=JSON.parse(prior[0].content).value;
@@ -79,7 +80,7 @@ test('owner run consumes HTML link, opens PDF once, cites exact physical page an
  assert.equal(definition.ownerLinkedPdfRevision,OWNER_LINKED_PDF_LOCAL_MISS);
  assert.equal(sent(),1);
  assert.equal(network.calls.filter(value=>value.url===url).length,2);
- assert.equal(modelCalls,5);
+ assert.equal(modelCalls,6);
  const sourcePath=path+'/messages/reading/sources', bodyPath=path+'/messages/reading/body';
  const before=await get(sourcePath), bodyBefore=await get(bodyPath);
  assert.equal(before.availability,'partial','unresolved inline WEB ref must not be presented as fully verified');
@@ -94,7 +95,7 @@ test('owner run consumes HTML link, opens PDF once, cites exact physical page an
  await gui.close();gui=await startLocalGui(options);
  assert.deepEqual(await get(sourcePath),before);
  assert.deepEqual(await get(bodyPath),bodyBefore);
- assert.equal(sent(),1);assert.equal(modelCalls,5);
+ assert.equal(sent(),1);assert.equal(modelCalls,6);
  const sibling=await post('/api/conversations',{}).then(r=>r.json());
  assert.equal((await fetch(gui.origin+'/api/conversations/'+sibling.id+'/messages/reading/sources')).status,404);
 });

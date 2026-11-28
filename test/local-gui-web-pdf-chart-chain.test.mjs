@@ -17,13 +17,13 @@ const result=(msg,finish_reason='stop')=>Response.json({choices:[{message:{role:
 const call=(id,name,args)=>({type:'function',id,function:{name,arguments:JSON.stringify(args)}});
 const proposal=(...calls)=>result({tool_calls:calls},'tool_calls');
 
-test('HTML to a late page of a large linked PDF, then native cells to controlled chart, with exact original-source cold readback',{skip:!chartComputeAvailable()},async t=>{
+test('filing Auto catches premature final, composes linked PDF chart once, and cold reads exact citations',{skip:!chartComputeAvailable()},async t=>{
  await mkdir('test-output',{recursive:true});
  const projectDir=await mkdtemp(resolve('test-output/web-pdf-chain-'));
  const physicalPage=28;
  const original=multiPagePdf(Array.from({length:50},(_,i)=>i===physicalPage-1?rows:[]),{padding:1048576});
  assert.ok(original.length>1048576);
- let gui, modelCalls=0, linkId, refs, answer;
+ let gui, modelCalls=0, linkId, refs, answer, early=false;
  t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
  const network=mockWebNetwork(t,{passthroughLoopback:true,routes:{
   'https://issuer.example/robots.txt':{body:'User-agent: *\nAllow: /\n'},
@@ -36,10 +36,12 @@ test('HTML to a late page of a large linked PDF, then native cells to controlled
    modelCalls++;
    try{
    const req=JSON.parse(body), p=req.messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content).value);
-   const parameters=name=>req.tools.find(tool=>tool.function.name===name).function.parameters.properties;
-   assert.ok(parameters('public_web_linked_pdf_page').tables);
-   assert.ok(parameters('compute_chart_formula').cells);
-   assert.ok(parameters('render_financial_chart').dataset.properties.series.items.anyOf);
+   const parameters=name=>req.tools?.find(tool=>tool.function.name===name)?.function.parameters.properties;
+   if(!early){
+    assert.ok(parameters('public_web_linked_pdf_page').tables);
+    assert.ok(parameters('compute_chart_formula').cells);
+    assert.ok(parameters('render_financial_chart').dataset.properties.series.items.anyOf);
+   }
    if(p.length===0)return proposal(call('html','public_web_read',{url:page}));
    if(p.length===1){linkId=p[0].pdfLinks.links[0].id;return proposal(call('tables','public_web_linked_pdf_page',{linkId,page:physicalPage,tables:true}));}
    if(p.length===2){
@@ -62,8 +64,12 @@ test('HTML to a late page of a large linked PDF, then native cells to controlled
    }
    if(p.length===7){
     assert.equal(p[6].value[0],null);assert.ok(Math.abs(p[6].value[1]-25)<1e-12);assert.deepEqual(p[6].sourceRefs,refs);assert.equal(p[6].formulaCallId,'calc');
+    if(!early){early=true;return result({content:'Premature prose without charts.'});}
+    assert.deepEqual(req.tools.map(t=>t.function.name),['render_financial_chart']);
     return proposal(call('chart','render_financial_chart',{dataset:{kind:'financial-columns',asOf:null,unit:'%',keys:['2025','2026'],series:[{label:'NAV growth',formulaCallId:'calc'}]}}));
    }
+   assert.equal(Object.hasOwn(req,'tools'),false);
+   assert.match(req.messages.filter(m=>m.role==='system').map(m=>m.content).join(' '),/Copy full exact/);
    assert.equal(p[7].view.series[0].values[0],null);assert.ok(Math.abs(p[7].view.series[0].values[1]-25)<1e-12);
    assert.equal(p[7].view.provenance,'agent-supplied');
    answer='基期 0.32 [['+refs[0]+']]，次期 0.40 [['+refs[1]+']]，按这两个原值算得相对变化 25%。';
@@ -74,7 +80,7 @@ test('HTML to a late page of a large linked PDF, then native cells to controlled
  const get=p=>fetch(gui.origin+p).then(r=>r.json());
  const post=(p,v)=>fetch(gui.origin+p,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(v)});
  const conv='/api/conversations/'+(await post('/api/conversations',{}).then(r=>r.json())).id;
- const response=await post(conv+'/messages',{messageId:'report',question:'Open the issuer’s release and calculate the change in NAV from the original PDF cells, with a chart.'});
+ const response=await post(conv+'/messages',{messageId:'report',question:'分析发行人最新财报并绘制图表，读取原版 PDF 表格，计算 NAV 变化。',skillId:'auto',researchDepth:'auto'});
  assert.equal(response.status,202,await response.text());
  let m;
  for(let i=0;i<150;i++){
@@ -85,6 +91,8 @@ test('HTML to a late page of a large linked PDF, then native cells to controlled
  const task=await inspectResearchTask({projectDir,runId:m.runId});
  assert.equal(task.definition.ownerLinkedPdfRevision,OWNER_LINKED_PDF_INDEXED_CELLS);
  assert.equal(task.definition.chartSkill,CHART_PDF_COMPUTE_CANONICAL);
+ assert.equal(task.run.snapshot.filingCompositionRound,6);
+ assert.equal(modelCalls,8);
  const base=conv+'/messages/report',sources=await get(base+'/sources'),body=await get(base+'/body');
  const cells=sources.readSources.filter(x=>x.kind==='web-pdf-original-cell@1');
  assert.deepEqual(cells.map(x=>[x.cited,x.page,x.cell.header,x.cell.unit]),[[true,physicalPage,'2025','%'],[true,physicalPage,'2026','%']]);

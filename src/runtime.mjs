@@ -1,4 +1,4 @@
-import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT} from './research-control-policy.mjs';
+import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition} from './research-control-policy.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
 import {INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {readResearchNeeds,researchNeedsInstruction,RESEARCH_NEEDS_TOOL} from './research-needs.mjs';
@@ -83,6 +83,8 @@ export function validateRuntimeCheckpoint(state, definition) {
   if(state?.schemaVersion!=='runtime-checkpoint@1'||!Array.isArray(state.messages)||state.messages[0]?.role!=='user'||state.messages[0]?.content!==definition.question||!Array.isArray(state.usedIds)||new Set(state.usedIds).size!==state.usedIds.length||state.usedIds.some(id=>typeof id!=='string')||!Number.isSafeInteger(state.rounds)||state.rounds<0||state.rounds>definition.limits.maxRounds||!Number.isSafeInteger(state.toolsDispatched)||state.toolsDispatched<0||state.toolsDispatched>definition.limits.maxTools||!Number.isSafeInteger(state.cursor)||state.cursor<0||!Array.isArray(state.partialEffects)||!Array.isArray(state.unknownEffects)||!Array.isArray(state.hookErrors))throw failure('INVALID_RUNTIME_CHECKPOINT');
   if(['proposal-sealed','awaiting-response','tool-dispatched','result-committed','result-consumed'].includes(state.phase)){validateProposal(state.proposal);if(state.proposal.kind==='calls'&&state.cursor>state.proposal.calls.length)throw failure('INVALID_RUNTIME_CHECKPOINT');}
   if(state.phase==='result-committed'&&state.result?.callId!==state.proposal.calls[state.cursor]?.id)throw failure('INVALID_RUNTIME_CHECKPOINT');
+  if(state.filingCompositionRound!==undefined&&(!Number.isSafeInteger(state.filingCompositionRound)||state.filingCompositionRound<1||
+    state.filingCompositionRound>state.rounds||definition.config?.researchControl!==RESEARCH_CONTROL))throw failure('INVALID_FILING_COMPOSITION');
   if(state.openAISelected!==undefined&&(state.openAISelected!==true||definition.config?.directResponses!==true))throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
   for(const m of [...state.messages,...(state.working?.messages??[])])if(m.openAIReasoning!==undefined){
     if(!state.openAISelected||m.role!=='assistant'||!Array.isArray(m.calls)||!m.calls.length)throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
@@ -463,9 +465,12 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             acquisitionCalls:evidenceUsage(state.messages).calls,slots,modelLimit:durable?.rootLimits?.model??budget.maxRounds});
           const chartCapacityReached=filing&&savedChartCount(state.messages)>=FINANCIAL_CHART_VIEW_LIMIT;
           const reserveFilingFinal=filing&&slots<=2&&(durable?.rootLimits?.model??budget.maxRounds)>4;
-          const phase=controlled?(slots<=1||chartCapacityReached||reserveFilingFinal?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
+          const compose=filing&&state.filingCompositionRound===state.rounds;
+          const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
+          const phase=controlled?(compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
           const toolsForTurn=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
             (phase!=='output'||omitsToolDebit(controlled,tool.name))&&
+            (phase!=='compose'||tool.name==='render_financial_chart')&&
             (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages)));
           const stage=controlled?evidenceMilestone(state.messages,budget):0;
           const advisory=stage>(state.evidenceAdvisoryDelivered??0)?evidenceAdvisory(stage):null;
@@ -528,7 +533,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
                 }
               }
             }
-            const guard=phase==='deliver'?'Use this protected delivery turn to write the final answer. Do not call tools. Do not state a chart count; the interface shows the actual charts.':
+            const guard=phase==='deliver'?'Use this protected delivery turn to write the final answer. Do not call tools. Copy full exact [[PDF:<sourceRef>]] or [[WEB:<manifestSha256>:<page>]] markers from retained results next to the supported claims; do not use shortened hashes. Do not state a chart count; the interface shows the actual charts.':
+              phase==='compose'?'The question expressly asks for charts and linked PDF evidence was retained. Use this one output step to call render_financial_chart for the distinct comparisons the evidence supports, in a single call group. Pass exact PDF evidence references, values and units; if the evidence cannot support a chart, return text with exact full PDF markers. Do not search.':
               phase==='output'?'Do not acquire new evidence. Use the original documents and extracted data already retained. When charts were requested, render distinct supported comparisons in batches, not a separate model round for each chart. At most eight charts can be shown. Never invent values or count an unavailable chart as delivered. Write the answer with exact citation markers returned by tools and state any material gaps. Do not state a chart count; the interface shows the actual charts.':
               phase==='prepare'?'Evidence work is nearing its end. Consolidate the answer and prepare necessary charts.':null;
             const filingSources=filing&&mainTools.some(t=>t.name==='public_web_linked_pdf_page')?
@@ -608,6 +614,15 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const lastValidation=state.messages.at(-1)?.result?.validation;
           if(lastValidation?.schemaVersion===ORIGINAL_READ_CORRECTION&&
             !matchesOriginalReadCorrection(proposal,lastValidation.resultRef))throw failure('READ_RESULT_CORRECTION_REQUIRED');
+          if(proposal.kind==='final'&&filing&&phase!=='deliver'&&state.filingCompositionRound===undefined&&slots>=3&&
+             state.rounds<budget.maxRounds-1&&rootBudget.snapshot().model<(durable.rootLimits?.model??budget.maxRounds)-1&&
+             filingEvidence?.originalsRead>0&&host.definitions.some(t=>t.name==='render_financial_chart')&&
+             canOfferFilingChartComposition(currentOwnerRequest(question),state.messages)){
+            state.filingCompositionRound=state.rounds;state.working=null;state.proposal=null;state.cursor=0;state.result=null;
+            await checkpoint('ready');await record('filing_chart_composition_offered',{remainingRounds:budget.maxRounds-state.rounds});
+            continue;
+          }
+          if(phase==='compose'&&proposal.kind==='calls'&&proposal.calls.some(c=>c.name!=='render_financial_chart'))throw failure('INVALID_FILING_COMPOSITION_CALL');
           if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1)throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
            if(counted>meteredRemaining&&!(controlled&&counted<proposal.calls.length))throw failure('TOOL_LIMIT');}
           // Use the original Session codec before mutating the recoverable state.

@@ -80,3 +80,24 @@ export function savedChartCount(messages){
  }
  return saved.size;
 }
+
+// A filing closeout is not a second research run. Only an explicit chart ask
+// with a consumed, verifiable linked PDF and no prior chart attempt can claim it.
+export function canOfferFilingChartComposition(question,messages){
+ if(!/绘制.*图|图表|可视化|\b(?:charts?|plot|graphs?)\b/iu.test(question.slice(0,2000)))return false;
+ const pdfCalls=new Set();
+ let hasPdf=false;
+ for(const m of messages){
+  if(m.role==='assistant'&&Array.isArray(m.calls))for(const c of m.calls){
+   if(c.name==='render_financial_chart')return false;
+   if(c.name==='public_web_linked_pdf_page')pdfCalls.add(c.id);
+  }
+  if(m.role!=='tool'||!pdfCalls.has(m.callId))continue;
+  const r=m.result,v=r?.value;
+  if(r?.callId===m.callId&&r.dispatched===true&&r.status==='succeeded'&&
+     ['web-pdf-original-page','web-pdf-original-cell@1'].includes(v?.kind)&&
+     /^web-pdf-(page|cell):sha256:[a-f0-9]{64}$/.test(v.sourceRef??'')&&
+     typeof v.text==='string'&&/[0-9]/.test(v.text)) hasPdf=true;
+ }
+ return hasPdf;
+}
