@@ -13,7 +13,9 @@ const APP_ID = 0x4f454144;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
-const knownPredispatch=new WeakSet(), directOwners=new WeakSet();
+const knownPredispatch=new WeakSet(), settledFinalRejections=new WeakSet(), directOwners=new WeakSet();
+export const isSettledFinalRejection=error=>settledFinalRejections.has(error);
+const finalOnlyFallback=reason=>reason==='empty-final-stop'||reason==='tool-calls-on-final';
 export const isKnownAdmissionNonDispatch=error=>knownPredispatch.has(error);
 const active = "('admitted','dispatched','unknown')";
 const reservationId = ({ rootId, modelOrdinal }) => createHash('sha256').update(JSON.stringify([rootId, 'model', modelOrdinal])).digest('hex');
@@ -250,6 +252,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
         ...(modelRoute===OPENAI_RESPONSES_MODEL?{directResponses:true}:{}),
         ...(gateway.inputBudget?{inputBudget:gateway.inputBudget}:{}),
         admission: 'shared-admission@1',
+        ...(sameGroupFallback&&selectedRunId===runId?{protectedFinalAlternate:true}:{}),
         // Rebind the same route/capacity owner only after Session created the Run.
         // A Child receives its own Runtime receipt; a parent's ticket is never reusable.
         bindRun({ session: selectedSession, runId: childRunId } = {}) {
@@ -271,12 +274,12 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
           settledDenials.delete(error);
           const toMiMo=proof.model===GO_DEEPSEEK_MODEL;
           if(!toMiMo&&!(proof.model===GO_MIMO_MODEL&&independentFallback))return null;
-          const emptyFinal=proof.reason==='empty-final-stop';
+          const finalRejection=finalOnlyFallback(proof.reason);
           return Object.freeze({...(!toMiMo?{directResponses:true,inputBudget:independentFallback.inputBudget}:
-            emptyFinal?{fallbackReason:'empty-final-stop'}:{takeModelFallback:(e,r)=>result.takeModelFallback(e,r)}),
+            finalRejection?{fallbackReason:proof.reason}:{takeModelFallback:(e,r)=>result.takeModelFallback(e,r)}),
             async next(input){
             const current=projectModelReservation(input?.reservation);
-            if(!current||emptyFinal&&input.finalOnly!==true||current.runId!==runId||current.owner!==prior.owner||current.fence!==prior.fence||
+            if(!current||finalRejection&&input.finalOnly!==true||current.runId!==runId||current.owner!==prior.owner||current.fence!==prior.fence||
                current.purpose!==undefined||current.inputHash!==prior.inputHash||
                current.modelOrdinal!==prior.modelOrdinal+1||current.round!==prior.round+1)fail('ADMISSION_FALLBACK_RESERVATION_MISMATCH');
             return toMiMo?dispatch(input,sameGroupFallback):independentFallback.next(input);
@@ -358,12 +361,15 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
             // Only the original Gateway's branded complete finish or exact model denial is termination evidence.
             // A caller-invented error.code or local AbortSignal is never such evidence.
             const diagnostic = projectProviderProtocolDiagnostic(error);
-            const denial=sameGroupFallback&&(!alternate||independentFallback)&&!signal?.aborted?projectExactGoModelDenial(error):null;
-            const recognizedDenial=denial&&(!denial.reason||denial.reason==='empty-final-stop'&&!alternate&&input.finalOnly===true)&&denial.model===(alternate?GO_MIMO_MODEL:GO_DEEPSEEK_MODEL)&&denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&denial.inputHash===reservation.inputHash;
+            const denial=(!alternate||independentFallback)&&!signal?.aborted?projectExactGoModelDenial(error):null;
+            const recognizedDenial=denial&&(!denial.reason?sameGroupFallback:finalOnlyFallback(denial.reason)&&!alternate&&input.finalOnly===true&&(sameGroupFallback||denial.reason==='tool-calls-on-final'))&&denial.model===(alternate?GO_MIMO_MODEL:GO_DEEPSEEK_MODEL)&&denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&denial.inputHash===reservation.inputHash;
             let terminal = recognizedDenial || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
             try { currentFence(); } catch { terminal = false; }
             transition(requestId, reservation, 'dispatched', terminal ? (diagnostic?.finishKind === 'aborted' ? 'cancelled' : 'completed') : 'unknown');
-            if(terminal&&recognizedDenial)settledDenials.set(error,denial);
+            if(terminal&&recognizedDenial){
+              settledDenials.set(error,denial);
+              if(denial.reason==='tool-calls-on-final')settledFinalRejections.add(error);
+            }
             throw error;
           }finally{clearTimeout(expiryTimer);}
         }

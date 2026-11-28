@@ -2,7 +2,7 @@ import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evide
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
 import {INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {readResearchNeeds,researchNeedsInstruction,RESEARCH_NEEDS_TOOL} from './research-needs.mjs';
-import {validResearchProfile,isDeepResearchNeedsActive,readDeepResearchProgress,deepResearchInstruction} from './research-intent.mjs';
+import {canOfferMidrunIntent,RESEARCH_INTENT_TOOL,validResearchProfile,isDeepResearchNeedsActive,readDeepResearchProgress,deepResearchInstruction} from './research-intent.mjs';
 import {settleAsyncChildExecutions} from './child-execution.mjs';
 import {publicReportAssessment} from './report-assessment.mjs';
 import {INTERACTION_PROFILE, hasInteractionBinding, validateInteractionCheckpoint, validateInteractionConfig} from './human-interaction.mjs';
@@ -24,7 +24,7 @@ import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, document
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
 import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
 import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
-import { isKnownAdmissionNonDispatch } from './admission.mjs';
+import { isSettledFinalRejection, isKnownAdmissionNonDispatch } from './admission.mjs';
 
 const failure = code => Object.assign(new Error(code), { code });
 const modelReservations = new WeakSet();
@@ -469,6 +469,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
           const phase=controlled?(compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
           const toolsForTurn=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
+            (tool.name!==RESEARCH_INTENT_TOOL||!controlled||state.rounds===0||
+              (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
             (phase!=='output'||omitsToolDebit(controlled,tool.name))&&
             (phase!=='compose'||tool.name==='render_financial_chart')&&
             (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages)));
@@ -586,7 +588,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               // Only the original Gateway and Admission can prove a terminal outcome.
               // An arbitrary code, incomplete stream/body or cancelled late reply is not settlement.
               const diagnostic=projectProviderProtocolDiagnostic(error);
-              if(isKnownAdmissionNonDispatch(error)||!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body')gatewayUnsettled=false;
+              if(isKnownAdmissionNonDispatch(error)||isSettledFinalRejection(error)||!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body')gatewayUnsettled=false;
               if(reservation&&diagnostic)await record('model_protocol_rejected',{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,diagnostic}).catch(()=>{});
               const fallback=reservation&&!controller.signal.aborted&&!scheduleOperation&&
                 !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
@@ -594,7 +596,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
                 ? selected.takeModelFallback?.(error,reservation) : null;
               if(fallback){
                 gatewayUnsettled=false;state.gatewayOutcome='settled';
-                if(state.rounds>=budget.maxRounds||rootBudget.snapshot().model>=(durable?.rootLimits?.model??budget.maxRounds)){if(fallback.fallbackReason==='empty-final-stop')throw error;throw failure('ROUND_LIMIT');}
+                if(state.rounds>=budget.maxRounds||rootBudget.snapshot().model>=(durable?.rootLimits?.model??budget.maxRounds)){if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
                 await record('model_failover',{originalModelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,reason:fallback.fallbackReason??'exact-model-not-found',target:fallback.directResponses?'gpt-6.1-terra':'mimo-v2.6-flash'});
                 selected=fallback;continue;
               }
@@ -614,7 +616,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const lastValidation=state.messages.at(-1)?.result?.validation;
           if(lastValidation?.schemaVersion===ORIGINAL_READ_CORRECTION&&
             !matchesOriginalReadCorrection(proposal,lastValidation.resultRef))throw failure('READ_RESULT_CORRECTION_REQUIRED');
-          if(proposal.kind==='final'&&filing&&phase!=='deliver'&&state.filingCompositionRound===undefined&&slots>=3&&
+          if(proposal.kind==='final'&&filing&&phase!=='deliver'&&state.filingCompositionRound===undefined&&slots>=(gateway.protectedFinalAlternate&&!state.openAISelected?4:3)&&
              state.rounds<budget.maxRounds-1&&rootBudget.snapshot().model<(durable.rootLimits?.model??budget.maxRounds)-1&&
              filingEvidence?.originalsRead>0&&host.definitions.some(t=>t.name==='render_financial_chart')&&
              canOfferFilingChartComposition(currentOwnerRequest(question),state.messages)){

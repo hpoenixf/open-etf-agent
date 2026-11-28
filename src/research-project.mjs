@@ -253,6 +253,7 @@ function validateOwnerWebExcerpts({config,sourceManifestSha256,schedule,ownerWeb
     ([OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)&&!agentChartChoice(chartSkill))||!ownerWebExcerptRevision||
     sourceManifestSha256!==null||schedule!==undefined||config.ownerConnectivity?.linkedPdf!==true))fail('PROJECT_LINKED_PDF_REVISION');
 }
+const midrunIntentEnabled=d=>d.researchControl===RESEARCH_CONTROL&&d.researchDepth==='auto'&&!complexFiling(currentOwnerRequest(d.question));
 function effectiveProfile(d){return researchProfileFor(d.researchDepth==='auto'&&d.researchControl===RESEARCH_CONTROL&&complexFiling(currentOwnerRequest(d.question))?'deep':d.researchDepth,d.researchProfileRevision);}
 function validateResearchDepth({researchDepth,config,schedule,researchProfileRevision}){
  if(researchProfileRevision!==undefined&&!researchProfileFor(researchDepth,researchProfileRevision))fail('PROJECT_RESEARCH_DEPTH');
@@ -299,7 +300,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
   if(selectedGateway&&config.gateway.mode==='live')fail('PROJECT_LIVE_GATEWAY_OVERRIDE');
   if(selectedGateway?.inputBudget&&config.gateway.mode==='fixture'&&config.compaction?.pressureMode==='encoded-request@1')fail('PROJECT_FIXTURE_COMPACTION_METER_UNBOUND');
   const requestContext=new AsyncLocalStorage();
-  if(!selectedGateway){if(!dispatch)selectedGateway={mode:config.gateway.mode,next(){fail('PROJECT_SUBMIT_MUST_NOT_DISPATCH');}};else{if(config.gateway.mode!=='live')fail('PROJECT_FIXTURE_GATEWAY_REQUIRED');selectedGateway=createChatGateway({observeTransport:goHealth?fact=>{goHealth.observe(fact);observeGuiRun?.(fact);}:observeGuiRun,ownerIdleTimeout:ownerAdmission,provider:config.gateway.provider,endpoint:config.gateway.endpoint,model:config.gateway.model,apiKey,authorization:definition.authorization,researchProfile:effectiveProfile(definition),reasoningEffort:definition.reasoningEffort,reasoningEffortProfile:config.ownerReasoningEffort,stream:config.gateway.stream??false,fetchImpl:fetchImpl?((url,options)=>fetchImpl(url,options,requestContext.getStore())):undefined});}}
+  if(!selectedGateway){if(!dispatch)selectedGateway={mode:config.gateway.mode,next(){fail('PROJECT_SUBMIT_MUST_NOT_DISPATCH');}};else{if(config.gateway.mode!=='live')fail('PROJECT_FIXTURE_GATEWAY_REQUIRED');selectedGateway=createChatGateway({observeTransport:goHealth?fact=>{goHealth.observe(fact);observeGuiRun?.(fact);}:observeGuiRun,ownerIdleTimeout:ownerAdmission,provider:config.gateway.provider,endpoint:config.gateway.endpoint,model:config.gateway.model,apiKey,authorization:definition.authorization,researchProfile:effectiveProfile(definition),allowMidrunIntent:midrunIntentEnabled(definition),reasoningEffort:definition.reasoningEffort,reasoningEffortProfile:config.ownerReasoningEffort,stream:config.gateway.stream??false,fetchImpl:fetchImpl?((url,options)=>fetchImpl(url,options,requestContext.getStore())):undefined});}}
   const originalGateway=selectedGateway;selectedGateway={mode:originalGateway.mode,...(originalGateway.inputBudget?{inputBudget:originalGateway.inputBudget}:{}),next(input){const r=input.reservation;const context=r?Object.freeze({role:r.purpose==='compaction'?'summary':r.runId===r.rootId?'main':'child',rootId:r.rootId,runId:r.runId,modelOrdinal:r.modelOrdinal,purpose:r.purpose??'main',inputHash:r.inputHash}):null;return requestContext.run(context,async()=>{try{const result=await originalGateway.next(input);if(config.gateway.mode==='live'&&typeof apiKey==='string'&&apiKey&&containsSecret(result,apiKey))fail('PROJECT_CREDENTIAL_ECHO');return result;}catch(error){if(config.gateway.mode==='live'&&typeof apiKey==='string'&&apiKey&&(String(error?.message).includes(apiKey)||String(error?.code).includes(apiKey)))fail('PROJECT_CREDENTIAL_ECHO');throw error;}});}};
   admission=await createSharedAdmission({directory:join(projectDir,'admission',group.groupId),routeId:group.groupId,existingOnly:group.policy==='project-endpoint-capacity@1',queueTimeoutMs:Math.min(config.limits.timeoutMs,config.childExecution?.schemaVersion==='child-execution@2'?300000:30000),pollMs:10,capacity:ownerAdmission?5:1});
   const runId=definition.schedule?scheduleRunId(definition.schedule):definition.runId;const memoryUseDirectory=join(projectDir,'memory-uses',definition.runId);
@@ -319,7 +320,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
   };
   const sameGroupFallback=dispatch&&!definition.schedule&&!definition.reasoningEffort&&config.ownerGoMimoFallback==='exact-go-model-not-found@1'
     ? createChatGateway({observeTransport:observeGuiRun,provider:config.gateway.provider,endpoint:config.gateway.endpoint,model:GO_MIMO_MODEL,apiKey,
-      authorization:definition.authorization,researchProfile:effectiveProfile(definition),stream:config.gateway.stream??false,
+      authorization:definition.authorization,researchProfile:effectiveProfile(definition),allowMidrunIntent:midrunIntentEnabled(definition),stream:config.gateway.stream??false,
       fetchImpl:fetchImpl?((url,options,r)=>fetchImpl(url,options,r?Object.freeze({role:'main',rootId:r.rootId,runId:r.runId,
         modelOrdinal:r.modelOrdinal,purpose:'main',inputHash:r.inputHash}):null)):undefined}) : undefined;
   const directResponses=frozenDirectAuthority(definition);
@@ -418,8 +419,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
    adapters.push({id:'owner-financial-chart-input',version:'1'});
   }
   if(definition.researchDepth==='auto'&&hasResearchEvidence([...(ownerPdf?['read_pdf_page']:[]),...extensions])){
-   const midrun=definition.researchControl===RESEARCH_CONTROL&&definition.researchDepth==='auto'&&
-     !complexFiling(currentOwnerRequest(definition.question));
+   const midrun=midrunIntentEnabled(definition);
    const tool=researchIntentTool(()=>store.inspect(runId).snapshot,midrun?{readRun:()=>store.inspect(runId)}:undefined);
    extensions.push(tool);
    adapters.push({id:'research-intent',version:tool.recoveryVersion});

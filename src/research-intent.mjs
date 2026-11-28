@@ -48,6 +48,12 @@ export function readResearchIntent(messages){
  const value=result?.value;
  return result?.status==='succeeded'&&result.callId===id&&value?.kind===AUTO_RESEARCH_INTENT&&selection(value.intent)&&value.intent===args?.intent?value.intent:'direct';
 }
+export function canOfferMidrunIntent(profile,state,nextModel,modelLimit,deadlineAt,timeoutMs){
+ if(!isAutoResearchProfile(profile)||nextModel*5>=modelLimit*4||deadlineAt-Date.now()<=timeoutMs/5)return false;
+ const messages=state.messages;
+ if(messages.some(m=>m.role==='assistant'&&m.calls?.some(c=>c.name===RESEARCH_INTENT_TOOL&&c.arguments?.intent==='deep')))return false;
+ return (readDeepResearchProgress(DEEP_ANALYSIS_PROFILE,{messages})?.originalsRead??0)>0;
+}
 export function researchIntentTool(readSnapshot,{readRun}={}){
  function midrun(args,callId,time,submittedModels){
   const run=readRun?.(),messages=run?.snapshot?.messages??[];

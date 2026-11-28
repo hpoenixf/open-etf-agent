@@ -5,7 +5,8 @@ import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chartComputeAvailable,CHART_PDF_COMPUTE_CANONICAL} from '../src/financial-chart-compute.mjs';
 import {OWNER_LINKED_PDF_INDEXED_CELLS} from '../src/gui-owner-web.mjs';
-import {inspectResearchTask} from '../src/research-project.mjs';
+import {inspectResearchRequests,inspectResearchTask} from '../src/research-project.mjs';
+import {GO_DEEPSEEK_MODEL,GO_MIMO_MODEL} from '../src/gateway.mjs';
 import {startLocalGui} from '../src/gui-server.mjs';
 import {mockWebNetwork} from './fixtures/web-network.mjs';
 import {multiPagePdf,pdf} from './fixtures/native-table-pdf.mjs';
@@ -17,13 +18,13 @@ const result=(msg,finish_reason='stop')=>Response.json({choices:[{message:{role:
 const call=(id,name,args)=>({type:'function',id,function:{name,arguments:JSON.stringify(args)}});
 const proposal=(...calls)=>result({tool_calls:calls},'tool_calls');
 
-test('filing Auto catches premature final, composes linked PDF chart once, and cold reads exact citations',{skip:!chartComputeAvailable()},async t=>{
+for(const modelBudget of [8,9]) test('filing Auto preserves final capacity with '+modelBudget+' physical requests',{skip:!chartComputeAvailable()},async t=>{
  await mkdir('test-output',{recursive:true});
  const projectDir=await mkdtemp(resolve('test-output/web-pdf-chain-'));
  const physicalPage=28;
  const original=multiPagePdf(Array.from({length:50},(_,i)=>i===physicalPage-1?rows:[]),{padding:1048576});
  assert.ok(original.length>1048576);
- let gui, modelCalls=0, linkId, refs, answer, early=false;
+ let gui, modelCalls=0, linkId, refs, answer, early=false, rejected=false;
  t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
  const network=mockWebNetwork(t,{passthroughLoopback:true,routes:{
   'https://issuer.example/robots.txt':{body:'User-agent: *\nAllow: /\n'},
@@ -31,13 +32,13 @@ test('filing Auto catches premature final, composes linked PDF chart once, and c
   [filing]:{body:original,headers:{'content-type':'application/pdf'}},
  }});
  const options={projectDir,env:{ETF_GUI_PROVIDER_KEY:'test-only',ETF_GUI_AGENT_FINANCIAL_CHART:'1',ETF_GUI_CHART_COMPUTE:'1',ETF_GUI_PDF_CHART_CHAIN:'1'},
-  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:'synthetic',apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:12},connectivity:{web:true,linkedPdf:true}},
+  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:modelBudget},goMimoFallback:'exact-go-model-not-found@1',connectivity:{web:true,linkedPdf:true}},
   async fetchImpl(_url,{body}){
    modelCalls++;
    try{
    const req=JSON.parse(body), p=req.messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content).value);
    const parameters=name=>req.tools?.find(tool=>tool.function.name===name)?.function.parameters.properties;
-   if(!early){
+   if(p.length===0){
     assert.ok(parameters('public_web_linked_pdf_page').tables);
     assert.ok(parameters('compute_chart_formula').cells);
     assert.ok(parameters('render_financial_chart').dataset.properties.series.items.anyOf);
@@ -64,7 +65,7 @@ test('filing Auto catches premature final, composes linked PDF chart once, and c
    }
    if(p.length===7){
     assert.equal(p[6].value[0],null);assert.ok(Math.abs(p[6].value[1]-25)<1e-12);assert.deepEqual(p[6].sourceRefs,refs);assert.equal(p[6].formulaCallId,'calc');
-    if(!early){early=true;return result({content:'Premature prose without charts.'});}
+    if(!early){early=true;answer='基期 0.32 [['+refs[0]+']]，次期 0.40 [['+refs[1]+']]。';return result({content:answer});}
     assert.deepEqual(req.tools.map(t=>t.function.name),['render_financial_chart']);
     return proposal(call('chart','render_financial_chart',{dataset:{kind:'financial-columns',asOf:null,unit:'%',keys:['2025','2026'],series:[{label:'NAV growth',formulaCallId:'calc'}]}}));
    }
@@ -72,6 +73,13 @@ test('filing Auto catches premature final, composes linked PDF chart once, and c
    assert.match(req.messages.filter(m=>m.role==='system').map(m=>m.content).join(' '),/Copy full exact/);
    assert.equal(p[7].view.series[0].values[0],null);assert.ok(Math.abs(p[7].view.series[0].values[1]-25)<1e-12);
    assert.equal(p[7].view.provenance,'agent-supplied');
+   if(!rejected){
+    assert.equal(req.model,GO_DEEPSEEK_MODEL);
+    rejected=true;
+    return proposal(call('never-dispatch','public_web_read',{url:'https://issuer.example/never'}));
+   }
+   assert.equal(req.model,GO_MIMO_MODEL);
+   assert.ok(!req.messages.some(m=>m.tool_calls?.some(c=>c.id==='never-dispatch')));
    answer='基期 0.32 [['+refs[0]+']]，次期 0.40 [['+refs[1]+']]，按这两个原值算得相对变化 25%。';
    return result({content:answer});
    }catch(e){console.error(e);throw e;}
@@ -91,8 +99,20 @@ test('filing Auto catches premature final, composes linked PDF chart once, and c
  const task=await inspectResearchTask({projectDir,runId:m.runId});
  assert.equal(task.definition.ownerLinkedPdfRevision,OWNER_LINKED_PDF_INDEXED_CELLS);
  assert.equal(task.definition.chartSkill,CHART_PDF_COMPUTE_CANONICAL);
+ if(modelBudget===8){
+  assert.equal(task.run.snapshot.filingCompositionRound,undefined);
+  assert.equal(modelCalls,6);
+  assert.equal(rejected,false);
+  return;
+ }
  assert.equal(task.run.snapshot.filingCompositionRound,6);
- assert.equal(modelCalls,8);
+ assert.equal(modelCalls,9);
+ const finals=await inspectResearchRequests({projectDir,runId:m.runId,
+  reservations:[8,9].map(modelOrdinal=>({rootId:m.runId,modelOrdinal}))});
+ assert.deepEqual(finals.map(r=>r.state),['completed','completed']);
+ assert.equal(finals[0].inputHash,finals[1].inputHash);
+ assert.equal(finals[1].fallbackModel,GO_MIMO_MODEL);
+ assert.ok(!network.calls.some(x=>x.url==='https://issuer.example/never'));
  const base=conv+'/messages/report',sources=await get(base+'/sources'),body=await get(base+'/body');
  const cells=sources.readSources.filter(x=>x.kind==='web-pdf-original-cell@1');
  assert.deepEqual(cells.map(x=>[x.cited,x.page,x.cell.header,x.cell.unit]),[[true,physicalPage,'2025','%'],[true,physicalPage,'2026','%']]);
@@ -159,4 +179,46 @@ test('PDF without a structured table still publishes cited text and cold History
  assert.deepEqual(await get(base+'/sources'),sources);
  assert.deepEqual(await get(base+'/body'),body);
  assert.deepEqual([modelCalls,network.calls.length],before);
+});
+
+test('non-filing Auto emits the real mid-run intent schema only after original evidence and switches to Deep',async t=>{
+ await mkdir('test-output',{recursive:true});
+ const projectDir=await mkdtemp(resolve('test-output/auto-midrun-'));
+ let gui, calls=0;
+ t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
+ mockWebNetwork(t,{passthroughLoopback:true,routes:{
+  'https://issuer.example/robots.txt':{body:'User-agent: *\nAllow: /\n'},
+  [page]:{body:'<main><h1>Original benchmark notice</h1><p>Local synthetic evidence.</p></main>',headers:{'content-type':'text/html'}},
+ }});
+ gui=await startLocalGui({projectDir,env:{ETF_GUI_PROVIDER_KEY:'test-only',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},
+  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:12},connectivity:{web:true}},
+  async fetchImpl(_,{body}){
+   const req=JSON.parse(body),names=req.tools?.map(x=>x.function.name)??[];
+   const values=req.messages.filter(x=>x.role==='tool').map(x=>JSON.parse(x.content).value);
+   calls++;
+   if(calls===1){assert.ok(names.includes('select_research_intent'));return proposal(call('intent','select_research_intent',{intent:'research'}));}
+   if(calls===2){assert.ok(!names.includes('select_research_intent'));return proposal(call('original','public_web_read',{url:page}));}
+   if(calls===3){
+    assert.ok(names.includes('select_research_intent'));
+    assert.match(values[1].kind,/public-web-page@/);
+    return proposal(call('upgrade','select_research_intent',{intent:'deep'}));
+   }
+   assert.equal(calls,4);
+   assert.ok(!names.includes('select_research_intent'));
+   assert.equal(values[2].kind,'auto-midrun-intent@1');
+   assert.match(req.messages.find(x=>x.role==='system').content,/deep-evidence/);
+   return result({content:'已读取原始基准变更通知。'});
+  }});
+ const post=(p,v)=>fetch(gui.origin+p,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(v)});
+ const conv='/api/conversations/'+(await post('/api/conversations',{}).then(r=>r.json())).id;
+ const response=await post(conv+'/messages',{messageId:'upgrade',question:'查询并比较这个指数近期的基准变更。',skillId:'auto',researchDepth:'auto'});
+ assert.equal(response.status,202,await response.text());
+ let m;
+ for(let i=0;i<140;i++){
+  m=(await fetch(gui.origin+conv).then(r=>r.json())).messages[0];if(m&&!m.working&&['completed','failed'].includes(m.status))break;
+  await delay(35);
+ }
+ assert.equal(m?.status,'completed',JSON.stringify(m));
+ assert.equal(m.effectiveResearchIntent,'deep');
+ assert.equal(calls,4);
 });
