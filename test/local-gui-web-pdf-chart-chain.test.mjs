@@ -223,7 +223,7 @@ test('non-filing Auto emits the real mid-run intent schema only after original e
  assert.equal(calls,4);
 });
 
-test('a filing with intensive PDF acquisition gets one chart-only output slot before protected delivery',async t=>{
+for(const cite of [false,true]) test(`intensive PDF filing composes once and protects ${cite?'cited alternate':'ordinary'} delivery`,async t=>{
  await mkdir('test-output',{recursive:true});
  const projectDir=await mkdtemp(resolve('test-output/web-pdf-protected-compose-'));
  const original=multiPagePdf(Array.from({length:12},()=>rows));
@@ -234,9 +234,16 @@ test('a filing with intensive PDF acquisition gets one chart-only output slot be
   [page]:{body:'<main><a href="./data.pdf">Original filing</a></main>',headers:{'content-type':'text/html'}},
   [filing]:{body:original,headers:{'content-type':'application/pdf'}},
  }});
- const opts={projectDir,env:{ETF_GUI_PROVIDER_KEY:'test-only',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},
-  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:18,tool:25,maxTools:25},connectivity:{web:true,linkedPdf:true}},
-  async fetchImpl(_url,{body}){
+ const opts={projectDir,env:{ETF_GUI_PROVIDER_KEY:'test-only',ETF_GUI_AGENT_FINANCIAL_CHART:'1',...(cite?{ETF_OPENAI_API_KEY:'synthetic-existing-openai-route'}:{})},
+  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:cite?'glm-5.3-flash':GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:18,tool:25,maxTools:25},connectivity:{web:true,linkedPdf:true},...(cite?{openAIBackup:{profile:'owner-gpt-6-1-terra@1',maxOutputTokens:4096,maxAttempts:5}}:{})},
+  async fetchImpl(_url,{body,method}){
+   if(method==='HEAD')return new Response(null,{status:405});
+   if(cite&&count===12){
+    const {OPENAI_RESPONSES_ENDPOINT,OPENAI_RESPONSES_MODEL}=await import('../src/openai-responses-gateway.mjs');
+    assert.equal(_url.href,OPENAI_RESPONSES_ENDPOINT);const w=JSON.parse(body);assert.deepEqual(w.tools,[]);assert.equal(w.tool_choice,'none');count++;
+    assert.ok(w.input.some(m=>m.role==='system'&&m.content?.includes(citation)));
+    return Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'Fabricated fixture NAV 0.32 [['+citation+']].'}]}]});
+   }
    const req=JSON.parse(body), seen=req.messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content).value);
    count++;
    if(count===1)return proposal(call('html','public_web_read',{url:page}));
@@ -250,18 +257,32 @@ test('a filing with intensive PDF acquisition gets one chart-only output slot be
       evidence:[citation]}));
    }
    assert.equal(count,12);assert.equal(Object.hasOwn(req,'tools'),false);
+   if(cite)return result({content:'Now read a few more pages and come back.'});
    return result({content:'Fabricated fixture NAV 0.32 [['+citation+']].'});
   }};
  gui=await startLocalGui(opts);
  const get=p=>fetch(gui.origin+p).then(r=>r.json());
  const post=(p,v)=>fetch(gui.origin+p,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(v)});
  const conv='/api/conversations/'+(await post('/api/conversations',{}).then(r=>r.json())).id;
- const response=await post(conv+'/messages',{messageId:'intensive',question:'分析发行人财报，绘制图表，尽可能多。',researchDepth:'auto',skillId:'auto'});
+ const response=await post(conv+'/messages',{messageId:'intensive',question:'分析发行人财报，绘制图表，尽可能多。'+(cite?'请用可点击的原文页引用。':''),researchDepth:'auto',skillId:'auto'});
  assert.equal(response.status,202);
  let m;
  for(let i=0;i<180;i++){m=(await get(conv)).messages[0];if(m&&!m.working&&['completed','failed'].includes(m.status))break;await delay(30);}
  assert.equal(m?.status,'completed',JSON.stringify({m,count}));
- assert.equal(count,12);
+ assert.equal(count,cite?13:12);
+ assert.match(m.output.answer,/Fabricated fixture NAV/);
  assert.equal(m.chartViews.length,1);
  assert.ok(m.chartViews[0].sources.some(s=>s.url===filing+'#page=1'));
+ if(cite){
+  const funding=await inspectResearchRequests({projectDir,runId:m.runId,reservations:[12,13].map(modelOrdinal=>({rootId:m.runId,modelOrdinal}))});
+  assert.equal(funding[0].inputHash,funding[1].inputHash);assert.deepEqual(funding.map(x=>x.state),['completed','completed']);
+  const body=conv+'/messages/intensive/body',sources=conv+'/messages/intensive/sources';
+  const readback=await get(body),proof=await get(sources);
+  assert.ok(proof.readSources.some(r=>r.kind==='web-pdf-original-page'&&r.page===1&&r.cited));
+  await gui.close();gui=await startLocalGui(opts);
+  assert.deepEqual(await get(body),readback);
+  assert.deepEqual((await get(conv)).messages[0].chartViews,m.chartViews);
+  assert.equal(count,13);
+ }
+
 });

@@ -15,7 +15,7 @@ const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArra
 const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
 const knownPredispatch=new WeakSet(), settledFinalRejections=new WeakSet(), directOwners=new WeakSet();
 export const isSettledFinalRejection=error=>settledFinalRejections.has(error);
-const finalOnlyFallback=reason=>reason==='empty-final-stop'||reason==='tool-calls-on-final';
+const finalOnlyFallback=reason=>reason==='empty-final-stop'||reason==='tool-calls-on-final'||reason==='missing-final-pdf-citation';
 export const isKnownAdmissionNonDispatch=error=>knownPredispatch.has(error);
 const active = "('admitted','dispatched','unknown')";
 const reservationId = ({ rootId, modelOrdinal }) => createHash('sha256').update(JSON.stringify([rootId, 'model', modelOrdinal])).digest('hex');
@@ -275,7 +275,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
              proof.inputHash!==prior.inputHash||prior.runId!==runId)return null;
           settledDenials.delete(error);
           const toMiMo=proof.model===GO_DEEPSEEK_MODEL&&Boolean(sameGroupFallback);
-          const toDirect=Boolean(independentFallback&&(proof.model===GO_MIMO_MODEL||(glmFinalAlternate&&proof.model===GO_GLM_MODEL&&proof.reason==='empty-final-stop')));
+          const toDirect=Boolean(independentFallback&&(proof.model===GO_MIMO_MODEL||(glmFinalAlternate&&proof.model===GO_GLM_MODEL&&['empty-final-stop','missing-final-pdf-citation'].includes(proof.reason))));
           if(!toMiMo&&!toDirect)return null;
           const finalRejection=finalOnlyFallback(proof.reason);
           return Object.freeze({...(!toMiMo?{directResponses:true,inputBudget:(finalRejection?independentFallback.finalOnlyInputBudget:undefined)??independentFallback.inputBudget,...(finalRejection?{fallbackReason:proof.reason}:{})}:
@@ -365,15 +365,15 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
             // A caller-invented error.code or local AbortSignal is never such evidence.
             const diagnostic = projectProviderProtocolDiagnostic(error);
             const denial=(!alternate||independentFallback)&&!signal?.aborted?projectExactGoModelDenial(error):null;
-            const exactEmptyGlmFinal=glmFinalAlternate&&!alternate&&selectedRunId===runId&&input.finalOnly===true&&denial?.model===GO_GLM_MODEL&&denial.reason==='empty-final-stop';
-            const originalGoDenial=denial&&(!denial.reason?sameGroupFallback:finalOnlyFallback(denial.reason)&&!alternate&&input.finalOnly===true&&(sameGroupFallback||denial.reason==='tool-calls-on-final'))&&denial.model===(alternate?GO_MIMO_MODEL:GO_DEEPSEEK_MODEL);
+            const exactEmptyGlmFinal=glmFinalAlternate&&!alternate&&selectedRunId===runId&&input.finalOnly===true&&denial?.model===GO_GLM_MODEL&&['empty-final-stop','missing-final-pdf-citation'].includes(denial.reason);
+            const originalGoDenial=denial&&(!denial.reason?sameGroupFallback:finalOnlyFallback(denial.reason)&&!alternate&&input.finalOnly===true&&(sameGroupFallback||denial.reason==='tool-calls-on-final'||denial.reason==='missing-final-pdf-citation'))&&denial.model===(alternate?GO_MIMO_MODEL:GO_DEEPSEEK_MODEL);
             const recognizedDenial=denial&&(originalGoDenial||exactEmptyGlmFinal)&&denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&denial.inputHash===reservation.inputHash;
             let terminal = recognizedDenial || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
             try { currentFence(); } catch { terminal = false; }
             transition(requestId, reservation, 'dispatched', terminal ? (diagnostic?.finishKind === 'aborted' ? 'cancelled' : 'completed') : 'unknown');
             if(terminal&&recognizedDenial){
               settledDenials.set(error,denial);
-              if(denial.reason==='tool-calls-on-final'||exactEmptyGlmFinal)settledFinalRejections.add(error);
+              if(denial.reason==='tool-calls-on-final'||denial.reason==='missing-final-pdf-citation'||exactEmptyGlmFinal)settledFinalRejections.add(error);
             }
             throw error;
           }finally{clearTimeout(expiryTimer);}

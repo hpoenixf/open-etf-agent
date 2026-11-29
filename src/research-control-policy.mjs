@@ -81,6 +81,21 @@ export function savedChartCount(messages){
  return saved.size;
 }
 
+// Only a completed read made by this Run can satisfy the explicit final citation contract.
+export function requiredFilingPdfRefs(question,messages){
+ if(typeof question!=='string'||!/原文页引用|PDF.{0,24}(?:引用|页码)|(?:cite|citation).{0,30}(?:original|pdf)|(?:original|pdf).{0,30}(?:cite|citation)/iu.test(question.slice(0,2000)))return [];
+ const pdfCalls=new Set(),refs=new Set();
+ for(const m of messages){
+  if(m.role==='assistant'&&Array.isArray(m.calls))for(const c of m.calls)if(c.name==='public_web_linked_pdf_page')pdfCalls.add(c.id);
+  if(m.role!=='tool'||!pdfCalls.has(m.callId))continue;
+  const r=m.result,v=r?.value;
+  if(r?.callId===m.callId&&r.dispatched===true&&r.status==='succeeded'&&
+     ((v?.kind==='web-pdf-original-page'&&/^web-pdf-page:sha256:[a-f0-9]{64}$/.test(v.sourceRef??''))||
+      (v?.kind==='web-pdf-original-cell@1'&&/^web-pdf-cell:sha256:[a-f0-9]{64}$/.test(v.sourceRef??''))))refs.add(v.sourceRef);
+ }
+ return [...refs];
+}
+
 // A filing closeout is not a second research run. Only an explicit chart ask
 // with a consumed, verifiable linked PDF and no prior chart attempt can claim it.
 export function canOfferFilingChartComposition(question,messages){

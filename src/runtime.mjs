@@ -1,4 +1,4 @@
-import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition} from './research-control-policy.mjs';
+import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,requiredFilingPdfRefs} from './research-control-policy.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
 import {INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {readResearchNeeds,researchNeedsInstruction,RESEARCH_NEEDS_TOOL} from './research-needs.mjs';
@@ -22,7 +22,7 @@ import { projectContext, projectControlProofs, assertContextCapacity } from './c
 import { activateTrustedPlugins, inspectTrustedPlugins } from './plugins.mjs';
 import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, documentCatalogBinding } from './source.mjs';
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
-import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
+import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE, hasFinalPdfCitation } from './gateway.mjs';
 import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
 import { isSettledFinalRejection, isKnownAdmissionNonDispatch } from './admission.mjs';
 
@@ -477,6 +477,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const compose=filing&&state.filingCompositionRound===state.rounds;
           const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
           const phase=controlled?(compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
+          const pdfRefs=filing&&phase==='deliver'?requiredFilingPdfRefs(currentOwnerRequest(question),state.messages):[];
           const toolsForTurn=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
             (tool.name!==RESEARCH_INTENT_TOOL||!controlled||state.rounds===0||
               (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
@@ -550,7 +551,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               phase==='prepare'?'Evidence work is nearing its end. Consolidate the answer and prepare necessary charts.':null;
             const filingSources=filing&&mainTools.some(t=>t.name==='public_web_linked_pdf_page')?
               'For this filing, prioritize the issuer investor-relations or exchange HTML announcement over media. If the intended filing is a PDF, first read its official publisher HTML page, then copy the exact admitted pdfLinks linkId into public_web_linked_pdf_page. Do not send a raw PDF to public_web_read. Cite claims with the exact returned WEB or PDF marker, never an invented marker. Do not state a chart count; the interface shows the actual charts.':null;
-            for(const content of [guard,advisory,filingSources])if(content){
+            const requiredCitations=pdfRefs.length?'Final requirement: deliver the requested analysis now; a plan for more research is not an answer. Cite the official original alongside supported claims using at least one exact token from these retained pages: '+pdfRefs.slice(0,8).map(ref=>'[[PDF:'+ref+']]').join(' '):null;
+            for(const content of [guard,advisory,filingSources,requiredCitations])if(content){
               const guided=[requestMessages[0],{role:'system',content},...requestMessages.slice(1)];
               const inputBudget=state.openAISelected?gateway.directResponsesGateway?.inputBudget:gateway.inputBudget;
               if(Buffer.byteLength(JSON.stringify(guided))<=(contextBytes??1048576)&&(!inputBudget||inputBudget.measure({messages:guided,tools:mainTools})<=inputBudget.maxBytes))requestMessages=guided;
@@ -591,7 +593,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             state.rounds++;state.gatewayOutcome='unknown';reservation=undefined;if(claim){const reservedView=await checkpoint('model-reserved',{reserve:'model'});if(gateway.admission==='shared-admission@1')reservation=modelReservation(reservedView);}else{rootBudget.claim('model');gatewayUnsettled=true;}
             start=performance.now();
             try{
-              proposal=await effect(Promise.resolve().then(()=>{controller.signal.throwIfAborted();gatewayUnsettled=true;return selected.next({messages:structuredClone(state.working.messages),tools:structuredClone(mainTools),...(phase==='deliver'?{finalOnly:true}:{}),signal:controller.signal,...(reservation?{reservation}:{})});}));
+              proposal=await effect(Promise.resolve().then(()=>{controller.signal.throwIfAborted();gatewayUnsettled=true;return selected.next({messages:structuredClone(state.working.messages),tools:structuredClone(mainTools),...(phase==='deliver'?{finalOnly:true,...(pdfRefs.length?{requiredPdfRefs:pdfRefs}:{} )}:{}),signal:controller.signal,...(reservation?{reservation}:{})});}));
               controller.signal.throwIfAborted();gatewayUnsettled=false;
             }catch(error){
               // Only the original Gateway and Admission can prove a terminal outcome.
@@ -615,6 +617,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           }
           state.gatewayOutcome='settled';validateProposal(proposal);
           if(phase==='deliver'&&proposal.kind!=='final')throw failure('RESEARCH_FINAL_REQUIRED');
+          if(pdfRefs.length&&!hasFinalPdfCitation(proposal.text,pdfRefs))throw failure('RESEARCH_PDF_CITATION_REQUIRED');
           if(proposal.openAIReasoning!==undefined){
             if(!state.openAISelected||proposal.kind!=='calls')throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
             validateOpenAIReasoning(proposal.openAIReasoning);
