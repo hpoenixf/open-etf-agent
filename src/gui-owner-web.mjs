@@ -44,7 +44,7 @@ const shape=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).len
 // Environmental refusals are data for the model, not terminal Runtime failures.
 const PAGE_UNAVAILABLE=new Set(['WEB_ACCESS_DENIED','WEB_ADDRESS_NOT_PUBLIC','WEB_BODY_LIMIT','WEB_CONTENT_ENCODING','WEB_CONTENT_TYPE',
  'WEB_DNS_TIMEOUT','WEB_DNS_UNAVAILABLE','WEB_EXTRACTION_DEPTH_LIMIT','WEB_EXTRACTION_WORK_LIMIT','WEB_HTTP_INTERRUPTED','WEB_HTTP_INVALID',
- 'WEB_HTTP_STATUS','WEB_NETWORK_UNAVAILABLE','WEB_PAGE_LIMIT','WEB_RATE_LIMITED','WEB_REDIRECT_LIMIT','WEB_REDIRECT_NOT_ADMITTED',
+ 'WEB_HTTP_STATUS','WEB_INVALID_UTF8','WEB_NETWORK_UNAVAILABLE','WEB_PAGE_LIMIT','WEB_RATE_LIMITED','WEB_REDIRECT_LIMIT','WEB_REDIRECT_NOT_ADMITTED',
  'WEB_REQUEST_LIMIT','WEB_ROBOTS_DELAY_UNSUPPORTED','WEB_ROBOTS_DISALLOWED','WEB_ROBOTS_INVALID','WEB_ROBOTS_REDIRECT','WEB_ROBOTS_WORK_LIMIT',
  'WEB_TEXT_EMPTY','WEB_TEXT_LIMIT','WEB_TIMEOUT','WEB_ACQUISITION_TOTAL_LIMIT']);
 const SEARCH_UNAVAILABLE=new Set(['WEB_SEARCH_AUTH','WEB_SEARCH_PAYMENT_REQUIRED','WEB_SEARCH_FORBIDDEN','WEB_SEARCH_QUOTA',
@@ -251,13 +251,15 @@ export function openOwnerWeb({profile,projectDir,projectId,runId,transport={},se
     if(native.status!=='failed'||native.code!==error.code||native.plan?.urls?.length!==1||native.plan.urls[0]!==url)throw error;
     if(invalidRedirect&&!settledInvalidPage(native,url))throw error;
     const requestOutcome=native.dispatchOutcomeKnown&&native.unknownRequests===0?'no-unobserved-dispatch':'unknown';
+    if(error.code==='WEB_INVALID_UTF8'&&requestOutcome==='unknown')throw error;
     // An official direct original page/robots GET may report a missing source
     // after its local close, without treating robots as allowed or settling the remote.
     const locallyStopped=error.code==='WEB_TIMEOUT'&&requestOutcome==='unknown'&&locallyStoppedPage(native,url);
     if(signal?.aborted||error.code==='WEB_TIMEOUT'&&(native.automaticReplayAllowed!==false||
        requestOutcome==='unknown'&&!locallyStopped))throw error;
     const value={...unavailable('page','public-static-web',error.code,requestOutcome),...(locallyStopped?{localRequestClosed:true}:{}),
-     ...(invalidRedirect?{hint:'The original acquisition did not yield an eligible HTTPS page. Look for another publisher source; do not fetch the rejected redirect or invent an original citation.'}:{})};
+     ...(invalidRedirect?{hint:'The original acquisition did not yield an eligible HTTPS page. Look for another publisher source; do not fetch the rejected redirect or invent an original citation.'}:
+        error.code==='WEB_INVALID_UTF8'?{hint:'This original could not be decoded as supported text. Try another publisher source or answer from verified material already retained; do not cite this unreadable page.'}:{})};
     await ensureSafeDirectory(join(projectDir,'owner-web-page-refusals'));
     const directory=pageFailureDirectory(callId);await mkdir(directory,{mode:0o700});
     await publishImmutable(directory,'result.json',Buffer.from(JSON.stringify({urlSha256:hash(url),value})),signal);

@@ -98,3 +98,57 @@ for(const [phase,closeOnDestroy] of [['page',true],['page',false],['robots',true
  assert.equal(requests,count);
  assert.deepEqual(network.calls.map(x=>x.url),attempted);
 });
+
+test('a settled unreadable UTF-8 page is unavailable, not fatal, and previously verified evidence still ships',async t=>{
+ const projectDir=await mkdtemp(resolve('.owner-web-encoding-test-'));
+ const malformed='https://example.org/non-utf8-original';
+ const allowed={body:'User-agent: *\nAllow: /\n'};
+ const network=mockWebNetwork(t,{passthroughLoopback:true,routes:{
+  [robots(good)]:allowed,[good]:{body:'Verified original: operating cash flow improved.'},
+  [robots(malformed)]:allowed,[malformed]:{chunks:[Buffer.from([0xff])]},
+ }});
+ let modelCalls=0,body;
+ const gui=await startLocalGui({projectDir,liveConfig:{
+  gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',
+   model:'synthetic-go-model',apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},
+  limits:{model:4},connectivity:{web:true}},
+  env:{ETF_GUI_PROVIDER_KEY:'fixture-placeholder'},
+  async fetchImpl(_url,{body:requestBody}){
+   modelCalls++;
+   const results=JSON.parse(requestBody).messages.filter(x=>x.role==='tool').map(x=>JSON.parse(x.content).value);
+   if(!results.length)return call('verified-source',good);
+   if(results.length===1)return call('unreadable-source',malformed);
+   assert.equal(results.length,2);
+   const [retained,unavailable]=results;
+   assert.match(retained.text,/operating cash flow improved/);
+   assert.equal(unavailable.kind,'public-web-page-unavailable@1');
+   assert.equal(unavailable.reason,'WEB_INVALID_UTF8');
+   assert.equal(unavailable.requestOutcome,'no-unobserved-dispatch');
+   assert.equal(unavailable.automaticReplayAllowed,false);
+   assert.ok(!Object.hasOwn(unavailable,'text')&&!Object.hasOwn(unavailable,'manifestSha256'));
+   body='Operating cash flow improved. [[WEB:'+retained.manifestSha256+':1]] A second original could not be read.';
+   return reply({content:body},'stop');
+  }});
+ t.after(async()=>{await gui.close();await rm(projectDir,{recursive:true,force:true});});
+ const get=path=>fetch(gui.origin+path).then(r=>r.json());
+ const post=(path,value)=>fetch(gui.origin+path,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(value)});
+ const {id}=await post('/api/conversations',{}).then(r=>r.json()),path='/api/conversations/'+id;
+ assert.equal((await post(path+'/messages',{messageId:'encoding-proof',question:'Use both public sources if readable.'})).status,202);
+ let turn;
+ for(let i=0;i<100;i++){
+  [turn]=(await get(path)).messages;
+  if(['completed','failed'].includes(turn?.status)&&!turn?.working)break;
+  await delay(25);
+ }
+ assert.equal(turn.status,'completed',JSON.stringify(turn));
+ assert.equal(turn.output.answer,body);
+ assert.equal(modelCalls,3);
+ assert.deepEqual(network.calls.map(x=>x.url),[robots(good),good,robots(malformed),malformed]);
+ const sources=await get(path+'/messages/encoding-proof/sources');
+ assert.deepEqual(sources.readSources.map(s=>s.url),[good]);
+ const acquisitionId='page-'+createHash('sha256').update(JSON.stringify([turn.runId,'unreadable-source'])).digest('hex').slice(0,40);
+ const native=await inspectWebAcquisition({projectDir,acquisitionId});
+ assert.equal(native.code,'WEB_INVALID_UTF8');
+ assert.equal(native.status,'failed');
+ assert.equal(native.unknownRequests,0);
+});

@@ -163,8 +163,8 @@ test('Daily Watch Skill to full digest: fresh consent, exact Markdown, safe HTML
   modelCalls++;
   const prompt=JSON.parse(request.body).messages[0].content;
   assert.match(prompt,/Daily Watch Skill: daily-watch-brief sha256:[a-f0-9]{64}/);
-  assert.match(prompt,/10–20 candidate items/);
-  assert.match(prompt,/3–5 material developments overall/);
+  assert.match(prompt,/screen all five/);
+  assert.match(prompt,/select up to N worthy items/);
   assert.match(prompt,/Run as of: 2026-11-22T00:00:00.000Z/);
   assert.ok(prompt.startsWith('只供测试的追踪问题\n'));
   return Response.json({choices:[{message:{role:'assistant',content:answer},finish_reason:'stop'}]});};
