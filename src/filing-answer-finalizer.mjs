@@ -1,4 +1,5 @@
 import {filingPdfEvidence} from './research-control-policy.mjs';
+import {markdownCitationRefs} from './gui/markdown.mjs';
 
 const citation=ref=>'[[PDF:'+ref+']]';
 
@@ -6,7 +7,9 @@ const citation=ref=>'[[PDF:'+ref+']]';
 // onto an unverified model claim or let a missing marker discard all evidence.
 export function finalizeFilingAnswer({text,question,messages}){
  const evidence=filingPdfEvidence(question,messages);
- if(!evidence.length||evidence.some(row=>text.includes(citation(row.sourceRef))))return {text};
+ if(!evidence.length)return {text};
+ const cited=markdownCitationRefs(text);
+ if(evidence.some(row=>cited.has('PDF:'+row.sourceRef)))return {text};
  const zh=/\p{Script=Han}/u.test(question);
  const lines=[];
  for(const row of evidence){

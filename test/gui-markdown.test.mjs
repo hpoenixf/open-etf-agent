@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderMarkdown} from '../src/gui/markdown.mjs';
+import {renderMarkdown,markdownCitationRefs} from '../src/gui/markdown.mjs';
 
 const doc={
   createElement(tag){return {tag,ownerDocument:doc,children:[],attributes:{},
@@ -40,4 +40,20 @@ test('inline evidence tokens reach only the citation projection, not code or lin
  });
  assert.deepEqual(seen,[ref,pdf]);
  assert.match(text(node),/主张 ［引用］ 结论 ［引用］/);
+});
+
+test('citation qualification matches renderable prose rather than protected markup',()=>{
+ const marker='PDF:web-pdf-page:sha256:'+'b'.repeat(64);
+ const m='[['+marker+']]';
+ const tick=String.fromCharCode(96);
+ const fence=tick.repeat(3);
+ for(const raw of [m,'**'+m+'**','> '+m,'- '+m,'| Heading |\n| --- |\n| '+m+' |',
+   tick+m+tick,fence+'\n'+m+'\n'+fence,'['+m+'](https://example.com)',
+   '!['+m+'](https://example.com)','\\'+m,'x'.repeat(160001)+m]){
+  const seen=new Set();renderMarkdown(doc,raw,(_span,key)=>seen.add(key));
+  assert.deepEqual(markdownCitationRefs(raw),seen,raw.slice(0,150));
+ }
+ assert.deepEqual(markdownCitationRefs(tick+m+tick),new Set());
+ assert.deepEqual(markdownCitationRefs(fence+'\n'+m+'\n'+fence),new Set());
+ assert.deepEqual(markdownCitationRefs('Claim '+m),new Set([marker]));
 });

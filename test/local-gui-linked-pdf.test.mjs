@@ -463,7 +463,10 @@ test('only finalization handles a missing filing citation and cold history retai
   assert.equal(Object.hasOwn(request,'tools'),false);
   assert.match(request.messages.map(m=>m.content).join('\n'),/protected delivery turn/);
   assert.equal(prior[1].kind,'web-pdf-original-page');
-  return Response.json({choices:[{message:{role:'assistant',content:'Unsupported claim: profits hit 99999 [[PDF:web-pdf-page:sha256:'+'0'.repeat(64)+']]'},finish_reason:'stop'}]});
+  const inline='`',fence=inline.repeat(3);
+  const content='Unsupported claim: profits hit 99999. Inline: '+inline+'[[PDF:'+prior[1].sourceRef+']]'+inline+
+   '\n\n'+fence+'\n[[PDF:'+prior[2].sourceRef+']]\n'+fence;
+  return Response.json({choices:[{message:{role:'assistant',content},finish_reason:'stop'}]});
  }};
  gui=await startLocalGui(opts);
  const post=(p,v)=>fetch(gui.origin+p,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(v)});
