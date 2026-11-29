@@ -12,7 +12,7 @@ import { validateProtectedHostSnapshot, validateProtectedCsvResult } from './too
 import { validateArtifactProtection, validateProtectedOutputFact, validateProtectedOutputProof, validateProtectedSourcePayload, PROTECTED_OUTPUT_BYTES } from './artifacts.mjs';
 import { DOCUMENT_REVOCATION_PROFILE, validateDocumentManifest, documentManifestHash, validateDocumentAuthority, bindProtectedSource, validateProtectedSourceBinding } from './source.mjs';
 import { validateRuntimeCheckpoint, cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint } from './runtime.mjs';
-import { RESPONSE_PROFILE, validateResponseAbsence, hasResponseSemantics, validateResponseProfile, validateResponseCheckpoint, validateResponseFact, validateResponseCall, responseCanonical, responseHash, responseText, responseId, responseResult, adoptionHash } from './human-response.mjs';
+import { RESPONSE_PROFILE, hasOwnerClarification, hasResponseComposition, validateResponseAbsence, hasResponseSemantics, validateResponseProfile, validateResponseCheckpoint, validateResponseFact, validateResponseCall, responseCanonical, responseHash, responseText, responseId, responseResult, adoptionHash } from './human-response.mjs';
 import { validateTaskTime } from './temporal.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
@@ -86,12 +86,12 @@ function validateBindings(value) {
   }
  }
 }
-function validateConfig(value, ordinary = false, protectedProfile = false, interaction = false, dynamicKnowledge = false) {
+function validateConfig(value, ordinary = false, protectedProfile = false, interaction = false, dynamicKnowledge = false, ownerClarification = false) {
  fields(value, [], ['directResponses', 'chartPromptRevision', 'researchControl', 'knowledgeQueryEffects', 'researchProfile', 'reasoningEffort', 'requireReport', 'reportDelivery', 'hostProjection', 'allowedTools', 'allowedDocuments', 'documentCatalog', 'pdfSnapshot', 'contextBytes', 'contextWorkingSetBytes', 'taskId', 'workingInput', 'publication', 'taskTime', ...(ordinary ? ['ordinaryResponse'] : []), ...(interaction ? ['interaction'] : []), ...(protectedProfile ? ['documentProtection'] : [])]);
  if(value.directResponses!==undefined&&(value.directResponses!==true||ordinary||protectedProfile||dynamicKnowledge||value.publication!=='publication@1'||value.documentCatalog!==undefined||value.pdfSnapshot!==undefined||value.workingInput!==undefined))fail('INVALID_DEFINITION');
  if(dynamicKnowledge!==(value.knowledgeQueryEffects!==undefined))fail('KNOWLEDGE_QUERY_SCOPE');
  if(value.knowledgeQueryEffects!==undefined){validateKnowledgeQueryConfig(value.knowledgeQueryEffects);if(ordinary||protectedProfile)fail('KNOWLEDGE_QUERY_SCOPE');}
- if(value.researchControl!==undefined&&(value.researchControl!==RESEARCH_CONTROL||protectedProfile||ordinary||value.requireReport!==false||value.publication!=='publication@1'||!value.allowedTools?.includes('render_financial_chart')))fail('INVALID_RESEARCH_CONTROL');
+ if(value.researchControl!==undefined&&(value.researchControl!==RESEARCH_CONTROL||protectedProfile||ordinary&&!ownerClarification||value.requireReport!==false||value.publication!=='publication@1'||!value.allowedTools?.includes('render_financial_chart')))fail('INVALID_RESEARCH_CONTROL');
  if(value.chartPromptRevision!==undefined&&(value.chartPromptRevision!==INPUT_CHART_PROMPT_REVISION||protectedProfile||value.publication!=='publication@1'||!Array.isArray(value.allowedTools)||!['read_supplied_chart_data','build_financial_chart'].every(name=>value.allowedTools.includes(name))))fail('INVALID_DEFINITION');
  if(value.reasoningEffort!==undefined&&(!isReasoningEffort(value.reasoningEffort)||protectedProfile||value.publication!=='publication@1'))fail('INVALID_DEFINITION');
  if(value.researchProfile!==undefined&&(!validResearchProfile(value.researchProfile)||protectedProfile||value.publication!=='publication@1'))fail('INVALID_DEFINITION');
@@ -126,7 +126,12 @@ function definitionBytes(value, ordinary = false, protectedProfile = false, inte
  for (const n of Object.values(value.rootLimits)) if (!Number.isSafeInteger(n) || n < 1 || n > 1000) fail('INVALID_DEFINITION');
  if(!protectedProfile&&value.bindings?.adapters?.some(x=>x.id==='document-revocation'||x.version===DOCUMENT_REVOCATION_PROFILE))fail('INVALID_PROTECTED_PROFILE');
  if(protectedProfile&&(value.bindings?.gateway?.mode==='live'||value.bindings?.plugins?.length||!value.bindings?.adapters?.some(x=>x.id==='document-revocation'&&x.version===DOCUMENT_REVOCATION_PROFILE)))fail('PROTECTED_EXECUTION_DISABLED');
- validateBindings(value.bindings); validateConfig(value.config, ordinary, protectedProfile, interaction, dynamicKnowledge); if(interaction)validateInteractionDefinition(value);else validateResponseProfile(value, ordinary); return json(value, 65536);
+ validateBindings(value.bindings);
+ const ownerClarification=hasOwnerClarification(value.bindings);
+ if(ownerClarification&&(!ordinary||interaction||!hasResponseComposition(value.bindings)||
+   value.bindings.gateway?.mode!=='live'||value.config?.publication!=='publication@1'||value.config?.requireReport!==false||
+   value.config?.pdfSnapshot!==undefined||value.config?.documentCatalog!==undefined||!value.config?.allowedTools?.includes('ask_response')))fail('INVALID_ORDINARY_RESPONSE');
+ validateConfig(value.config, ordinary, protectedProfile, interaction, dynamicKnowledge, ownerClarification); if(interaction)validateInteractionDefinition(value);else validateResponseProfile(value, ordinary); return json(value, 65536);
 }
 function checkpointBytes(value, terminal = false, ordinary = false, interaction = false) {
  if(value?.evidenceAdvisoryDelivered!==undefined&&![20,50,80].includes(value.evidenceAdvisoryDelivered))fail('INVALID_RESEARCH_ADVISORY');

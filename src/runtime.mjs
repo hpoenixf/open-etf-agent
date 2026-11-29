@@ -9,7 +9,7 @@ import {publicReportAssessment} from './report-assessment.mjs';
 import {INTERACTION_PROFILE, hasInteractionBinding, validateInteractionCheckpoint, validateInteractionConfig} from './human-interaction.mjs';
 import { decideRunControl, validateControlObservations, controlErrorCode, ORIGINAL_READ_CORRECTION, matchesOriginalReadCorrection } from './run-control.mjs';
 import { validateSchedule, scheduleRunId, hasScheduleComposition, validateScheduleCompositionScope } from './schedule.mjs';
-import { RESPONSE_PROFILE, RESPONSE_BINDING, hasResponseComposition, validateResponseCheckpoint, validateResponseCall } from './human-response.mjs';
+import { RESPONSE_PROFILE, RESPONSE_BINDING, hasResponseComposition, hasOwnerClarification, validateResponseCheckpoint, validateResponseCall } from './human-response.mjs';
 import { createTaskTime, validateTaskTime, projectTaskTime, taskTimeMessage } from './temporal.mjs';
 import { mkdtemp, open } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
@@ -174,6 +174,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
   function protectedAccess(saved,claim){if(!protectedMode)return undefined;const runId=saved.runId,pending=saved.snapshot.phase==='tool-dispatched'&&saved.snapshot.proposal?.calls?.[saved.snapshot.cursor]?.name==='save_report';return{protection:protectionFor(saved),pendingSave:pending,consume:(source,ref)=>durable.store.consumeProtectedSource(runId,source,ref),dependencies:()=>durable.store.protectedDependencies(runId),output:()=>durable.store.protectedOutput(runId),verifyQuery:(call,value)=>durable.store.verifyProtectedQueryResult(runId,call,value),...(claim?{bind:(source,ref)=>claim.bindProtectedSource(source,ref),register:proof=>claim.registerProtectedOutput(proof),query:(callId,query,documents)=>claim.queryProtectedPages(callId,query,documents)}:{})};}
   if(typeof ordinaryResponse!=='boolean')throw failure('ORDINARY_PROFILE_REQUIRED');
   const responseBinding=durable?.bindings?.adapters?.find(item=>item.id===RESPONSE_BINDING.id);
+  const ownerClarification=hasOwnerClarification(durable?.bindings);
   const multiResponse=ordinaryResponse&&hasInteractionBinding(durable?.bindings);
   if(multiResponse){if(!durable||durable.store.schemaVersion!==6||durable.parentRunId||documentProtection)throw failure('ORDINARY_PROFILE_REQUIRED');validateInteractionConfig(interaction);}
   else if(interaction!==undefined)throw failure('ORDINARY_PROFILE_REQUIRED');
@@ -484,7 +485,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
             (phase!=='output'||omitsToolDebit(controlled,tool.name))&&
             (phase!=='compose'||tool.name==='render_financial_chart')&&
-            (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages)));
+            (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages))&&
+            (tool.name!=='ask_response'||!ownerClarification||slots>=2&&meteredRemaining>0&&!state.responseQuestion&&!state.unknownEffects.length));
           const stage=controlled?evidenceMilestone(state.messages,budget):0;
           const advisory=stage>(state.evidenceAdvisoryDelivered??0)?evidenceAdvisory(stage):null;
           if(!state.working){
@@ -650,7 +652,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             continue;
           }
 
-          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1)throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
+          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1||ownerClarification&&!mainTools.some(t=>t.name==='ask_response'))throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
            // Keep the settled provider proposal intact. In the hook-free owner
            // path, enforce the cap at dispatch so even an acquisition-only
            // group can settle locally and yield to the reserved delivery turn.
