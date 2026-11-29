@@ -223,7 +223,7 @@ test('non-filing Auto emits the real mid-run intent schema only after original e
  assert.equal(calls,4);
 });
 
-for(const [cite,offMenu] of [[false,false],[true,false],[true,true],[true,"mixed"]]) test(`intensive PDF filing protects ${cite?'cited alternate':'ordinary'} delivery (off-menu composition: ${offMenu})`,async t=>{
+for(const [cite,offMenu] of [[false,false],[true,false],[true,true],[true,"mixed"]]) test(`intensive PDF filing protects ${cite?'cited alternate after an empty final':'ordinary'} delivery (off-menu composition: ${offMenu})`,async t=>{
  await mkdir('test-output',{recursive:true});
  const projectDir=await mkdtemp(resolve('test-output/web-pdf-protected-compose-'));
  const original=multiPagePdf(Array.from({length:12},()=>rows));
@@ -259,7 +259,9 @@ for(const [cite,offMenu] of [[false,false],[true,false],[true,true],[true,"mixed
     return offMenu==='mixed'?proposal(off,chart):offMenu?proposal(off):proposal(chart);
    }
    assert.equal(count,12);assert.equal(Object.hasOwn(req,'tools'),false);
-   if(cite)return result({content:'Now read a few more pages and come back.'});
+   // A complete answer with missing citations now goes directly to Finalization.
+   // An empty provider final still exercises the separately authorized alternate.
+   if(cite)return result({content:null});
    return result({content:'Fabricated fixture NAV 0.32 [['+citation+']].'});
   }};
  gui=await startLocalGui(opts);
