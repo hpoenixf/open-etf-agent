@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.7",
-  "reviewedSource": "d09d97ecca5b1085761088269ee23c076bfb1592",
+  "reviewedVersion": "1.0.8",
+  "reviewedSource": "483abd422117a53c980190caa7a53342c20f740a",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v107-release-candidate.md",
+  "evidence": "docs/verification/v108-release-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -559,8 +559,8 @@
         "en": "Same-run Deep and protected closeout"
       },
       "boundary": {
-        "zh": "只限制研究；未知请求不重发",
-        "en": "Research caps; no unknown-call replay"
+        "zh": "取证超限不截断最终交付",
+        "en": "Search caps preserve final delivery"
       },
       "status": "enhanced",
       "source": "src/runtime.mjs",

@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.0.8 candidate · 财报终结与部分交付](v108-release-candidate.zh-CN.md)
 - [v1.0.6 · 更可靠地读取网页链接中的 PDF 表格](v106-release.zh-CN.md)
 - [v1.0.5 · 网页链接 PDF、单元格引用和受控图表计算](v105-release.zh-CN.md)
 - [v1.0.4 · 扩展金融图表类型](v104-release.zh-CN.md)
