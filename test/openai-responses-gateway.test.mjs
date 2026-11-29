@@ -62,15 +62,21 @@ test('native Responses watchdog preserves branded three-minute idle failure and 
 
 test('bounded larger context is available only for configured final-only Responses requests',async()=>{
  const payload=[];
- const gateway=createOpenAIResponsesGateway({...options,maxInputBytes:65536,finalOnlyMaxInputBytes:131072,
+ const maxFinalBytes=500*1024;
+ const gateway=createOpenAIResponsesGateway({...options,maxInputBytes:65536,finalOnlyMaxInputBytes:maxFinalBytes,
   fetchImpl:async(_url,{body})=>{payload.push(JSON.parse(body));return typed([message()]);}});
  const input={messages:[{role:'user',content:'x'.repeat(66647)}],tools:[tool]};
  assert.ok(gateway.inputBudget.measure(input)>65536);
- assert.ok(gateway.finalOnlyInputBudget.measure(input)<131072);
+ assert.equal(gateway.finalOnlyInputBudget.maxBytes,maxFinalBytes);
  await assert.rejects(gateway.next(input),{code:'PROVIDER_INPUT_BYTE_LIMIT'});
  assert.equal(payload.length,0);
  assert.equal((await gateway.next({...input,finalOnly:true})).text,'Synthetic result.');
  assert.deepEqual(payload[0].tools,[]);assert.equal(payload[0].tool_choice,'none');assert.equal(payload[0].input[0].content.length,66647);
- await assert.rejects(gateway.next({messages:[{role:'user',content:'x'.repeat(132000)}],tools:[],finalOnly:true}),{code:'PROVIDER_INPUT_BYTE_LIMIT'});
- assert.equal(payload.length,1);
+ const requestAt=size=>({messages:[{role:'user',content:'x'.repeat(size)}],tools:[],finalOnly:true});
+ const envelopeBytes=gateway.finalOnlyInputBudget.measure(requestAt(0));
+ const exact=requestAt(maxFinalBytes-envelopeBytes);
+ assert.equal(gateway.finalOnlyInputBudget.measure(exact),maxFinalBytes);
+ await gateway.next(exact);
+ await assert.rejects(gateway.next(requestAt(maxFinalBytes-envelopeBytes+1)),{code:'PROVIDER_INPUT_BYTE_LIMIT'});
+ assert.equal(payload.length,2);
 });
