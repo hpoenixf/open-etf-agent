@@ -1,3 +1,4 @@
+import {WEB_ORIGINAL_MAX_BYTES} from './web-policy.mjs';
 import {validWebTextProfile,webTextPageLimit,validWebTextPage} from './web-text-pages.mjs';
 import {createHash} from 'node:crypto';
 
@@ -17,7 +18,7 @@ function url(value){
 // This is an immutable observation validator, not network or permission admission.
 // The acquisition owner separately validates public destinations and authorization.
 export function normalizeWebProvenance(input){
- if(!exact(input,'schemaVersion,acquisitionId,projectId,baseManifestSha256,admissionSha256,transportSha256,requestedUrl,finalUrl,retrievedAt,originalSha256,originalBytes,originalMediaType,extraction,pageMap')||input.schemaVersion!=='web-source@1'||!id(input.acquisitionId)||!id(input.projectId)||(input.baseManifestSha256!==null&&!hex(input.baseManifestSha256))||!hex(input.admissionSha256)||!hex(input.transportSha256)||!hex(input.originalSha256)||!Number.isSafeInteger(input.originalBytes)||input.originalBytes<1||input.originalBytes>262144||!['text/html','text/plain'].includes(input.originalMediaType))fail();
+ if(!exact(input,'schemaVersion,acquisitionId,projectId,baseManifestSha256,admissionSha256,transportSha256,requestedUrl,finalUrl,retrievedAt,originalSha256,originalBytes,originalMediaType,extraction,pageMap')||input.schemaVersion!=='web-source@1'||!id(input.acquisitionId)||!id(input.projectId)||(input.baseManifestSha256!==null&&!hex(input.baseManifestSha256))||!hex(input.admissionSha256)||!hex(input.transportSha256)||!hex(input.originalSha256)||!Number.isSafeInteger(input.originalBytes)||input.originalBytes<1||input.originalBytes>WEB_ORIGINAL_MAX_BYTES||!['text/html','text/plain'].includes(input.originalMediaType))fail();
  if(typeof input.retrievedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.retrievedAt)||!Number.isFinite(Date.parse(input.retrievedAt))||new Date(input.retrievedAt).toISOString()!==input.retrievedAt)fail();
  const e=input.extraction;
  if(!exact(e,'profile,coverage,visualInspection')||!validWebTextProfile(e.profile,input.originalMediaType)||e.coverage!=='static-text-only'||e.visualInspection!=='not-performed')fail();
@@ -30,7 +31,7 @@ export function webDocumentIdentity(input){const web=normalizeWebProvenance(inpu
 export function webOriginalArtifactId(input){const web=normalizeWebProvenance(input);return 'artifact:sha256:'+hash(JSON.stringify({sha256:web.originalSha256,format:'web-original',mediaType:'application/octet-stream'}));}
 export function webOriginalBytes(input,base64){
  const web=normalizeWebProvenance(input);
- if(typeof base64!=='string'||base64.length>349528||!base64.length||base64.length%4!==0||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64))fail();
+ if(typeof base64!=='string'||base64.length!==Math.ceil(web.originalBytes/3)*4)fail();
  const bytes=Buffer.from(base64,'base64');if(bytes.toString('base64')!==base64||bytes.length!==web.originalBytes||hash(bytes)!==web.originalSha256)fail();return bytes;
 }
 export function validateWebPage(source){

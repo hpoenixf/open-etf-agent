@@ -83,7 +83,7 @@ async function acquirePublicDocument({url,allowedUrls,signal,limits:input,networ
  const platformConfig=readPreparedWebNetworkProfile(preparedNetworkProfile??prepareWebNetworkProfile(networkProfile),networkProfile);
  // Only the exact host-approved linked-PDF entry point gets the larger
  // bounded transport. Keep at most the old allowance for all overhead.
- const limits=pdf?{...WEB_LIMITS,bodyBytes:LINKED_PDF_LIMITS.bytes,totalBytes:LINKED_PDF_LIMITS.bytes+WEB_LIMITS.totalBytes}:webLimits(input),requestedUrl=normalizeWebUrl(url);
+ const limits=pdf?{...WEB_LIMITS,bodyBytes:LINKED_PDF_LIMITS.bytes,totalBytes:LINKED_PDF_LIMITS.bytes+524288}:webLimits(input),requestedUrl=normalizeWebUrl(url);
  if(!Array.isArray(allowedUrls)||allowedUrls.length<1||allowedUrls.length>16)throw webFailure('WEB_AUTHORITY_INVALID');
  const allowed=new Set(allowedUrls.map(normalizeWebUrl));if(allowed.size!==allowedUrls.length||!allowed.has(requestedUrl))throw webFailure('WEB_URL_NOT_ADMITTED');
  const deadlineAt=Date.now()+limits.timeoutMs;
