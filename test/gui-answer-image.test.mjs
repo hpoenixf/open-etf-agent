@@ -65,7 +65,8 @@ test('draws chart primitives without external image loads and isolates broken ch
  const svg=(localName,attrs={},label='')=>({localName,namespaceURI:ns,getAttribute:k=>attrs[k]??null,textContent:label,children:[]});
  const plot=svg('svg',{viewBox:'0 0 640 320'});
  plot.children.push(svg('path',{d:'M 0 2 L 90 90',stroke:'#123456',fill:'none'}),svg('text',{x:'10',y:'20'},'一季度'));
- const chart=main=>({children:[main],querySelector:k=>k==='figcaption'?{textContent:'报告图表 · 亿元'}:null,querySelectorAll:()=>[]});
+ const note=(textContent,live=false)=>({localName:'p',textContent,hasAttribute:k=>live&&k==='aria-live'});
+ const chart=main=>({children:[main,note('合成样例，不是实时数据。'),note('纵轴基准：100 亿元（刻度为相对值）'),note('悬停状态',true)],querySelector:k=>k==='figcaption'?{textContent:'报告图表 · 亿元'}:null,querySelectorAll:()=>[]});
  const painted=[], drawn=[];
  function context(){return {scale(){},save(){},restore(){},translate(){},fillRect(){},measureText:t=>({width:t.length*12}),
   fill(p){painted.push(p.data);},stroke(p){painted.push(p.data);},fillText(t,x,y){drawn.push([t,x,y,this.font]);},drawImage(c){painted.push(c.width);}};}
@@ -75,6 +76,9 @@ test('draws chart primitives without external image loads and isolates broken ch
  const article=el('DIV',el('H3',txt('次级标题')),el('BLOCKQUOTE',el('P',el('STRONG',txt('重点')))),el('UL',el('LI',txt('条目'),el('UL',el('LI',txt('子项'))))));
  await downloadAnswerImage(doc,[article],'chart-export',[chart(svg('svg')),chart(plot)]);
  assert.ok(painted.includes('M 0 2 L 90 90'));assert.ok(painted.includes(816));assert.ok(drawn.some(([v])=>v==='一季度'));
+ assert.ok(drawn.some(([v])=>v==='合成样例，不是实时数据。'));
+ assert.ok(drawn.some(([v])=>v.includes('纵轴基准：100')));
+ assert.ok(!drawn.some(([v])=>v==='悬停状态'));
  assert.ok(drawn.find(([v])=>v==='重点')[3].startsWith('600'));
  assert.ok(drawn.find(([v])=>v==='子项')[1]>drawn.find(([v])=>v==='条目')[1]);
  assert.ok(drawn.some(([v])=>v==='未能纳入 1 张图表，请在原回答中查看。'));

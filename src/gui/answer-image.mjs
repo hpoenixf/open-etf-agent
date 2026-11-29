@@ -120,9 +120,10 @@ function drawChartSvg(ctx,svg,Path){
 function appendChart(doc,figure,rect,place,measure){
  const svg=Array.from(figure.children).find(node=>node.localName==='svg');
  const caption=figure.querySelector('figcaption')?.textContent??'图表';
- const note=figure.querySelector('p')?.textContent;
+ // Keep static interpretation notes (including an offset axis baseline), not the live hover readout.
+ const notes=Array.from(figure.children).filter(node=>node.localName==='p'&&!node.hasAttribute('aria-live')).map(node=>node.textContent).filter(Boolean);
  const textLines=(text,style)=>wrapRuns([{text}],contentWidth-32,measure,style).map(line=>({line,style}));
- const headings=[...textLines(caption,styles.caption),...(note?textLines(note,styles.note):[])];
+ const headings=[...textLines(caption,styles.caption),...notes.flatMap(note=>textLines(note,styles.note))];
  const legend=Array.from(figure.querySelectorAll('.financial-chart-legend > span'),item=>({
   color:item.querySelector('rect')?.getAttribute('fill')??'#536b80',label:item.textContent,
  }));
