@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.0.9 candidate · Owner clarification in the same research Run](v109-release-candidate.md)
 - [v1.0.8 candidate · Filing finalization and partial delivery](v108-release-candidate.md)
 - [v1.0.6 · Safer linked PDF table reading](v106-release.md)
 - [v1.0.5 · Linked PDF cells and controlled chart calculations](v105-release.md)

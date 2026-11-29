@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.8",
-  "reviewedSource": "483abd422117a53c980190caa7a53342c20f740a",
+  "reviewedVersion": "1.0.9",
+  "reviewedSource": "8e9191c159eb621f72efeca0e9adf5247474d07f",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v108-release-candidate.md",
+  "evidence": "docs/verification/v109-release-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -405,15 +405,15 @@
       "group": "main",
       "name": "Human Interaction",
       "summary": {
-        "zh": "提问、收取与采用",
-        "en": "Ask, receive and adopt"
+        "zh": "普通澄清：提问、回复、原任务继续",
+        "en": "Clarify, reply, resume the same Run"
       },
       "boundary": {
-        "zh": "显式恢复；非通用审批",
-        "en": "Explicit resume, not approval engine"
+        "zh": "仅合格的登录研究；非通用审批",
+        "en": "Eligible owner research, not approvals"
       },
-      "status": "bounded",
-      "source": "src/human-interaction.mjs",
+      "status": "enhanced",
+      "source": "src/human-response.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-durable-human-interaction-response-adoption",
@@ -562,7 +562,7 @@
         "zh": "取证超限不截断最终交付",
         "en": "Search caps preserve final delivery"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime.mjs",
       "kind": "module",
       "article": {
@@ -1087,7 +1087,7 @@
         "en": "Same owner and turn; not citations",
         "zh": "仅同一项目、本轮；不等于引用"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui/gui.mjs",
       "kind": "call-site",
       "article": {
