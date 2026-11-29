@@ -38,12 +38,12 @@ const names={
 const units={
  'CNY':['人民币元','元人民币','rmb'],
  'CNY million':['百万元人民币','人民币百万元','百万元','rmb million','rmb in millions','cny millions'],
- 'CNY 100 million':['亿元人民币','人民币亿元','亿元','rmb 100 million','rmb hundred million','cny hundred million'],
+ 'CNY 100 million':['亿元人民币','人民币亿元','亿元','rmb 100 million','rmb hundred million','cny hundred million','CNY 100 million (亿元人民币)','CNY 100 million(亿元人民币)'],
  'CNY billion':['十亿元人民币','人民币十亿元','十亿元','rmb billion','rmb in billions','cny billions'],
  'USD':['美元','us$'],'USD million':['百万美元','美元百万'],'USD billion':['十亿美元','美元十亿'],
  'HKD':['港元','港币'],'HKD million':['百万港元','港元百万'],'HKD billion':['十亿港元','港元十亿'],
  'CNY/share':['元/股','人民币元/股','rmb/share'],'USD/share':['美元/股'],'HKD/share':['港元/股'],
- '%':['percent','百分比','百分数','％'],'x':['倍'],'count':['数量','个'],
+ '%':['percent','百分比','百分数','％'],'x':['倍'],'count':['数量','个','项'],
 };
 const norm=s=>typeof s==='string'?s.normalize('NFKC').trim().toLowerCase().replace(/[_\s]+/g,' '):'';
 const choose=(entries,raw)=>Object.entries(entries).find(([a,b])=>[a,...b].some(v=>norm(v)===norm(raw)))?.[0];

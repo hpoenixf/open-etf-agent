@@ -84,3 +84,8 @@ test('draws chart primitives without external image loads and isolates broken ch
  assert.ok(drawn.some(([v])=>v==='未能纳入 1 张图表，请在原回答中查看。'));
  assert.equal(drawn.at(-1)[0],'来自 open-etf-agent');
 });
+
+test('Markdown export projection skips inline chart DOM which is exported through the dedicated chart list',()=>{
+ const slot={...el('SECTION',el('P',txt('图表数据'))),className:'answer-chart-inline'};
+ assert.deepEqual(answerImageBlocks([el('DIV',el('P',txt('正文')),slot)]).map(b=>b.text),['正文']);
+});
