@@ -9,7 +9,7 @@ import {publicReportAssessment} from './report-assessment.mjs';
 import {INTERACTION_PROFILE, hasInteractionBinding, validateInteractionCheckpoint, validateInteractionConfig} from './human-interaction.mjs';
 import { decideRunControl, validateControlObservations, controlErrorCode, ORIGINAL_READ_CORRECTION, matchesOriginalReadCorrection } from './run-control.mjs';
 import { validateSchedule, scheduleRunId, hasScheduleComposition, validateScheduleCompositionScope } from './schedule.mjs';
-import { RESPONSE_PROFILE, RESPONSE_BINDING, hasResponseComposition, validateResponseCheckpoint, validateResponseCall } from './human-response.mjs';
+import { RESPONSE_PROFILE, RESPONSE_BINDING, hasResponseComposition, hasOwnerClarification, validateResponseCheckpoint, validateResponseCall } from './human-response.mjs';
 import { createTaskTime, validateTaskTime, projectTaskTime, taskTimeMessage } from './temporal.mjs';
 import { mkdtemp, open } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
@@ -174,6 +174,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
   function protectedAccess(saved,claim){if(!protectedMode)return undefined;const runId=saved.runId,pending=saved.snapshot.phase==='tool-dispatched'&&saved.snapshot.proposal?.calls?.[saved.snapshot.cursor]?.name==='save_report';return{protection:protectionFor(saved),pendingSave:pending,consume:(source,ref)=>durable.store.consumeProtectedSource(runId,source,ref),dependencies:()=>durable.store.protectedDependencies(runId),output:()=>durable.store.protectedOutput(runId),verifyQuery:(call,value)=>durable.store.verifyProtectedQueryResult(runId,call,value),...(claim?{bind:(source,ref)=>claim.bindProtectedSource(source,ref),register:proof=>claim.registerProtectedOutput(proof),query:(callId,query,documents)=>claim.queryProtectedPages(callId,query,documents)}:{})};}
   if(typeof ordinaryResponse!=='boolean')throw failure('ORDINARY_PROFILE_REQUIRED');
   const responseBinding=durable?.bindings?.adapters?.find(item=>item.id===RESPONSE_BINDING.id);
+  const ownerClarification=hasOwnerClarification(durable?.bindings);
   const multiResponse=ordinaryResponse&&hasInteractionBinding(durable?.bindings);
   if(multiResponse){if(!durable||durable.store.schemaVersion!==6||durable.parentRunId||documentProtection)throw failure('ORDINARY_PROFILE_REQUIRED');validateInteractionConfig(interaction);}
   else if(interaction!==undefined)throw failure('ORDINARY_PROFILE_REQUIRED');
@@ -233,6 +234,9 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
     const config={requireReport,...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
     let stored,claim,directory,runId,boundChild=false,deadlineAt=Date.now()+budget.timeoutMs;
     let state={schemaVersion:'runtime-checkpoint@1',phase:'ready',messages:[{role:'user',content:question}],usedIds:[],rounds:0,toolsDispatched:0,proposal:null,cursor:0,result:null,host:null,working:null,gatewayOutcome:'settled',answer:'',status:'failed',code:null,unknownEffects:[],partialEffects:[],hookErrors:[]};
+    // This opt-in alone does not take away the original no-question finalizer proof.
+    // Once a human question exists, keep the legacy ordinary-response recovery rules.
+    const noResponsePublication=()=>!ordinaryResponse||ownerClarification&&state.responseQuestion===undefined;
     function verifyCorrectionHistory(host){
       let count=0,partial=false;
       for(let i=1;i<state.messages.length;i++){
@@ -392,7 +396,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       try{committed=claim.publish(prepared);}
       catch(error){
        let proof;
-       if(!assessment&&!boundChild&&!protectedMode&&!ordinaryResponse&&!scheduleOperation&&!requireReport&&reportDelivery===undefined&&
+       if(!assessment&&!boundChild&&!protectedMode&&noResponsePublication()&&!scheduleOperation&&!requireReport&&reportDelivery===undefined&&
           !state.partialEffects.length&&typeof claim.confirmInitialPublication==='function'){
         controller.signal.throwIfAborted();
         try{proof=claim.confirmInitialPublication(prepared);}catch{/* No readable owner proof: keep the original failure. */}
@@ -484,7 +488,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
             (phase!=='output'||omitsToolDebit(controlled,tool.name))&&
             (phase!=='compose'||tool.name==='render_financial_chart')&&
-            (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages)));
+            (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages))&&
+            (tool.name!=='ask_response'||!ownerClarification||slots>=2&&meteredRemaining>0&&!state.responseQuestion&&!state.unknownEffects.length));
           const stage=controlled?evidenceMilestone(state.messages,budget):0;
           const advisory=stage>(state.evidenceAdvisoryDelivered??0)?evidenceAdvisory(stage):null;
           if(!state.working){
@@ -650,7 +655,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             continue;
           }
 
-          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1)throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
+          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1||ownerClarification&&!mainTools.some(t=>t.name==='ask_response'))throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
            // Keep the settled provider proposal intact. In the hook-free owner
            // path, enforce the cap at dispatch so even an acquisition-only
            // group can settle locally and yield to the reserved delivery turn.
@@ -792,7 +797,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
      return {...outcome,status:decision.status,code:decision.reason,gatewayOutcome:'unknown'};
     }
     if(postPublicationCheckpointDeadline&&controller.signal.reason===ownDeadline&&claim&&!interrupted&&!boundChild&&!scheduleOperation&&
-       !ordinaryResponse&&!protectedMode&&!requireReport&&reportDelivery===undefined&&state.code==='TIMEOUT'&&state.publication&&
+       noResponsePublication()&&!protectedMode&&!requireReport&&reportDelivery===undefined&&state.code==='TIMEOUT'&&state.publication&&
        state.phase==='proposal-sealed'&&state.proposal?.kind==='final'&&effectsStopped&&!pendingEffect&&!gatewayUnsettled&&
        !state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
        !durable.bindings.adapters.some(binding=>['serial-child-execution','async-child-execution'].includes(binding.id))){
@@ -832,7 +837,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
      try{state.phase='terminal';state.host=host?.snapshot()??state.host;state.outcome=outcome;claim.finish(state);}
      catch(error){
       let proof;
-      if(!boundChild&&!protectedMode&&!ordinaryResponse&&!scheduleOperation&&reportDelivery===undefined&&publication&&effectsStopped&&
+      if(!boundChild&&!protectedMode&&noResponsePublication()&&!scheduleOperation&&reportDelivery===undefined&&publication&&effectsStopped&&
          state.status==='completed'&&state.publication&&typeof claim.confirmTerminalFinish==='function'){
        try{proof=claim.confirmTerminalFinish(state);}catch{/* Unreadable state is not proof. */}
       }

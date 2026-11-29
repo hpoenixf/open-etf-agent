@@ -203,3 +203,60 @@ test('Responses continuation over the old 64 KiB cap preserves opaque reasoning 
  const tool=result.run.snapshot.messages.find(m=>m.role==='assistant'&&m.openAIReasoning);
  assert.equal(tool.openAIReasoning[0].encrypted_content.length,71000);
 });
+
+test('Terra clarification keeps the original native wire identity after a durable wait and reply',async t=>{
+ const {OPENAI_RESPONSES_MODEL,OPENAI_RESPONSES_ENDPOINT}=await import('../src/openai-responses-gateway.mjs');
+ const {listResearchInteractions,respondResearchTask,readResearchOutput}=await import('../src/research-project.mjs');
+ await mkdir('test-output',{recursive:true});
+ const projectDir=await mkdtemp(resolve('test-output/failover-clarification-'));
+ t.after(()=>rm(projectDir,{recursive:true,force:true}));
+ const openAIKey='synthetic-native-only';
+ const {config}=prepareGuiLiveConfig({gateway:{provider:OPENCODE_GO_OWNER_PROVIDER,endpoint:OPENCODE_GO_CURRENT_ENDPOINT,
+   model:GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:7},connectivity:{web:true},
+   goMimoFallback:'exact-go-model-not-found@1',openAIBackup:{profile:'owner-gpt-6-1-terra@1',maxOutputTokens:4096,maxAttempts:5}},
+   {ETF_GUI_PROVIDER_KEY:fakeKey,ETF_OPENAI_API_KEY:openAIKey});
+ const project=await createResearchProject({directory:projectDir,config});
+ const runId='terra-clarification';
+ await submitResearchTask({projectDir,runId,question:'Synthetic funding test.',sourceManifestSha256:null,researchDepth:'standard',
+   expectedConfigSha256:project.configSha256,enableOwnerClarification:true,
+   authorization:{providerApproved:true,dataApproved:true,costApproved:true,openAIApproved:true}});
+ const ids=[];
+ const reasoning={type:'reasoning',id:'rs_synthetic',summary:[],encrypted_content:'XQ_-=='};
+ const ok=output=>Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',output});
+ const options={projectDir,runId,apiKey:fakeKey,openAIKey,fetchImpl:async(url,options,ticket)=>{
+   const body=JSON.parse(options.body);ids.push(body.model);
+   if(url.href===OPENCODE_GO_CURRENT_ENDPOINT){
+     assert.ok(!JSON.stringify(body).includes(reasoning.encrypted_content));return missing();
+   }
+   assert.equal(url.href,OPENAI_RESPONSES_ENDPOINT);
+   assert.equal(body.store,false);
+   if(ids.length===3){
+     assert.equal(ticket.modelOrdinal,3);assert.ok(body.tools.some(x=>x.name==='ask_response'));
+     return ok([reasoning,{type:'function_call',status:'completed',call_id:'call_ask_funding',name:'ask_response',arguments:'{"question":"Which synthetic fund?"}'}]);
+   }
+   assert.equal(ticket.modelOrdinal,4);
+   assert.equal(body.tools.some(x=>x.name==='ask_response'),false);
+   const calls=body.input.filter(x=>x.type==='function_call'&&x.call_id==='call_ask_funding');
+   const outputs=body.input.filter(x=>x.type==='function_call_output'&&x.call_id==='call_ask_funding');
+   assert.equal(calls.length,1);assert.equal(outputs.length,1);assert.equal(JSON.parse(outputs[0].output).value.text,'Synthetic Alpha');
+   assert.deepEqual(body.input.filter(x=>x.type==='reasoning'),[reasoning]);
+   return ok([{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'Synthetic Alpha final body.'}]}]);
+ }};
+ await workResearchTask(options);
+ assert.deepEqual(ids,[GO_DEEPSEEK_MODEL,GO_MIMO_MODEL,OPENAI_RESPONSES_MODEL]);
+ const [q]=(await listResearchInteractions({projectDir,runId})).items;
+ assert.equal(q.state,'awaiting-response');
+ await workResearchTask(options);
+ assert.equal(ids.length,3,'reopen while waiting must not spend another ticket');
+ const reply={projectDir,runId,questionId:q.questionId,responseId:'synthetic-reply',text:'Synthetic Alpha'};
+ const receipt=await respondResearchTask(reply);
+ assert.deepEqual(await respondResearchTask(reply),receipt);
+ const done=await workResearchTask(options);
+ assert.equal(done.run.status,'completed',JSON.stringify(done.run.snapshot));
+ assert.equal((await readResearchOutput({projectDir,runId})).answer.text,'Synthetic Alpha final body.');
+ assert.deepEqual(ids,[GO_DEEPSEEK_MODEL,GO_MIMO_MODEL,OPENAI_RESPONSES_MODEL,OPENAI_RESPONSES_MODEL]);
+ const tickets=await inspectResearchRequests({projectDir,runId,reservations:ids.map((_,i)=>({rootId:runId,modelOrdinal:i+1}))});
+ assert.equal(new Set(tickets.map(t=>t.ticketId)).size,4);
+ assert.equal(tickets.every(t=>t.state==='completed'),true);
+ await workResearchTask(options);assert.equal(ids.length,4);
+});
