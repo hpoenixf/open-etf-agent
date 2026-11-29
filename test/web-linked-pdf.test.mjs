@@ -231,7 +231,7 @@ test('larger parse and transport limits stay confined to approved linked origina
  const html='https://issuer.example/oversized';
  let tooLarge=false;
  mockWebNetwork(t,{routes:{[robot]:{body:'User-agent: *\nAllow: /'},
-  [html]:{body:'x'.repeat(262145),headers:{'content-type':'text/html'}},
+  [html]:{body:'x'.repeat(2097153),headers:{'content-type':'text/html'}},
   [link.url]:()=>({body:large,headers:{'content-type':'application/pdf',...(tooLarge?{'content-length':String(LINKED_PDF_LIMITS.bytes+1)}:{})}}),
  }});
  await assert.rejects(acquireWebPage({url:html,allowedUrls:[html]}),{code:'WEB_BODY_LIMIT'});

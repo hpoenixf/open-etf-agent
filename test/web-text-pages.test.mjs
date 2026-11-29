@@ -12,7 +12,7 @@ test('Web 256KiB ASCII remains two pages; pure paginator sixteen encoded pages f
  const result=extractWebText(Buffer.alloc(262144,97),'text/plain');assert.equal(result.pages.length,2);assert.ok(result.pages.every(p=>p.length===131072));
  const perPage=Math.floor(131072/7);const bounded='\u0001'.repeat(perPage*16);assert.equal(paginateWebText(bounded).length,16);
  assert.throws(()=>paginateWebText(bounded+'\u0001'),e=>e.code==='WEB_PAGE_LIMIT');
- assert.throws(()=>extractWebText(Buffer.alloc(262145,97),'text/plain'),e=>e.code==='WEB_BODY_LIMIT');
+ assert.throws(()=>extractWebText(Buffer.alloc(262145,97),'text/plain'),e=>e.code==='WEB_TEXT_LIMIT');
 });
 import {mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {resolve,join} from 'node:path';

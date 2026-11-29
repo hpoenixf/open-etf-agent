@@ -4,7 +4,7 @@ import {inspectResearchProject,readProjectJson} from './research-project.mjs';
 import {loadProjectSources,persistWebAcquisition} from './project-sources.mjs';
 import {safeDirectory,ensureSafeDirectory,publishImmutable} from './storage-files.mjs';
 import {acquireWebPage,prepareWebNetworkProfile,originalDirectGetTimeoutProof} from './web-transport.mjs';
-import {normalizeWebUrl,webAcquisitionDeadline} from './web-policy.mjs';
+import {normalizeWebUrl,webAcquisitionDeadline,WEB_LIMITS} from './web-policy.mjs';
 import {normalizeWebAcquisitionPlan,validateWebAcquisitionTerminal,acquisitionBytes,acquisitionHash,ACQUISITION_LIMITS,ACQUISITION_PLATFORM_LIMITS} from './web-acquisition-records.mjs';
 
 const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -34,7 +34,7 @@ export async function acquireProjectWebSources({projectDir,acquisitionId,urls,al
  try{
   for(const url of selected){
    controller.signal.throwIfAborted();if(requests>=plan.limits.requests)fail('WEB_REQUEST_LIMIT');if(bytes>=plan.limits.originalBytes||(platform&&receivedBytes>=plan.limits.networkBytes))fail('WEB_ACQUISITION_TOTAL_LIMIT');active=true;
-   const observation=await acquireWebPage({url,allowedUrls:plan.allowedUrls,signal:controller.signal,networkProfile,preparedNetworkProfile,recordLocalTimeoutClose:recordLocalTimeoutClose===true&&!platform&&plan.urls.length===1&&plan.allowedUrls.length===1,limits:{requests:plan.limits.requests-requests,bodyBytes:Math.min(262144,plan.limits.originalBytes-bytes),totalBytes:platform?Math.min(524288,plan.limits.networkBytes-receivedBytes):plan.limits.originalBytes-bytes}});
+   const observation=await acquireWebPage({url,allowedUrls:plan.allowedUrls,signal:controller.signal,networkProfile,preparedNetworkProfile,recordLocalTimeoutClose:recordLocalTimeoutClose===true&&!platform&&plan.urls.length===1&&plan.allowedUrls.length===1,limits:{requests:plan.limits.requests-requests,bodyBytes:Math.min(WEB_LIMITS.bodyBytes,plan.limits.originalBytes-bytes),totalBytes:platform?Math.min(WEB_LIMITS.totalBytes,plan.limits.networkBytes-receivedBytes):Math.min(WEB_LIMITS.totalBytes,plan.limits.originalBytes-bytes+524288)}});
    active=false;requests+=observation.requestCount;receivedBytes+=observation.receivedBytes;bytes+=observation.body.length;textBytes+=Buffer.byteLength(observation.pages.join(''));
    if(bytes>ACQUISITION_LIMITS.originalBytes||textBytes>ACQUISITION_LIMITS.textBytes)fail('WEB_ACQUISITION_TOTAL_LIMIT');
    observations.push(observation);

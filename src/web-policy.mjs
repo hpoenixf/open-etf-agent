@@ -1,6 +1,7 @@
 import ipaddr from 'ipaddr.js';
 export const WEB_USER_AGENT = 'OpenETFResearch';
-export const WEB_LIMITS = Object.freeze({bodyBytes:262144,robotsBytes:65536,totalBytes:524288,timeoutMs:30000,dnsMs:3000,redirects:3,requests:16,nodes:40000,textBytes:262144});
+export const WEB_ORIGINAL_MAX_BYTES = 2 * 1024 * 1024;
+export const WEB_LIMITS = Object.freeze({bodyBytes:WEB_ORIGINAL_MAX_BYTES,robotsBytes:65536,totalBytes:WEB_ORIGINAL_MAX_BYTES + 524288,timeoutMs:30000,dnsMs:3000,redirects:3,requests:16,nodes:40000,textBytes:262144});
 export function webFailure(code,details={}){return Object.assign(new Error(code),{code,requestCount:0,responseCount:0,receivedBytes:0,dispatchState:'not-dispatched',automaticReplayAllowed:false,...details});}
 // A code on arbitrary AbortSignal reasons cannot assign deadline ownership.
 const acquisitionDeadlines=new WeakSet();
