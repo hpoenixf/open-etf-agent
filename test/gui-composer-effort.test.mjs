@@ -47,7 +47,7 @@ function boot(){
  const run=code=>runInContext(code,context);
  run(`state.conversation='test-conv'; state.workspace={mode:'live-research',projectId:'test-project',conversations:[],sources:[],
  liveNotice:{freeform:true},capabilities:['deep-research'],reasoningEffort:{status:'available',options:['low','high','max','medium']}};
- api=async(path,body)=>{calls.push(JSON.parse(JSON.stringify({path,body}))); if(calls.length===1)throw new Error('RETRY');}; select=async()=>{};`);
+ api=async(path,body)=>{if(path==='/api/workspace')return {projectId:state.workspace.projectId,conversations:state.workspace.conversations}; calls.push(JSON.parse(JSON.stringify({path,body}))); if(calls.length===1)throw new Error('RETRY');}; select=async()=>{};`);
  get('source').value='';
  get('research-depth').value='auto';
  get('pdf-file').files=[];
