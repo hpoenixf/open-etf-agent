@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { startLocalGui } from '../src/gui-server.mjs';
+import { createConversation } from '../src/conversation.mjs';
 import { readCompletedConversationEmailReport, deliverScheduledReportEmail, createScheduledReportEmailHook } from '../src/scheduled-report-email.mjs';
 
 test('completed original freeform Publication transfers through mock email without any new research or cross-conversation read',async t=>{
@@ -53,4 +54,42 @@ test('completed original freeform Publication transfers through mock email witho
  assert.equal((await enabled(finish)).status,'accepted');
  assert.equal(modelCalls,1);
  assert.equal(calls,2);
+ // Hosted apps may publish complete sections before a short final response.
+ const sections=['# Lead\n\nOriginal synthetic evidence.','## Next\n\nActionable follow-up.'];
+ const exact=await readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId,
+  readPublishedParts:async identity=>{
+   assert.deepEqual(identity,{projectDir,conversationId,messageId,runId});
+   return sections;
+  }});
+ assert.notEqual(exact.sha256,sealed.sha256);
+ assert.equal(exact.text,[...sections,sealed.text].join('\n\n'));
+ assert.deepEqual(await readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId,
+  readPublishedParts:async()=>[sealed.text]}),sealed);
+ await assert.rejects(readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId,
+  readPublishedParts:async()=>['']}),{code:'EMAIL_REPORT_NOT_VERIFIED'});
+ let segmentedCalls=0;
+ const segmented=createScheduledReportEmailHook({resolveConfirmedDestination:async()=>args.destination,
+  fullReportOrigin:'https://fixture.example',
+  readPublishedParts:async()=>sections,
+  transport:async mail=>{segmentedCalls++;assert.equal(mail.text,exact.text);assert.match(mail.html,/Actionable follow-up/);
+   assert.match(mail.html,/Original synthetic evidence/);return {status:'accepted',receiptId:'fixture-segmented'};}});
+ const id='w'+'a'.repeat(24);
+ // Test native full-body path using a conversation with the required slot shape.
+ const scheduledId='daily-'+id+'-2026', scheduledMessage='day-2026-11-22';
+ await createConversation({projectDir,conversationId:scheduledId});
+ const scheduled=await post('/api/conversations/'+scheduledId+'/messages',{messageId:scheduledMessage,question:'Research a second synthetic topic'});
+ assert.equal(scheduled.status,202);
+ const {runId:scheduledRun}=await scheduled.json();
+ for(let i=0;i<100;i++){
+  const h=await fetch(gui.origin+'/api/conversations/'+scheduledId).then(r=>r.json());
+  if(h.messages[0]?.status==='completed')break;
+  await new Promise(r=>setTimeout(r,15));
+ }
+ const slot={projectDir,watchId:id,date:'2026-11-22',conversationId:scheduledId,messageId:scheduledMessage,runId:scheduledRun,
+  scheduledAt:'2026-11-22T01:00:00.000Z',briefLabel:'早报'};
+ assert.equal((await segmented(slot)).status,'accepted');
+ assert.equal((await segmented(slot)).status,'accepted');
+ assert.equal(segmentedCalls,1);
+ assert.equal(modelCalls,2);
+
 });

@@ -155,7 +155,7 @@ export async function deliverScheduledReportEmail({directory,occurrenceId,report
 // Optional projection for Open's unchanged, read-only Conversation owner.
 // The checked lookup derives Run identity from the original message journal,
 // never from a caller-provided arbitrary path, report text, or artifact ID.
-export async function readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId}){
+export async function readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId,readPublishedParts}){
  const {readConversationMessage}=await import('./conversation.mjs');
  const {output}=await readConversationMessage({projectDir,conversationId,messageId});
  if(output?.runId!==runId||output.status!=='completed')fail('EMAIL_REPORT_NOT_VERIFIED');
@@ -164,23 +164,45 @@ export async function readCompletedConversationEmailReport({projectDir,conversat
   fail('EMAIL_REPORT_NOT_VERIFIED');
  const body=isArtifact?output.report:output.answer;
  const revisionId=isArtifact?output.revision?.revisionId:'publication:'+body?.sha256;
- return {status:'completed',...reportBinding({conversationId,messageId,runId,revisionId,sha256:body?.sha256}),text:body?.text};
+ const canonical={status:'completed',...reportBinding({conversationId,messageId,runId,revisionId,sha256:body?.sha256}),text:body?.text};
+ // An actual report artifact already owns the full body. For a terminal
+ // publication, a trusted host can read the saved, verified user-visible parts
+ // of this exact run. Never use raw model/tool journal content or client input.
+ if(isArtifact||!readPublishedParts)return canonical;
+ const parts=await readPublishedParts({projectDir,conversationId,messageId,runId});
+ if(!Array.isArray(parts)||parts.length>32||parts.some(x=>typeof x!=='string'||!x.trim()))fail('EMAIL_REPORT_NOT_VERIFIED');
+ if(!parts.length)return canonical;
+ if(typeof canonical.text!=='string'||hash(canonical.text)!==canonical.sha256)fail('EMAIL_REPORT_NOT_VERIFIED');
+ const unique=[...new Set(parts)];
+ let cursor=0;
+ const alreadyComplete=unique.every(part=>{
+  const at=canonical.text.indexOf(part,cursor);
+  if(at<0)return false;
+  cursor=at+part.length;
+  return true;
+ });
+ if(alreadyComplete)return canonical;
+ const text=[...unique,...(canonical.text.trim()? [canonical.text]:[])].join('\n\n');
+ if(Buffer.byteLength(text)>128000||Buffer.from(text).toString('utf8')!==text)fail('EMAIL_REPORT_NOT_VERIFIED');
+ const sha256=hash(text);
+ return {...canonical,revisionId:'publication-parts:'+sha256,sha256,text};
 }
 
 // Host composition for the existing daily worker. The resolver must read the
 // server's confirmed per-watch opt-in and account verification, not a request
 // body. Absence of configuration has no side effects.
-export function createScheduledReportEmailHook({resolveConfirmedDestination,transport,fullReportOrigin}){
- if(typeof resolveConfirmedDestination!=='function'||typeof transport!=='function')fail('EMAIL_TRANSPORT_NOT_CONFIGURED');
+export function createScheduledReportEmailHook({resolveConfirmedDestination,transport,fullReportOrigin,readPublishedParts}){
+ if(typeof resolveConfirmedDestination!=='function'||typeof transport!=='function'||readPublishedParts!==undefined&&typeof readPublishedParts!=='function')fail('EMAIL_TRANSPORT_NOT_CONFIGURED');
  return async ({projectDir,watchId,date,conversationId,messageId,runId,scheduledAt,briefLabel,signal})=>{
   if(!token(watchId,128)||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))fail('EMAIL_OCCURRENCE_REQUIRED');
   const selector={projectDir,watchId,date};
   const destination=await resolveConfirmedDestination(selector);
   if(destination?.enabled!==true||destination.verified!==true||signal?.aborted)return {status:'not-configured',attempts:0};
-  const ref=await readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId});
+  const delivery={directory:join(projectDir,'scheduled-email'),occurrenceId:watchId+':'+date};
+  const read=()=>readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId,readPublishedParts});
+  const ref=await read();
   return deliverScheduledReportEmail({
-   directory:join(projectDir,'scheduled-email'),occurrenceId:watchId+':'+date,reportRef:ref,destination,
-   readCompletedReport:value=>readCompletedConversationEmailReport({projectDir,...value}),
+   ...delivery,reportRef:ref,destination,readCompletedReport:read,
    recheckDestination:()=>signal?.aborted?null:resolveConfirmedDestination(selector),
    transport,...(fullReportOrigin?{fullReport:{ownerOrigin:fullReportOrigin,date,scheduledAt,briefLabel}}:{}),
   });
