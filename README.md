@@ -23,7 +23,7 @@ A runnable learning project for Agent developers. Start with an offline report o
 
 **[Quickstart](#quickstart) · [Read all articles](https://hpoenixf.com/eff-agent-article/en/open-etf-agent)**
 
-[Latest modules](#versions) · [Architecture](#architecture) · [Scope and safety](#scope) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
+[Releases and module snapshots](#versions) · [Architecture](#architecture) · [Scope and safety](#scope) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
 
 <!-- module-map:start -->
 <a id="module-map"></a>
@@ -102,13 +102,15 @@ npm run demo -- --case document-compare
 <a id="latest-three-modules"></a>
 ## Releases and development status
 
+**[Latest official release](https://github.com/hpoenixf/open-etf-agent/releases/latest)** · [Release verification and limits](docs/verification/README.md). The three entries below are fixed development-module snapshots, not the latest three GitHub releases.
+
 **[v0.70.0 · Self-host deployment diagnosis](https://github.com/hpoenixf/open-etf-agent/commit/7b7e3a586c8bae962359654247680a2fe3db3e54).** Separate missing dependencies, runtime version, configuration, directory access and the local listener. [Scope and verification](docs/verification/v070-self-host-diagnostics.md)
 
 **[v0.69.0 · Skill author preflight](https://github.com/hpoenixf/open-etf-agent/commit/1e9f4d300b6dbef5df5ea2262891020acb4bb193).** Validate and preview a Skill, then run a synthetic authoring case. [Scope and verification](docs/verification/v069-skill-author-preflight.md)
 
 **[v0.68.0 · ETF snapshot comparison](https://github.com/hpoenixf/open-etf-agent/commit/0d46ab558e64328cc860319e8bc2b995ae5ea4e8).** Recompute fees, holdings and sector overlap, and same-basis returns from local snapshots. [Scope and verification](docs/verification/v068-etf-snapshot-comparison.md)
 
-| Recent version / status | What it enables | Usage and boundaries |
+| Fixed development snapshot | What it enables | Usage and boundaries |
 | --- | --- | --- |
 | [v0.70.0 · Self-host deployment diagnosis](https://github.com/hpoenixf/open-etf-agent/commit/7b7e3a586c8bae962359654247680a2fe3db3e54) | Separate missing dependencies, runtime version, configuration, directory access and the local listener | [Scope and verification](docs/verification/v070-self-host-diagnostics.md) |
 | [v0.69.0 · Skill author preflight](https://github.com/hpoenixf/open-etf-agent/commit/1e9f4d300b6dbef5df5ea2262891020acb4bb193) | Validate and preview a Skill, then run a synthetic authoring case | [Scope and verification](docs/verification/v069-skill-author-preflight.md) |
