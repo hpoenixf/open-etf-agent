@@ -7,7 +7,7 @@ const src=await readFile(new URL('../src/gui/gui.mjs',import.meta.url),'utf8');
 const html=await readFile(new URL('../src/gui/index.html',import.meta.url),'utf8');
 const css=await readFile(new URL('../src/gui/gui.css',import.meta.url),'utf8');
 const nodes=()=>new Map();
-function boot(){
+function boot({realSelect=false}={}){
  const list=nodes(), values=new Map(), calls=[], media=new Map();
  const make=tag=>({
   tag,value:'',hidden:false,children:[],dataset:{},listeners:{},attrs:{},scrollTop:0,
@@ -39,7 +39,7 @@ function boot(){
    return media.get(query);
   }},sessionStorage:storage, calls,
   crypto:{randomUUID(){return '01234567-89ab-cdef-0123-456789abcdef';}},
-  setTimeout:()=>null,clearTimeout(){},Event:globalThis.Event
+  setTimeout:()=>null,clearTimeout(){},Event:globalThis.Event,location:{hash:""}
  });
  const start=src.lastIndexOf('\ntry {\n  initWorkbench();');
  assert.ok(start>0);
@@ -47,7 +47,8 @@ function boot(){
  const run=code=>runInContext(code,context);
  run(`state.conversation='test-conv'; state.workspace={mode:'live-research',projectId:'test-project',conversations:[],sources:[],
  liveNotice:{freeform:true},capabilities:['deep-research'],reasoningEffort:{status:'available',options:['low','high','max','medium']}};
- api=async(path,body)=>{if(path==='/api/workspace')return {projectId:state.workspace.projectId,conversations:state.workspace.conversations}; calls.push(JSON.parse(JSON.stringify({path,body}))); if(calls.length===1)throw new Error('RETRY');}; select=async()=>{};`);
+ api=async(path,body)=>{if(path==='/api/workspace')return {projectId:state.workspace.projectId,conversations:state.workspace.conversations}; calls.push(JSON.parse(JSON.stringify({path,body}))); if(calls.length===1)throw new Error('RETRY');};`);
+ if(!realSelect)run("select=async()=>{}");
  get('source').value='';
  get('research-depth').value='auto';
  get('pdf-file').files=[];
@@ -410,4 +411,77 @@ test('tool picker renders only server catalog entries and carries a selected met
  assert.equal(calls[0].body.skillId,'market-hotspot-analysis');
  assert.deepEqual(calls[0].body,calls[1].body);
  assert.equal(get('chart-skill').value,'');
+});
+
+test('opening a slow conversation hides the welcome and blocks sending; rapid selection ignores stale errors',async()=>{
+ const {get,run}=boot({realSelect:true});
+ run(`const waiting=new Map();api=path=>new Promise((resolve,reject)=>waiting.set(path.split('/').at(-1),{resolve,reject}));`);
+ const older=run("select('slow')");
+ assert.equal(get('conversation-state-text').textContent,'正在加载对话…');
+ assert.equal(get('intro').hidden,true);
+ assert.equal(get('transcript').attrs['aria-busy'],'true');
+ assert.equal(get('send').disabled,true);
+ const newer=run("select('next')");
+ run("waiting.get('next').resolve({id:'next',title:'Next',messages:[]})");
+ assert.equal(await newer,true);
+ run("waiting.get('slow').reject(Error('stale request'))");
+ assert.equal(await older,false);
+ assert.equal(run('state.detail.id'),'next');
+ assert.equal(get('conversation-state').hidden,true);
+ assert.equal(get('send').disabled,false);
+ const failed=run("select('missing')");
+ run("waiting.get('missing').reject(Error('read timeout'))");
+ assert.equal(await failed,false);
+ assert.equal(get('conversation-state-text').textContent,'暂时无法加载对话。');
+ assert.equal(get('conversation-retry').hidden,false);
+ get('conversation-retry').listeners.click();
+ run("waiting.get('missing').resolve({id:'missing',title:null,messages:[]})");
+ await new Promise(setImmediate);
+ assert.equal(get('conversation-state').hidden,true);
+ assert.equal(get('send').disabled,false);
+});
+
+test('send shows in-flight state, prevents double submit, reuses original ID after failure and hands off after acknowledgment',async()=>{
+ const {get,run}=boot({realSelect:true});
+ run('const requests=[];');
+ run(`api=(path,body)=>new Promise((resolve,reject)=>requests.push({path,body,resolve,reject}));`);
+ get('question').value='Synthetic pending send';
+ const submit=()=>get('composer').listeners.submit({preventDefault(){}});
+ const pending=submit();
+ assert.equal(get('send-feedback').hidden,false);
+ assert.equal(get('send').attrs['aria-label'],'正在发送…');
+ await submit();
+ assert.equal(run('requests.length'),1);
+ run("requests[0].reject(Error('timeout'))");
+ await pending;
+ assert.equal(get('send-feedback').hidden,true);
+ assert.equal(get('send').attrs['aria-label'],'重试原提交');
+ const retry=submit();
+ assert.equal(run('requests[0].body.messageId===requests[1].body.messageId'),true);
+ run("requests[1].resolve({status:'active'})");
+ await new Promise(setImmediate);
+ assert.equal(get('send-feedback').hidden,true);
+ assert.equal(get('conversation-state-text').textContent,'已发送，正在载入消息…');
+ assert.equal(run("requests[3].path"),'/api/workspace');
+ run("requests[2].resolve({id:'test-conv',title:null,messages:[]})");
+ await retry;
+ run("requests[3].reject(Error('stalled history refresh'))");
+ assert.equal(get('conversation-state').hidden,true);
+ assert.equal(get('send').disabled,false);
+ assert.equal(run('state.pending'),null);
+});
+
+test('a newer detail refresh for the same active conversation clears a superseded opening spinner',async()=>{
+ const {get,run}=boot({realSelect:true});
+ run(`const reads=[];api=()=>new Promise((resolve,reject)=>reads.push({resolve,reject}));`);
+ const opening=run("select('test-conv')");
+ const newer=run('refresh()');
+ assert.equal(get('conversation-state').hidden,false);
+ run("reads[1].resolve({id:'test-conv',title:'Latest',messages:[]})");
+ await newer;
+ assert.equal(get('conversation-state').hidden,true);
+ assert.equal(get('send').disabled,false);
+ run("reads[0].resolve({id:'test-conv',title:'Stale',messages:[]})");
+ await opening;
+ assert.equal(run('state.detail.title'),'Latest');
 });

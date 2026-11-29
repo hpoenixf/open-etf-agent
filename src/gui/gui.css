@@ -292,3 +292,21 @@ dialog::backdrop{background:#14282480}
 .tool-catalog ul { list-style:none; padding:0; margin:.1rem 0 0; }
 .tool-catalog li { padding:.3rem 0; overflow-wrap:anywhere; font-size:.83rem; }
 .tool-catalog :is(section,li) > small { display:block; color:var(--muted); font-size:.76rem; }
+
+
+/* Conversation transport feedback is distinct from research progress. */
+.conversation-feedback { padding-block:1.5rem; color:var(--muted); }
+.conversation-feedback p { margin:0 0 .6rem; }
+.send-feedback { margin:.2rem 0; color:var(--muted); font-size:.82rem; text-align:end; }
+.send-spinner { display:none; }
+#send[data-sending="true"] :is(.send-icon,.retry-icon) { display:none; }
+#send[data-sending="true"] .send-spinner,.conversation-feedback[data-loading="true"] p::before {
+  content:""; display:inline-block; box-sizing:border-box; width:.94rem; height:.94rem;
+  border:2px solid currentColor; border-inline-end-color:transparent; border-radius:50%;
+  vertical-align:-.12em; animation:conversation-spin .8s linear infinite;
+}
+.conversation-feedback[data-loading="true"] p::before { margin-inline-end:.55rem; }
+@keyframes conversation-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce){
+  #send[data-sending="true"] .send-spinner,.conversation-feedback[data-loading="true"] p::before { animation:none; }
+}

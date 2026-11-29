@@ -3,7 +3,7 @@ import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
 import { renderMarkdown } from './markdown.mjs';
 const byId = id => document.getElementById(id);
-const state = { workspace: null, conversation: null, detail: null, poll: null, submitting: false, pending: null, failures: 0, selection:0, refreshSequence:0, appliedRefresh:0, progress:new Map(), readSources:new Map(), stopping:new Map() };
+const state = { workspace: null, conversation: null, detail: null, poll: null, submitting: false, sending:false, sendAcknowledged:false, loading:null, loadFailed:false, pending: null, failures: 0, selection:0, refreshSequence:0, appliedRefresh:0, progress:new Map(), readSources:new Map(), stopping:new Map() };
 const statusLabels = {
   'admission-pending':'接收待确认', 'completed':'已完成', 'failed':'未完成', 'cancelled':'已取消',
   'active':'等待执行', 'fenced':'已暂停', 'unknown':'结果未知',
@@ -18,9 +18,11 @@ function make(tag, text, cls) {
   if (cls) e.className = cls;
   return e;
 }
-async function api(path, body) {
+async function api(path, body, timeoutMs) {
   const post = body !== undefined;
-  const result = await fetch(path, post ? { method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body) } : {});
+  const options=post ? {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)} : {};
+  if(timeoutMs)options.signal=AbortSignal.timeout(timeoutMs);
+  const result = await fetch(path,options);
   const data = await result.json();
   if (!result.ok) throw Error(data.error ?? 'HTTP_'+result.status);
   return data;
@@ -158,16 +160,25 @@ async function stopCurrentRun() {
   catch { scheduleRefresh(); } // Keep the pending state until a fresh Run view, not the POST alone.
 }
 function controls() {
+  const loading=byId('conversation-state'), loadingText=byId('conversation-state-text');
+  loading.hidden=!state.loading&&!state.loadFailed;
+  loading.dataset.loading=String(Boolean(state.loading));
+  const status=state.loading==='sent'?'已发送，正在载入消息…':state.loading?'正在加载对话…':state.loadFailed?'暂时无法加载对话。':'';
+  if(loadingText.textContent!==status)loadingText.textContent=status;
+  byId('conversation-retry').hidden=!state.loadFailed;
+  byId('transcript').setAttribute('aria-busy',String(Boolean(state.loading)));
+  byId('send-feedback').hidden=!state.sending;
   const working = state.detail?.messages.some(m => m.working);
   const target=activeStopTarget(), stopping=target&&state.stopping.has(target.key);
   const stop=byId('stop'), send=byId('send');
-  stop.hidden=!target;
   stop.setAttribute('aria-disabled',String(Boolean(stopping)));
   stop.title=stopping?'正在停止…':'停止研究';
   stop.setAttribute('aria-label',stop.title);
-  send.hidden=Boolean(target);
-  byId('send').disabled = state.submitting || working === true || !state.workspace;
-  send.title = state.pending ? '重试原提交' : liveMode() ? '提交真实模型' : '提交演练';
+  send.hidden=Boolean(target)&&!state.sending;
+  stop.hidden=!target||state.sending;
+  send.dataset.sending=String(state.sending);
+  byId('send').disabled = state.submitting || Boolean(state.loading) || state.loadFailed || working === true || !state.workspace;
+  send.title = state.sending ? '正在发送…' : state.pending ? '重试原提交' : liveMode() ? '提交真实模型' : '提交演练';
   send.setAttribute('aria-label',send.title);
   send.dataset.retry=String(Boolean(state.pending));
   byId('question').readOnly = Boolean(state.submitting || state.pending);
@@ -182,7 +193,7 @@ function controls() {
     b.disabled = Boolean(state.submitting || state.pending || byId('question').value.trim());
   }
   for (const b of byId('conversation-list').querySelectorAll('button')) {
-    b.disabled = Boolean((state.submitting || state.pending) && b.dataset.conversation !== state.conversation);
+    b.disabled = Boolean(state.submitting || state.pending && b.dataset.conversation !== state.conversation);
   }
 }
 function refreshHistory() {
@@ -586,7 +597,7 @@ function render() {
     article.append(prompt,response);
     t.append(article);
   }
-  byId('intro').hidden = (state.detail?.messages.length ?? 0)>0;
+  byId('intro').hidden = Boolean(state.loading||state.loadFailed||(state.detail?.messages.length ?? 0)>0);
   pane.scrollTop=savedTop;
   controls();
 }
@@ -601,9 +612,15 @@ async function refresh() {
   const selected = state.conversation, selection = state.selection;
   if (!selected) return;
   const seq=++state.refreshSequence;
-  const detail = await api('/api/conversations/'+selected);
-  if (state.selection !== selection||seq<state.appliedRefresh) return;
+  const stale=()=>state.selection!==selection||seq<state.appliedRefresh;
+  let detail;
+  try{detail=await api('/api/conversations/'+selected,undefined,15000);}
+  catch(error){if(!stale())throw error;return;}
+  if(stale())return;
   state.appliedRefresh=seq;
+  // Whichever read wins for this selection also settles its loading UI.
+  const resolving=Boolean(state.loading||state.loadFailed);
+  state.loading=null;state.loadFailed=false;
   for(const [key,request] of state.stopping){
     if(request.conversationId===selected&&!detail.messages.some(m=>m.working&&canActOnRun(m)&&stopKey(selected,m)===key))state.stopping.delete(key);
   }
@@ -613,7 +630,7 @@ async function refresh() {
   const row = state.workspace.conversations.find(c=>c.id===selected);
   const title = detail.title;
   if (row && row.title !== title) { row.title=title; refreshHistory(); controls(); }
-  if (old !== JSON.stringify(detail)) render();
+  if (resolving || old !== JSON.stringify(detail)) render();
   else {
     controls();
     for (const item of detail.messages){const entry=state.progress.get(item.id);if(entry?.open)void loadProgress(selected,entry,item);}
@@ -641,14 +658,24 @@ async function select(id,messageId) {
     state.detail=null;
   }
   clearTimeout(state.poll);
-  state.selection++; state.conversation=id;
+  const selection=++state.selection; state.conversation=id;
+  state.loading=state.sendAcknowledged?'sent':'open'; state.loadFailed=false;
   restoreDraft();
   location.hash=id+(messageId?'~'+messageId:'');
   refreshHistory();
   if(compactHistory())setHistoryOpen(false);
   render();
-  await refresh();
-  if(state.conversation===id)focusTurn(messageId);
+  try {
+    await refresh();
+    if(state.selection!==selection)return false;
+    focusTurn(messageId);
+    return true;
+  } catch {
+    if(state.selection!==selection)return false;
+    state.loading=null; state.loadFailed=true;
+    render();
+    return false;
+  }
 }
 async function load() {
   const workspace = await api('/api/workspace');
@@ -695,7 +722,7 @@ async function create(initialDraft) {
   const c = await api('/api/conversations',{});
   await load();
   if(initialDraft) { saveDraft(initialDraft,c.id); saveDraft({question:'',sourceId:state.workspace.sources[0]?.id??''},null); }
-  await select(c.id);
+  if(!await select(c.id))throw Error('GUI_CONVERSATION_READ_FAILED');
   return c.id;
 }
 function failed(e) {
@@ -902,14 +929,17 @@ byId('new').addEventListener('click',()=> {
   create().catch(failed).finally(()=>{state.submitting=false;controls();});
 });
 byId('stop').addEventListener('click',stopCurrentRun);
+byId('conversation-retry').addEventListener('click',()=>{
+  if(state.loadFailed&&!state.submitting&&state.conversation)void select(state.conversation,conversationHash().messageId);
+});
 byId('composer').addEventListener('submit',async e=>{
   e.preventDefault();
-  if (state.submitting || state.detail?.messages.some(m=>m.working)) return;
+  if (state.submitting || state.loading || state.loadFailed || state.detail?.messages.some(m=>m.working)) return;
   const q=byId('question');
   if (!q.value.trim() && !state.pending) return;
   if (liveMode() && !ownerMode() && !confirmLive()) return;
   try {
-    message(); state.submitting=true; controls();
+    message(); state.submitting=true; state.sending=true; controls();
     closeComposerOptions();
     const original = formDraft();
     const file=!state.pending&&!byId('pdf-picker').hidden?byId('pdf-file').files[0]:null;
@@ -930,15 +960,18 @@ byId('composer').addEventListener('submit',async e=>{
       input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:{sourceId:original.sourceId})} };
     sessionStorage.setItem(pendingKey(),JSON.stringify(state.pending));
     const {conversationId,input}=state.pending;
-    await api('/api/conversations/'+conversationId+'/messages',liveMode()&&!ownerMode()?{...input,approveLive:true}:input);
+    await api('/api/conversations/'+conversationId+'/messages',liveMode()&&!ownerMode()?{...input,approveLive:true}:input,25000);
+    state.sending=false; state.sendAcknowledged=true;
     clearMatchingDraft(state.pending);
     state.pending=null; sessionStorage.removeItem(pendingKey()); q.value=''; byId('pdf-file').value='';byId('pdf-file').dispatchEvent(new Event('change'));
     byId('research-depth').value='auto'; byId('reasoning-effort').value=''; byId('chart-skill').value=''; updateChartSkillLabel(); updateSettingsLabel(); closeComposerOptions();
     // The write was already confirmed. A history refresh failure must not
     // masquerade as a failed send or trigger resubmission.
-    await Promise.all([select(conversationId),refreshHistoryOrder().catch(()=>{})]);
+    const detail = select(conversationId);
+    void refreshHistoryOrder().catch(()=>{});
+    await detail;
   } catch(error){ failed(error); }
-  finally { state.submitting=false; controls(); }
+  finally { state.submitting=false; state.sending=false; state.sendAcknowledged=false; controls(); }
 });
 try {
   initWorkbench();

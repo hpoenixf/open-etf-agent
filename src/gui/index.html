@@ -64,6 +64,10 @@
           </div>
         </details>
         <div class="intro" id="intro"><h1 id="mode-heading">做一份可以回查的 ETF 研究。</h1><p id="mode-intro">选一份演练资料，观察从提交到报告和原文引用的过程。</p></div>
+        <div id="conversation-state" class="conversation-feedback" hidden>
+          <p id="conversation-state-text" role="status"></p>
+          <button id="conversation-retry" class="secondary" type="button" hidden>重新加载</button>
+        </div>
         <section id="transcript" aria-label="会话消息"></section>
       </div>
       <div class="composer-dock">
@@ -115,6 +119,7 @@
             </details>
             <div class="composer-submit-slot">
               <button id="send" type="submit" aria-label="提交演练" title="提交演练">
+                <span class="send-spinner" aria-hidden="true"></span>
                 <svg class="send-icon" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15V5M5.5 9.5 10 5l4.5 4.5"/></svg>
                 <svg class="retry-icon" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 8A5 5 0 1 0 15 12M14.5 4.5V8h-3.7"/></svg>
               </button>
@@ -123,6 +128,7 @@
               </button>
             </div>
           </div>
+          <p id="send-feedback" class="send-feedback" role="status" hidden>正在发送…</p>
           <p id="notice" role="status" class="notice" hidden></p>
         </form>
       </div>
