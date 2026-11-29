@@ -25,6 +25,7 @@ export function answerImageBlocks(articles){
   if(text.trim()||kind==='rule')rows.push({kind,text,runs,...extra});
  };
  const visit=(node,indent=0,quote=0)=>{
+  if(node.tagName==='SECTION'&&node.className==='answer-chart-inline')return; // Painted once from the dedicated chart list below.
   const tag=node.tagName??'',meta={indent,quote};
   if(/^H[1-6]$/.test(tag)){push('heading',inline(node),{...meta,level:Number(tag[1])});return;}
   if(tag==='PRE'){push('code',inline(node),meta);return;}
