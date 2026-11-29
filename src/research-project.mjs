@@ -33,7 +33,7 @@ import {CHAT_REQUEST_MAX_BYTES,createChatGateway, isExactGoGlmGateway,OPENCODE_G
 import {createSharedAdmission} from './admission.mjs';
 import {terraRouteUnavailable} from './terra-route-health.mjs';
 import {createGeminiFreeGateway,GEMINI_FREE_MODEL,GEMINI_FREE_MODEL_ALTERNATE} from './gemini-free-gateway.mjs';
-import {createOpenAIResponsesGateway,OPENAI_RESPONSES_MODEL} from './openai-responses-gateway.mjs';
+import {createOpenAIResponsesGateway,OPENAI_RESPONSES_MODEL,OPENAI_OWNER_REQUEST_BYTES} from './openai-responses-gateway.mjs';
 import {openMemoryLibrary} from './memory.mjs';
 import {openDurableMemory} from './durable-memory.mjs';
 import {isNativeMemoryTool} from './memory-tools.mjs';
@@ -328,7 +328,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
   if(directResponses&&dispatch&&typeof openAIKey==='string'&&openAIKey){
     const spec=config.ownerOpenAIResponses;
     const direct=createOpenAIResponsesGateway({apiKey:openAIKey,authorization:definition.authorization,
-      maxOutputTokens:spec.maxOutputTokens,maxInputBytes:65536,finalOnlyMaxInputBytes:isExactGoGlmGateway(originalGateway)?500*1024:65536,ownerIdleTimeout:ownerAdmission,observeTransport:observeGuiRun,fetchImpl});
+      maxOutputTokens:spec.maxOutputTokens,maxInputBytes:OPENAI_OWNER_REQUEST_BYTES,ownerIdleTimeout:ownerAdmission,observeTransport:observeGuiRun,fetchImpl});
     const owner=await createSharedAdmission({directory:join(projectDir,'admission',openAIGroup),routeId:openAIGroup,queueTimeoutMs:30000,maxAttempts:spec.maxAttempts});
     terraOwner=owner;closers.push(()=>owner.close());
     independentFallback=owner.wrap(direct,{session:store,runId,modelRoute:OPENAI_RESPONSES_MODEL});

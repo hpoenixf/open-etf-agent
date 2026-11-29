@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createOpenAIResponsesGateway,openAIResponsesCredential,OPENAI_RESPONSES_MODEL,OPENAI_RESPONSES_ENDPOINT} from '../src/openai-responses-gateway.mjs';
+import {createOpenAIResponsesGateway,openAIResponsesCredential,OPENAI_RESPONSES_MODEL,OPENAI_RESPONSES_ENDPOINT,OPENAI_OWNER_REQUEST_BYTES} from '../src/openai-responses-gateway.mjs';
 const authorization={providerApproved:true,dataApproved:true,costApproved:true};
 const apiKey='synthetic-not-a-credential';
 const typed=(output,override={})=>Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',output,...override});
@@ -79,4 +79,18 @@ test('bounded larger context is available only for configured final-only Respons
  await gateway.next(exact);
  await assert.rejects(gateway.next(requestAt(maxFinalBytes-envelopeBytes+1)),{code:'PROVIDER_INPUT_BYTE_LIMIT'});
  assert.equal(payload.length,2);
+});
+
+test('owner request cap covers normal and final-only wire shapes, including UTF-8 and escaped JSON',async()=>{
+ const sent=[];
+ const g=createOpenAIResponsesGateway({...options,maxInputBytes:OPENAI_OWNER_REQUEST_BYTES,fetchImpl:async(_,{body})=>{sent.push(Buffer.byteLength(body));return typed([message()]);}});
+ for(const finalOnly of [false,true]){
+  const request=tail=>({messages:[{role:'user',content:'财报\\\"\\n'+tail}],tools:finalOnly?[]:[tool],finalOnly});
+  const padding=OPENAI_OWNER_REQUEST_BYTES-g.inputBudget.measure(request(''));
+  const exact=request('x'.repeat(padding));
+  assert.equal(g.inputBudget.measure(exact),512000);
+  await g.next(exact);
+  await assert.rejects(g.next(request('x'.repeat(padding+1))),{code:'PROVIDER_INPUT_BYTE_LIMIT'});
+ }
+ assert.deepEqual(sent,[512000,512000]);
 });

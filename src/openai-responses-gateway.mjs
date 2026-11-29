@@ -1,6 +1,7 @@
 import {CHAT_REQUEST_MAX_BYTES, DEFAULT_PROVIDER_RESPONSE_BYTES, normalizeChatCompletion, isProviderIdleTransport, runProviderIdleTransport} from './gateway.mjs';
 
 export const OPENAI_RESPONSES_MODEL='gpt-6.1-terra';
+export const OPENAI_OWNER_REQUEST_BYTES=500*1024;
 export const OPENAI_RESPONSES_ENDPOINT='https://api.openai.com/v1/responses';
 const TEXT_LIMIT=262144;
 const KEY_NAME='ETF_OPENAI_API_KEY';

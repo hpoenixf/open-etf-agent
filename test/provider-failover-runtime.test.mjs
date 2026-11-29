@@ -170,7 +170,7 @@ test('OpenAI requires explicit per-run consent, shares no Go key, and honors dur
  assert.equal(directCalls,1);
 });
 
-test('an unfit Responses continuation does not strip opaque reasoning or reserve a second model',async t=>{
+test('Responses continuation over the old 64 KiB cap preserves opaque reasoning and the next reservation',async t=>{
  const {OPENAI_RESPONSES_MODEL,OPENAI_RESPONSES_ENDPOINT}=await import('../src/openai-responses-gateway.mjs');
  const directory=await mkdtemp(resolve('test-output/failover-openai-context-'));
  t.after(()=>rm(directory,{recursive:true,force:true}));
@@ -185,14 +185,21 @@ test('an unfit Responses continuation does not strip opaque reasoning or reserve
    authorization:{providerApproved:true,dataApproved:true,costApproved:true,openAIApproved:true}});
  let calls=0;
  const result=await workResearchTask({projectDir:directory,runId,apiKey:fakeKey,openAIKey,goHealth:{async outage(){return true;},observe(){}},
-   fetchImpl:async url=>{
+   fetchImpl:async (url,{body})=>{
      assert.equal(url.href,OPENAI_RESPONSES_ENDPOINT);calls++;
+     if(calls===2){
+       const request=JSON.parse(body);
+       assert.ok(Buffer.byteLength(body)>65536);
+       assert.equal(request.input.find(x=>x.type==='reasoning')?.encrypted_content.length,71000);
+       return Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',output:[
+         {type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'Synthetic response after large tool continuation.'}]}]});
+     }
      return Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',output:[
        {type:'reasoning',id:'rs_pressure',summary:[],encrypted_content:'A'.repeat(71000)},
        {type:'function_call',status:'completed',call_id:'call_pressure',name:'public_web_read',arguments:'{"url":"https://127.0.0.1/synthetic"}'}]});
    }});
- assert.equal(result.run.status,'failed');assert.equal(result.run.snapshot.code,'CONTEXT_CAPACITY_EXCEEDED');
- assert.equal(result.run.rootUsage.model,1);assert.equal(calls,1);
+ assert.equal(result.run.status,'completed');assert.equal(result.run.snapshot.code,null);
+ assert.equal(result.run.rootUsage.model,2);assert.equal(calls,2);
  const tool=result.run.snapshot.messages.find(m=>m.role==='assistant'&&m.openAIReasoning);
  assert.equal(tool.openAIReasoning[0].encrypted_content.length,71000);
 });
