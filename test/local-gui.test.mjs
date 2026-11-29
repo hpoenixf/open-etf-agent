@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 import { startLocalGui } from '../src/gui-server.mjs';
 import { createResearchProject, inspectResearchCapacity, inspectResearchTask } from '../src/research-project.mjs';
 
+import { createConversation } from '../src/conversation.mjs';
+
 const exec = promisify(execFile);
 const sha = text => createHash('sha256').update(text).digest('hex');
 async function setting(t) {
@@ -81,6 +83,42 @@ test('local GUI persists one original turn and verifies published report and its
   assert.equal(await attachment.text(),result.output.report.text);
   assert.equal((await cold.get(reportPath,{headers:{origin:'http://invalid.test'}})).status,403);
   assert.equal((await cold.get(reportPath.replace('report.md','reportXmd'))).status,404);
+});
+
+test('history uses actual submissions, including scheduled IDs and follow-ups, without moving on read or replay',async t=>{
+  const f=await setting(t),g=await f.start();
+  const workspace=()=>g.get('/api/workspace').then(r=>r.json());
+  const {sources}=await workspace();
+  const scheduled='daily-zexample-2026', ordinary='c9999999999999-example';
+  const seq=async()=> (await workspace()).conversations.map(x=>x.id);
+  const send=async(id,messageId,question)=>{
+    const path='/api/conversations/'+id;
+    const input={messageId,question,sourceId:sources[0].id};
+    assert.equal((await g.post(path+'/messages',input)).status,202);
+    for(let i=0;i<100;i++){
+      const detail=await g.get(path).then(r=>r.json());
+      if(detail.messages.find(row=>row.id===messageId)?.status==='completed')return {input,path,detail};
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.fail('turn did not finish');
+  };
+  await createConversation({projectDir:f.projectDir,conversationId:scheduled});
+  const report=await send(scheduled,'day-2026-11-29','Scheduled report');
+  await createConversation({projectDir:f.projectDir,conversationId:ordinary});
+  await send(ordinary,'z-first','First question');
+  assert.deepEqual(await seq(),[ordinary,scheduled]); // IDs sort in the opposite order.
+  const later=await send(scheduled,'day-2026-11-30','Later report');
+  assert.deepEqual(await seq(),[scheduled,ordinary]);
+  const followed=await send(ordinary,'a-followup','Later question');
+  assert.deepEqual((await workspace()).conversations,[{id:ordinary,title:'First question'},{id:scheduled,title:'Scheduled report'}]);
+  assert.deepEqual(followed.detail.messages.map(row=>row.id),['z-first','a-followup']);
+  assert.equal(followed.detail.title,'First question');
+  assert.equal(later.detail.messages.length,2);
+  assert.equal((await g.get(report.path)).status,200);
+  assert.equal((await g.post(report.path+'/messages',report.input)).status,202);
+  assert.deepEqual(await seq(),[ordinary,scheduled]); // Inspecting/retrying is not new activity.
+  const cold=await f.start();
+  assert.deepEqual((await cold.get('/api/workspace').then(r=>r.json())).conversations.map(row=>row.id),[ordinary,scheduled]);
 });
 
 test('lost submit response permits only the original Run and original fixture dispatch receipts after reload', async t => {

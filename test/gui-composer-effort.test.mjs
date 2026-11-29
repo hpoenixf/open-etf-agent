@@ -47,7 +47,7 @@ function boot({realSelect=false}={}){
  const run=code=>runInContext(code,context);
  run(`state.conversation='test-conv'; state.workspace={mode:'live-research',projectId:'test-project',conversations:[],sources:[],
  liveNotice:{freeform:true},capabilities:['deep-research'],reasoningEffort:{status:'available',options:['low','high','max','medium']}};
- api=async(path,body)=>{calls.push(JSON.parse(JSON.stringify({path,body}))); if(calls.length===1)throw new Error('RETRY');};`);
+ api=async(path,body)=>{if(path==='/api/workspace')return {projectId:state.workspace.projectId,conversations:state.workspace.conversations}; calls.push(JSON.parse(JSON.stringify({path,body}))); if(calls.length===1)throw new Error('RETRY');};`);
  if(!realSelect)run("select=async()=>{}");
  get('source').value='';
  get('research-depth').value='auto';
@@ -462,8 +462,10 @@ test('send shows in-flight state, prevents double submit, reuses original ID aft
  await new Promise(setImmediate);
  assert.equal(get('send-feedback').hidden,true);
  assert.equal(get('conversation-state-text').textContent,'已发送，正在载入消息…');
+ assert.equal(run("requests[3].path"),'/api/workspace');
  run("requests[2].resolve({id:'test-conv',title:null,messages:[]})");
  await retry;
+ run("requests[3].reject(Error('stalled history refresh'))");
  assert.equal(get('conversation-state').hidden,true);
  assert.equal(get('send').disabled,false);
  assert.equal(run('state.pending'),null);
