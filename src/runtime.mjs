@@ -1,4 +1,5 @@
-import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,requiredFilingPdfRefs} from './research-control-policy.mjs';
+import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence} from './research-control-policy.mjs';
+import {finalizeFilingAnswer} from './filing-answer-finalizer.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
 import {INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {readResearchNeeds,researchNeedsInstruction,RESEARCH_NEEDS_TOOL} from './research-needs.mjs';
@@ -22,7 +23,7 @@ import { projectContext, projectControlProofs, assertContextCapacity } from './c
 import { activateTrustedPlugins, inspectTrustedPlugins } from './plugins.mjs';
 import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, documentCatalogBinding } from './source.mjs';
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
-import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE, hasFinalPdfCitation } from './gateway.mjs';
+import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
 import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
 import { isSettledFinalRejection, isKnownAdmissionNonDispatch } from './admission.mjs';
 
@@ -477,7 +478,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const compose=filing&&state.filingCompositionRound===state.rounds;
           const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
           const phase=controlled?(compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
-          const pdfRefs=filing&&phase==='deliver'?requiredFilingPdfRefs(currentOwnerRequest(question),state.messages):[];
+          const pdfRefs=filing&&phase==='deliver'?filingPdfEvidence(currentOwnerRequest(question),state.messages).map(row=>row.sourceRef):[];
           const toolsForTurn=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
             (tool.name!==RESEARCH_INTENT_TOOL||!controlled||state.rounds===0||
               (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
@@ -593,7 +594,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             state.rounds++;state.gatewayOutcome='unknown';reservation=undefined;if(claim){const reservedView=await checkpoint('model-reserved',{reserve:'model'});if(gateway.admission==='shared-admission@1')reservation=modelReservation(reservedView);}else{rootBudget.claim('model');gatewayUnsettled=true;}
             start=performance.now();
             try{
-              proposal=await effect(Promise.resolve().then(()=>{controller.signal.throwIfAborted();gatewayUnsettled=true;return selected.next({messages:structuredClone(state.working.messages),tools:structuredClone(mainTools),...(phase==='deliver'?{finalOnly:true,...(pdfRefs.length?{requiredPdfRefs:pdfRefs}:{} )}:{}),signal:controller.signal,...(reservation?{reservation}:{})});}));
+              proposal=await effect(Promise.resolve().then(()=>{controller.signal.throwIfAborted();gatewayUnsettled=true;return selected.next({messages:structuredClone(state.working.messages),tools:structuredClone(mainTools),...(phase==='deliver'?{finalOnly:true}:{}),signal:controller.signal,...(reservation?{reservation}:{})});}));
               controller.signal.throwIfAborted();gatewayUnsettled=false;
             }catch(error){
               // Only the original Gateway and Admission can prove a terminal outcome.
@@ -617,7 +618,6 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           }
           state.gatewayOutcome='settled';validateProposal(proposal);
           if(phase==='deliver'&&proposal.kind!=='final')throw failure('RESEARCH_FINAL_REQUIRED');
-          if(pdfRefs.length&&!hasFinalPdfCitation(proposal.text,pdfRefs))throw failure('RESEARCH_PDF_CITATION_REQUIRED');
           if(phase==='compose'&&proposal.kind==='calls'&&proposal.calls.some(c=>c.name!=='render_financial_chart')){
             const chartCalls=proposal.calls.filter(c=>c.name==='render_financial_chart');
             // Preserve valid chart proposals, but never rewrite a provider-linked reasoning transcript.
@@ -665,7 +665,11 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         }
         if(state.proposal.kind==='final'){
           if(state.messages.at(-1)?.result?.validation?.schemaVersion===ORIGINAL_READ_CORRECTION)throw failure('RECOVERY_CORRECTION_MISMATCH');
-          state.answer=state.proposal.text;
+          const ownerRequest=currentOwnerRequest(question);
+          const final=researchControl===RESEARCH_CONTROL&&complexFiling(ownerRequest)
+            ?finalizeFilingAnswer({text:state.proposal.text,question:ownerRequest,messages:state.messages}):null;
+          state.answer=final?.text??state.proposal.text;
+          if(final?.degraded)await record('filing_answer_degraded',{reason:'missing-final-pdf-citation',excerptCount:final.excerptCount});
           if(protectedMode&&requireReport&&!host.receipt)throw failure('REPORT_REQUIRED');
           if(publication)await publishAnswer();else await settleAsyncChildExecutions(extensions,{phase:'before-final',signal:controller.signal});
           const finalDecision=decideRunControl({kind:'sealed-final',reportPresent:!!host.receipt,publicationCommitted:Boolean(state.publication)},{requireReport,reportDelivery,unknown:gatewayUnsettled||state.unknownEffects.length>0});if(finalDecision.action==='stop')throw failure(finalDecision.reason);state.status='completed';state.code=null;break;
