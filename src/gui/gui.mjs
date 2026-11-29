@@ -455,10 +455,62 @@ function readSourcesDetails(message,inline=[]) {
   });
   return details;
 }
+// Mount the answer first. A bounded frame queue avoids constructing every
+// interactive SVG/table before the browser can paint a chart-heavy reply.
+let chartFramePending=false, chartQueue=[];
+function scheduleChartFrame(){
+  if(chartFramePending||!chartQueue.length)return;
+  chartFramePending=true;
+  window.requestAnimationFrame(()=>{
+    chartFramePending=false;
+    while(chartQueue.length){
+      const batch=chartQueue.shift();
+      if(!batch.container.isConnected||batch.finished())continue;
+      batch.next();
+      if(!batch.finished())chartQueue.push(batch);
+      break;
+    }
+    scheduleChartFrame();
+  });
+}
+function showAnswerCharts(response,views){
+  const figures=[];
+  if(!views.length)return ()=>figures;
+  const container=make('section',undefined,'answer-charts');
+  const heading=make('h3','图表加载中…');
+  container.append(heading);response.append(container);
+  let index=0;
+  const finished=()=>index>=views.length;
+  const next=()=>{
+    const chart=views[index++];
+    try{
+      const figure=createFinancialChartView(document,chart);
+      figures.push(figure);container.append(figure);
+    }catch{/* A rejected chart view must not hide the durable answer. */}
+    if(finished()){
+      container.hidden=!figures.length;
+      heading.textContent='实际交付图表 · '+figures.length+' 张';
+      container.setAttribute('aria-busy','false');
+    }
+  };
+  container.setAttribute('aria-busy','true');
+  const finish=()=>{while(!finished())next();return figures;};
+  if(typeof window.requestAnimationFrame!=='function')finish();
+  else {
+    const batch={container,finished,next};
+    // Two frame boundaries give Markdown one paint before SVG construction.
+    window.requestAnimationFrame(()=>{
+      if(container.isConnected&&!finished()){chartQueue.push(batch);scheduleChartFrame();}
+    });
+  }
+  // Export must not depend on how many frames had elapsed before the click.
+  return finish;
+}
 function render() {
   const t = byId('transcript'), pane=byId('reading-pane');
   const savedTop=pane.scrollTop;
   t.replaceChildren();
+  chartQueue=[];
   for (const m of state.detail?.messages ?? []) {
     const article = make('article',undefined,'turn');
     article.dataset.turnId=m.id;
@@ -524,12 +576,7 @@ function render() {
     if(sources.childElementCount)response.append(sources);
     if(state.workspace.capabilities.includes('read-web-sources')&&m.output?.publicationStatus==='published')
       response.append(readSourcesDetails(m,inline));
-    const renderedCharts=[];
-    for(const chart of m.chartViews??[]){
-      try{renderedCharts.push(createFinancialChartView(document,chart));}
-      catch{/* A rejected chart view must not hide the durable answer. */}
-    }
-    if(renderedCharts.length)response.append(make('h3','实际交付图表 · '+renderedCharts.length+' 张'),...renderedCharts);
+    const finishCharts=showAnswerCharts(response,m.chartViews??[]);
     const actions = make('div',undefined,'turn-actions');
     if (m.output?.report) {
       const report = m.output.report;
@@ -552,7 +599,7 @@ function render() {
       save.addEventListener('click',async()=>{
         if(save.disabled)return;
         save.disabled=true;
-        try{await downloadAnswerImage(document,imageBlocks,m.id,renderedCharts);message('已导出回答图片。');}
+        try{await downloadAnswerImage(document,imageBlocks,m.id,finishCharts());message('已导出回答图片。');}
         catch(error){message(error.message==='ANSWER_IMAGE_TOO_LONG'?'回答太长，无法导出为单张图片。可下载 Markdown。':'未能生成图片，请重试。');}
         finally{save.disabled=false;}
       });

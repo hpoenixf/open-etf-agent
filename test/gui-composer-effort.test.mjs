@@ -483,3 +483,41 @@ test('a newer detail refresh for the same active conversation clears a supersede
  await opening;
  assert.equal(run('state.detail.title'),'Latest');
 });
+
+test('deferred charts let Markdown paint first, build one per frame and remain complete on early export',()=>{
+ const {get,run}=boot();
+ run(`const frameQueue=[], built=[];
+ window.requestAnimationFrame=fn=>frameQueue.push(fn);
+ createFinancialChartView=(doc,chart)=>{built.push(chart.id);if(chart.broken)throw Error('bad view');return make('figure',chart.id);};
+ const tick=()=>{for(const cb of frameQueue.splice(0))cb();};
+ const response=byId('answer');response.append(make('p','正文'));
+ const finish=showAnswerCharts(response,[{id:'a'},{id:'b',broken:true},{id:'c'}]);`);
+ const response=get('answer'), group=response.children[1];
+ group.isConnected=true;
+ assert.equal(response.children[0].textContent,'正文');
+ assert.equal(group.children[0].textContent,'图表加载中…');
+ run('tick()');
+ assert.equal(run('built.length'),0);
+ run('tick()');
+ assert.equal(run('built.join(",")'),'a');
+ assert.equal(run('finish().map(f=>f.textContent).join(",")'),'a,c');
+ assert.equal(group.children[0].textContent,'实际交付图表 · 2 张');
+ run('tick()');
+ assert.equal(run('built.join(",")'),'a,b,c');
+ run(`const extra=byId('switched');showAnswerCharts(extra,[{id:'detached'}]);tick();tick();`);
+ assert.equal(run('built.join(",")'),'a,b,c');
+});
+
+test('two chart-heavy replies share the same one-chart frame budget',()=>{
+ const {get,run}=boot();
+ run(`const queue=[], built=[];
+ window.requestAnimationFrame=fn=>queue.push(fn);
+ createFinancialChartView=(d,c)=>{built.push(c.id);return make('figure');};
+ const tick=()=>{for(const cb of queue.splice(0))cb();};
+ showAnswerCharts(byId('older'),[{id:'older-1'},{id:'older-2'}]);
+ showAnswerCharts(byId('newer'),[{id:'newer-1'},{id:'newer-2'}]);`);
+ get('older').children[0].isConnected=true;get('newer').children[0].isConnected=true;
+ run('tick();tick()');assert.equal(run('built.join(",")'),'older-1');
+ run('tick()');assert.equal(run('built.join(",")'),'older-1,newer-1');
+ run('tick();tick()');assert.equal(run('built.join(",")'),'older-1,newer-1,older-2,newer-2');
+});
