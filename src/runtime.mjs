@@ -651,7 +651,10 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           }
 
           if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1)throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
-           if(counted>meteredRemaining&&!(controlled&&counted<proposal.calls.length))throw failure('TOOL_LIMIT');}
+           // Keep the settled provider proposal intact. In the hook-free owner
+           // path, enforce the cap at dispatch so even an acquisition-only
+           // group can settle locally and yield to the reserved delivery turn.
+           if(counted>meteredRemaining&&!(controlled&&(!hooks||counted<proposal.calls.length)))throw failure('TOOL_LIMIT');}
           // Use the original Session codec before mutating the recoverable state.
           // A malformed JS-only Gateway result must not poison its own failure checkpoint.
           if(claim)durable.store.validateCheckpoint({...state,phase:'proposal-sealed',proposal:structuredClone(proposal),cursor:0,result:null,working:null,messages:assistantMessage?[...state.messages,assistantMessage]:state.messages});
@@ -693,8 +696,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           await record('tool_proposal',{callId:call.id,name:call.name});controller.signal.throwIfAborted();
           if(!state.usedIds.includes(call.id))state.usedIds.push(call.id);
           const boundedRefusal=researchControl===RESEARCH_CONTROL&&!hooks&&!omitsToolDebit(true,call.name)&&
-            (state.toolsDispatched>=budget.maxTools||rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools))&&
-            state.proposal.calls.slice(state.cursor+1).some(c=>omitsToolDebit(true,c.name));
+            (state.toolsDispatched>=budget.maxTools||rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools));
           const result=boundedRefusal?{callId:call.id,status:'rejected',dispatched:false,error:'RESEARCH_TOOL_LIMIT',durationMs:0}:
             await effect(host.execute(call,{signal:controller.signal,onDispatch:({original,effective})=>{
             controller.signal.throwIfAborted();const dispatch={callId:effective.id,name:effective.name,effective,...(effective.name!==original.name?{originalName:original.name}:{})};
@@ -721,8 +723,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         const toolDecision=decideRunControl({kind:'tool-result',succeeded:result.status==='succeeded',dispatched:result.dispatched,answerProved:Boolean(candidate),budgetRefusalProved:researchControl===RESEARCH_CONTROL&&
             result.status==='rejected'&&result.dispatched===false&&result.error==='RESEARCH_TOOL_LIMIT'&&
             !omitsToolDebit(true,call.name)&&!gatewayUnsettled&&state.gatewayOutcome==='settled'&&
-            (state.toolsDispatched>=budget.maxTools||rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools))&&
-            state.proposal.calls.slice(state.cursor+1).some(c=>omitsToolDebit(true,c.name)),
+            (state.toolsDispatched>=budget.maxTools||rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools)),
           correctionProved:await host.correctionEligible(call,result),ownerWebUrlRefusalProved:!gatewayUnsettled&&state.gatewayOutcome==='settled'&&host.ownerWebUrlRefusalProved(call,result)},
           {singleCall:state.proposal.calls.length===1,hooks:!!hooks,partial:state.partialEffects.length>0,unknown:state.unknownEffects.length>0,corrections:state.corrections??0});
         state.failureCode=toolDecision.action==='stop'?toolDecision.reason:null;
