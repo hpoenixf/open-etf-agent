@@ -234,6 +234,9 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
     const config={requireReport,...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
     let stored,claim,directory,runId,boundChild=false,deadlineAt=Date.now()+budget.timeoutMs;
     let state={schemaVersion:'runtime-checkpoint@1',phase:'ready',messages:[{role:'user',content:question}],usedIds:[],rounds:0,toolsDispatched:0,proposal:null,cursor:0,result:null,host:null,working:null,gatewayOutcome:'settled',answer:'',status:'failed',code:null,unknownEffects:[],partialEffects:[],hookErrors:[]};
+    // This opt-in alone does not take away the original no-question finalizer proof.
+    // Once a human question exists, keep the legacy ordinary-response recovery rules.
+    const noResponsePublication=()=>!ordinaryResponse||ownerClarification&&state.responseQuestion===undefined;
     function verifyCorrectionHistory(host){
       let count=0,partial=false;
       for(let i=1;i<state.messages.length;i++){
@@ -393,7 +396,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       try{committed=claim.publish(prepared);}
       catch(error){
        let proof;
-       if(!assessment&&!boundChild&&!protectedMode&&!ordinaryResponse&&!scheduleOperation&&!requireReport&&reportDelivery===undefined&&
+       if(!assessment&&!boundChild&&!protectedMode&&noResponsePublication()&&!scheduleOperation&&!requireReport&&reportDelivery===undefined&&
           !state.partialEffects.length&&typeof claim.confirmInitialPublication==='function'){
         controller.signal.throwIfAborted();
         try{proof=claim.confirmInitialPublication(prepared);}catch{/* No readable owner proof: keep the original failure. */}
@@ -794,7 +797,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
      return {...outcome,status:decision.status,code:decision.reason,gatewayOutcome:'unknown'};
     }
     if(postPublicationCheckpointDeadline&&controller.signal.reason===ownDeadline&&claim&&!interrupted&&!boundChild&&!scheduleOperation&&
-       !ordinaryResponse&&!protectedMode&&!requireReport&&reportDelivery===undefined&&state.code==='TIMEOUT'&&state.publication&&
+       noResponsePublication()&&!protectedMode&&!requireReport&&reportDelivery===undefined&&state.code==='TIMEOUT'&&state.publication&&
        state.phase==='proposal-sealed'&&state.proposal?.kind==='final'&&effectsStopped&&!pendingEffect&&!gatewayUnsettled&&
        !state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
        !durable.bindings.adapters.some(binding=>['serial-child-execution','async-child-execution'].includes(binding.id))){
@@ -834,7 +837,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
      try{state.phase='terminal';state.host=host?.snapshot()??state.host;state.outcome=outcome;claim.finish(state);}
      catch(error){
       let proof;
-      if(!boundChild&&!protectedMode&&!ordinaryResponse&&!scheduleOperation&&reportDelivery===undefined&&publication&&effectsStopped&&
+      if(!boundChild&&!protectedMode&&noResponsePublication()&&!scheduleOperation&&reportDelivery===undefined&&publication&&effectsStopped&&
          state.status==='completed'&&state.publication&&typeof claim.confirmTerminalFinish==='function'){
        try{proof=claim.confirmTerminalFinish(state);}catch{/* Unreadable state is not proof. */}
       }

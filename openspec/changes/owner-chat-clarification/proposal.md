@@ -50,3 +50,15 @@ and scheduled tasks are outside this change.
   research question can acquire evidence and honor explicitly chosen depth.
 - Validate the actual hosted browser after the public API tests exercise
   restart/readback; a unit result does not establish hosted behavior.
+
+### Rollout constraints
+
+- The optional question path is unavailable when the request has frozen direct
+  Responses fallback authority. Keep normal research and its existing fallback
+  unchanged; do not drop provider authorization to enable clarification.
+- No-question runs retain the original same-fence publication and terminal
+  receipt checks. The opt-in or a delayed delivery observer cannot discard a
+  committed body. Cancellation and unknown transport outcomes are unchanged.
+- A reply receipt is not progress evidence. The GUI must distinguish a stored
+  reply from an adopted reply; duplicate receipts cannot start a second worker.
+  The original deadline still applies and an expired wait cannot be revived.

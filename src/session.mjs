@@ -866,9 +866,10 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
      const committed=transaction(()=>{
       const row=writer(runId,owner,fence);
       const result=commitPublication(row,prepared);
-      if(!result.idempotent&&result.receipt.revision===1&&!scheduled&&!protectedProfile&&!ordinary){
+      if(!result.idempotent&&result.receipt.revision===1&&!scheduled&&!protectedProfile){
        const {definition,snapshot}=view(row);
-       if(!definition.config.requireReport&&definition.config.reportDelivery===undefined&&
+       if((!ordinary||hasOwnerClarification(definition.bindings)&&snapshot.responseQuestion===undefined)&&
+          !definition.config.requireReport&&definition.config.reportDelivery===undefined&&
           !definition.bindings.adapters.some(binding=>['serial-child-execution','async-child-execution'].includes(binding.id))&&
           snapshot.phase==='proposal-sealed'&&snapshot.proposal?.kind==='final'&&snapshot.proposal.text===prepared.content.text&&
           !prepared.content.assessment&&snapshot.gatewayOutcome==='settled'&&
@@ -909,7 +910,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
     confirmTerminalFinish(expected) {
      // Read proof only. A terminal row is no longer an active claim; the fence
      // is retained by finish even after owner/lease are cleared.
-     if(scheduled||protectedProfile||ordinary||expected?.phase!=='terminal'||expected.status!=='completed'||
+     if(scheduled||protectedProfile||ordinary&&(!hasOwnerClarification(initial.definition.bindings)||expected?.responseQuestion!==undefined)||expected?.phase!=='terminal'||expected.status!=='completed'||
         expected.gatewayOutcome!=='settled'||expected.inFlight||expected.unknownEffects?.length||expected.partialEffects?.length||
         expected.cleanup?.effectsStopped===false||expected.outcome?.cleanup?.effectsStopped===false||!expected.publication)return null;
      encodeCheckpoint(expected,true);

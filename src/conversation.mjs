@@ -10,7 +10,7 @@ import {lstat,readdir} from 'node:fs/promises';
 import {buildOwnerFollowupQuestion,MAX_OWNER_HISTORY_CANDIDATES,MAX_OWNER_HISTORY_TURNS} from './conversation-owner-context.mjs';
 import {sha256} from './source.mjs';
 import {safeDirectory,ensureSafeDirectory,publishImmutable} from './storage-files.mjs';
-import {readProjectJson,inspectResearchProject,submitResearchTask,inspectResearchTask,workResearchTask,cancelResearchTask,readResearchReport,readResearchOutput,resumeResearchTaskAdmission,OWNER_CLARIFICATION,supportsOwnerFreeform,respondResearchTask,inspectResearchInteraction,listResearchInteractions,controlResearchTask,inspectResearchControl} from './research-project.mjs';
+import {readProjectJson,inspectResearchProject,submitResearchTask,inspectResearchTask,workResearchTask,cancelResearchTask,readResearchReport,readResearchOutput,resumeResearchTaskAdmission,OWNER_CLARIFICATION,supportsOwnerFreeform,supportsOwnerClarificationRoute,respondResearchTask,inspectResearchInteraction,listResearchInteractions,controlResearchTask,inspectResearchControl} from './research-project.mjs';
 import {readReportReview} from './report-review.mjs';
 import {readResearchPublication} from './research-project.mjs';
 import {OWNER_LINKED_PDF_REVISION,OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS} from './gui-owner-web.mjs';
@@ -86,7 +86,8 @@ export async function submitConversationMessage({projectDir,conversationId,messa
  if(approveGeminiPublic!==undefined&&(!geminiPublicSha256||!freeform||dailyResearch!==undefined||skillId!==undefined||chartSkill!==undefined||
    ownerLinkedPdfRevision!==undefined||!(await inspectResearchProject({projectDir:loc.projectDir})).config.ownerGeminiFree))fail('CONVERSATION_GEMINI_PUBLIC_SCOPE');
  if(enableOwnerClarification!==undefined&&(enableOwnerClarification!==true||!freeform||researchDepth===undefined||
-   dailyResearch!==undefined||geminiPublicSha256!==undefined))fail('CONVERSATION_CLARIFICATION_UNAVAILABLE');
+   dailyResearch!==undefined||geminiPublicSha256!==undefined||
+   !supportsOwnerClarificationRoute((await inspectResearchProject({projectDir:loc.projectDir})).config,authorization)))fail('CONVERSATION_CLARIFICATION_UNAVAILABLE');
  const input={...(enableOwnerClarification===true?{enableOwnerClarification}:{}),...(geminiPublicSha256===undefined?{}:{geminiPublicSha256}),...(skillId===undefined?{}:{skillId}),...(ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision}),text,sourceManifestSha256,parent,review,...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchDepth===undefined?{}:{researchDepth}),...(chartSkill===undefined?{}:{chartSkill}),...(dailyResearch===undefined?{}:{dailyResearch}),...(continuationOfMessageId===null?{}:{continuationOfMessageId})};await immutable(loc.directory,messageId+'.request.json',{schemaVersion:'conversation-request@1',projectId:loc.meta.projectId,conversationId,messageId,input});const admittedProject=await inspectResearchProject({projectDir:loc.projectDir});let record;
  try{record=await intent(loc,messageId);if(!same(record.input,input))fail('CONVERSATION_ID_CONFLICT');}catch(e){if(e.code!=='ENOENT')throw e;}
  if(!record){
