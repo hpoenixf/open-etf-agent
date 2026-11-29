@@ -1,6 +1,7 @@
 import {CHAT_REQUEST_MAX_BYTES, DEFAULT_PROVIDER_RESPONSE_BYTES, normalizeChatCompletion, isProviderIdleTransport, runProviderIdleTransport} from './gateway.mjs';
 
 export const OPENAI_RESPONSES_MODEL='gpt-6.1-terra';
+export const OPENAI_OWNER_REQUEST_BYTES=500*1024;
 export const OPENAI_RESPONSES_ENDPOINT='https://api.openai.com/v1/responses';
 const TEXT_LIMIT=262144;
 const KEY_NAME='ETF_OPENAI_API_KEY';
@@ -28,7 +29,7 @@ export function validateOpenAIReasoning(items) {
       Buffer.byteLength(JSON.stringify(items))>TEXT_LIMIT||new Set(items.map(i=>i.id)).size!==items.length)fail('OPENAI_RESPONSES_REASONING_INVALID');
 }
 
-function encode({messages,tools,reasoningByCall={}},maxOutputTokens){
+function encode({messages,tools,reasoningByCall={},finalOnly=false},maxOutputTokens){
   const input=[];
   const seenCalls=new Set(), seenOutputs=new Set();let pending=null;
   for(const m of messages){
@@ -54,7 +55,7 @@ function encode({messages,tools,reasoningByCall={}},maxOutputTokens){
   }
   if(pending?.size)fail('OPENAI_RESPONSES_INPUT_INVALID');
   return JSON.stringify({model:OPENAI_RESPONSES_MODEL,store:false,stream:false,include:['reasoning.encrypted_content'],
-    max_output_tokens:maxOutputTokens,input,tools:tools.map(({name,description,parameters})=>({type:'function',name,description,parameters,strict:false}))});
+    max_output_tokens:maxOutputTokens,input,...(finalOnly?{tool_choice:'none'}:{}),tools:(finalOnly?[]:tools).map(({name,description,parameters})=>({type:'function',name,description,parameters,strict:false}))});
 }
 
 function project(reply,key){
@@ -83,21 +84,23 @@ function project(reply,key){
   return proposal;
 }
 
-export function createOpenAIResponsesGateway({apiKey, authorization, maxOutputTokens, maxInputBytes=CHAT_REQUEST_MAX_BYTES, ownerIdleTimeout=false, fetchImpl=globalThis.fetch, observeTransport}={}){
+export function createOpenAIResponsesGateway({apiKey, authorization, maxOutputTokens, maxInputBytes=CHAT_REQUEST_MAX_BYTES, finalOnlyMaxInputBytes=maxInputBytes, ownerIdleTimeout=false, fetchImpl=globalThis.fetch, observeTransport}={}){
   if(authorization?.providerApproved!==true||!(authorization?.syntheticDataApproved===true||authorization?.dataApproved===true)||authorization?.costApproved!==true)
     fail('OPENAI_RESPONSES_BLOCKED');
   if(typeof apiKey!=='string'||!apiKey||/[\r\n]/.test(apiKey)||!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<256||maxOutputTokens>32768||
-     !Number.isSafeInteger(maxInputBytes)||maxInputBytes<1||maxInputBytes>CHAT_REQUEST_MAX_BYTES)fail('OPENAI_RESPONSES_CONFIG_INVALID');
+     !Number.isSafeInteger(maxInputBytes)||maxInputBytes<1||maxInputBytes>CHAT_REQUEST_MAX_BYTES||
+     !Number.isSafeInteger(finalOnlyMaxInputBytes)||finalOnlyMaxInputBytes<maxInputBytes||finalOnlyMaxInputBytes>CHAT_REQUEST_MAX_BYTES)fail('OPENAI_RESPONSES_CONFIG_INVALID');
   const gateway={
     mode:'live',
     inputBudget:Object.freeze({maxBytes:maxInputBytes,measure:input=>Buffer.byteLength(encode(input,maxOutputTokens))}),
-    async next({messages,tools,signal:callerSignal,reservation,reasoningByCall}){
+    ...(finalOnlyMaxInputBytes>maxInputBytes?{finalOnlyInputBudget:Object.freeze({maxBytes:finalOnlyMaxInputBytes,measure:input=>Buffer.byteLength(encode({...input,finalOnly:true},maxOutputTokens))})}:{}),
+    async next({messages,tools,signal:callerSignal,reservation,reasoningByCall,finalOnly}){
       const at=Date.now();let response;
       try{return await runProviderIdleTransport(async(signal,progress)=>{
         signal?.throwIfAborted();
-        const body=encode({messages,tools,reasoningByCall},maxOutputTokens);
+        const body=encode({messages,tools,reasoningByCall,finalOnly},maxOutputTokens);
         if(body.includes(apiKey))fail('OPENAI_RESPONSES_CREDENTIAL_ECHO');
-        if(Buffer.byteLength(body)>maxInputBytes)fail('PROVIDER_INPUT_BYTE_LIMIT');
+        if(Buffer.byteLength(body)>(finalOnly===true?finalOnlyMaxInputBytes:maxInputBytes))fail('PROVIDER_INPUT_BYTE_LIMIT');
         response=await fetchImpl(new URL(OPENAI_RESPONSES_ENDPOINT),{method:'POST',redirect:'error',signal,headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},body},reservation);
         signal?.throwIfAborted();progress();
         if(!response.ok)fail('OPENAI_RESPONSES_HTTP_'+response.status);
