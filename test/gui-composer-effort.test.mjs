@@ -468,3 +468,18 @@ test('send shows in-flight state, prevents double submit, reuses original ID aft
  assert.equal(get('send').disabled,false);
  assert.equal(run('state.pending'),null);
 });
+
+test('a newer detail refresh for the same active conversation clears a superseded opening spinner',async()=>{
+ const {get,run}=boot({realSelect:true});
+ run(`const reads=[];api=()=>new Promise((resolve,reject)=>reads.push({resolve,reject}));`);
+ const opening=run("select('test-conv')");
+ const newer=run('refresh()');
+ assert.equal(get('conversation-state').hidden,false);
+ run("reads[1].resolve({id:'test-conv',title:'Latest',messages:[]})");
+ await newer;
+ assert.equal(get('conversation-state').hidden,true);
+ assert.equal(get('send').disabled,false);
+ run("reads[0].resolve({id:'test-conv',title:'Stale',messages:[]})");
+ await opening;
+ assert.equal(run('state.detail.title'),'Latest');
+});

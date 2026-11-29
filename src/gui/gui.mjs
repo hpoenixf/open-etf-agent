@@ -604,7 +604,7 @@ function scheduleRefresh() {
     if (++state.failures<3) scheduleRefresh(); else failed(error);
   }),500);
 }
-async function refresh({opening=false}={}) {
+async function refresh() {
   const selected = state.conversation, selection = state.selection;
   if (!selected) return;
   const seq=++state.refreshSequence;
@@ -614,7 +614,9 @@ async function refresh({opening=false}={}) {
   catch(error){if(!stale())throw error;return;}
   if(stale())return;
   state.appliedRefresh=seq;
-  if(opening){state.loading=null;state.loadFailed=false;}
+  // Whichever read wins for this selection also settles its loading UI.
+  const resolving=Boolean(state.loading||state.loadFailed);
+  state.loading=null;state.loadFailed=false;
   for(const [key,request] of state.stopping){
     if(request.conversationId===selected&&!detail.messages.some(m=>m.working&&canActOnRun(m)&&stopKey(selected,m)===key))state.stopping.delete(key);
   }
@@ -624,7 +626,7 @@ async function refresh({opening=false}={}) {
   const row = state.workspace.conversations.find(c=>c.id===selected);
   const title = detail.title;
   if (row && row.title !== title) { row.title=title; refreshHistory(); controls(); }
-  if (opening || old !== JSON.stringify(detail)) render();
+  if (resolving || old !== JSON.stringify(detail)) render();
   else {
     controls();
     for (const item of detail.messages){const entry=state.progress.get(item.id);if(entry?.open)void loadProgress(selected,entry,item);}
@@ -660,7 +662,7 @@ async function select(id,messageId) {
   if(compactHistory())setHistoryOpen(false);
   render();
   try {
-    await refresh({opening:true});
+    await refresh();
     if(state.selection!==selection)return false;
     focusTurn(messageId);
     return true;
