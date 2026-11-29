@@ -6,11 +6,13 @@ export const DEFAULT_PROVIDER_RESPONSE_BYTES = 16 * 1048576;
 // Only rejection sites in this module can mint this diagnostic; provider objects cannot.
 const diagnostics = new WeakMap();
 const modelDenials = new WeakMap();
-const goMimoGateways=new WeakSet();
+const goMimoGateways=new WeakSet(), goGlmGateways=new WeakSet();
 export const isExactGoMimoGateway=gateway=>goMimoGateways.has(gateway);
+export const isExactGoGlmGateway=gateway=>goGlmGateways.has(gateway);
 export const projectExactGoModelDenial = error => modelDenials.get(error) ?? null;
 export const GO_DEEPSEEK_MODEL='deepseek-v4.1-flash';
 export const GO_MIMO_MODEL='mimo-v2.6-flash';
+export const GO_GLM_MODEL='glm-5.3-flash';
 async function exactModelNotFound(response, signal) {
   if(response.status!==404||!/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type')??''))return false;
   const reader=response.body?.getReader();if(!reader)return false;
@@ -269,7 +271,7 @@ export function createChatGateway({ provider, endpoint, model, apiKey, authoriza
           if (diagnostic) diagnostics.set(error, Object.freeze({ ...diagnostic, bytes: bytes.length, hashScope: 'complete-body', bodySha256: createHash('sha256').update(bytes).digest('hex') }));
           // The complete stop envelope proves this call ended, not that it was
           // free. Only a final-only Go request to the primary earns one alternate.
-          if(finalOnly&&go&&provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&model===GO_DEEPSEEK_MODEL&&
+          if(finalOnly&&go&&provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&[GO_DEEPSEEK_MODEL,GO_GLM_MODEL].includes(model)&&
              reservation?.runId===reservation?.rootId&&reservation?.rootId&&reservation.purpose===undefined&&!signal?.aborted&&
              diagnostic?.reason==='FINISH_OR_CALLS_SHAPE'&&diagnostic.wireFinish==='stop'&&
              diagnostic.wireContent==='absent'&&['absent','empty'].includes(diagnostic.wireCalls))
@@ -281,5 +283,6 @@ export function createChatGateway({ provider, endpoint, model, apiKey, authoriza
     }
   };
   if(provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&model===GO_MIMO_MODEL)goMimoGateways.add(gateway);
+  if(provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&model===GO_GLM_MODEL&&!stream)goGlmGateways.add(gateway);
   return Object.freeze(gateway);
 }

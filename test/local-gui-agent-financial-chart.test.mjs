@@ -165,7 +165,7 @@ for(const mixed of [false,true])test('acquisition exhaustion '+(mixed?'inside a 
  const cold=(await get(conv)).messages[0];assert.deepEqual(cold.chartViews,m.chartViews);assert.equal(cold.output.answer,m.output.answer);assert.equal(wire.length,3);
 });
 
-test('a filing with eight distinct backed charts delivers before the last physical round and cold History retains them',async t=>{
+for(const provider of ['deepseek','glm']) test(`a filing with eight distinct backed charts survives an empty ${provider} final and cold History retains them`,async t=>{
  await mkdir('test-output',{recursive:true});
  const projectDir=await mkdtemp(resolve('test-output/filing-chart-cap-'));
  const cases=Array.from({length:8},(_,i)=>({
@@ -175,10 +175,19 @@ test('a filing with eight distinct backed charts delivers before the last physic
  mockWebNetwork(t,{passthroughLoopback:true,routes:{'https://example.com/robots.txt':{body:'User-agent: *\nAllow: /\n'},[url]:{body:lines.join('\n')}}});
  let gui;const wire=[];
  t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
- const opts={projectDir,env:{ETF_GUI_PROVIDER_KEY:'test-only',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},
-  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:12,maxRounds:12,maxTools:12,tool:12},goMimoFallback:'exact-go-model-not-found@1',connectivity:{web:true}},
-  async fetchImpl(_url,{body}){
+ const glm=provider==='glm';
+ const opts={projectDir,env:{ETF_GUI_PROVIDER_KEY:'test-only',ETF_GUI_AGENT_FINANCIAL_CHART:'1',...(glm?{ETF_OPENAI_API_KEY:'synthetic-existing-openai-route'}:{})},
+  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:glm?'glm-5.3-flash':GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:12,maxRounds:12,maxTools:12,tool:12},...(glm?{openAIBackup:{profile:'owner-gpt-6-1-terra@1',maxOutputTokens:4096,maxAttempts:5}}:{goMimoFallback:'exact-go-model-not-found@1'}),connectivity:{web:true}},
+  async fetchImpl(_url,{body,method}){
+   if(method==='HEAD')return new Response(null,{status:405});
    const request=JSON.parse(body); wire.push(request);
+   if(glm&&wire.length===11){
+    const {OPENAI_RESPONSES_ENDPOINT,OPENAI_RESPONSES_MODEL}=await import('../src/openai-responses-gateway.mjs');
+    assert.equal(_url.href,OPENAI_RESPONSES_ENDPOINT);assert.equal(request.model,OPENAI_RESPONSES_MODEL);
+    assert.equal(request.tools?.length??0,0);
+    assert.ok(request.input.some(x=>x.type==='function_call_output'));
+    return Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'Synthetic filing analysis from saved evidence.'}]}]});
+   }
    if(wire.length===1)return proposal('source-eight','public_web_read',{url});
    const prior=request.messages.filter(m=>m.role==='tool');
    if(wire.length<=9){
@@ -189,7 +198,7 @@ test('a filing with eight distinct backed charts delivers before the last physic
    assert.equal(Object.hasOwn(request,'tools'),false);
    assert.match(request.messages.map(m=>m.content).join('\n'),/protected delivery turn/);
    if(wire.length===10){
-    assert.equal(request.model,GO_DEEPSEEK_MODEL);
+    assert.equal(request.model,glm?'glm-5.3-flash':GO_DEEPSEEK_MODEL);
     return Response.json({choices:[{message:{role:'assistant',content:null},finish_reason:'stop'}]});
    }
    assert.equal(wire.length,11);assert.equal(request.model,GO_MIMO_MODEL);

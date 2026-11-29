@@ -29,7 +29,7 @@ import {OWNER_LINKED_PDF_REVISION,OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_C
 import {openSession} from './session.mjs';
 import {submitRun,confirmScheduledRun,materializeScheduledRun} from './runtime.mjs';
 import {workRun} from './worker.mjs';
-import {CHAT_REQUEST_MAX_BYTES,createChatGateway,OPENCODE_GO_CURRENT_ENDPOINT,OPENCODE_GO_OWNER_PROVIDER,GO_DEEPSEEK_MODEL,GO_MIMO_MODEL,GO_GLM_EFFORT_PREVIEW,matchesGoGlmEffortRoute,offerReasoningEffort} from './gateway.mjs';
+import {CHAT_REQUEST_MAX_BYTES,createChatGateway, isExactGoGlmGateway,OPENCODE_GO_CURRENT_ENDPOINT,OPENCODE_GO_OWNER_PROVIDER,GO_DEEPSEEK_MODEL,GO_MIMO_MODEL,GO_GLM_EFFORT_PREVIEW,matchesGoGlmEffortRoute,offerReasoningEffort} from './gateway.mjs';
 import {createSharedAdmission} from './admission.mjs';
 import {terraRouteUnavailable} from './terra-route-health.mjs';
 import {createGeminiFreeGateway,GEMINI_FREE_MODEL,GEMINI_FREE_MODEL_ALTERNATE} from './gemini-free-gateway.mjs';
@@ -333,7 +333,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
     terraOwner=owner;closers.push(()=>owner.close());
     independentFallback=owner.wrap(direct,{session:store,runId,modelRoute:OPENAI_RESPONSES_MODEL});
   }
-  let wrapped=admission.wrap(selectedGateway,{session:store,runId,sameGroupFallback,independentFallback,...(independentFallback&&goHealth?{shouldUseDirect:signal=>goHealth.outage(signal)}:{}),...(definition.memoryMode===SELECTED_MEMORY_MODE||projectMemoryEnabled(definition)?{beforeDispatch:memoryGate}:{})});
+  let wrapped=admission.wrap(selectedGateway,{session:store,runId,sameGroupFallback,independentFallback,protectedGlmAlternate:isExactGoGlmGateway(originalGateway),...(independentFallback&&goHealth?{shouldUseDirect:signal=>goHealth.outage(signal)}:{}),...(definition.memoryMode===SELECTED_MEMORY_MODE||projectMemoryEnabled(definition)?{beforeDispatch:memoryGate}:{})});
   if(dispatch&&definition.geminiPublicSha256&&geminiFreeKey&&goHealth){
    const spec=config.ownerGeminiFree,routeId=geminiGroup(spec.model),owner=await createSharedAdmission({
     directory:join(projectDir,'admission',routeId),routeId,queueTimeoutMs:30000,maxAttempts:spec.maxAttempts});
