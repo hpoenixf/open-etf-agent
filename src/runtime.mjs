@@ -529,7 +529,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               requestMessages=contextBytes===undefined&&!hostProjection&&contextWorkingSetBytes===undefined?compacted.messages:await projectContext({olderReadBytes:contextWorkingSetBytes,onFit:fact=>record('context_fit',fact),messages:compacted.messages,maxBytes:contextBytes??1048576,lookupSource:host.lookupContextSource,...(hostProjection?{projectOwnedResult:host.projectOwnedResult,projectOwnedCall:host.projectOwnedCall}:{}),...encodedBudget});noteRef=compacted.noteRef;delete state.purpose;delete state.summaryRequest;await record('working_note',{...compacted.observation,noteRef});
             }
             const deep=readDeepResearchProgress(researchProfile,state);
-            if(deep){
+            if(deep&&phase!=='compose'){
               const modelLimit=durable?.rootLimits?.model??budget.maxRounds;
               // Any optional compaction reservation above already consumed the
               // original budget. No new slot or tool is added/removed here.
@@ -549,7 +549,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               phase==='compose'?'The question expressly asks for charts and linked PDF evidence was retained. Use this one output step to call render_financial_chart for the distinct comparisons the evidence supports, in a single call group. Pass exact PDF evidence references, values and units; if the evidence cannot support a chart, return text with exact full PDF markers. Do not search.':
               phase==='output'?'Do not acquire new evidence. Use the original documents and extracted data already retained. When charts were requested, render distinct supported comparisons in batches, not a separate model round for each chart. At most eight charts can be shown. Never invent values or count an unavailable chart as delivered. Write the answer with exact citation markers returned by tools and state any material gaps. Do not state a chart count; the interface shows the actual charts.':
               phase==='prepare'?'Evidence work is nearing its end. Consolidate the answer and prepare necessary charts.':null;
-            const filingSources=filing&&mainTools.some(t=>t.name==='public_web_linked_pdf_page')?
+            const filingSources=filing&&phase!=='compose'&&mainTools.some(t=>t.name==='public_web_linked_pdf_page')?
               'For this filing, prioritize the issuer investor-relations or exchange HTML announcement over media. If the intended filing is a PDF, first read its official publisher HTML page, then copy the exact admitted pdfLinks linkId into public_web_linked_pdf_page. Do not send a raw PDF to public_web_read. Cite claims with the exact returned WEB or PDF marker, never an invented marker. Do not state a chart count; the interface shows the actual charts.':null;
             const requiredCitations=pdfRefs.length?'Final requirement: deliver the requested analysis now; a plan for more research is not an answer. Cite the official original alongside supported claims using at least one exact token from these retained pages: '+pdfRefs.slice(0,8).map(ref=>'[[PDF:'+ref+']]').join(' '):null;
             for(const content of [guard,advisory,filingSources,requiredCitations])if(content){
@@ -618,6 +618,13 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           state.gatewayOutcome='settled';validateProposal(proposal);
           if(phase==='deliver'&&proposal.kind!=='final')throw failure('RESEARCH_FINAL_REQUIRED');
           if(pdfRefs.length&&!hasFinalPdfCitation(proposal.text,pdfRefs))throw failure('RESEARCH_PDF_CITATION_REQUIRED');
+          if(phase==='compose'&&proposal.kind==='calls'&&proposal.calls.some(c=>c.name!=='render_financial_chart')){
+            // Composition is optional; an off-menu call must never run or keep a durable answer from finishing.
+            state.working=null;state.proposal=null;state.cursor=0;state.result=null;
+            await checkpoint('ready');
+            await record('filing_chart_composition_skipped',{reason:'off-menu-model-call',callCount:proposal.calls.length});
+            continue;
+          }
           if(proposal.openAIReasoning!==undefined){
             if(!state.openAISelected||proposal.kind!=='calls')throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
             validateOpenAIReasoning(proposal.openAIReasoning);
@@ -636,7 +643,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             await checkpoint('ready');await record('filing_chart_composition_offered',{remainingRounds:budget.maxRounds-state.rounds});
             continue;
           }
-          if(phase==='compose'&&proposal.kind==='calls'&&proposal.calls.some(c=>c.name!=='render_financial_chart'))throw failure('INVALID_FILING_COMPOSITION_CALL');
+
           if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1)throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
            if(counted>meteredRemaining&&!(controlled&&counted<proposal.calls.length))throw failure('TOOL_LIMIT');}
           // Use the original Session codec before mutating the recoverable state.
