@@ -158,10 +158,6 @@ async function stopCurrentRun() {
   catch { scheduleRefresh(); } // Keep the pending state until a fresh Run view, not the POST alone.
 }
 function controls() {
-  const publicReady=state.workspace?.geminiFreePublicFallback===true&&!state.pending&&
-    (!state.conversation||state.detail?.messages.length===0);
-  byId('gemini-public-label').hidden=!publicReady;
-  if(!publicReady)byId('gemini-public').checked=false;
   const working = state.detail?.messages.some(m => m.working);
   const target=activeStopTarget(), stopping=target&&state.stopping.has(target.key);
   const stop=byId('stop'), send=byId('send');
@@ -545,7 +541,7 @@ function render() {
       save.addEventListener('click',async()=>{
         if(save.disabled)return;
         save.disabled=true;
-        try{await downloadAnswerImage(document,imageBlocks,m.id);message('已导出回答图片。');}
+        try{await downloadAnswerImage(document,imageBlocks,m.id,renderedCharts);message('已导出回答图片。');}
         catch(error){message(error.message==='ANSWER_IMAGE_TOO_LONG'?'回答太长，无法导出为单张图片。可下载 Markdown。':'未能生成图片，请重试。');}
         finally{save.disabled=false;}
       });
@@ -631,7 +627,7 @@ async function select(id,messageId) {
     state.readSources.clear();
     message();
     if(state.conversation)byId('pdf-file').value='';byId('pdf-file').dispatchEvent(new Event('change'));
-    byId('gemini-public').checked=false; byId('research-depth').value='auto'; byId('reasoning-effort').value=''; byId('chart-skill').value=''; updateChartSkillLabel(); updateSettingsLabel(); closeComposerOptions();
+    byId('research-depth').value='auto'; byId('reasoning-effort').value=''; byId('chart-skill').value=''; updateChartSkillLabel(); updateSettingsLabel(); closeComposerOptions();
     resetEvidence();
     byId('reading-pane').scrollTop=0;
     state.detail=null;
@@ -684,7 +680,7 @@ async function load() {
     const o = make('option',source.title); o.value=source.id; s.append(o);
   }
   if (state.workspace.sources.some(x => x.id === old)) s.value=old;
-  byId('daily-watch').hidden=!state.workspace.capabilities.includes('daily-watch');
+  byId('daily-watch').hidden=true;
   refreshHistory(); controls();
 }
 async function create(initialDraft) {
@@ -910,9 +906,6 @@ byId('composer').addEventListener('submit',async e=>{
     const original = formDraft();
     const file=!state.pending&&!byId('pdf-picker').hidden?byId('pdf-file').files[0]:null;
     const chartSkill=!state.pending?original.chartSkill:undefined;
-    const publicConsent=!state.pending&&state.workspace.geminiFreePublicFallback===true&&
-      (!state.conversation||state.detail?.messages.length===0)&&!file&&!chartSkill&&(!original.skillId||original.skillId==='auto')&&
-      byId('gemini-public').checked;
     if(file&&chartSkill){message('请在图表 Skill 和 PDF 附件之间选择一种。');return;}
     if (!state.conversation) await create(original);
     else if (!state.pending) saveDraft(original);
@@ -926,19 +919,17 @@ byId('composer').addEventListener('submit',async e=>{
       attachment=payload.id;
     }
     state.pending ??= { conversationId:state.conversation,
-      input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(publicConsent?{approveGeminiPublic:true}:{}),...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(!publicConsent&&original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:{sourceId:original.sourceId})} };
+      input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:{sourceId:original.sourceId})} };
     sessionStorage.setItem(pendingKey(),JSON.stringify(state.pending));
     const {conversationId,input}=state.pending;
     await api('/api/conversations/'+conversationId+'/messages',liveMode()&&!ownerMode()?{...input,approveLive:true}:input);
     clearMatchingDraft(state.pending);
-    byId('gemini-public').checked=false;
     state.pending=null; sessionStorage.removeItem(pendingKey()); q.value=''; byId('pdf-file').value='';byId('pdf-file').dispatchEvent(new Event('change'));
     byId('research-depth').value='auto'; byId('reasoning-effort').value=''; byId('chart-skill').value=''; updateChartSkillLabel(); updateSettingsLabel(); closeComposerOptions();
     await select(conversationId);
   } catch(error){ failed(error); }
   finally { state.submitting=false; controls(); }
 });
-byId('question').addEventListener('input',()=>{byId('gemini-public').checked=false;});
 try {
   initWorkbench();
   await load();

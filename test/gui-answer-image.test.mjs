@@ -12,12 +12,14 @@ test('export uses only structured answer text, preserving headings, rows and lin
  table.rows=[{cells:[el('TH',txt('指数')),el('TH',txt('表现'))]},{cells:[el('TD',txt('甲')),el('TD',txt('+3%'))]}];
  const a=el('DIV',el('H2',txt('观察')),el('P',txt('第一行'),el('BR'),el('A',txt('来源'))));
  const code=el('DIV',el('PRE',el('CODE',txt('a\nb'))));
- assert.deepEqual(answerImageBlocks([a,code]),[
+ assert.deepEqual(answerImageBlocks([a,code]).map(({kind,text})=>({kind,text})),[
   {kind:'heading',text:'观察'},{kind:'paragraph',text:'第一行\n来源'},
   {kind:'code',text:'a\nb'},
  ]);
  const b=el('DIV',el('DIV',table),el('OL',el('LI',el('P',txt('证据')))));
- assert.deepEqual(answerImageBlocks([b]).map(x=>x.text),['指数  |  表现','甲  |  +3%','1. 证据']);
+ const [grid,item]=answerImageBlocks([b]);
+ assert.deepEqual(grid.cells.map(row=>row.map(cell=>cell.runs.map(r=>r.text).join(''))),[['指数','表现'],['甲','+3%']]);
+ assert.equal(item.marker,'1.');assert.equal(item.text,'证据');
 });
 
 test('wrap preserves graphemes and blank code lines',()=>{
@@ -38,7 +40,8 @@ test('image export draws the full supplied answer and downloads locally as PNG',
  assert.ok(clicked);
  assert.match(drawn.find(x=>x.text==='仅回答正文').font,/28px/);
  assert.match(drawn.find(x=>x.text==='示例标题').font,/34px/);
- assert.match(drawn.find(x=>x.text==='指标  |  数值').font,/24px/);
+ assert.match(drawn.find(x=>x.text==='指标').font,/600 23px/);
+ assert.ok(drawn.find(x=>x.text==='指标').x<drawn.find(x=>x.text==='数值').x);
  assert.match(drawn.at(-1).font,/20px/);
  assert.equal(drawn.at(-1).text,'来自 open-etf-agent');
  assert.deepEqual(paths,brandPaths.map(x=>x.d));
@@ -55,4 +58,25 @@ test('the site artwork exactly matches the local image watermark paths',async()=
  assert.ok(svg.includes('viewBox="'+brandViewBox+'"'));
  assert.deepEqual([...svg.matchAll(/<path d="([^"]+)"/g)].map(x=>x[1]),brandPaths.map(x=>x.d));
  assert.doesNotMatch(svg,/<script|(?:href|src)=/i);
+});
+
+test('draws chart primitives without external image loads and isolates broken charts',async()=>{
+ const ns='http://www.w3.org/2000/svg';
+ const svg=(localName,attrs={},label='')=>({localName,namespaceURI:ns,getAttribute:k=>attrs[k]??null,textContent:label,children:[]});
+ const plot=svg('svg',{viewBox:'0 0 640 320'});
+ plot.children.push(svg('path',{d:'M 0 2 L 90 90',stroke:'#123456',fill:'none'}),svg('text',{x:'10',y:'20'},'一季度'));
+ const chart=main=>({children:[main],querySelector:k=>k==='figcaption'?{textContent:'报告图表 · 亿元'}:null,querySelectorAll:()=>[]});
+ const painted=[], drawn=[];
+ function context(){return {scale(){},save(){},restore(){},translate(){},fillRect(){},measureText:t=>({width:t.length*12}),
+  fill(p){painted.push(p.data);},stroke(p){painted.push(p.data);},fillText(t,x,y){drawn.push([t,x,y,this.font]);},drawImage(c){painted.push(c.width);}};}
+ const canvas=()=>({getContext:()=>context(),toBlob(cb){cb(new Blob(['PNG']));}});
+ const link={click(){},remove(){}};
+ const doc={defaultView:{Path2D:class{constructor(data){this.data=data;}}},createElement:tag=>tag==='canvas'?canvas():link,body:{append(){}}};
+ const article=el('DIV',el('H3',txt('次级标题')),el('BLOCKQUOTE',el('P',el('STRONG',txt('重点')))),el('UL',el('LI',txt('条目'),el('UL',el('LI',txt('子项'))))));
+ await downloadAnswerImage(doc,[article],'chart-export',[chart(svg('svg')),chart(plot)]);
+ assert.ok(painted.includes('M 0 2 L 90 90'));assert.ok(painted.includes(816));assert.ok(drawn.some(([v])=>v==='一季度'));
+ assert.ok(drawn.find(([v])=>v==='重点')[3].startsWith('600'));
+ assert.ok(drawn.find(([v])=>v==='子项')[1]>drawn.find(([v])=>v==='条目')[1]);
+ assert.ok(drawn.some(([v])=>v==='未能纳入 1 张图表，请在原回答中查看。'));
+ assert.equal(drawn.at(-1)[0],'来自 open-etf-agent');
 });
