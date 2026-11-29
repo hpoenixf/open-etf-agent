@@ -106,20 +106,22 @@ test('HTTP 200 half stream retains unknown and queue timeout never refunds or re
 });
 
 test('killed dispatched process stays occupied; killed queued process expires without dispatch', { timeout: 12000 }, async () => {
+  // Preserve an observable handshake window even on a loaded CI runner.
+  const queuedWorkerTimeoutMs = 1500;
   const f = await fixture(() => {});
   try {
     const a = f.launch('killed-dispatched'); await waitFor(() => f.requests.length === 1, 'dispatch');
-    const b = f.launch('killed-queued', { queueTimeoutMs: 150 }); await waitFor(() => f.admission.snapshot().requests.some(x => x.runId === 'killed-queued' && x.state === 'queued'), 'queue', 4000, b);
-    await killWorker(b); await killWorker(a); await delay(180);
+    const b = f.launch('killed-queued', { queueTimeoutMs: queuedWorkerTimeoutMs }); await waitFor(() => f.admission.snapshot().requests.some(x => x.runId === 'killed-queued' && x.state === 'queued'), 'queue', 4000, b);
+    await killWorker(b); await killWorker(a); await delay(queuedWorkerTimeoutMs + 100);
     const c = await f.launch('still-blocked', { queueTimeoutMs: 100 }).done; assert.equal(c.code, 0, c.stderr);
     const tickets = f.admission.snapshot().requests; assert.equal(tickets[0].state, 'dispatched'); assert.equal(tickets[1].state, 'cancelled'); assert.equal(f.requests.length, 1);
   } finally { await f.close(); }
   const recoveredQueue = await fixture(() => {});
   try {
     const a = recoveredQueue.launch('queue-recovery-owner'); await waitFor(() => recoveredQueue.requests.length === 1, 'queue recovery owner');
-    const b = recoveredQueue.launch('queue-recovery-killed', { queueTimeoutMs: 150 });
+    const b = recoveredQueue.launch('queue-recovery-killed', { queueTimeoutMs: queuedWorkerTimeoutMs });
     await waitFor(() => recoveredQueue.admission.snapshot().requests.some(x => x.runId === 'queue-recovery-killed' && x.state === 'queued'), 'queue recovery waiter', 4000, b);
-    await killWorker(b); await delay(180); complete(recoveredQueue.requests[0].res); await completedWorker(a);
+    await killWorker(b); await delay(queuedWorkerTimeoutMs + 100); complete(recoveredQueue.requests[0].res); await completedWorker(a);
     assert.equal(recoveredQueue.admission.snapshot().requests.find(x => x.runId === 'queue-recovery-owner')?.state, 'completed', a.describe());
     const c = recoveredQueue.launch('queue-recovery-next'); await waitFor(() => recoveredQueue.requests.length === 2, 'queue recovered', 4000, c);
     complete(recoveredQueue.requests[1].res); await completedWorker(c);

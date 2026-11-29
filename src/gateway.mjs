@@ -163,7 +163,9 @@ export function createChatGateway({ provider, endpoint, model, apiKey, authoriza
     const automatic=isAutoResearchProfile(researchProfile);
     const first=automatic&&hasResearchEvidence(tools)&&tools.some(t=>t.name===RESEARCH_INTENT_TOOL)&&!messages.some(m=>m.role==='assistant'||m.role==='tool');
     const depth=automatic?readResearchIntent(messages):null;
-    const policy=first?'Choose the normal question path. Answer simple or ambiguous requests directly; use the optional intent tool alone for a current evidentiary lookup (research) or substantial multi-source synthesis (deep), and only when authorized evidence tools can help. Do not use it for its own sake. This never expands rights or budgets.'
+    // An output-only tool menu must not be prefixed by an acquisition policy.
+    const chartOnly=tools.length===1&&tools[0].name==='render_financial_chart';
+    const policy=chartOnly?null:first?'Choose the normal question path. Answer simple or ambiguous requests directly; use the optional intent tool alone for a current evidentiary lookup (research) or substantial multi-source synthesis (deep), and only when authorized evidence tools can help. Do not use it for its own sake. This never expands rights or budgets.'
       :isDeepResearchProfile(researchProfile)||depth==='deep'?(usesResearchAnalysis(researchProfile)?DEEP_RESEARCH_SYSTEM.replace('deep-evidence@1','deep-evidence@4')+FINANCIAL_ANALYSIS_GUIDANCE:usesDeepEvidenceMilestones(researchProfile)?DEEP_RESEARCH_SYSTEM.replace('deep-evidence@1',usesResearchNeeds(researchProfile)?'deep-evidence@3':'deep-evidence@2'):DEEP_RESEARCH_SYSTEM)
       :depth==='research'?'Check the available original source and its date or scope before answering verifiable current claims. Be candid if no source confirms them.':null;
     const exposed=finalOnly?[]:automatic&&!first&&!allowMidrunIntent?tools.filter(t=>t.name!==RESEARCH_INTENT_TOOL):tools;

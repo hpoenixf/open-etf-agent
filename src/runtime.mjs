@@ -619,11 +619,17 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           if(phase==='deliver'&&proposal.kind!=='final')throw failure('RESEARCH_FINAL_REQUIRED');
           if(pdfRefs.length&&!hasFinalPdfCitation(proposal.text,pdfRefs))throw failure('RESEARCH_PDF_CITATION_REQUIRED');
           if(phase==='compose'&&proposal.kind==='calls'&&proposal.calls.some(c=>c.name!=='render_financial_chart')){
-            // Composition is optional; an off-menu call must never run or keep a durable answer from finishing.
-            state.working=null;state.proposal=null;state.cursor=0;state.result=null;
-            await checkpoint('ready');
-            await record('filing_chart_composition_skipped',{reason:'off-menu-model-call',callCount:proposal.calls.length});
-            continue;
+            const chartCalls=proposal.calls.filter(c=>c.name==='render_financial_chart');
+            // Preserve valid chart proposals, but never rewrite a provider-linked reasoning transcript.
+            if(chartCalls.length&&!proposal.openAIReasoning){
+              await record('filing_chart_composition_filtered',{reason:'off-menu-model-call',chartCount:chartCalls.length,rejectedCount:proposal.calls.length-chartCalls.length});
+              proposal={...proposal,calls:chartCalls};
+            }else{
+              state.working=null;state.proposal=null;state.cursor=0;state.result=null;
+              await checkpoint('ready');
+              await record('filing_chart_composition_skipped',{reason:'off-menu-model-call',callCount:proposal.calls.length});
+              continue;
+            }
           }
           if(proposal.openAIReasoning!==undefined){
             if(!state.openAISelected||proposal.kind!=='calls')throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');

@@ -223,7 +223,7 @@ test('non-filing Auto emits the real mid-run intent schema only after original e
  assert.equal(calls,4);
 });
 
-for(const [cite,offMenu] of [[false,false],[true,false],[true,true]]) test(`intensive PDF filing protects ${cite?'cited alternate':'ordinary'} delivery (off-menu composition: ${offMenu})`,async t=>{
+for(const [cite,offMenu] of [[false,false],[true,false],[true,true],[true,"mixed"]]) test(`intensive PDF filing protects ${cite?'cited alternate':'ordinary'} delivery (off-menu composition: ${offMenu})`,async t=>{
  await mkdir('test-output',{recursive:true});
  const projectDir=await mkdtemp(resolve('test-output/web-pdf-protected-compose-'));
  const original=multiPagePdf(Array.from({length:12},()=>rows));
@@ -253,9 +253,10 @@ for(const [cite,offMenu] of [[false,false],[true,false],[true,true]]) test(`inte
     assert.deepEqual(req.tools.map(t=>t.function.name),['render_financial_chart']);
     const source=seen.find(v=>v?.kind==='web-pdf-original-page');
     assert.ok(source?.sourceRef);citation='PDF:'+source.sourceRef;
-    if(offMenu)return proposal(call('off-menu','public_web_linked_pdf_page',{linkId,page:10}));
-    return proposal(call('proactive-chart','render_financial_chart',{dataset:{kind:'financial-columns',asOf:'2026-11-18',unit:'%',keys:['2025','2026'],series:[{label:'NAV',values:[0.32,0.4]}]},
-      evidence:[citation]}));
+    assert.ok(!req.messages.some(m=>m.role==='system'&&m.content.includes('deep-evidence@')));
+    const off=call('off-menu','public_web_linked_pdf_page',{linkId,page:10});
+    const chart=call('proactive-chart','render_financial_chart',{dataset:{kind:'financial-columns',asOf:'2026-11-18',unit:'%',keys:['2025','2026'],series:[{label:'NAV',values:[0.32,0.4]}]},evidence:[citation]});
+    return offMenu==='mixed'?proposal(off,chart):offMenu?proposal(off):proposal(chart);
    }
    assert.equal(count,12);assert.equal(Object.hasOwn(req,'tools'),false);
    if(cite)return result({content:'Now read a few more pages and come back.'});
@@ -272,8 +273,8 @@ for(const [cite,offMenu] of [[false,false],[true,false],[true,true]]) test(`inte
  assert.equal(m?.status,'completed',JSON.stringify({m,count}));
  assert.equal(count,cite?13:12);
  assert.match(m.output.answer,/Fabricated fixture NAV/);
- assert.equal(m.chartViews?.length??0,offMenu?0:1);
- if(!offMenu)assert.ok(m.chartViews[0].sources.some(s=>s.url===filing+'#page=1'));
+ assert.equal(m.chartViews?.length??0,offMenu===true?0:1);
+ if(offMenu!==true)assert.ok(m.chartViews[0].sources.some(s=>s.url===filing+'#page=1'));
  if(cite){
   const funding=await inspectResearchRequests({projectDir,runId:m.runId,reservations:[12,13].map(modelOrdinal=>({rootId:m.runId,modelOrdinal}))});
   assert.equal(funding[0].inputHash,funding[1].inputHash);assert.deepEqual(funding.map(x=>x.state),['completed','completed']);
