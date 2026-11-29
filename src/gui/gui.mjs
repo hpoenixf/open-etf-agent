@@ -202,6 +202,14 @@ function refreshHistory() {
     li.append(b); list.append(li);
   }
 }
+async function refreshHistoryOrder() {
+  const current = state.workspace;
+  const latest = await api('/api/workspace');
+  if(state.workspace!==current || latest.projectId!==current.projectId)return;
+  state.workspace.conversations=latest.conversations;
+  refreshHistory();
+  controls();
+}
 const workbench = { desktopHistory:true, compactHistory:false, desktopEvidence:false, lastCitation:null };
 const compactHistory = () => window.matchMedia('(max-width:700px)').matches;
 const compactEvidence = () => window.matchMedia('(max-width:930px)').matches;
@@ -926,7 +934,9 @@ byId('composer').addEventListener('submit',async e=>{
     clearMatchingDraft(state.pending);
     state.pending=null; sessionStorage.removeItem(pendingKey()); q.value=''; byId('pdf-file').value='';byId('pdf-file').dispatchEvent(new Event('change'));
     byId('research-depth').value='auto'; byId('reasoning-effort').value=''; byId('chart-skill').value=''; updateChartSkillLabel(); updateSettingsLabel(); closeComposerOptions();
-    await select(conversationId);
+    // The write was already confirmed. A history refresh failure must not
+    // masquerade as a failed send or trigger resubmission.
+    await Promise.all([select(conversationId),refreshHistoryOrder().catch(()=>{})]);
   } catch(error){ failed(error); }
   finally { state.submitting=false; controls(); }
 });

@@ -26,7 +26,39 @@ async function location(projectDir,conversationId){projectDir=await safeDirector
 export async function createConversation({projectDir,conversationId}){projectDir=await safeDirectory(projectDir);id(conversationId);const project=await inspectResearchProject({projectDir});const directory=await ensureSafeDirectory(join(projectDir,'conversations',conversationId));const meta={schemaVersion:'research-conversation@1',conversationId,projectId:project.projectId};await immutable(directory,'conversation.json',meta);await ensureSafeDirectory(join(directory,'messages'));return meta;}
 function validateIntent(record,meta){const {digest,...body}=record;if(digest!==hash(body)||body.schemaVersion!=='conversation-message@1'||body.projectId!==meta.projectId||body.conversationId!==meta.conversationId)fail('CONVERSATION_MESSAGE_CHANGED');id(body.messageId);if(body.runId!=='conversation-'+hash([meta.projectId,meta.conversationId,body.messageId]).slice(0,40)||typeof body.question!=='string'||Buffer.byteLength(body.question)>16000)fail('CONVERSATION_MESSAGE_CHANGED');return record;}
 async function intent(loc,messageId){return validateIntent(await readProjectJson(join(loc.directory,'messages',id(messageId)+'.json')),loc.meta);}
-export async function inspectConversation({projectDir,conversationId}){const loc=await location(projectDir,conversationId);const names=await readdir(join(loc.directory,'messages'));if(names.length>1024)fail('CONVERSATION_LIST_TOO_LARGE');const messages=[];for(const name of names.sort()){if(!/^[A-Za-z0-9_-]{1,48}\.json$/.test(name))continue;const record=await intent(loc,name.slice(0,-5));let task;try{task=await checkedTask(loc,record);}catch(e){if(!['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))throw e;}messages.push({messageId:record.messageId,parentMessageId:record.input.parent?.messageId??null,runId:record.runId,status:task?.run?.status??'admission-pending',digest:record.digest});}return {...loc.meta,messages};}
+const messageFilename = /^[A-Za-z0-9_-]{1,48}\.json$/;
+async function messageFiles(loc,{chronological=false}={}){
+ const directory=await safeDirectory(join(loc.directory,'messages'));
+ const entries=await readdir(directory,{withFileTypes:true});
+ if(entries.length>1024)fail('CONVERSATION_LIST_TOO_LARGE');
+ const names=entries.filter(entry=>entry.isFile()&&messageFilename.test(entry.name)).map(entry=>entry.name).sort();
+ if(!chronological)return names.map(name=>({name}));
+ const rows=[];
+ // These immutable intent mtimes reflect the original server-side submission,
+ // unlike client IDs, task completion, access time or a directory's mtime.
+ for(let offset=0;offset<names.length;offset+=8){
+  const batch=await Promise.all(names.slice(offset,offset+8).map(async name=>{
+   try{
+    const stat=await lstat(join(directory,name),{bigint:true});
+    return stat.isFile()?{name,written:stat.mtimeNs}:null;
+   }catch(error){if(error.code==='ENOENT')return null;throw error;}
+  }));
+  rows.push(...batch.filter(Boolean));
+ }
+ return rows.sort((a,b)=>a.written<b.written?-1:a.written>b.written?1:a.name<b.name?-1:a.name>b.name?1:0);
+}
+export async function inspectConversation({projectDir,conversationId,chronological=false}){
+ const loc=await location(projectDir,conversationId);
+ const messages=[];
+ for(const {name} of await messageFiles(loc,{chronological})){
+  const record=await intent(loc,name.slice(0,-5));
+  let task;
+  try{task=await checkedTask(loc,record);}
+  catch(e){if(!['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))throw e;}
+  messages.push({messageId:record.messageId,parentMessageId:record.input.parent?.messageId??null,runId:record.runId,status:task?.run?.status??'admission-pending',digest:record.digest});
+ }
+ return {...loc.meta,messages};
+}
 // User-visible history is not an execution lineage. Only clean, published
 // freeform turns in this exact conversation and authority profile can become
 // context. Read the original visible question, never a recursively framed one.
@@ -154,13 +186,17 @@ export async function submitConversationMessage({projectDir,conversationId,messa
 }
 export async function workConversationMessage({projectDir,conversationId,messageId,...controls}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);const task=await checkedTask(loc,record);if(task.run.status==='active'&&(await inspectResearchProject({projectDir:loc.projectDir})).configSha256!==record.configSha256)fail('CONVERSATION_EXECUTION_AUTHORITY_CHANGED');return workResearchTask({...controls,projectDir:loc.projectDir,runId:record.runId});}
 export async function cancelConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record);return cancelResearchTask({projectDir:loc.projectDir,runId:record.runId});}
-// Lightweight History metadata: read only the first immutable intent, never task output.
-export async function readConversationTitle({projectDir,conversationId}){
- const loc=await location(projectDir,conversationId),names=await readdir(await safeDirectory(join(loc.directory,'messages')));
- if(names.length>1024)fail('CONVERSATION_LIST_TOO_LARGE');
- const name=names.filter(n=>/^[A-Za-z0-9_-]{1,48}\.json$/.test(n)).sort()[0];
- if(!name)return null;
- return titleForConversationInput((await intent(loc,name.slice(0,-5))).input.text);
+// History needs only file metadata and the first immutable intent, not any Run output.
+export async function readConversationHistoryEntry({projectDir,conversationId}){
+ const loc=await location(projectDir,conversationId);
+ const rows=await messageFiles(loc,{chronological:true});
+ const first=rows[0],last=rows.at(-1);
+ const createdAt=(await lstat(join(loc.directory,'conversation.json'),{bigint:true})).mtimeNs;
+ return {
+  id:conversationId,
+  title:first?titleForConversationInput((await intent(loc,first.name.slice(0,-5))).input.text):null,
+  lastActivity:last?.written??createdAt,
+ };
 }
 export function titleForConversationInput(text){
  if(!text)return null;

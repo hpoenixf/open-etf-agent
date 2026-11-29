@@ -13,7 +13,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationCharts, readConversationInput, readConversationTitle, titleForConversationInput, submitConversationMessage,
+  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationCharts, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -232,20 +232,19 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     try { entries = await readdir(join(projectDir, 'conversations'), { withFileTypes: true }); }
     catch (e) { if (e.code === 'ENOENT') return []; throw e; }
     if (entries.length > 128) reject(409, 'GUI_HISTORY_LIMIT');
-    const rows = entries.filter(e => e.isDirectory() && idPattern.test(e.name))
-      .map(e => ({ id: e.name }))
-      .sort((a,b) => b.id.localeCompare(a.id));
-    if (titles) {
-      // Keep the number of concurrent filesystem reads bounded.
-      for (let i=0;i<rows.length;i+=8) await Promise.all(rows.slice(i,i+8).map(async row=>{
-        try { row.title=await readConversationTitle({projectDir,conversationId:row.id}); }
-        catch { row.title=null; } // One unreadable entry must not hide all other conversations.
-      }));
-    }
-    return rows;
+    const rows = entries.filter(e => e.isDirectory() && idPattern.test(e.name)).map(e=>({id:e.name}));
+    if(!titles)return rows;
+    // Keep concurrent reads bounded. Unreadable rows stay below dated rows.
+    for(let i=0;i<rows.length;i+=4)await Promise.all(rows.slice(i,i+4).map(async row=>{
+      try{Object.assign(row,await readConversationHistoryEntry({projectDir,conversationId:row.id}));}
+      catch{row.title=null;row.lastActivity=null;}
+    }));
+    const activity=row=>row.lastActivity??-1n;
+    return rows.sort((a,b)=>activity(a)>activity(b)?-1:activity(a)<activity(b)?1:a.id.localeCompare(b.id))
+      .map(({id,title})=>({id,title}));
   }
   async function detail(conversationId) {
-    const c = await inspectConversation({ projectDir, conversationId });
+    const c = await inspectConversation({ projectDir, conversationId, chronological:true });
     const messages = [];
     for (const m of c.messages) {
       const key = workKey(conversationId, m.messageId);
@@ -537,7 +536,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       if (req.url === '/api/conversations') {
         if (!exact(await inputFor(req), [])) reject(400,'INVALID_CONVERSATION');
         if ((await list()).length >= 128) reject(409,'GUI_HISTORY_LIMIT');
-        // IDs are minted on the server and monotonically group creation times for the list.
+        // The opaque ID is not a history sort key.
         const conversationId = 'c' + Date.now() + '-' + randomUUID().replaceAll('-','').slice(0,24);
         await createConversation({ projectDir, conversationId });
         return send(201, { id: conversationId });
