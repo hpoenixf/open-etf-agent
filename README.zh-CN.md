@@ -68,8 +68,8 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 
 **近期更新的阅读素材**
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@8ed23b7c67c52b15b2696bcdb4580d6df12e11ab README.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[从第一次提问到重新打开：用 Open ETF Agent 做一次可回看的研究](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research) · [Publication：为什么需要独立发布系统](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Web：从搜索到连续阅读](https://hpoenixf.com/eff-agent-article/articles/021-agent-web-research-from-search-to-deep-reading)
+<!-- Recent reading source: hpoenixf/eff-agent-article@6c08c352c68c35ee88cffeb59d438adac567f2b4 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[Open ETF Agent v0.1：从第一份可回读报告开始](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/articles/open-etf-agent-v01-first-readable-report.md) · [让 Agent 的错误能够被纠正：从批判性思维到 Harness Engineering](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/articles/agent-critical-thinking-harness-correction.md) · [Code Mode 是什么：让 Agent 用代码串起工具调用](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/articles/agent-code-mode-read-only-tool-orchestration.md)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart

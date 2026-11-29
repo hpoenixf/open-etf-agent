@@ -68,8 +68,8 @@ Articles can describe a broader system than the public module. Coverage records 
 
 **Recently updated reading**
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@8ed23b7c67c52b15b2696bcdb4580d6df12e11ab README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[From First Question to Readback: Research You Can Reopen in Open ETF Agent](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-verify-and-reopen-research) · [Publication: Why Answers Need Their Own Delivery System](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) · [Web Research: From Search to Deep Reading](https://hpoenixf.com/eff-agent-article/en/articles/021-agent-web-research-from-search-to-deep-reading)
+<!-- Recent reading source: hpoenixf/eff-agent-article@6c08c352c68c35ee88cffeb59d438adac567f2b4 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[Start with a Report You Can Read Back: Open ETF Agent v0.1](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/en/articles/open-etf-agent-v01-first-readable-report.md) · [Making Agent Errors Correctable: Critical Thinking and Harness Engineering](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/en/articles/agent-critical-thinking-harness-correction.md) · [Understanding Code Mode: Letting an Agent Connect Tool Calls with Code](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/en/articles/agent-code-mode-read-only-tool-orchestration.md)
 
 <a id="quickstart"></a>
 ## Quickstart
