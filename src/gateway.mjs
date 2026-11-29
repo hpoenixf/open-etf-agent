@@ -12,7 +12,6 @@ export const isExactGoGlmGateway=gateway=>goGlmGateways.has(gateway);
 export const projectExactGoModelDenial = error => modelDenials.get(error) ?? null;
 export const GO_DEEPSEEK_MODEL='deepseek-v4.1-flash';
 export const GO_MIMO_MODEL='mimo-v2.6-flash';
-export const hasFinalPdfCitation=(text,refs)=>typeof text==='string'&&refs.some(ref=>text.includes('[[PDF:'+ref+']]'));
 export const GO_GLM_MODEL='glm-5.3-flash';
 async function exactModelNotFound(response, signal) {
   if(response.status!==404||!/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type')??''))return false;
@@ -178,7 +177,7 @@ export function createChatGateway({ provider, endpoint, model, apiKey, authoriza
   const gateway = {
     mode: 'live',
     inputBudget: Object.freeze({maxBytes:maxInputBytes,measure:input=>Buffer.byteLength(encodeInput({...input,wireEffort:reasoningEffort}))}),
-    async next({ messages, tools, signal: callerSignal, reservation, finalOnly, requiredPdfRefs=[] }) {
+    async next({ messages, tools, signal: callerSignal, reservation, finalOnly }) {
       const wireEffort=reservation&&reservation.runId===reservation.rootId&&reservation.purpose===undefined?reasoningEffort:undefined;
       const body = encodeInput({messages,tools,wireEffort,finalOnly});
       if (Buffer.byteLength(body) > maxInputBytes) throw new Error('PROVIDER_INPUT_BYTE_LIMIT');
@@ -265,14 +264,6 @@ export function createChatGateway({ provider, endpoint, model, apiKey, authoriza
             // Verified complete reply, but none of its proposed tools were authorized on this turn.
             const error=Object.assign(new Error('RESEARCH_FINAL_REQUIRED'),{code:'RESEARCH_FINAL_REQUIRED'});
             modelDenials.set(error,Object.freeze({reason:'tool-calls-on-final',model,rootId:reservation.rootId,
-              modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
-            throw error;
-          }
-          if(finalOnly&&go&&provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&
-             [GO_DEEPSEEK_MODEL,GO_GLM_MODEL].includes(model)&&reservation?.runId===reservation?.rootId&&reservation?.rootId&&
-             reservation.purpose===undefined&&!signal?.aborted&&proposal.kind==='final'&&requiredPdfRefs.length&&!hasFinalPdfCitation(proposal.text,requiredPdfRefs)){
-            const error=Object.assign(new Error('RESEARCH_PDF_CITATION_REQUIRED'),{code:'RESEARCH_PDF_CITATION_REQUIRED'});
-            modelDenials.set(error,Object.freeze({reason:'missing-final-pdf-citation',model,rootId:reservation.rootId,
               modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
             throw error;
           }

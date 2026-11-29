@@ -438,3 +438,55 @@ test('chart linked-PDF runs persist body after a malformed public URL and a sett
  assert.deepEqual(network.calls.map(x=>x.url),[host+'/robots.txt',stale]);
  assert.equal(requests,3);
 });
+
+test('only finalization handles a missing filing citation and cold history retains the verified partial answer',async t=>{
+ await mkdir('test-output',{recursive:true});
+ const projectDir=await mkdtemp(resolve('test-output/filing-final-fallback-'));
+ const network=mockWebNetwork(t,{passthroughLoopback:true,routes:{
+  'https://www.cnindex.com.cn/robots.txt':{body:'User-agent: *\nAllow: /\n'},
+  [url]:{body:html,headers:{'content-type':'text/html'}},
+  [pdfUrl]:{body:pdf,headers:{'content-type':'application/pdf'}},
+ }});
+ let gui,modelCalls=0;
+ t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
+ const opts={projectDir,env:{ETF_GUI_PROVIDER_KEY:'synthetic-placeholder',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},liveConfig:{
+  gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:'deepseek-v4.1-flash',apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},
+  limits:{model:5,maxRounds:5},connectivity:{web:true,linkedPdf:true},
+ },async fetchImpl(_url,{body,method}){
+  if(method==='HEAD')return new Response(null,{status:405});
+  modelCalls++;
+  const request=JSON.parse(body), prior=request.messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content).value);
+  if(modelCalls===1)return proposal(call('final-html','public_web_read',{url}));
+  if(modelCalls===2)return proposal(call('final-pdf-one','public_web_linked_pdf_page',{page:1,linkId:prior[0].pdfLinks.links[0].id}));
+  if(modelCalls===3)return proposal(call('final-pdf-three','public_web_linked_pdf_page',{page:3,linkId:prior[0].pdfLinks.links[0].id}));
+  assert.equal(modelCalls,4);
+  assert.equal(Object.hasOwn(request,'tools'),false);
+  assert.match(request.messages.map(m=>m.content).join('\n'),/protected delivery turn/);
+  assert.equal(prior[1].kind,'web-pdf-original-page');
+  const inline='`',fence=inline.repeat(3);
+  const content='Unsupported claim: profits hit 99999. Inline: '+inline+'[[PDF:'+prior[1].sourceRef+']]'+inline+
+   '\n\n'+fence+'\n[[PDF:'+prior[2].sourceRef+']]\n'+fence;
+  return Response.json({choices:[{message:{role:'assistant',content},finish_reason:'stop'}]});
+ }};
+ gui=await startLocalGui(opts);
+ const post=(p,v)=>fetch(gui.origin+p,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(v)});
+ const get=p=>fetch(gui.origin+p).then(r=>r.json());
+ const path='/api/conversations/'+(await post('/api/conversations',{}).then(r=>r.json())).id;
+ assert.equal((await post(path+'/messages',{messageId:'filing-final',question:'请分析这份财报，并给出 PDF 原文页引用。',skillId:'auto',researchDepth:'auto'})).status,202);
+ let m;for(let i=0;i<120;i++){
+  m=(await get(path)).messages[0];
+  if(m&&!m.working&&['completed','failed'].includes(m.status))break;
+  await delay(30);
+ }
+ assert.equal(m?.status,'completed',JSON.stringify(m));
+ assert.match(m.output.answer,/部分交付/);
+ assert.doesNotMatch(m.output.answer,/99999|Unsupported claim/);
+ const bodyPath=path+'/messages/filing-final/body',sourcesPath=path+'/messages/filing-final/sources';
+ const savedBody=await get(bodyPath), savedSources=await get(sourcesPath);
+ assert.deepEqual(savedSources.readSources.filter(r=>r.kind==='web-pdf-original-page').map(r=>[r.page,r.cited]),[[1,true],[3,true]]);
+ await gui.close();gui=await startLocalGui(opts);
+ assert.deepEqual(await get(bodyPath),savedBody);
+ assert.deepEqual(await get(sourcesPath),savedSources);
+ assert.equal(modelCalls,4);
+ assert.equal(network.calls.filter(r=>r.url===pdfUrl).length,1);
+});
