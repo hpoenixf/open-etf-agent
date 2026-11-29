@@ -328,7 +328,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
   if(directResponses&&dispatch&&typeof openAIKey==='string'&&openAIKey){
     const spec=config.ownerOpenAIResponses;
     const direct=createOpenAIResponsesGateway({apiKey:openAIKey,authorization:definition.authorization,
-      maxOutputTokens:spec.maxOutputTokens,maxInputBytes:65536,ownerIdleTimeout:ownerAdmission,observeTransport:observeGuiRun,fetchImpl});
+      maxOutputTokens:spec.maxOutputTokens,maxInputBytes:65536,finalOnlyMaxInputBytes:isExactGoGlmGateway(originalGateway)?131072:65536,ownerIdleTimeout:ownerAdmission,observeTransport:observeGuiRun,fetchImpl});
     const owner=await createSharedAdmission({directory:join(projectDir,'admission',openAIGroup),routeId:openAIGroup,queueTimeoutMs:30000,maxAttempts:spec.maxAttempts});
     terraOwner=owner;closers.push(()=>owner.close());
     independentFallback=owner.wrap(direct,{session:store,runId,modelRoute:OPENAI_RESPONSES_MODEL});

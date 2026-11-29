@@ -59,3 +59,18 @@ test('native Responses watchdog preserves branded three-minute idle failure and 
  const rejected=assert.rejects(running,e=>e.code===PROVIDER_IDLE_CODE&&isProviderIdleTransport(e));
  t.mock.timers.tick(1);await rejected;assert.equal(first.aborted,true);assert.equal(calls,1);
 });
+
+test('bounded larger context is available only for configured final-only Responses requests',async()=>{
+ const payload=[];
+ const gateway=createOpenAIResponsesGateway({...options,maxInputBytes:65536,finalOnlyMaxInputBytes:131072,
+  fetchImpl:async(_url,{body})=>{payload.push(JSON.parse(body));return typed([message()]);}});
+ const input={messages:[{role:'user',content:'x'.repeat(66647)}],tools:[tool]};
+ assert.ok(gateway.inputBudget.measure(input)>65536);
+ assert.ok(gateway.finalOnlyInputBudget.measure(input)<131072);
+ await assert.rejects(gateway.next(input),{code:'PROVIDER_INPUT_BYTE_LIMIT'});
+ assert.equal(payload.length,0);
+ assert.equal((await gateway.next({...input,finalOnly:true})).text,'Synthetic result.');
+ assert.deepEqual(payload[0].tools,[]);assert.equal(payload[0].tool_choice,'none');assert.equal(payload[0].input[0].content.length,66647);
+ await assert.rejects(gateway.next({messages:[{role:'user',content:'x'.repeat(132000)}],tools:[],finalOnly:true}),{code:'PROVIDER_INPUT_BYTE_LIMIT'});
+ assert.equal(payload.length,1);
+});

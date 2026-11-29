@@ -252,6 +252,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
         mode: gateway.mode,
         ...(modelRoute===OPENAI_RESPONSES_MODEL?{directResponses:true}:{}),
         ...(gateway.inputBudget?{inputBudget:gateway.inputBudget}:{}),
+        ...(modelRoute===OPENAI_RESPONSES_MODEL&&gateway.finalOnlyInputBudget?{finalOnlyInputBudget:gateway.finalOnlyInputBudget}:{}),
         admission: 'shared-admission@1',
         ...((sameGroupFallback||glmFinalAlternate)&&selectedRunId===runId?{protectedFinalAlternate:true}:{}),
         // Rebind the same route/capacity owner only after Session created the Run.
@@ -277,7 +278,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
           const toDirect=Boolean(independentFallback&&(proof.model===GO_MIMO_MODEL||(glmFinalAlternate&&proof.model===GO_GLM_MODEL&&proof.reason==='empty-final-stop')));
           if(!toMiMo&&!toDirect)return null;
           const finalRejection=finalOnlyFallback(proof.reason);
-          return Object.freeze({...(!toMiMo?{directResponses:true,inputBudget:independentFallback.inputBudget,...(finalRejection?{fallbackReason:proof.reason}:{})}:
+          return Object.freeze({...(!toMiMo?{directResponses:true,inputBudget:(finalRejection?independentFallback.finalOnlyInputBudget:undefined)??independentFallback.inputBudget,...(finalRejection?{fallbackReason:proof.reason}:{})}:
             finalRejection?{fallbackReason:proof.reason}:{takeModelFallback:(e,r)=>result.takeModelFallback(e,r)}),
             async next(input){
             const current=projectModelReservation(input?.reservation);

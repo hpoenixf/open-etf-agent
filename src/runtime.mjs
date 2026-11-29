@@ -461,10 +461,19 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const meteredRemaining=controlled?Math.min(budget.maxTools-state.toolsDispatched,(durable.rootLimits?.tool??budget.maxTools)-rootBudget.snapshot().tool):budget.maxTools-state.toolsDispatched;
           const filing=controlled&&complexFiling(currentOwnerRequest(question));
           const filingEvidence=filing?readDeepResearchProgress(researchProfile,state):null;
+          const acquisitionCalls=filing?evidenceUsage(state.messages).calls:0;
           const filingCloseout=filingEvidence&&closeFilingAcquisition({filing,originalsRead:filingEvidence.originalsRead,
-            acquisitionCalls:evidenceUsage(state.messages).calls,slots,modelLimit:durable?.rootLimits?.model??budget.maxRounds});
+            acquisitionCalls,slots,modelLimit:durable?.rootLimits?.model??budget.maxRounds});
           const chartCapacityReached=filing&&savedChartCount(state.messages)>=FINANCIAL_CHART_VIEW_LIMIT;
           const reserveFilingFinal=filing&&slots<=2&&(durable?.rootLimits?.model??budget.maxRounds)>4;
+          // Spend at most one existing output slot composing from an already
+          // retained filing. Leave a final slot and any configured alternate.
+          if(state.phase==='ready'&&filingCloseout&&acquisitionCalls>=10&&state.filingCompositionRound===undefined&&
+             slots>=(gateway.protectedFinalAlternate&&!state.openAISelected?3:2)&&
+             host.definitions.some(t=>t.name==='render_financial_chart')&&canOfferFilingChartComposition(currentOwnerRequest(question),state.messages)){
+            state.filingCompositionRound=state.rounds;
+            await record('filing_chart_composition_offered',{remainingRounds:slots});
+          }
           const compose=filing&&state.filingCompositionRound===state.rounds;
           const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
           const phase=controlled?(compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;

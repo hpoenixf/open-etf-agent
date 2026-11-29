@@ -83,21 +83,23 @@ function project(reply,key){
   return proposal;
 }
 
-export function createOpenAIResponsesGateway({apiKey, authorization, maxOutputTokens, maxInputBytes=CHAT_REQUEST_MAX_BYTES, ownerIdleTimeout=false, fetchImpl=globalThis.fetch, observeTransport}={}){
+export function createOpenAIResponsesGateway({apiKey, authorization, maxOutputTokens, maxInputBytes=CHAT_REQUEST_MAX_BYTES, finalOnlyMaxInputBytes=maxInputBytes, ownerIdleTimeout=false, fetchImpl=globalThis.fetch, observeTransport}={}){
   if(authorization?.providerApproved!==true||!(authorization?.syntheticDataApproved===true||authorization?.dataApproved===true)||authorization?.costApproved!==true)
     fail('OPENAI_RESPONSES_BLOCKED');
   if(typeof apiKey!=='string'||!apiKey||/[\r\n]/.test(apiKey)||!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<256||maxOutputTokens>32768||
-     !Number.isSafeInteger(maxInputBytes)||maxInputBytes<1||maxInputBytes>CHAT_REQUEST_MAX_BYTES)fail('OPENAI_RESPONSES_CONFIG_INVALID');
+     !Number.isSafeInteger(maxInputBytes)||maxInputBytes<1||maxInputBytes>CHAT_REQUEST_MAX_BYTES||
+     !Number.isSafeInteger(finalOnlyMaxInputBytes)||finalOnlyMaxInputBytes<maxInputBytes||finalOnlyMaxInputBytes>CHAT_REQUEST_MAX_BYTES)fail('OPENAI_RESPONSES_CONFIG_INVALID');
   const gateway={
     mode:'live',
     inputBudget:Object.freeze({maxBytes:maxInputBytes,measure:input=>Buffer.byteLength(encode(input,maxOutputTokens))}),
+    ...(finalOnlyMaxInputBytes>maxInputBytes?{finalOnlyInputBudget:Object.freeze({maxBytes:finalOnlyMaxInputBytes,measure:input=>Buffer.byteLength(encode({...input,finalOnly:true},maxOutputTokens))})}:{}),
     async next({messages,tools,signal:callerSignal,reservation,reasoningByCall,finalOnly}){
       const at=Date.now();let response;
       try{return await runProviderIdleTransport(async(signal,progress)=>{
         signal?.throwIfAborted();
         const body=encode({messages,tools,reasoningByCall,finalOnly},maxOutputTokens);
         if(body.includes(apiKey))fail('OPENAI_RESPONSES_CREDENTIAL_ECHO');
-        if(Buffer.byteLength(body)>maxInputBytes)fail('PROVIDER_INPUT_BYTE_LIMIT');
+        if(Buffer.byteLength(body)>(finalOnly===true?finalOnlyMaxInputBytes:maxInputBytes))fail('PROVIDER_INPUT_BYTE_LIMIT');
         response=await fetchImpl(new URL(OPENAI_RESPONSES_ENDPOINT),{method:'POST',redirect:'error',signal,headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},body},reservation);
         signal?.throwIfAborted();progress();
         if(!response.ok)fail('OPENAI_RESPONSES_HTTP_'+response.status);
