@@ -463,10 +463,102 @@ function readSourcesDetails(message,inline=[]) {
   });
   return details;
 }
+// Mount the answer first. A bounded frame queue avoids constructing every
+// interactive SVG/table before the browser can paint a chart-heavy reply.
+let chartFramePending=false, chartQueue=[];
+function scheduleChartFrame(){
+  if(chartFramePending||!chartQueue.length)return;
+  chartFramePending=true;
+  window.requestAnimationFrame(()=>{
+    chartFramePending=false;
+    while(chartQueue.length){
+      const batch=chartQueue.shift();
+      if(!batch.container.isConnected||batch.finished())continue;
+      batch.next();
+      if(!batch.finished())chartQueue.push(batch);
+      break;
+    }
+    scheduleChartFrame();
+  });
+}
+function chartAnchorReceipt(node){
+  // Match only a standalone paragraph or a single bullet. Never interpret
+  // receipt-like text in a fenced example, a link, a table or normal prose.
+  const isParagraph=node.tagName==='P';
+  const singleBullet=node.tagName==='UL'&&node.children.length===1&&node.children[0].tagName==='LI';
+  if(!isParagraph&&!singleBullet)return null;
+  if(node.querySelector('a,pre,img,table,ul,ol'))return null;
+  const text=node.textContent.trim(), r=/^(?:\[\[CHART:(chart-evidence:sha256:[a-f0-9]{64})\]\]|(chart-evidence:sha256:[a-f0-9]{64}))$/.exec(text);
+  return r?.[1]??r?.[2]??null;
+}
+function showAnswerCharts(response,views,blocks=[]){
+  const figures=[], matched=new Set(), byReceipt=new Map(), jobs=[];
+  for(const [i,view] of views.entries())for(const series of view.series??[]){
+    if(!/^chart-evidence:sha256:[a-f0-9]{64}$/.test(series.receiptId??''))continue;
+    if(!byReceipt.has(series.receiptId))byReceipt.set(series.receiptId,new Set());
+    byReceipt.get(series.receiptId).add(i);
+  }
+  for(const block of blocks)for(const node of Array.from(block.children)){
+    const receipt=chartAnchorReceipt(node);
+    if(!receipt)continue;
+    const choices=byReceipt.get(receipt);
+    if(choices?.size!==1){
+      node.replaceWith(make('p','此处未匹配到唯一的已保存图表。','muted'));continue;
+    }
+    const [i]=choices;
+    if(matched.has(i)){
+      node.replaceWith(make('p','此图已在上文展示。','muted'));continue;
+    }
+    matched.add(i);
+    const slot=make('section',undefined,'answer-chart-inline');
+    slot.setAttribute('aria-busy','true');
+    slot.append(make('p','图表加载中…','muted'));
+    node.replaceWith(slot);jobs.push({chart:views[i],slot});
+  }
+  const tail=views.filter((_,i)=>!matched.has(i));
+  let container,heading,tailPainted=0;
+  if(tail.length){
+    container=make('section',undefined,'answer-charts');
+    heading=make('h3','图表加载中…');
+    container.append(heading);response.append(container);
+    container.setAttribute('aria-busy','true');
+    for(const chart of tail)jobs.push({chart,slot:null});
+  }
+  if(!jobs.length)return ()=>figures;
+  let index=0;
+  const finished=()=>index>=jobs.length;
+  const next=()=>{
+    const {chart,slot}=jobs[index++];
+    try{
+      const figure=createFinancialChartView(document,chart);
+      figures.push(figure);
+      if(slot)slot.replaceChildren(figure);
+      else {container.append(figure);tailPainted++;}
+    }catch{
+      if(slot)slot.replaceChildren(make('p','此图暂时无法显示，正文已保留。','muted'));
+    }
+    if(slot)slot.setAttribute('aria-busy','false');
+    if(finished()&&container){
+      container.hidden=!tailPainted;
+      heading.textContent=(matched.size?'其他图表':'实际交付图表')+' · '+tailPainted+' 张';
+      container.setAttribute('aria-busy','false');
+    }
+  };
+  const finish=()=>{while(!finished())next();return figures;};
+  if(typeof window.requestAnimationFrame!=='function')finish();
+  else{
+    const batch={container:response,finished,next};
+    window.requestAnimationFrame(()=>{
+      if(response.isConnected&&!finished()){chartQueue.push(batch);scheduleChartFrame();}
+    });
+  }
+  return finish;
+}
 function render() {
   const t = byId('transcript'), pane=byId('reading-pane');
   const savedTop=pane.scrollTop;
   t.replaceChildren();
+  chartQueue=[];
   for (const m of state.detail?.messages ?? []) {
     const article = make('article',undefined,'turn');
     article.dataset.turnId=m.id;
@@ -532,12 +624,7 @@ function render() {
     if(sources.childElementCount)response.append(sources);
     if(state.workspace.capabilities.includes('read-web-sources')&&m.output?.publicationStatus==='published')
       response.append(readSourcesDetails(m,inline));
-    const renderedCharts=[];
-    for(const chart of m.chartViews??[]){
-      try{renderedCharts.push(createFinancialChartView(document,chart));}
-      catch{/* A rejected chart view must not hide the durable answer. */}
-    }
-    if(renderedCharts.length)response.append(make('h3','实际交付图表 · '+renderedCharts.length+' 张'),...renderedCharts);
+    const finishCharts=showAnswerCharts(response,m.chartViews??[],imageBlocks);
     const actions = make('div',undefined,'turn-actions');
     if (m.output?.report) {
       const report = m.output.report;
@@ -560,7 +647,7 @@ function render() {
       save.addEventListener('click',async()=>{
         if(save.disabled)return;
         save.disabled=true;
-        try{await downloadAnswerImage(document,imageBlocks,m.id,renderedCharts);message('已导出回答图片。');}
+        try{await downloadAnswerImage(document,imageBlocks,m.id,finishCharts());message('已导出回答图片。');}
         catch(error){message(error.message==='ANSWER_IMAGE_TOO_LONG'?'回答太长，无法导出为单张图片。可下载 Markdown。':'未能生成图片，请重试。');}
         finally{save.disabled=false;}
       });

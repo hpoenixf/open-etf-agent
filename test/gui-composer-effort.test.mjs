@@ -485,3 +485,66 @@ test('a newer detail refresh for the same active conversation clears a supersede
  await opening;
  assert.equal(run('state.detail.title'),'Latest');
 });
+
+test('deferred charts let Markdown paint first, build one per frame and remain complete on early export',()=>{
+ const {get,run}=boot();
+ run(`const frameQueue=[], built=[];
+ window.requestAnimationFrame=fn=>frameQueue.push(fn);
+ createFinancialChartView=(doc,chart)=>{built.push(chart.id);if(chart.broken)throw Error('bad view');return make('figure',chart.id);};
+ const tick=()=>{for(const cb of frameQueue.splice(0))cb();};
+ const response=byId('answer');response.append(make('p','正文'));
+ const finish=showAnswerCharts(response,[{id:'a'},{id:'b',broken:true},{id:'c'}]);`);
+ const response=get('answer'), group=response.children[1];
+ response.isConnected=true;
+ assert.equal(response.children[0].textContent,'正文');
+ assert.equal(group.children[0].textContent,'图表加载中…');
+ run('tick()');
+ assert.equal(run('built.length'),0);
+ run('tick()');
+ assert.equal(run('built.join(",")'),'a');
+ assert.equal(run('finish().map(f=>f.textContent).join(",")'),'a,c');
+ assert.equal(group.children[0].textContent,'实际交付图表 · 2 张');
+ run('tick()');
+ assert.equal(run('built.join(",")'),'a,b,c');
+ run(`const extra=byId('switched');showAnswerCharts(extra,[{id:'detached'}]);tick();tick();`);
+ assert.equal(run('built.join(",")'),'a,b,c');
+});
+
+test('two chart-heavy replies share the same one-chart frame budget',()=>{
+ const {get,run}=boot();
+ run(`const queue=[], built=[];
+ window.requestAnimationFrame=fn=>queue.push(fn);
+ createFinancialChartView=(d,c)=>{built.push(c.id);return make('figure');};
+ const tick=()=>{for(const cb of queue.splice(0))cb();};
+ showAnswerCharts(byId('older'),[{id:'older-1'},{id:'older-2'}]);
+ showAnswerCharts(byId('newer'),[{id:'newer-1'},{id:'newer-2'}]);`);
+ get('older').isConnected=true;get('newer').isConnected=true;
+ run('tick();tick()');assert.equal(run('built.join(",")'),'older-1');
+ run('tick()');assert.equal(run('built.join(",")'),'older-1,newer-1');
+ run('tick();tick()');assert.equal(run('built.join(",")'),'older-1,newer-1,older-2,newer-2');
+});
+
+test('original chart receipts place an inline figure in its own section and keep unmatched charts at the end',()=>{
+ const {get,run}=boot();
+ run(`const receipt=x=>'chart-evidence:sha256:'+x.repeat(64);
+ const view=(id,...ids)=>({id,series:ids.map(x=>({receiptId:receipt(x)}))});
+ createFinancialChartView=(doc,v)=>make('figure',v.id);
+ const response=byId('inline-answer'), block=make('div');
+ const anchor=(tag,text)=>{
+   const n=make(tag,text);n.tagName=tag;
+   n.querySelector=()=>null;
+   n.replaceWith=z=>{block.children[block.children.indexOf(n)]=z;};return n;
+ };
+ block.append(anchor('H2','资金流向'),anchor('P',receipt('b')),anchor('P',receipt('f')),
+  anchor('P',receipt('b')),anchor('PRE',receipt('a')),anchor('P',receipt('d')));
+ response.append(block);
+ const finish=showAnswerCharts(response,[view('tail','a'),view('inline','b'),view('ambiguous-1','d'),view('ambiguous-2','d')],[block]);`);
+ const response=get('inline-answer'), [block,tail]=response.children;
+ assert.equal(block.children[1].children[0].textContent,'inline');
+ assert.equal(block.children[2].textContent,'此处未匹配到唯一的已保存图表。');
+ assert.equal(block.children[3].textContent,'此图已在上文展示。');
+ assert.equal(block.children[4].tagName,'PRE');
+ assert.equal(block.children[5].textContent,'此处未匹配到唯一的已保存图表。');
+ assert.equal(tail.children[0].textContent,'其他图表 · 3 张');
+ assert.equal(run('finish().map(n=>n.textContent).join(",")'),'inline,tail,ambiguous-1,ambiguous-2');
+});

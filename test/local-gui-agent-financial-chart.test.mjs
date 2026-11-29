@@ -95,6 +95,11 @@ test('accepts names and units actually proposed by the live model; mixed units g
  const call=(kind,unit,keys,series)=>t.execute({dataset:{...dataset,kind,unit,keys,series}},{callId:'chart'});
  const bar=await call('bar','亿元人民币',dataset.keys,[{label:'营业收入',values:[1845.04,1928.69]}]);
  assert.equal(bar.view.kind,'financial-columns');assert.equal(bar.view.unit,'CNY 100 million');assert.equal(bar.view.series[0].values[1],1928.69);
+ const advertised=await call('bar','CNY 100 million（亿元人民币）',dataset.keys,dataset.series);
+ assert.equal(advertised.view.unit,'CNY 100 million');
+ assert.deepEqual(advertised.view.series[0].values,dataset.series[0].values);
+ const counted=await call('bar','项',['A','B'],[{label:'数量',values:[2,3]}]);
+ assert.equal(counted.view.unit,'count');
  const pie=await call('donut','%', ['A','B'],[{label:'结构',values:[60,40]}]);
  assert.equal(pie.view.chart,'pie');
  const line=await call('line','RMB million',dataset.keys,dataset.series);
