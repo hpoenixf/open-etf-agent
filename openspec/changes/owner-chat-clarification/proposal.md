@@ -53,9 +53,10 @@ and scheduled tasks are outside this change.
 
 ### Rollout constraints
 
-- The optional question path is unavailable when the request has frozen direct
-  Responses fallback authority. Keep normal research and its existing fallback
-  unchanged; do not drop provider authorization to enable clarification.
+- The optional question path can coexist with an already authorized direct
+  Responses fallback on the same frozen owner Run. Never infer provider approval
+  from the clarification flag; preserve same-provider call and reasoning identity
+  during reply adoption and cold worker restart.
 - No-question runs retain the original same-fence publication and terminal
   receipt checks. The opt-in or a delayed delivery observer cannot discard a
   committed body. Cancellation and unknown transport outcomes are unchanged.

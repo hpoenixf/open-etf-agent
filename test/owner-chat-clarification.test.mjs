@@ -89,19 +89,14 @@ test(`owner clarification route: ${mode} preserves the ordinary answer path`, {t
   const request = {...f, sourceManifestSha256: null, researchDepth: 'standard',
     text: 'Summarize the synthetic funding example.',
     authorization: {...authorization, ...(terra ? {openAIApproved: true} : {})}};
-  if (terra) {
-    await assert.rejects(submitConversationMessage({...request, enableOwnerClarification: true}),
-      /CONVERSATION_CLARIFICATION_UNAVAILABLE/);
-  }
-  // The same message ID must remain usable after an incompatible opt-in.
-  const admitted = await submitConversationMessage({...request, ...(!terra ? {enableOwnerClarification: true} : {})});
+  const admitted = await submitConversationMessage({...request, enableOwnerClarification:true});
   const answer = 'The synthetic example uses 40 units of initial funding.';
   let calls = 0, checkpoints = 0;
   const result = await workConversationMessage({...f, apiKey: 'fixture-local-key',
     fetchImpl: async (_url, options) => {
       calls++;
       const body = JSON.parse(options.body);
-      assert.equal(Boolean(body.tools?.some(tool => tool.function.name === 'ask_response')), !terra);
+      assert.equal(Boolean(body.tools?.some(tool => tool.function.name === 'ask_response')), true);
       return Response.json({choices: [{message: {role: 'assistant', content: answer}, finish_reason: 'stop'}]});
     },
     onCheckpoint(event) {

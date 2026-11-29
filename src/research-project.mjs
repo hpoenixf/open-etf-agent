@@ -243,10 +243,8 @@ export {OWNER_CLARIFICATION};
 const ownerClarification=d=>d.ownerClarification===OWNER_CLARIFICATION;
 const hasResponse=d=>ownerClarification(d)||d.config.capabilities.includes('response');
 const taskProfile=d=>ownerClarification(d)?RESPONSE_PROFILE:profile(d.config);
-export function supportsOwnerClarificationRoute(config,authorization){
- return supportsOwnerFreeform(config)&&!frozenDirectAuthority({config,authorization,sourceManifestSha256:null});
-}
-function validOwnerClarification(d){return d.sourceManifestSha256===null&&d.researchDepth!==undefined&&!d.schedule&&d.reportDelivery===undefined&&!d.geminiPublicSha256&&d.memoryMode===undefined&&supportsOwnerClarificationRoute(d.config,d.authorization);}
+export function supportsOwnerClarificationRoute(config){return supportsOwnerFreeform(config);}
+function validOwnerClarification(d){return d.sourceManifestSha256===null&&d.researchDepth!==undefined&&!d.schedule&&d.reportDelivery===undefined&&!d.geminiPublicSha256&&d.memoryMode===undefined&&supportsOwnerClarificationRoute(d.config);}
 function profile(config){if(config.knowledgeQuery)return 'local-knowledge-query@1';return config.capabilities.includes('response')?(config.interaction?INTERACTION_PROFILE:RESPONSE_PROFILE):config.capabilities.includes('schedule')?SCHEDULE_PROFILE:undefined;}
 function paths(projectDir,runId){return {session:join(projectDir,'sessions',runId),runs:join(projectDir,'outputs'),memory:join(projectDir,'memory')};}
 function gatewayBinding(config){const g=config.gateway;return {mode:g.mode,provider:g.provider,protocol:g.protocol,model:g.model,version:'project-'+hash(g)};}
