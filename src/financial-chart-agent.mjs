@@ -146,6 +146,21 @@ function chartEvents(input,view,candidates,operatorText,refs){
  }
  return [...found.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.series-b.series||a.label.localeCompare(b.label));
 }
+// Supplied-data chart tools use frozen numeric receipts rather than the agent
+// chart schema. Bind only explicit event clauses outside code blocks to those
+// already-verified views. This never treats model prose as operator evidence.
+export function addExplicitOperatorChartEvents(view, operatorText) {
+ if(typeof operatorText!=='string'||Buffer.byteLength(operatorText)>12000)return view;
+ const prose=operatorText.split(/\r?\n/).reduce((state,line)=>{
+  if(/^\s*```/.test(line)){state.inFence=!state.inFence;return state;}
+  if(!state.inFence)state.lines.push(line);
+  return state;
+ },{inFence:false,lines:[]}).lines.join('\n');
+ const commands=/(?:^|[。；;！？\n]\s*|[，,]\s*)(?:请\s*)?(?:标出|标注|标记)\s*(\d{4}-\d{2}-\d{2})\s*(?:的\s*)?[「“]([^」”\r\n]{1,60})[」”](?=$|[，,。；;！？\r\n])/gmu;
+ const requested=Array.from(prose.matchAll(commands),m=>({date:m[1],label:m[2]}));
+ const events=chartEvents(requested,view,new Map(),prose,new Set());
+ return events.length?{...view,events,integrity:ha(JSON.stringify([view.integrity,events]))}:view;
+}
 function computedSeries(messages,id){
  const groups=messages.filter(m=>m.role==='assistant').flatMap(m=>m.calls??[]).filter(c=>c.id===id);
  const replies=messages.filter(m=>m.role==='tool'&&m.callId===id);

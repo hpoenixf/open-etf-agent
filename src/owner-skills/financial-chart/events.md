@@ -6,3 +6,8 @@ Optional `details` must likewise be present in that text. The renderer uses the
 observed value when available; otherwise the vertical leader ends at the time axis
 without a value. Hover, focus or tap for details. Unverified or out-of-range events are omitted
 without removing the rest of the figure. The visual association is not causation.
+
+When using a single operator-supplied data block, a separate explicit operator
+instruction such as `标注 2026-01-05 的「Exact short phrase」` can be carried
+to the chart automatically. Do not claim an event rendered just because it is
+mentioned in an explanation.
