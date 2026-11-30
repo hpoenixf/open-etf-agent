@@ -11,8 +11,9 @@ test('selected chart Skill calls native Wind then compiles original same-Run too
  const env={ETF_GUI_PROVIDER_KEY:'synthetic-model-key',WIND_API_KEY:'synthetic-wind-key'};
  const liveConfig={gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',
   model:'glm-5.3-flash',apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:4},connectivity:{wind:true},reasoningEffortProfile:'opencode-go-glm-5.3-flash-preview@1'};
- let gui,calls=0,windCalls=0;
- t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
+ let gui,calls=0,windCalls=0,settled=false;
+ let release;const hold=new Promise(r=>{release=r;});
+ t.after(async()=>{release();await gui?.close();await rm(projectDir,{recursive:true,force:true});});
  const windQuery={windCode:'588200.SH',beginDate:'2026-06-01',endDate:'2026-06-03'};
  const result=(content,finish_reason='stop')=>Response.json({choices:[{message:{role:'assistant',...content},finish_reason}]});
  const modelCall=(name,id,args)=>result({tool_calls:[{id,type:'function',function:{name,arguments:JSON.stringify(args)}}]},'tool_calls');
@@ -43,7 +44,7 @@ test('selected chart Skill calls native Wind then compiles original same-Run too
   assert.equal(responses[1].schemaVersion,'financial-chart@1');
   return result({content:'Synthetic test answer. Not live data.'});
  };
- const start=async(auto=false)=>{gui=await startLocalGui({projectDir,liveConfig,env:{...env,...(auto?{ETF_GUI_FINANCIAL_CHART_AUTO:'1'}:{})},ownerWindFetch,fetchImpl});};
+ const start=async(auto=false)=>{gui=await startLocalGui({projectDir,liveConfig,env:{...env,...(auto?{ETF_GUI_FINANCIAL_CHART_AUTO:'1'}:{})},ownerWindFetch,fetchImpl,afterConversationWork:async({messageId})=>{if(messageId==='auto-1'){settled=true;await hold;}}});};
  const post=(path,body)=>fetch(gui.origin+path,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(body)});
  const get=path=>fetch(gui.origin+path).then(r=>r.json());
  await start();
@@ -52,15 +53,27 @@ test('selected chart Skill calls native Wind then compiles original same-Run too
  async function done(messageId,path=conv){
   for(let i=0;i<100;i++){
    const m=(await get(path)).messages.find(x=>x.id===messageId);
-   if(m&&m.status!=='active'&&m.status!=='admission-pending')return m;
+   if(m&&!m.working&&m.status!=='active'&&m.status!=='admission-pending')return m;
    await new Promise(r=>setTimeout(r,15));
   }
   assert.fail('did not settle');
  }
  assert.equal((await post(conv+'/messages',{messageId:'auto-1',question:'No chart explicitly selected'})).status,202);
- assert.equal((await done('auto-1')).chartViews,undefined);
+ for(let i=0;i<100&&!settled;i++)await new Promise(r=>setTimeout(r,15));
+ assert.equal(settled,true);
+ const first=(await get(conv)).messages.find(m=>m.id==='auto-1');
+ assert.equal(first.status,'completed');
+ assert.match(first.output.answer,/Fake prose/);
  const input={messageId:'chart-1',question:'Draw a daily close line',chartSkill:'financial-chart@1',researchDepth:'deep',reasoningEffort:'max'};
  assert.equal((await post(conv+'/messages',{...input,attachmentId:'0'.repeat(64)})).status,400);
+ const premature=await post(conv+'/messages',input);
+ assert.equal(premature.status,409);
+ assert.equal((await premature.json()).error,'GUI_WORKER_BUSY');
+ assert.equal((await get(conv)).messages.some(m=>m.id==='chart-1'),false);
+ assert.equal(calls,1);
+ assert.equal(first.working,true,'a terminal answer is readable while its admission slot is still held');
+ release();
+ assert.equal((await done('auto-1')).chartViews,undefined);
  assert.equal((await post(conv+'/messages',input)).status,202);
  const chart=await done('chart-1');
  assert.equal(chart.status,'completed',JSON.stringify(chart));
