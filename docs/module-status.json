@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "0.46.0",
-  "reviewedSource": "9b7cbfc358fd2688fc69a2af5b0c263016fc1eb9",
+  "reviewedVersion": "1.0.10",
+  "reviewedSource": "6216655c681af9944cd8f7de3f1c6e5f89dc3252",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v046-deep-evidence-milestones.md",
+  "evidence": "docs/verification/v110-release-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -155,8 +155,8 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "zh": "导入并提交研究",
-        "en": "Import and submit research"
+        "en": "Frozen research and deeper guidance",
+        "zh": "冻结研究输入与深度指引"
       },
       "boundary": {
         "zh": "自有资料与固定任务",
@@ -230,14 +230,14 @@
       "group": "task",
       "name": "Daily Research Watch",
       "summary": {
-        "zh": "同题研究与日历基线",
-        "en": "Daily research and verified baseline"
+        "zh": "新闻筛选与完整日报交付",
+        "en": "News selection and complete digest"
       },
       "boundary": {
-        "zh": "邮件需另配且默认关闭",
-        "en": "Digest requires separate opt-in"
+        "zh": "邮件独立授权，默认关闭",
+        "en": "Mail requires explicit opt-in"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/gui-daily-watch.mjs",
       "kind": "module",
       "article": {
@@ -405,15 +405,15 @@
       "group": "main",
       "name": "Human Interaction",
       "summary": {
-        "zh": "提问、收取与采用",
-        "en": "Ask, receive and adopt"
+        "zh": "普通澄清：提问、回复、原任务继续",
+        "en": "Clarify, reply, resume the same Run"
       },
       "boundary": {
-        "zh": "显式恢复；非通用审批",
-        "en": "Explicit resume, not approval engine"
+        "zh": "仅合格的登录研究；非通用审批",
+        "en": "Eligible owner research, not approvals"
       },
       "status": "bounded",
-      "source": "src/human-interaction.mjs",
+      "source": "src/human-response.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-durable-human-interaction-response-adoption",
@@ -455,8 +455,8 @@
       "group": "tools",
       "name": "Skill",
       "summary": {
-        "zh": "按任务加载方法",
-        "en": "Load task methods"
+        "en": "Explicit or optional auto Skill",
+        "zh": "明确选择或按意图调用 Skill"
       },
       "boundary": {
         "zh": "方法说明不扩大工具权",
@@ -555,14 +555,14 @@
       "group": "loop",
       "name": "Runtime",
       "summary": {
-        "zh": "同一工具循环与深研证据进展",
-        "en": "Tool loop and Deep evidence progress"
+        "zh": "同一任务可升级深研，独立收尾",
+        "en": "Same-run Deep and protected closeout"
       },
       "boundary": {
-        "zh": "未知派发不重放；不复核结论",
-        "en": "No unknown replay or conclusion review"
+        "zh": "取证超限不截断最终交付",
+        "en": "Search caps preserve final delivery"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime.mjs",
       "kind": "module",
       "article": {
@@ -605,12 +605,12 @@
       "group": "main",
       "name": "Run Control",
       "summary": {
-        "zh": "继续或停止的决策",
-        "en": "Continue or stop decision"
+        "en": "Decide terminal Run outcome",
+        "zh": "决定 Run 是否及如何终结"
       },
       "boundary": {
-        "zh": "Host stop ≠ 用户取消",
-        "en": "Host stop ≠ user cancellation"
+        "en": "Verified answers survive later faults",
+        "zh": "次要错误不抹掉已确认正文"
       },
       "status": "bounded",
       "source": "src/run-control.mjs",
@@ -755,14 +755,14 @@
       "group": "tools",
       "name": "Web Acquisition",
       "summary": {
-        "zh": "搜索并读取公开静态页",
-        "en": "Discover and read public pages"
+        "zh": "保留最多 2 MiB 网页原文",
+        "en": "Retain up to 2 MiB of web originals"
       },
       "boundary": {
-        "zh": "摘要不是原文证据",
-        "en": "Search snippets are not evidence"
+        "en": "Uses retained bytes; no second fetch",
+        "zh": "复用原始留存内容，不重新抓取"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/web-acquisition.mjs",
       "kind": "module",
       "article": {
@@ -780,12 +780,12 @@
       "group": "tools",
       "name": "PDF",
       "summary": {
-        "zh": "文字 PDF 附件和原页回读",
-        "en": "Text PDF and original page readback"
+        "en": "Original PDF and period-aware cells",
+        "zh": "原始 PDF 页面与按期间区分的链接单元格"
       },
       "boundary": {
-        "zh": "无 OCR / 视觉解析",
-        "en": "No OCR / visual parsing"
+        "zh": "支持静态链接和原生文本，不做 OCR",
+        "en": "Static links and text; no OCR"
       },
       "status": "bounded",
       "source": "src/pdf-input.mjs",
@@ -1005,12 +1005,12 @@
       "group": "delivery",
       "name": "Publication",
       "summary": {
-        "zh": "接纳回答正文",
-        "en": "Accept answer body"
+        "en": "Read back the verified original body",
+        "zh": "回读已核验的原始回答正文"
       },
       "boundary": {
-        "zh": "原版本与提交回执",
-        "en": "Original revision and commit receipt"
+        "en": "Body is not proof of a saved report",
+        "zh": "已发布正文不等于已交付报告"
       },
       "status": "bounded",
       "source": "src/publication.mjs",
@@ -1080,15 +1080,15 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "zh": "Markdown、紧凑控件与图表 Skill",
-        "en": "Markdown, compact controls and charts"
+        "en": "Cited PDF cells and chart formulas",
+        "zh": "PDF 单元格引用与受控图表公式"
       },
       "boundary": {
-        "zh": "图表仅接 Wind 日收盘，公网页面待验",
-        "en": "Wind closes only; browser gate pending"
+        "en": "Same owner and turn; not citations",
+        "zh": "仅同一项目、本轮；不等于引用"
       },
       "status": "bounded",
-      "source": "src/gui-server.mjs",
+      "source": "src/gui/gui.mjs",
       "kind": "call-site",
       "article": {
         "slug": "agent-conversation-admission-task-continuation",
@@ -1128,17 +1128,17 @@
       "id": "readcli",
       "layer": "L6",
       "group": "task",
-      "name": "CLI Readback",
+      "name": "CLI Delivery Eval",
       "summary": {
-        "zh": "按身份观察原任务",
-        "en": "Inspect original task by identity"
+        "en": "Check report and source readback",
+        "zh": "核验正文、来源和附件回读"
       },
       "boundary": {
-        "zh": "浏览器交互未宣称验收",
-        "en": "No browser qualification claim"
+        "en": "Offline; not answer-quality scoring",
+        "zh": "离线不判正文语义；本地时间线"
       },
       "status": "bounded",
-      "source": "src/observe.mjs",
+      "source": "src/public-eval-cli.mjs",
       "kind": "call-site",
       "article": {
         "slug": "open-etf-agent-v01-first-readable-report",
@@ -1146,6 +1146,106 @@
         "title": {
           "zh": "从第一份可回读报告开始：Open ETF Agent v0.1",
           "en": "Start with a Report You Can Read Back: Open ETF Agent v0.1"
+        }
+      }
+    },
+    {
+      "id": "report-bundle",
+      "layer": "L6",
+      "group": "task",
+      "name": "Portable Report Bundle",
+      "summary": {
+        "en": "Read the saved body offline",
+        "zh": "离线阅读已保存的正文"
+      },
+      "boundary": {
+        "en": "Public citations and checksums",
+        "zh": "公开引用与内容校验"
+      },
+      "status": "bounded",
+      "source": "src/report-bundle-cli.mjs",
+      "kind": "call-site",
+      "article": {
+        "slug": "open-etf-agent-v01-first-readable-report",
+        "kind": "open-walkthrough",
+        "title": {
+          "zh": "从第一份可回读报告开始：Open ETF Agent v0.1",
+          "en": "Start with a Report You Can Read Back: Open ETF Agent v0.1"
+        }
+      }
+    },
+    {
+      "id": "etf-compare",
+      "layer": "L6",
+      "group": "task",
+      "name": "ETF Snapshot Compare",
+      "summary": {
+        "en": "Compare two share classes",
+        "zh": "对比两个明确份额类别"
+      },
+      "boundary": {
+        "en": "Local inputs and exact dates",
+        "zh": "本地快照与精确日期"
+      },
+      "status": "bounded",
+      "source": "src/etf-compare-cli.mjs",
+      "kind": "call-site",
+      "article": {
+        "slug": "open-etf-agent-v01-first-readable-report",
+        "kind": "open-walkthrough",
+        "title": {
+          "zh": "从第一份可回读报告开始：Open ETF Agent v0.1",
+          "en": "Start with a Report You Can Read Back: Open ETF Agent v0.1"
+        }
+      }
+    },
+    {
+      "id": "skill-preflight",
+      "layer": "L6",
+      "group": "task",
+      "name": "Skill Author Preflight",
+      "summary": {
+        "en": "Preview the exact method text",
+        "zh": "预览实际加载的方法正文"
+      },
+      "boundary": {
+        "en": "Host authority stays separate",
+        "zh": "工具权限归调用方"
+      },
+      "status": "bounded",
+      "source": "src/skill-preflight-cli.mjs",
+      "kind": "call-site",
+      "article": {
+        "slug": "agent-skill-from-markdown-to-callable-research",
+        "kind": "module-article",
+        "title": {
+          "zh": "Skill 与普通 Prompt 有什么不同？从按需加载到脚本执行",
+          "en": "How Is a Skill Different from a Prompt? From Loading to Script Execution"
+        }
+      }
+    },
+    {
+      "id": "deploy-doctor",
+      "layer": "L6",
+      "group": "task",
+      "name": "Self-host Diagnostics",
+      "summary": {
+        "en": "Diagnose startup locally",
+        "zh": "在本机排查启动问题"
+      },
+      "boundary": {
+        "en": "Loopback HEAD, no body access",
+        "zh": "仅探测回环端口，不读取正文"
+      },
+      "status": "bounded",
+      "source": "src/deploy-doctor-cli.mjs",
+      "kind": "call-site",
+      "article": {
+        "slug": "open-etf-agent-v010-system-design",
+        "kind": "open-walkthrough",
+        "title": {
+          "zh": "Agent 深入：从一份报告到持续执行与专家协作",
+          "en": "Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration"
         }
       }
     }

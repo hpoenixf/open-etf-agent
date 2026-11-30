@@ -1,5 +1,21 @@
 [English](README.md) | **简体中文**
 
+- [v1.0.9 候选版 · 原研究任务内提问与继续](v109-release-candidate.zh-CN.md)
+- [v1.0.8 candidate · 财报终结与部分交付](v108-release-candidate.zh-CN.md)
+- [v1.0.6 · 更可靠地读取网页链接中的 PDF 表格](v106-release.zh-CN.md)
+- [v1.0.5 · 网页链接 PDF、单元格引用和受控图表计算](v105-release.zh-CN.md)
+- [v1.0.4 · 扩展金融图表类型](v104-release.zh-CN.md)
+- [v1.0.3 · 有据柱状图与饼图](v103-release.zh-CN.md)
+
+- [v0.70.0 · 自部署故障诊断](v070-self-host-diagnostics.zh-CN.md)
+- [v0.69.0 · Skill 开发与预检](v069-skill-author-preflight.zh-CN.md)
+- [v0.68.0 · ETF 快照对比与复算](v068-etf-snapshot-comparison.zh-CN.md)
+- [v0.67.0 · 离线研究交付包](v067-offline-report-bundle.zh-CN.md)
+- [v0.51.0 · CLI 离线交付测评](v051-offline-delivery-evaluation.zh-CN.md)
+- [v0.48.0 候选：已保存回答的网页原文回看](v048-verified-web-sources.md)
+- [v0.47.0 网页摘录续读与答案正文回读](v047-retained-web-and-answer-delivery.md)
+- [v0.46.1 紧凑研究工作台](v0461-compact-workbench.zh-CN.md)
+
 - [v0.46 深度研究的证据进度](v046-deep-evidence-milestones.md)
 
 - [v0.45 研究控制：真实 Runtime 交付 10/10，发布资格 9/10](v045-research-intent.md)
@@ -276,3 +292,5 @@
 ## v0.31 本地知识
 
 [9/10 Runtime 批次、查询分数、保留失败与发布等价](v031-release.zh-CN.md) · [Runtime 声明](v031-decision.safe.json) · [执行输入](v031-execution-inputs.safe.json) · [发布包装](v031-packaging.safe.json)。
+
+- [v1.0.0：研究、证据和运维整合](v100-release.zh-CN.md)

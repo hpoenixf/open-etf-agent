@@ -50,3 +50,42 @@ test('Deep sees only matched settled original source entries; old admitted profi
  assert.match(deepResearchInstruction(native,true),/settled without readable content.+last remaining Main round/);
  assert.equal(readDeepResearchProgress(v2,{rounds:1,messages:[user,...pair('unknown','public_web_read',unknown)]}).phase,'collecting');
 });
+
+test('financial analysis system guidance changes only the new deep route',async()=>{
+ const {createChatGateway}=await import('../src/gateway.mjs');
+ const {ANALYSIS_RESEARCH_REVISION,RESEARCH_NEEDS_REVISION}=await import('../src/research-intent.mjs');
+ async function capture(profile,messages) {
+  let wire;
+  const gateway=createChatGateway({endpoint:'https://example.invalid/v1/chat/completions',model:'stub',apiKey:'synthetic',
+   authorization:{providerApproved:true,dataApproved:true,costApproved:true},researchProfile:profile,
+   fetchImpl:async(_url,init)=>{wire=JSON.parse(init.body);return Response.json({choices:[{message:{role:'assistant',content:'stub'},finish_reason:'stop'}]});}});
+  await gateway.next({messages,tools:[]});
+  return wire.messages.filter(m=>m.role==='system').map(m=>m.content);
+ }
+ const old=await capture(researchProfileFor('deep',RESEARCH_NEEDS_REVISION),[user]);
+ assert.match(old[0],/deep-evidence@3/);
+ assert.doesNotMatch(old[0],/counter-scenario/);
+ const auto=researchProfileFor('auto',ANALYSIS_RESEARCH_REVISION);
+ const deep=await capture(auto,[user,response([call]),receipt()]);
+ assert.match(deep[0],/deep-evidence@4.*counter-scenario/);
+ assert.doesNotMatch(deep[0],/Daily Watch|News window/);
+ assert.deepEqual(await capture(auto,[user]),[]);
+ assert.deepEqual(await capture(researchProfileFor('standard'),[user]),[]);
+});
+
+test('linked filing progress counts verified page and cell as one original; unavailable or tables are not originals',async()=>{
+ const {createHash}=await import('node:crypto');
+ const v2=researchProfileFor('deep',DEEP_EVIDENCE_REVISION);
+ const text='Original filing evidence';
+ const common={url:'https://example.com/report.pdf',originalSha256:'a'.repeat(64),page:2,pages:8,text,sha256:createHash('sha256').update(text).digest('hex')};
+ const values=[
+  {...common,kind:'web-pdf-original-page',sourceRef:'web-pdf-page:sha256:'+'b'.repeat(64)},
+  {...common,kind:'web-pdf-original-cell@1',sourceRef:'web-pdf-cell:sha256:'+'c'.repeat(64)},
+  {...common,kind:'web-pdf-original-tables@1'},
+  {...common,kind:'web-pdf-original-page',sourceRef:'web-pdf-page:sha256:'+'d'.repeat(64),sha256:'d'.repeat(64)},
+  {kind:'web-pdf-page-unavailable@1',status:'unavailable'},
+ ];
+ const frames=values.flatMap((value,i)=>{const id='linked-'+i;return [response([{id,name:'public_web_linked_pdf_page',arguments:{}}]),{role:'tool',callId:id,result:{callId:id,dispatched:true,status:'succeeded',value}}];});
+ const observed=readDeepResearchProgress(v2,{messages:[user,...frames]});
+ assert.equal(observed.originalsRead,1);assert.equal(observed.settledSourceChecks,3);assert.equal(observed.unavailableSourceChecks,1);
+});

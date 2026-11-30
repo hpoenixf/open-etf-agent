@@ -1,3 +1,4 @@
+import {RESEARCH_CONTROL,evidenceMilestone} from './research-control-policy.mjs';
 import { dirname, resolve } from 'node:path';
 import { readTimeline } from './observe.mjs';
 import {isReasoningEffort} from './gateway.mjs';
@@ -14,7 +15,7 @@ export async function readGuiReasoningEffort(projectDir,run,requested){
 
 const TOOLS = Object.freeze({
   public_web_search:'公开网页搜索', public_web_search_deepseek:'DeepSeek 网页搜索',
-  public_web_search_yuanbao:'腾讯元宝网页搜索', public_web_read:'读取公开网页',
+  public_web_search_yuanbao:'腾讯元宝网页搜索', public_web_read:'读取公开网页', public_web_continue:'继续读取已取得的网页',
   wind_fund_daily_close:'查询 Wind 基金日收盘价', read_page:'读取所选资料',
   read_pdf_page:'读取 PDF 文字', read_pdf_cell:'核对 PDF 表格',
   save_report:'保存报告', read_result:'读取已保存资料',
@@ -59,6 +60,10 @@ export async function readGuiResearchProgress(projectDir, run) {
     }
     if(event.type==='model_proposal'&&event.kind==='final')add('synthesis','已生成正文，正在确认交付');
     if(event.type==='worker_interrupted')add('interrupted','处理曾中断');
+  }
+  if(run.status==='active'&&run.definition?.config?.researchControl===RESEARCH_CONTROL){
+    const stage=evidenceMilestone(run.snapshot?.messages??[],run.definition.limits);
+    if(stage)add('acquisition_budget','已到取证预算的 '+stage+'% 提醒点');
   }
   // run_finished is pre-settlement, not authoritative. Only the Session's
   // own terminal state is used here. Do not string-project any native fields.

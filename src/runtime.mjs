@@ -1,10 +1,15 @@
-import {validResearchProfile,readDeepResearchProgress,deepResearchInstruction} from './research-intent.mjs';
+import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence} from './research-control-policy.mjs';
+import {finalizeFilingAnswer} from './filing-answer-finalizer.mjs';
+import {currentOwnerRequest} from './conversation-owner-context.mjs';
+import {INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
+import {readResearchNeeds,researchNeedsInstruction,RESEARCH_NEEDS_TOOL} from './research-needs.mjs';
+import {canOfferMidrunIntent,RESEARCH_INTENT_TOOL,validResearchProfile,isDeepResearchNeedsActive,readDeepResearchProgress,deepResearchInstruction} from './research-intent.mjs';
 import {settleAsyncChildExecutions} from './child-execution.mjs';
 import {publicReportAssessment} from './report-assessment.mjs';
 import {INTERACTION_PROFILE, hasInteractionBinding, validateInteractionCheckpoint, validateInteractionConfig} from './human-interaction.mjs';
 import { decideRunControl, validateControlObservations, controlErrorCode, ORIGINAL_READ_CORRECTION, matchesOriginalReadCorrection } from './run-control.mjs';
 import { validateSchedule, scheduleRunId, hasScheduleComposition, validateScheduleCompositionScope } from './schedule.mjs';
-import { RESPONSE_PROFILE, RESPONSE_BINDING, hasResponseComposition, validateResponseCheckpoint, validateResponseCall } from './human-response.mjs';
+import { RESPONSE_PROFILE, RESPONSE_BINDING, hasResponseComposition, hasOwnerClarification, validateResponseCheckpoint, validateResponseCall } from './human-response.mjs';
 import { createTaskTime, validateTaskTime, projectTaskTime, taskTimeMessage } from './temporal.mjs';
 import { mkdtemp, open } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
@@ -18,8 +23,9 @@ import { projectContext, projectControlProofs, assertContextCapacity } from './c
 import { activateTrustedPlugins, inspectTrustedPlugins } from './plugins.mjs';
 import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, documentCatalogBinding } from './source.mjs';
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
-import { isReasoningEffort, projectProviderProtocolDiagnostic } from './gateway.mjs';
-import { isKnownAdmissionNonDispatch } from './admission.mjs';
+import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
+import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
+import { isSettledFinalRejection, isKnownAdmissionNonDispatch } from './admission.mjs';
 
 const failure = code => Object.assign(new Error(code), { code });
 const modelReservations = new WeakSet();
@@ -78,6 +84,13 @@ export function validateRuntimeCheckpoint(state, definition) {
   if(state?.schemaVersion!=='runtime-checkpoint@1'||!Array.isArray(state.messages)||state.messages[0]?.role!=='user'||state.messages[0]?.content!==definition.question||!Array.isArray(state.usedIds)||new Set(state.usedIds).size!==state.usedIds.length||state.usedIds.some(id=>typeof id!=='string')||!Number.isSafeInteger(state.rounds)||state.rounds<0||state.rounds>definition.limits.maxRounds||!Number.isSafeInteger(state.toolsDispatched)||state.toolsDispatched<0||state.toolsDispatched>definition.limits.maxTools||!Number.isSafeInteger(state.cursor)||state.cursor<0||!Array.isArray(state.partialEffects)||!Array.isArray(state.unknownEffects)||!Array.isArray(state.hookErrors))throw failure('INVALID_RUNTIME_CHECKPOINT');
   if(['proposal-sealed','awaiting-response','tool-dispatched','result-committed','result-consumed'].includes(state.phase)){validateProposal(state.proposal);if(state.proposal.kind==='calls'&&state.cursor>state.proposal.calls.length)throw failure('INVALID_RUNTIME_CHECKPOINT');}
   if(state.phase==='result-committed'&&state.result?.callId!==state.proposal.calls[state.cursor]?.id)throw failure('INVALID_RUNTIME_CHECKPOINT');
+  if(state.filingCompositionRound!==undefined&&(!Number.isSafeInteger(state.filingCompositionRound)||state.filingCompositionRound<1||
+    state.filingCompositionRound>state.rounds||definition.config?.researchControl!==RESEARCH_CONTROL))throw failure('INVALID_FILING_COMPOSITION');
+  if(state.openAISelected!==undefined&&(state.openAISelected!==true||definition.config?.directResponses!==true))throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
+  for(const m of [...state.messages,...(state.working?.messages??[])])if(m.openAIReasoning!==undefined){
+    if(!state.openAISelected||m.role!=='assistant'||!Array.isArray(m.calls)||!m.calls.length)throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
+    validateOpenAIReasoning(m.openAIReasoning);
+  }
   if(state.working&&state.working.hash!==sha256(JSON.stringify(state.working.messages)))throw failure('INVALID_WORKING_CHECKPOINT');
   if(state.summaryRequest!==undefined){const summary=state.summaryRequest;if(!['gateway-history-compaction@1','gateway-history-compaction@2','gateway-history-compaction@3'].includes(definition.config?.workingInput?.compaction?.version)||summary?.schemaVersion!=='summary-request@1'||Object.keys(summary).sort().join(',')!=='hash,messages,schemaVersion'||!Array.isArray(summary.messages)||summary.hash!==sha256(JSON.stringify(summary.messages)))throw failure('INVALID_SUMMARY_CHECKPOINT');}
   if(state.purpose==='compaction'&&['gateway-history-compaction@1','gateway-history-compaction@2','gateway-history-compaction@3'].includes(definition.config?.workingInput?.compaction?.version)&&!state.summaryRequest)throw failure('INVALID_SUMMARY_CHECKPOINT');
@@ -116,7 +129,7 @@ export function materializeScheduledRun(options, reference, observation = {}) {
  const prior=options.durable.store.inspectSchedule(reference);
  return drive(options, true, {kind:'materialize',schedule:prior.envelope.schedule,reference,reportFresh:observation.reportFresh===true});
 }
-async function drive({ question, gateway, outputRoot='runs', requireReport=false, reportDelivery, signal, hostSignal, limits={}, extensions=[], hooks, plugins, rootBudget, allowedTools, allowedDocuments, taskId=null, contextBytes, contextWorkingSetBytes, workingInput, durable, publication = false, pdfInput, taskTime, ordinaryResponse = false, documentProtection = false, documentCatalog, interaction, hostProjection, knowledgeQueryEffects, researchProfile, reasoningEffort }, submitting, scheduleOperation) {
+async function drive({ question, gateway, outputRoot='runs', requireReport=false, reportDelivery, signal, hostSignal, limits={}, extensions=[], hooks, plugins, rootBudget, allowedTools, allowedDocuments, taskId=null, contextBytes, contextWorkingSetBytes, workingInput, durable, publication = false, pdfInput, taskTime, ordinaryResponse = false, documentProtection = false, documentCatalog, interaction, hostProjection, knowledgeQueryEffects, researchProfile, reasoningEffort, observeToolResult, chartPromptRevision, researchControl, directResponses }, submitting, scheduleOperation) {
   if(pdfInput?.snapshot!==undefined){if(Object.keys(pdfInput).length!==1)throw failure('PDF_INVALID_INPUT');pdfInput=Object.freeze({snapshot:normalizePdfSnapshot(pdfInput.snapshot)});}
   documentCatalog=documentCatalog===undefined?undefined:normalizeDocumentCatalog(documentCatalog);
   if(documentCatalog&&documentProtection)throw failure('CUSTOM_PROTECTED_CATALOG_UNSUPPORTED');
@@ -128,7 +141,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
   }
   if(typeof question!=='string'||!question.trim()||(hostProjection===undefined&&Buffer.byteLength(question)>16000)||typeof gateway?.next!=='function')throw failure('INVALID_INPUT');
   if (gateway.admission === 'shared-admission@1' && (!durable || workingInput?.compaction&&workingInput.compaction.mode!=='gateway' || durable.parentRunId&&typeof gateway.bindRun!=='function')) throw failure('ADMISSION_EXECUTION_UNSUPPORTED');
-  if (taskTime !== undefined && (!taskTime || typeof taskTime !== 'object' || Array.isArray(taskTime) || Object.keys(taskTime).some(key => !['anchorInstant', 'timeZone'].includes(key)))) throw failure('INVALID_TASK_TIME_INPUT');
+  if (taskTime !== undefined && (!taskTime || typeof taskTime !== 'object' || Array.isArray(taskTime) || Object.keys(taskTime).some(key => !['anchorInstant', 'timeZone', 'marketCalendar'].includes(key)))) throw failure('INVALID_TASK_TIME_INPUT');
   const budget={maxRounds:24,maxTools:64,timeoutMs:120000,...limits};
   for(const [key,value] of Object.entries(budget))if(!['maxRounds','maxTools','timeoutMs'].includes(key)||!Number.isSafeInteger(value)||value<1||value>(key==='timeoutMs'?3600000:1000))throw failure('INVALID_LIMIT');
   if(reportDelivery!==undefined&&(reportDelivery!=='artifact-required@1'||!requireReport||!publication||!durable||durable.parentRunId||durable.store?.schemaVersion===5||documentProtection||scheduleOperation))throw failure('INVALID_REPORT_DELIVERY');
@@ -161,6 +174,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
   function protectedAccess(saved,claim){if(!protectedMode)return undefined;const runId=saved.runId,pending=saved.snapshot.phase==='tool-dispatched'&&saved.snapshot.proposal?.calls?.[saved.snapshot.cursor]?.name==='save_report';return{protection:protectionFor(saved),pendingSave:pending,consume:(source,ref)=>durable.store.consumeProtectedSource(runId,source,ref),dependencies:()=>durable.store.protectedDependencies(runId),output:()=>durable.store.protectedOutput(runId),verifyQuery:(call,value)=>durable.store.verifyProtectedQueryResult(runId,call,value),...(claim?{bind:(source,ref)=>claim.bindProtectedSource(source,ref),register:proof=>claim.registerProtectedOutput(proof),query:(callId,query,documents)=>claim.queryProtectedPages(callId,query,documents)}:{})};}
   if(typeof ordinaryResponse!=='boolean')throw failure('ORDINARY_PROFILE_REQUIRED');
   const responseBinding=durable?.bindings?.adapters?.find(item=>item.id===RESPONSE_BINDING.id);
+  const ownerClarification=hasOwnerClarification(durable?.bindings);
   const multiResponse=ordinaryResponse&&hasInteractionBinding(durable?.bindings);
   if(multiResponse){if(!durable||durable.store.schemaVersion!==6||durable.parentRunId||documentProtection)throw failure('ORDINARY_PROFILE_REQUIRED');validateInteractionConfig(interaction);}
   else if(interaction!==undefined)throw failure('ORDINARY_PROFILE_REQUIRED');
@@ -170,6 +184,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
   const publicationBinding = durable?.bindings?.adapters?.find(item => item.id === PUBLICATION_BINDING.id);
   if(typeof publication !== 'boolean' || (publication ? !durable || canonical(publicationBinding) !== canonical(PUBLICATION_BINDING) : publicationBinding !== undefined))throw failure('PUBLICATION_BINDING_MISMATCH');
   if(publication && durable.parentRunId)throw failure('PUBLICATION_SCOPE_MISMATCH');
+  if(researchControl!==undefined&&(researchControl!==RESEARCH_CONTROL||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||requireReport||scheduleOperation||!allowedTools?.includes('render_financial_chart')||!extensions.some(x=>x.name==='render_financial_chart')))throw failure('INVALID_RESEARCH_CONTROL');
+  if(chartPromptRevision!==undefined&&(chartPromptRevision!==INPUT_CHART_PROMPT_REVISION||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||scheduleOperation||!['read_supplied_chart_data','build_financial_chart'].every(name=>allowedTools?.includes(name)&&extensions.some(x=>x.name===name))))throw failure('INVALID_CHART_PROMPT_REVISION');
   if(reasoningEffort!==undefined&&(!isReasoningEffort(reasoningEffort)||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||scheduleOperation))throw failure('INVALID_REASONING_EFFORT');
   if(researchProfile!==undefined&&(!validResearchProfile(researchProfile)||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||scheduleOperation))throw failure('INVALID_RESEARCH_PROFILE');
   // Worker reuses the original durable Host/working-input lifecycle. Trusted plugin
@@ -215,9 +231,12 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       } catch (error) { if (error.code !== 'UNKNOWN_RUN') throw error; }
     }
     if (!temporal && taskTime !== undefined) temporal = createTaskTime(taskTime);
-    const config={requireReport,...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
+    const config={requireReport,...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
     let stored,claim,directory,runId,boundChild=false,deadlineAt=Date.now()+budget.timeoutMs;
     let state={schemaVersion:'runtime-checkpoint@1',phase:'ready',messages:[{role:'user',content:question}],usedIds:[],rounds:0,toolsDispatched:0,proposal:null,cursor:0,result:null,host:null,working:null,gatewayOutcome:'settled',answer:'',status:'failed',code:null,unknownEffects:[],partialEffects:[],hookErrors:[]};
+    // This opt-in alone does not take away the original no-question finalizer proof.
+    // Once a human question exists, keep the legacy ordinary-response recovery rules.
+    const noResponsePublication=()=>!ordinaryResponse||ownerClarification&&state.responseQuestion===undefined;
     function verifyCorrectionHistory(host){
       let count=0,partial=false;
       for(let i=1;i<state.messages.length;i++){
@@ -251,7 +270,9 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         const saved=durable.store.inspect(durable.runId);
         // A concurrent first submit may have won after our preflight read. An omitted
         // instant means adopt that first admission, never compare a second wall clock.
-        if (taskTime && taskTime.anchorInstant === undefined && saved.definition.config.taskTime?.timeZone === taskTime.timeZone) {
+        if (taskTime && taskTime.anchorInstant === undefined && saved.definition.config.taskTime && saved.definition.config.taskTime.timeZone === taskTime.timeZone) {
+          const requestedAtWinner = createTaskTime({ ...taskTime, anchorInstant: saved.definition.config.taskTime.anchorInstant });
+          if (canonical(requestedAtWinner) !== canonical(saved.definition.config.taskTime)) throw failure('RUN_BINDINGS_MISMATCH');
           temporal = saved.definition.config.taskTime; config.taskTime = temporal;
         }
         boundToOriginal(saved);
@@ -310,17 +331,30 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
     rootBudget=claim?.rootBudget??rootBudget??createRootBudget({model:budget.maxRounds,tool:budget.maxTools});
     const controller=new AbortController();
     let interrupted=false,effectsStopped=true,pendingEffect,hostInitialization,hostInitializationAbandoned=false,awaitingResponse=false;
+    let cancellationReservation;
     const stop=()=>{if(!controller.signal.aborted){interrupted=true;controller.abort(failure('HOST_STOPPED'));}};
     const cancel=()=>{
       // New explicit Child execution binding preserves cooperative Host stops.
       // Cancellation, stale writers and deadlines retain their original authority.
       if(boundChild&&signal?.reason?.code==='HOST_STOPPED'&&durable.bindings.adapters.some(b=>['serial-child-execution','async-child-execution'].includes(b.id)&&b.version==='1')){stop();return;}
+      if(claim&&!boundChild&&!protectedMode&&!ordinaryResponse&&!scheduleOperation&&publication&&!requireReport&&
+         reportDelivery===undefined&&!durable.bindings.adapters.some(binding=>['serial-child-execution','async-child-execution'].includes(binding.id))){
+       try{
+        const prior=claim.read();
+        boundToOriginal(prior);
+        if(prior.runId===runId&&prior.rootId===runId&&prior.fence===claim.fence&&prior.owner===claim.owner&&
+           prior.status==='active'&&prior.rootStatus==='active'&&prior.snapshot.phase==='model-reserved'&&prior.snapshot.gatewayOutcome==='unknown')
+         cancellationReservation=prior;
+       }catch{/* Do not extend this path to unproved or replayable checkpoints. */}
+      }
       if(claim&&!boundChild){try{durable.store.cancel(runId);}catch{}}
-      controller.abort(boundChild?(signal?.reason instanceof Error?signal.reason:failure('INTERRUPTED')):failure('CANCELLED'));
+      controller.abort(cancellationReservation?failure('OPERATOR_CANCEL_REQUESTED'):boundChild?(signal?.reason instanceof Error?signal.reason:failure('INTERRUPTED')):failure('CANCELLED'));
     };
     signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
     hostSignal?.addEventListener('abort',stop,{once:true});if(hostSignal?.aborted)stop();
-    const timer=setTimeout(()=>controller.abort(failure('TIMEOUT')),Math.max(1,deadlineAt-Date.now()));
+    const ownDeadline=failure('TIMEOUT');
+    let postPublicationCheckpointDeadline=false;
+    const timer=setTimeout(()=>controller.abort(ownDeadline),Math.max(1,deadlineAt-Date.now()));
     let heartbeat;if(claim)heartbeat=setInterval(()=>{try{claim.renew();}catch(error){controller.abort(failure(error.code==='RUN_CANCELLED'?'CANCELLED':error.code||'LEASE_LOST'));}},Math.max(10,Math.floor(durable.store.leaseMs/3)));
     let host,log,inFlight=state.phase==='tool-dispatched'?state.inFlight:null;
     let gatewayUnsettled=state.phase==='model-reserved';
@@ -338,7 +372,9 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       try{return await Promise.race([pendingEffect,new Promise(resolve=>{timeout=setTimeout(()=>resolve(false),500);})]);}
       finally{clearTimeout(timeout);}
     }
-    async function record(type,data={}){if(!log)return;try{await log.write(JSON.stringify({runId,rootId:rootBudget.rootId,taskId,sequence:++record.sequence,type,...data})+'\n');}catch{if(!logErrors.includes('LOG_WRITE_FAILED'))logErrors.push('LOG_WRITE_FAILED');observeControl('log','LOG_WRITE_FAILED');}}
+    async function record(type,data={}){
+      if(type==='tool_result')try{observeToolResult?.({type:'tool-result',toolId:data.callId,at:Date.now(),name:data.name,status:data.status,dispatched:data.dispatched,duration:data.durationMs});}catch{}
+      if(!log)return;try{await log.write(JSON.stringify({runId,rootId:rootBudget.rootId,taskId,sequence:++record.sequence,type,...data})+'\n');}catch{if(!logErrors.includes('LOG_WRITE_FAILED'))logErrors.push('LOG_WRITE_FAILED');observeControl('log','LOG_WRITE_FAILED');}}
     record.sequence=0;
     async function checkpoint(phase,{reserve}={}){
       const previousPhase=state.phase;state.phase=phase;state.host=host.snapshot();state.inFlight=inFlight;state.logSequence=record.sequence;
@@ -355,10 +391,25 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
     async function publishAnswer(assessment){
       await settleAsyncChildExecutions(extensions,{phase:'before-final',signal:controller.signal});
       controller.signal.throwIfAborted();if(gatewayUnsettled||state.gatewayOutcome!=='settled'||state.unknownEffects.length)throw failure('OUTCOME_UNKNOWN');
-      const committed=claim.publish(preparePublication({runId,rootId:claim.rootId,text:state.answer,...(assessment?{assessment:publicReportAssessment(assessment,state.answer)}:{})}));
+      const prepared=preparePublication({runId,rootId:claim.rootId,text:state.answer,...(assessment?{assessment:publicReportAssessment(assessment,state.answer)}:{})});
+      let committed;
+      try{committed=claim.publish(prepared);}
+      catch(error){
+       let proof;
+       if(!assessment&&!boundChild&&!protectedMode&&noResponsePublication()&&!scheduleOperation&&!requireReport&&reportDelivery===undefined&&
+          !state.partialEffects.length&&typeof claim.confirmInitialPublication==='function'){
+        controller.signal.throwIfAborted();
+        try{proof=claim.confirmInitialPublication(prepared);}catch{/* No readable owner proof: keep the original failure. */}
+       }
+       if(decideRunControl({kind:'publication-ack-missing',proof}).action!=='continue')throw error;
+       committed={receipt:proof.receipt,idempotent:false};
+      }
       state.publication=committed.receipt;
       // A control checkpoint is deliberately separate from delivery observation.
-      if(durable.onCheckpoint)await bounded(Promise.resolve().then(()=>durable.onCheckpoint({phase:'publication-committed',runId,directory,receipt:structuredClone(committed.receipt),fence:claim.fence})),controller.signal);
+      if(durable.onCheckpoint){
+       try{await bounded(Promise.resolve().then(()=>durable.onCheckpoint({phase:'publication-committed',runId,directory,receipt:structuredClone(committed.receipt),fence:claim.fence})),controller.signal);}
+       catch(error){postPublicationCheckpointDeadline=error===ownDeadline;throw error;}
+      }
       controller.signal.throwIfAborted();claim.read();durable.store.confirmPublication(committed.receipt);
       // There is no more model/tool dispatch on this sealed-final path. Keep
       // user cancellation and fence protection, not a notification-owned deadline.
@@ -410,17 +461,51 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         }
         if(['ready','working-input'].includes(state.phase)){
           if(state.rounds>=budget.maxRounds)throw failure('ROUND_LIMIT');
+          const controlled=researchControl===RESEARCH_CONTROL;
+          const slots=Math.min(budget.maxRounds-state.rounds,(durable?.rootLimits?.model??budget.maxRounds)-rootBudget.snapshot().model);
+          const meteredRemaining=controlled?Math.min(budget.maxTools-state.toolsDispatched,(durable.rootLimits?.tool??budget.maxTools)-rootBudget.snapshot().tool):budget.maxTools-state.toolsDispatched;
+          const filing=controlled&&complexFiling(currentOwnerRequest(question));
+          const filingEvidence=filing?readDeepResearchProgress(researchProfile,state):null;
+          const acquisitionCalls=filing?evidenceUsage(state.messages).calls:0;
+          const filingCloseout=filingEvidence&&closeFilingAcquisition({filing,originalsRead:filingEvidence.originalsRead,
+            acquisitionCalls,slots,modelLimit:durable?.rootLimits?.model??budget.maxRounds});
+          const chartCapacityReached=filing&&savedChartCount(state.messages)>=FINANCIAL_CHART_VIEW_LIMIT;
+          const reserveFilingFinal=filing&&slots<=2&&(durable?.rootLimits?.model??budget.maxRounds)>4;
+          // Spend at most one existing output slot composing from an already
+          // retained filing. Leave a final slot and any configured alternate.
+          if(state.phase==='ready'&&filingCloseout&&acquisitionCalls>=10&&state.filingCompositionRound===undefined&&
+             slots>=(gateway.protectedFinalAlternate&&!state.openAISelected?3:2)&&
+             host.definitions.some(t=>t.name==='render_financial_chart')&&canOfferFilingChartComposition(currentOwnerRequest(question),state.messages)){
+            state.filingCompositionRound=state.rounds;
+            await record('filing_chart_composition_offered',{remainingRounds:slots});
+          }
+          const compose=filing&&state.filingCompositionRound===state.rounds;
+          const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
+          const phase=controlled?(compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
+          const pdfRefs=filing&&phase==='deliver'?filingPdfEvidence(currentOwnerRequest(question),state.messages).map(row=>row.sourceRef):[];
+          const toolsForTurn=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
+            (tool.name!==RESEARCH_INTENT_TOOL||!controlled||state.rounds===0||
+              (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
+            (phase!=='output'||omitsToolDebit(controlled,tool.name))&&
+            (phase!=='compose'||tool.name==='render_financial_chart')&&
+            (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages))&&
+            (tool.name!=='ask_response'||!ownerClarification||slots>=2&&meteredRemaining>0&&!state.responseQuestion&&!state.unknownEffects.length));
+          const stage=controlled?evidenceMilestone(state.messages,budget):0;
+          const advisory=stage>(state.evidenceAdvisoryDelivered??0)?evidenceAdvisory(stage):null;
           if(!state.working){
             const lookupMemory=ref=>{if(ref.libraryId!==workingInput.memoryLibrary.libraryId)throw failure('MEMORY_SCOPE_MISMATCH');return workingInput.memoryLibrary.state(ref.id);};
             const memoryMessages=workingInput?.memoryLibrary?await projectMemory({messages:state.messages,lookupState:lookupMemory}):structuredClone(state.messages);
-            const workingMessages=projectControlProofs(projectTaskTime(memoryMessages, temporal));
-            const encodedBudget=gateway.inputBudget?{additionalBudget:{maxBytes:gateway.inputBudget.maxBytes,measure:messages=>gateway.inputBudget.measure({messages,tools:host.definitions})}}:{};
+            const mainTools=toolsForTurn();
+            const chartFraming=chartPromptRevision&&['read_supplied_chart_data','build_financial_chart'].every(name=>mainTools.some(tool=>tool.name===name));
+            const workingMessages=projectControlProofs(projectTaskTime(chartFraming?[memoryMessages[0],{role:'system',content:INPUT_CHART_GUIDANCE},...memoryMessages.slice(1)]:memoryMessages, temporal));
+            const routeBudget=state.openAISelected?gateway.directResponsesGateway?.inputBudget:gateway.inputBudget;
+            const encodedBudget=routeBudget?{additionalBudget:{maxBytes:routeBudget.maxBytes,measure:messages=>routeBudget.measure({messages,tools:mainTools})}}:{};
             let requestMessages=contextBytes===undefined&&!hostProjection&&contextWorkingSetBytes===undefined?workingMessages:await projectContext({olderReadBytes:contextWorkingSetBytes,onFit:fact=>record('context_fit',fact),messages:workingMessages,maxBytes:contextBytes??1048576,lookupSource:host.lookupContextSource,...(hostProjection?{projectOwnedResult:host.projectOwnedResult,projectOwnedCall:host.projectOwnedCall}:{}),...encodedBudget,...(encodedCompaction&&gateway.inputBudget?{allowUnfitted:true}:{})});let noteRef=null;
-            const measured=encodedCompaction&&gateway.inputBudget?gateway.inputBudget.measure({messages:structuredClone(requestMessages),tools:structuredClone(host.definitions)}):null;
+            const measured=encodedCompaction&&gateway.inputBudget?gateway.inputBudget.measure({messages:structuredClone(requestMessages),tools:structuredClone(mainTools)}):null;
             if(measured!==null&&(!Number.isSafeInteger(measured)||measured<0))throw failure('INVALID_COMPACTION_PRESSURE_MEASUREMENT');
             const highPressure=workingInput?.compaction&&(encodedCompaction?measured!==null&&(measured>=workingInput.compaction.thresholdBytes||measured>gateway.inputBudget.maxBytes):Buffer.byteLength(JSON.stringify(requestMessages))>=workingInput.compaction.thresholdBytes);
             if(encodedCompaction)await record('compaction_pressure',{status:measured===null?'capacity-unknown':highPressure?'pressured':'under-threshold',requestBytes:measured,thresholdBytes:workingInput.compaction.thresholdBytes,limitBytes:gateway.inputBudget?.maxBytes??null});
-            if(workingInput?.compaction&&(state.compactionState?.frontier||highPressure)){
+            if(!phase&&workingInput?.compaction&&(state.compactionState?.frontier||highPressure)){
               // A crash during summary generation keeps its consumed root reservation; no adoption is implied.
               const managed=workingInput.compaction.mode==='gateway';
               const compactionState=state.compactionState??{frontier:null,summaryAttempts:0,...(encodedCompaction?{noGainHash:null}:{})};
@@ -450,49 +535,146 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               requestMessages=contextBytes===undefined&&!hostProjection&&contextWorkingSetBytes===undefined?compacted.messages:await projectContext({olderReadBytes:contextWorkingSetBytes,onFit:fact=>record('context_fit',fact),messages:compacted.messages,maxBytes:contextBytes??1048576,lookupSource:host.lookupContextSource,...(hostProjection?{projectOwnedResult:host.projectOwnedResult,projectOwnedCall:host.projectOwnedCall}:{}),...encodedBudget});noteRef=compacted.noteRef;delete state.purpose;delete state.summaryRequest;await record('working_note',{...compacted.observation,noteRef});
             }
             const deep=readDeepResearchProgress(researchProfile,state);
-            if(deep){
+            if(deep&&phase!=='compose'){
               const modelLimit=durable?.rootLimits?.model??budget.maxRounds;
               // Any optional compaction reservation above already consumed the
               // original budget. No new slot or tool is added/removed here.
               const last=budget.maxRounds-state.rounds===1||modelLimit-rootBudget.snapshot().model===1;
-              const guidance={role:'system',content:deepResearchInstruction(deep,last)};
-              const guided=[requestMessages[0],guidance,...requestMessages.slice(1)];
-              // Omit this advisory if it does not fit the original input budgets.
-              if(Buffer.byteLength(JSON.stringify(guided))<=(contextBytes??1048576)&&(!gateway.inputBudget||gateway.inputBudget.measure({messages:guided,tools:host.definitions})<=gateway.inputBudget.maxBytes))requestMessages=guided;
+              const needs=readResearchNeeds(researchProfile,state);
+              const brief=researchNeedsInstruction(needs,{last,hasUnavailable:deep.unavailableSourceChecks>0});
+              const guidance=deepResearchInstruction(deep,last);
+              // Drop a large optional brief before the original evidence advisory.
+              for(const content of brief?[guidance+'\n'+brief,guidance]:[guidance]){
+                const guided=[requestMessages[0],{role:'system',content},...requestMessages.slice(1)];
+                if(Buffer.byteLength(JSON.stringify(guided))<=(contextBytes??1048576)&&(!gateway.inputBudget||gateway.inputBudget.measure({messages:guided,tools:mainTools})<=gateway.inputBudget.maxBytes)){
+                  requestMessages=guided;break;
+                }
+              }
+            }
+            const guard=phase==='deliver'?'Use this protected delivery turn to write the final answer. Do not call tools. Copy full exact [[PDF:<sourceRef>]] or [[WEB:<manifestSha256>:<page>]] markers from retained results next to the supported claims; do not use shortened hashes. Do not state a chart count; the interface shows the actual charts.':
+              phase==='compose'?'The question expressly asks for charts and linked PDF evidence was retained. Use this one output step to call render_financial_chart for the distinct comparisons the evidence supports, in a single call group. Pass exact PDF evidence references, values and units; if the evidence cannot support a chart, return text with exact full PDF markers. Do not search.':
+              phase==='output'?'Do not acquire new evidence. Use the original documents and extracted data already retained. When charts were requested, render distinct supported comparisons in batches, not a separate model round for each chart. At most eight charts can be shown. Never invent values or count an unavailable chart as delivered. Write the answer with exact citation markers returned by tools and state any material gaps. Do not state a chart count; the interface shows the actual charts.':
+              phase==='prepare'?'Evidence work is nearing its end. Consolidate the answer and prepare necessary charts.':null;
+            const filingSources=filing&&phase!=='compose'&&mainTools.some(t=>t.name==='public_web_linked_pdf_page')?
+              'For this filing, prioritize the issuer investor-relations or exchange HTML announcement over media. If the intended filing is a PDF, first read its official publisher HTML page, then copy the exact admitted pdfLinks linkId into public_web_linked_pdf_page. Do not send a raw PDF to public_web_read. Cite claims with the exact returned WEB or PDF marker, never an invented marker. Do not state a chart count; the interface shows the actual charts.':null;
+            const requiredCitations=pdfRefs.length?'Final requirement: deliver the requested analysis now; a plan for more research is not an answer. Cite the official original alongside supported claims using at least one exact token from these retained pages: '+pdfRefs.slice(0,8).map(ref=>'[[PDF:'+ref+']]').join(' '):null;
+            for(const content of [guard,advisory,filingSources,requiredCitations])if(content){
+              const guided=[requestMessages[0],{role:'system',content},...requestMessages.slice(1)];
+              const inputBudget=state.openAISelected?gateway.directResponsesGateway?.inputBudget:gateway.inputBudget;
+              if(Buffer.byteLength(JSON.stringify(guided))<=(contextBytes??1048576)&&(!inputBudget||inputBudget.measure({messages:guided,tools:mainTools})<=inputBudget.maxBytes))requestMessages=guided;
             }
             state.working={schemaVersion:'working-input@1',messages:requestMessages,noteRef,hash:sha256(JSON.stringify(requestMessages))};await checkpoint('working-input');
           }
           // Forgetting after adoption but before dispatch removes old typed Memory from the next actual input.
           if(workingInput?.memoryLibrary){state.working.messages=await projectMemory({messages:state.working.messages,lookupState:ref=>workingInput.memoryLibrary.state(ref.id)});state.working.hash=sha256(JSON.stringify(state.working.messages));}
-          assertContextCapacity({messages:state.working.messages,tools:host.definitions,maxBytes:contextBytes,inputBudget:gateway.inputBudget});
-          state.rounds++;state.gatewayOutcome='unknown';let reservation;if(claim){const reservedView=await checkpoint('model-reserved',{reserve:'model'});if(gateway.admission==='shared-admission@1')reservation=modelReservation(reservedView);}else{rootBudget.claim('model');gatewayUnsettled=true;}
-          const start=performance.now();let proposal;
-          try{
-            proposal=await effect(Promise.resolve().then(()=>{controller.signal.throwIfAborted();gatewayUnsettled=true;return gateway.next({messages:structuredClone(state.working.messages),tools:structuredClone(host.definitions),signal:controller.signal,...(reservation?{reservation}:{})});}));
-            controller.signal.throwIfAborted();gatewayUnsettled=false;
-          }catch(error){
-            // Only the original Gateway can brand a recognized terminal finish.
-            // An arbitrary code, incomplete stream/body or cancelled late reply is not settlement.
-            const diagnostic=projectProviderProtocolDiagnostic(error);
-            if(isKnownAdmissionNonDispatch(error)||!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body')gatewayUnsettled=false;
-            if(reservation&&diagnostic)await record('model_protocol_rejected',{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,diagnostic}).catch(()=>{});
-            throw error;
+          const mainTools=toolsForTurn();
+          assertContextCapacity({messages:state.working.messages,tools:mainTools,maxBytes:contextBytes,inputBudget:gateway.inputBudget});
+          let proposal,selected=state.openAISelected?gateway.directResponsesGateway:gateway,start,reservation;
+          const gemini=claim&&!state.openAISelected&&state.rounds===0&&!scheduleOperation&&!durable?.parentRunId&&gateway.selectGeminiBeforeDispatch
+            ? await bounded(Promise.resolve().then(()=>gateway.selectGeminiBeforeDispatch(controller.signal)),controller.signal):null;
+          if(gemini){
+            controller.signal.throwIfAborted();
+            selected=gemini.gateway;
+            await record('model_failover',{reason:'first-two-routes-unavailable-before-dispatch',target:gemini.model});
+          }else if(claim&&!state.openAISelected&&state.rounds===0&&!scheduleOperation&&!durable?.parentRunId&&gateway.shouldUseDirect&&
+             await bounded(Promise.resolve().then(()=>gateway.shouldUseDirect(controller.signal)),controller.signal)){
+            controller.signal.throwIfAborted();
+            selected=gateway.directResponsesGateway;
+            await record('model_failover',{reason:'primary-unavailable-before-dispatch',target:'gpt-6.1-terra'});
+          }
+          if(!selected)throw failure('OPENAI_RESPONSES_ROUTE_UNAVAILABLE');
+          for(;;){
+            if(selected!==gateway&&selected.inputBudget){
+              const {inputBudget}=selected;
+              if(inputBudget.measure({messages:state.working.messages,tools:mainTools})>inputBudget.maxBytes){
+                const messages=await projectContext({olderReadBytes:contextWorkingSetBytes,onFit:fact=>record('context_fit',fact),
+                  messages:state.working.messages,maxBytes:contextBytes??1048576,lookupSource:host.lookupContextSource,
+                  ...(hostProjection?{projectOwnedResult:host.projectOwnedResult,projectOwnedCall:host.projectOwnedCall}:{}),
+                  additionalBudget:{maxBytes:inputBudget.maxBytes,measure:messages=>inputBudget.measure({messages,tools:mainTools})}});
+                state.working={...state.working,messages,hash:sha256(JSON.stringify(messages))};
+              }
+              assertContextCapacity({messages:state.working.messages,tools:mainTools,maxBytes:contextBytes,inputBudget});
+            }
+            if(selected.directResponses===true)state.openAISelected=true;
+            state.rounds++;state.gatewayOutcome='unknown';reservation=undefined;if(claim){const reservedView=await checkpoint('model-reserved',{reserve:'model'});if(gateway.admission==='shared-admission@1')reservation=modelReservation(reservedView);}else{rootBudget.claim('model');gatewayUnsettled=true;}
+            start=performance.now();
+            try{
+              proposal=await effect(Promise.resolve().then(()=>{controller.signal.throwIfAborted();gatewayUnsettled=true;return selected.next({messages:structuredClone(state.working.messages),tools:structuredClone(mainTools),...(phase==='deliver'?{finalOnly:true}:{}),signal:controller.signal,...(reservation?{reservation}:{})});}));
+              controller.signal.throwIfAborted();gatewayUnsettled=false;
+            }catch(error){
+              // Only the original Gateway and Admission can prove a terminal outcome.
+              // An arbitrary code, incomplete stream/body or cancelled late reply is not settlement.
+              const diagnostic=projectProviderProtocolDiagnostic(error);
+              if(isKnownAdmissionNonDispatch(error)||isSettledFinalRejection(error)||!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body')gatewayUnsettled=false;
+              if(reservation&&diagnostic)await record('model_protocol_rejected',{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,diagnostic}).catch(()=>{});
+              const fallback=reservation&&!controller.signal.aborted&&!scheduleOperation&&
+                !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
+                !durable?.parentRunId&&gateway.admission==='shared-admission@1'
+                ? selected.takeModelFallback?.(error,reservation) : null;
+              if(fallback){
+                gatewayUnsettled=false;state.gatewayOutcome='settled';
+                if(state.rounds>=budget.maxRounds||rootBudget.snapshot().model>=(durable?.rootLimits?.model??budget.maxRounds)){if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
+                await record('model_failover',{originalModelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,reason:fallback.fallbackReason??'exact-model-not-found',target:fallback.directResponses?'gpt-6.1-terra':'mimo-v2.6-flash'});
+                selected=fallback;continue;
+              }
+              throw error;
+            }
+            break;
           }
           state.gatewayOutcome='settled';validateProposal(proposal);
+          if(phase==='deliver'&&proposal.kind!=='final')throw failure('RESEARCH_FINAL_REQUIRED');
+          if(phase==='compose'&&proposal.kind==='calls'&&proposal.calls.some(c=>c.name!=='render_financial_chart')){
+            const chartCalls=proposal.calls.filter(c=>c.name==='render_financial_chart');
+            // Preserve valid chart proposals, but never rewrite a provider-linked reasoning transcript.
+            if(chartCalls.length&&!proposal.openAIReasoning){
+              await record('filing_chart_composition_filtered',{reason:'off-menu-model-call',chartCount:chartCalls.length,rejectedCount:proposal.calls.length-chartCalls.length});
+              proposal={...proposal,calls:chartCalls};
+            }else{
+              state.working=null;state.proposal=null;state.cursor=0;state.result=null;
+              await checkpoint('ready');
+              await record('filing_chart_composition_skipped',{reason:'off-menu-model-call',callCount:proposal.calls.length});
+              continue;
+            }
+          }
+          if(proposal.openAIReasoning!==undefined){
+            if(!state.openAISelected||proposal.kind!=='calls')throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
+            validateOpenAIReasoning(proposal.openAIReasoning);
+          }
+          const assistantMessage=proposal.kind==='calls'?{role:'assistant',calls:structuredClone(proposal.calls),
+            ...(proposal.openAIReasoning?{openAIReasoning:structuredClone(proposal.openAIReasoning)}:{})}:null;
+          if(proposal.openAIReasoning)delete proposal.openAIReasoning;
           const lastValidation=state.messages.at(-1)?.result?.validation;
           if(lastValidation?.schemaVersion===ORIGINAL_READ_CORRECTION&&
             !matchesOriginalReadCorrection(proposal,lastValidation.resultRef))throw failure('READ_RESULT_CORRECTION_REQUIRED');
-          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1)throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}if(state.toolsDispatched+proposal.calls.length>budget.maxTools)throw failure('TOOL_LIMIT');}
+          if(proposal.kind==='final'&&filing&&phase!=='deliver'&&state.filingCompositionRound===undefined&&slots>=(gateway.protectedFinalAlternate&&!state.openAISelected?4:3)&&
+             state.rounds<budget.maxRounds-1&&rootBudget.snapshot().model<(durable.rootLimits?.model??budget.maxRounds)-1&&
+             filingEvidence?.originalsRead>0&&host.definitions.some(t=>t.name==='render_financial_chart')&&
+             canOfferFilingChartComposition(currentOwnerRequest(question),state.messages)){
+            state.filingCompositionRound=state.rounds;state.working=null;state.proposal=null;state.cursor=0;state.result=null;
+            await checkpoint('ready');await record('filing_chart_composition_offered',{remainingRounds:budget.maxRounds-state.rounds});
+            continue;
+          }
+
+          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1||ownerClarification&&!mainTools.some(t=>t.name==='ask_response'))throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(controlled,c.name)).length;
+           // Keep the settled provider proposal intact. In the hook-free owner
+           // path, enforce the cap at dispatch so even an acquisition-only
+           // group can settle locally and yield to the reserved delivery turn.
+           if(counted>meteredRemaining&&!(controlled&&(!hooks||counted<proposal.calls.length)))throw failure('TOOL_LIMIT');}
           // Use the original Session codec before mutating the recoverable state.
           // A malformed JS-only Gateway result must not poison its own failure checkpoint.
-          if(claim)durable.store.validateCheckpoint({...state,phase:'proposal-sealed',proposal:structuredClone(proposal),cursor:0,result:null,working:null,messages:proposal.kind==='calls'?[...state.messages,{role:'assistant',calls:structuredClone(proposal.calls)}]:state.messages});
+          if(claim)durable.store.validateCheckpoint({...state,phase:'proposal-sealed',proposal:structuredClone(proposal),cursor:0,result:null,working:null,messages:assistantMessage?[...state.messages,assistantMessage]:state.messages});
+          if(advisory&&state.working.messages.some(m=>m.role==='system'&&m.content===advisory))state.evidenceAdvisoryDelivered=stage;
           state.proposal=structuredClone(proposal);state.cursor=0;state.result=null;state.working=null;
-          if(proposal.kind==='calls')state.messages.push({role:'assistant',calls:structuredClone(proposal.calls)});
+          if(assistantMessage)state.messages.push(assistantMessage);
           await checkpoint('proposal-sealed');await record('model_proposal',{kind:proposal.kind,...(reasoningEffort===undefined||!reservation||reservation.runId!==reservation.rootId||reservation.purpose!==undefined?{}:{reasoningEffort}),callIds:proposal.calls?.map(c=>c.id)||[],usage:proposal.usage??null,cost:null,...(reservation?{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}:{}),durationMs:performance.now()-start});
         }
         if(state.proposal.kind==='final'){
           if(state.messages.at(-1)?.result?.validation?.schemaVersion===ORIGINAL_READ_CORRECTION)throw failure('RECOVERY_CORRECTION_MISMATCH');
-          state.answer=state.proposal.text;
+          const ownerRequest=currentOwnerRequest(question);
+          const final=researchControl===RESEARCH_CONTROL&&complexFiling(ownerRequest)
+            ?finalizeFilingAnswer({text:state.proposal.text,question:ownerRequest,messages:state.messages}):null;
+          state.answer=final?.text??state.proposal.text;
+          if(final?.degraded)await record('filing_answer_degraded',{reason:'missing-final-pdf-citation',excerptCount:final.excerptCount});
           if(protectedMode&&requireReport&&!host.receipt)throw failure('REPORT_REQUIRED');
           if(publication)await publishAnswer();else await settleAsyncChildExecutions(extensions,{phase:'before-final',signal:controller.signal});
           const finalDecision=decideRunControl({kind:'sealed-final',reportPresent:!!host.receipt,publicationCommitted:Boolean(state.publication)},{requireReport,reportDelivery,unknown:gatewayUnsettled||state.unknownEffects.length>0});if(finalDecision.action==='stop')throw failure(finalDecision.reason);state.status='completed';state.code=null;break;
@@ -522,10 +704,17 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         if(state.phase!=='result-committed'){
           await record('tool_proposal',{callId:call.id,name:call.name});controller.signal.throwIfAborted();
           if(!state.usedIds.includes(call.id))state.usedIds.push(call.id);
-          const result=await effect(host.execute(call,{signal:controller.signal,onDispatch:({original,effective})=>{
+          const boundedRefusal=researchControl===RESEARCH_CONTROL&&!hooks&&!omitsToolDebit(true,call.name)&&
+            (state.toolsDispatched>=budget.maxTools||rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools));
+          const result=boundedRefusal?{callId:call.id,status:'rejected',dispatched:false,error:'RESEARCH_TOOL_LIMIT',durationMs:0}:
+            await effect(host.execute(call,{signal:controller.signal,onDispatch:({original,effective})=>{
             controller.signal.throwIfAborted();const dispatch={callId:effective.id,name:effective.name,effective,...(effective.name!==original.name?{originalName:original.name}:{})};
-            if(claim)claim.reserve('tool',{...state,phase:'tool-dispatched',toolsDispatched:state.toolsDispatched+1,host:host.snapshot(),inFlight:dispatch});else rootBudget.claim('tool');
-            state.toolsDispatched++;inFlight=dispatch;state.phase='tool-dispatched';
+            const free=omitsToolDebit(researchControl===RESEARCH_CONTROL,original.name,effective.name);
+            if(researchControl===RESEARCH_CONTROL&&!free&&(state.toolsDispatched>=budget.maxTools||
+              rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools)))throw failure('TOOL_LIMIT');
+            const debit=free?0:1,pending={...state,phase:'tool-dispatched',toolsDispatched:state.toolsDispatched+debit,host:host.snapshot(),inFlight:dispatch};
+            if(free)claim.dispatchUnmeteredTool(pending);else if(claim)claim.reserve('tool',pending);else rootBudget.claim('tool');
+            state.toolsDispatched+=debit;inFlight=dispatch;state.phase='tool-dispatched';
 
           }}));
           if(result.callId!==call.id)throw failure('CALL_PAIR_MISMATCH');state.result=result;
@@ -540,13 +729,17 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         if(result.memoryEffect)state.partialEffects.push({callId:call.id,name:effectiveName,memoryEffect:structuredClone(result.memoryEffect)});
         let correctionOffered=false;
         const candidate=await host.answerCandidate(call,result);
-        const toolDecision=decideRunControl({kind:'tool-result',succeeded:result.status==='succeeded',dispatched:result.dispatched,answerProved:Boolean(candidate),correctionProved:await host.correctionEligible(call,result)},
+        const toolDecision=decideRunControl({kind:'tool-result',succeeded:result.status==='succeeded',dispatched:result.dispatched,answerProved:Boolean(candidate),budgetRefusalProved:researchControl===RESEARCH_CONTROL&&
+            result.status==='rejected'&&result.dispatched===false&&result.error==='RESEARCH_TOOL_LIMIT'&&
+            !omitsToolDebit(true,call.name)&&!gatewayUnsettled&&state.gatewayOutcome==='settled'&&
+            (state.toolsDispatched>=budget.maxTools||rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools)),
+          correctionProved:await host.correctionEligible(call,result),ownerWebUrlRefusalProved:!gatewayUnsettled&&state.gatewayOutcome==='settled'&&host.ownerWebUrlRefusalProved(call,result)},
           {singleCall:state.proposal.calls.length===1,hooks:!!hooks,partial:state.partialEffects.length>0,unknown:state.unknownEffects.length>0,corrections:state.corrections??0});
         state.failureCode=toolDecision.action==='stop'?toolDecision.reason:null;
         if(toolDecision.reason==='LOCAL_CORRECTION'){state.corrections=1;correctionOffered=true;}
         state.messages.push({role:'tool',callId:call.id,result:structuredClone(result)});state.cursor++;state.result=null;
         await checkpoint('result-consumed');
-        await record('tool_result',{callId:call.id,name:effectiveName,status:result.status,dispatched:result.dispatched,partialPaths,memoryEffect:result.memoryEffect,artifactEffects:result.artifactEffects,artifactId:result.value?.artifactId,durationMs:result.durationMs,resultRef:result.value?.resultRef,sourceAcquisition:result.value?.mcp?{serverName:result.value.mcp.serverName,protocolVersion:result.value.mcp.protocolVersion,protocolRequestId:result.value.mcp.protocolRequestId,modelCallId:result.value.mcp.modelCallId}:undefined,original:result.original,effective:result.effective,hookErrors:result.hookErrors||[]});
+        await record('tool_result',{callId:call.id,name:effectiveName,status:result.status,dispatched:result.dispatched,...(toolDecision.reason==='LOCAL_WEB_URL_REFUSAL'?{code:'WEB_URL_INVALID'}:{}),partialPaths,memoryEffect:result.memoryEffect,artifactEffects:result.artifactEffects,artifactId:result.value?.artifactId,durationMs:result.durationMs,resultRef:result.value?.resultRef,sourceAcquisition:result.value?.mcp?{serverName:result.value.mcp.serverName,protocolVersion:result.value.mcp.protocolVersion,protocolRequestId:result.value.mcp.protocolRequestId,modelCallId:result.value.mcp.modelCallId}:undefined,original:result.original,effective:result.effective,hookErrors:result.hookErrors||[]});
         if(effectiveName==='save_report'&&result.status==='succeeded')await record('file_saved',{receipt:result.value});
         if(correctionOffered)await record('validation_correction_offered',{callId:call.id,code:result.validation.code,remainingRounds:budget.maxRounds-state.rounds});
         if(state.failureCode)throw failure(state.failureCode);
@@ -555,6 +748,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       }
     }catch(error){
       let code=controlErrorCode(error);
+      if(code===PROVIDER_IDLE_CODE&&!isProviderIdleTransport(error))code='EXECUTION_FAILED';
       let cancelled=controller.signal.aborted&&['CANCELLED','RUN_CANCELLED'].includes(controlErrorCode(controller.signal.reason));
       if(!cancelled&&claim){try{const original=durable.store.inspect(runId);cancelled=original.status==='cancelled'||original.rootStatus==='cancelled';}catch{}}
       if(cancelled)code='CANCELLED';else if(['CANCELLED','RUN_CANCELLED'].includes(code))code='EXECUTION_FAILED';
@@ -576,7 +770,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       try{const cleanup=await settleAsyncChildExecutions(extensions,{phase:'close',interrupted});if(cleanup.effectsStopped===false)effectsStopped=false;}catch{effectsStopped=false;secondary('child-cleanup','CHILD_CLEANUP_FAILED');}
       if(pdfInput!==undefined){try{await host?.close();}catch{secondary('pdf-cleanup','PDF_CLEANUP_FAILED');}}
       if(allowedTools&&host){try{sourceSnapshots=await host.getSources();resultRefs=await host.getResultRefs();}catch{secondary('result-readback','RESULT_READBACK_FAILED');}}
-      if(log){try{await record(awaitingResponse?'run_yielded':interrupted?'worker_interrupted':'run_finished',{settlementPhase:'pre-settlement',terminalAuthority:claim?'Session.finish':'Runtime.return',status:awaitingResponse?'awaiting-response':interrupted?'interrupted':state.status,code:state.code,toolsDispatched:state.toolsDispatched,receipt:host?.receipt,unknownEffects:state.unknownEffects,partialEffects:state.partialEffects});}catch{secondary('log','LOG_WRITE_FAILED',false);}await log.close().catch(()=>logErrors.push('LOG_CLOSE_FAILED'));}
+      if(log){try{if(cancellationReservation)await record('worker_cancel_requested',{settlementPhase:'observation',status:'unconfirmed'});else await record(awaitingResponse?'run_yielded':interrupted?'worker_interrupted':'run_finished',{settlementPhase:'pre-settlement',terminalAuthority:claim?'Session.finish':'Runtime.return',status:awaitingResponse?'awaiting-response':interrupted?'interrupted':state.status,code:state.code,toolsDispatched:state.toolsDispatched,receipt:host?.receipt,unknownEffects:state.unknownEffects,partialEffects:state.partialEffects});}catch{secondary('log','LOG_WRITE_FAILED',false);}await log.close().catch(()=>logErrors.push('LOG_CLOSE_FAILED'));}
       if(hooks){try{state.hookErrors.push(...await hooks.observe('release',{runId,rootId:rootBudget.rootId,taskId,status:state.status,code:state.code,logErrors:[...logErrors],receipt:host?.receipt}));}catch{state.hookErrors.push({phase:'release',error:'HOOK_RELEASE_FAILED'});secondary('hook-release','HOOK_RELEASE_FAILED',false);}}
     }
     // Keep external cancellation observable through asynchronous cleanup/release.
@@ -585,7 +779,44 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
     signal?.removeEventListener('abort',cancel);hostSignal?.removeEventListener('abort',stop);
     if(protectedMode&&state.status!=='completed')state.answer='';
     state.gatewayOutcome=gatewayUnsettled?'unknown':'settled';
+    if(cancellationReservation&&pendingEffect)effectsStopped=false;
     const outcome={...(!effectsStopped?{cleanup:{effectsStopped:false,...(hostInitializationAbandoned?{pending:'host-initialization'}:{})}}:{}),...(state.controlObservations?{controlObservations:structuredClone(state.controlObservations)}:{}),runId,rootId:rootBudget.rootId,directory:resolve(directory),status:state.status,code:state.code,gatewayOutcome:state.gatewayOutcome,answer:state.answer,...(state.publication?{publication:structuredClone(state.publication)}:{}),receipt:host?.receipt??null,toolsDispatched:state.toolsDispatched,rounds:state.rounds,logErrors,unknownEffects:state.unknownEffects,partialEffects:state.partialEffects,hookErrors:state.hookErrors,rootUsage:rootBudget.snapshot(),taskId,...(allowedTools?{sources:sourceSnapshots,resultRefs}:{}),semanticStatus:'unreviewed'};
+    if(cancellationReservation){
+     let proof;
+     try{
+      const prior=cancellationReservation,current=durable.store.inspect(runId);
+      boundToOriginal(current);
+      if(current.runId===prior.runId&&current.rootId===prior.rootId&&current.fence===prior.fence&&current.owner===null&&current.leaseUntil===0&&
+         current.status==='cancelled'&&current.rootStatus==='cancelled'&&canonical(current.definition)===canonical(prior.definition)&&
+         canonical(current.rootUsage)===canonical(prior.rootUsage)&&canonical(current.snapshot)===canonical(cancelRuntimeCheckpoint(prior.snapshot)))
+       proof={kind:'same-fence-persisted-cancellation'};
+     }catch{/* No exact readback does not establish cancellation. */}
+     const decision=decideRunControl({kind:'operator-cancel-at-model-reservation',proof});
+     // The earlier durable reservation is the no-redispatch barrier. Do not
+     // publish a late answer, write a competing terminal row or release a claim.
+     return {...outcome,status:decision.status,code:decision.reason,gatewayOutcome:'unknown'};
+    }
+    if(postPublicationCheckpointDeadline&&controller.signal.reason===ownDeadline&&claim&&!interrupted&&!boundChild&&!scheduleOperation&&
+       noResponsePublication()&&!protectedMode&&!requireReport&&reportDelivery===undefined&&state.code==='TIMEOUT'&&state.publication&&
+       state.phase==='proposal-sealed'&&state.proposal?.kind==='final'&&effectsStopped&&!pendingEffect&&!gatewayUnsettled&&
+       !state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
+       !durable.bindings.adapters.some(binding=>['serial-child-execution','async-child-execution'].includes(binding.id))){
+     let proof,saved;
+     try{
+      saved=durable.store.confirmPublication(state.publication);
+      const current=claim.read(),snapshot=current.snapshot;
+      boundToOriginal(current);
+      if(current.runId===runId&&current.rootId===runId&&current.fence===claim.fence&&current.status==='active'&&current.rootStatus==='active'&&
+         canonical(saved.receipt)===canonical(state.publication)&&saved.content.text===state.answer&&
+         snapshot.phase==='proposal-sealed'&&snapshot.gatewayOutcome==='settled'&&canonical(snapshot.proposal)===canonical(state.proposal)&&
+         !snapshot.inFlight&&!snapshot.unknownEffects.length&&!snapshot.partialEffects.length)
+       proof={kind:'same-fence-publication-and-settled-effects'};
+     }catch{/* An unavailable body, cancellation or lost fence cannot prove this path. */}
+     const decision=decideRunControl({kind:'post-publication-checkpoint-deadline',proof});
+     // This is a worker observation, not a new Session terminal state. Do not
+     // finish, release, publish, notify again or dispatch after this deadline.
+     if(decision.action==='return-without-finish')return {...outcome,status:decision.status,code:decision.reason,answer:saved.content.text};
+    }
     if(awaitingResponse){
       try{
         claim.release();
@@ -601,7 +832,19 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       const original=durable.store.inspect(runId);
       return{...outcome,status:original.status==='active'?'interrupted':original.status,code:original.status==='active'?'HOST_STOPPED':original.snapshot.code,interruption:{effectsStopped,leaseReleased}};
     }
-    if(claim){try{state.phase='terminal';state.host=host?.snapshot()??state.host;state.outcome=outcome;claim.finish(state);}catch(error){outcome.status=error.code==='RUN_CANCELLED'?'cancelled':'failed';outcome.code=error.code==='RUN_CANCELLED'?'CANCELLED':error.code||'CHECKPOINT_FAILED';}finally{try{claim.release();}catch{}}}
+    if(claim){
+     let verifiedFinish=false;
+     try{state.phase='terminal';state.host=host?.snapshot()??state.host;state.outcome=outcome;claim.finish(state);}
+     catch(error){
+      let proof;
+      if(!boundChild&&!protectedMode&&noResponsePublication()&&!scheduleOperation&&reportDelivery===undefined&&publication&&effectsStopped&&
+         state.status==='completed'&&state.publication&&typeof claim.confirmTerminalFinish==='function'){
+       try{proof=claim.confirmTerminalFinish(state);}catch{/* Unreadable state is not proof. */}
+      }
+      verifiedFinish=decideRunControl({kind:'finish-ack-missing',proof}).action==='preserve';
+      if(!verifiedFinish){outcome.status=error.code==='RUN_CANCELLED'?'cancelled':'failed';outcome.code=error.code==='RUN_CANCELLED'?'CANCELLED':error.code||'CHECKPOINT_FAILED';}
+     }finally{if(!verifiedFinish){try{claim.release();}catch{}}}
+    }
     return outcome;
     }finally{
       clearInterval(heartbeat);clearTimeout(timer);

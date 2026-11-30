@@ -1,4 +1,5 @@
 // Delivery only: no scheduler, model, deployment credential, SMTP or vendor client.
+import {renderFullDailyDigestHtml} from './daily-digest-render.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -8,6 +9,36 @@ import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage-
 const PURPOSE='scheduled-research-email@1';
 const MAX_ATTEMPTS=2;
 const SUBJECT='Scheduled research report';
+export const WATCH_FULL_EMAIL_TEMPLATE='watch-full-report@1';
+function watchOrigin(origin){
+ let url;
+ try{url=new URL(origin);}catch{fail('WATCH_FULL_EMAIL_ORIGIN');}
+ if(url.protocol!=='https:'||url.origin!==origin||url.username||url.password||url.pathname!=='/'||url.search||url.hash)fail('WATCH_FULL_EMAIL_ORIGIN');
+ return origin;
+}
+export function prepareFullWatchEmail({recipient,origin}){
+ const target=destinationBinding(recipient);
+ return {ownerOrigin:watchOrigin(origin),destination:Object.freeze({...recipient,
+  version:'watch-full-'+hash(JSON.stringify([target.version,WATCH_FULL_EMAIL_TEMPLATE,origin]))})};
+}
+function fullReportDetails({ownerOrigin,date,scheduledAt,briefLabel},ref){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(scheduledAt))||
+  !/^daily-w[a-f0-9]{24}-\d{4}$/.test(ref.conversationId)||ref.messageId!=='day-'+date)fail('WATCH_FULL_EMAIL_SLOT');
+ const parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',
+  hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(Date.parse(scheduledAt));
+ const f=Object.fromEntries(parts.map(({type,value})=>[type,value]));
+ if(f.year+'-'+f.month+'-'+f.day!==date)fail('WATCH_FULL_EMAIL_SLOT');
+ const time=f.hour+':'+f.minute;
+ const label=['早报','晚报'].includes(briefLabel)?briefLabel:'定时研究';
+ const subject=label+' · '+date+' '+time+'（北京时间）';
+ const link=watchOrigin(ownerOrigin)+'/#'+ref.conversationId+'~'+ref.messageId;
+ return {label,subject,link};
+}
+function fullEnvelope({subject,label,link},body){
+ const html=renderFullDailyDigestHtml({subject,intro:'完整报告',rows:[{label,detail:'按计划时段留存的原始正文。',link,body}],
+  footer:'原报告链接需要工作台登录。'});
+ return {subject,text:body,html};
+}
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const token=(value, max=200)=>typeof value==='string'&&value.length<=max&&/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(value);
@@ -79,11 +110,15 @@ export async function inspectScheduledEmailDelivery({directory,occurrenceId}){
 
 // The trusted caller resolves destination from the *confirmed schedule revision*
 // and supplies fresh owner verification. Never call with browser-controlled To.
-export async function deliverScheduledReportEmail({directory,occurrenceId,reportRef,destination,readCompletedReport,transport,retryNotDispatched=false,recheckDestination}){
+export async function deliverScheduledReportEmail({directory,occurrenceId,reportRef,destination,readCompletedReport,transport,retryNotDispatched=false,recheckDestination,fullReport}){
  const key=occurrenceKey(occurrenceId), target=destinationBinding(destination), ref=reportBinding(reportRef);
  const previous=await locate(directory,occurrenceId,false);
  const view=await journal(previous.path,key);
- const bindingHash=hash(JSON.stringify([PURPOSE,key,target.address,target.version,ref,SUBJECT]));
+ // Existing per-watch receipts keep the exact legacy binding. On the native
+ // full path the date, slot and template are trusted frozen inputs, not a new occurrence.
+ const template=fullReport?fullReportDetails(fullReport,ref):null;
+ const bindingHash=hash(JSON.stringify([PURPOSE,key,target.address,target.version,ref,template?.subject??SUBJECT,
+  ...(fullReport?[WATCH_FULL_EMAIL_TEMPLATE,fullReport.ownerOrigin,fullReport.scheduledAt]:[])]));
  const idempotencyKey=hash(JSON.stringify([PURPOSE,key,bindingHash]));
  const intent={schema:PURPOSE,occurrenceKey:key,bindingHash,idempotencyKey};
  if(view.intent&&!matches(view.intent,intent))fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
@@ -94,6 +129,7 @@ export async function deliverScheduledReportEmail({directory,occurrenceId,report
  if(verified?.status!=='completed'||!matches(reportBinding(verified),ref)||
     typeof verified.text!=='string'||!verified.text.trim()||Buffer.byteLength(verified.text)>128000||
     Buffer.from(verified.text).toString('utf8')!==verified.text||hash(verified.text)!==ref.sha256)fail('EMAIL_REPORT_NOT_VERIFIED');
+ const payload=template?fullEnvelope(template,verified.text):{subject:SUBJECT,text:verified.text};
  const {path}=await locate(directory,occurrenceId,true);
  if(!await record(path,'intent.json',intent)&&!matches(await read(path,'intent.json'),intent))fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
  const fresh=await journal(path,key);
@@ -107,7 +143,7 @@ export async function deliverScheduledReportEmail({directory,occurrenceId,report
  }
  if(!enabled)settlement={generation,status:'not-dispatched'};
  else try{
-  const outcome=await transport({to:target.address,subject:SUBJECT,text:verified.text,idempotencyKey});
+  const outcome=await transport({to:target.address,...payload,idempotencyKey});
   if(outcome?.status==='accepted'&&token(outcome.receiptId))settlement={generation,status:'accepted',receiptId:outcome.receiptId};
   // Only the trusted transport can assert there was definitively no dispatch.
   else if(outcome?.status==='not-dispatched')settlement={generation,status:'not-dispatched'};
@@ -119,7 +155,7 @@ export async function deliverScheduledReportEmail({directory,occurrenceId,report
 // Optional projection for Open's unchanged, read-only Conversation owner.
 // The checked lookup derives Run identity from the original message journal,
 // never from a caller-provided arbitrary path, report text, or artifact ID.
-export async function readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId}){
+export async function readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId,readPublishedParts}){
  const {readConversationMessage}=await import('./conversation.mjs');
  const {output}=await readConversationMessage({projectDir,conversationId,messageId});
  if(output?.runId!==runId||output.status!=='completed')fail('EMAIL_REPORT_NOT_VERIFIED');
@@ -128,25 +164,47 @@ export async function readCompletedConversationEmailReport({projectDir,conversat
   fail('EMAIL_REPORT_NOT_VERIFIED');
  const body=isArtifact?output.report:output.answer;
  const revisionId=isArtifact?output.revision?.revisionId:'publication:'+body?.sha256;
- return {status:'completed',...reportBinding({conversationId,messageId,runId,revisionId,sha256:body?.sha256}),text:body?.text};
+ const canonical={status:'completed',...reportBinding({conversationId,messageId,runId,revisionId,sha256:body?.sha256}),text:body?.text};
+ // An actual report artifact already owns the full body. For a terminal
+ // publication, a trusted host can read the saved, verified user-visible parts
+ // of this exact run. Never use raw model/tool journal content or client input.
+ if(isArtifact||!readPublishedParts)return canonical;
+ const parts=await readPublishedParts({projectDir,conversationId,messageId,runId});
+ if(!Array.isArray(parts)||parts.length>32||parts.some(x=>typeof x!=='string'||!x.trim()))fail('EMAIL_REPORT_NOT_VERIFIED');
+ if(!parts.length)return canonical;
+ if(typeof canonical.text!=='string'||hash(canonical.text)!==canonical.sha256)fail('EMAIL_REPORT_NOT_VERIFIED');
+ const unique=[...new Set(parts)];
+ let cursor=0;
+ const alreadyComplete=unique.every(part=>{
+  const at=canonical.text.indexOf(part,cursor);
+  if(at<0)return false;
+  cursor=at+part.length;
+  return true;
+ });
+ if(alreadyComplete)return canonical;
+ const text=[...unique,...(canonical.text.trim()? [canonical.text]:[])].join('\n\n');
+ if(Buffer.byteLength(text)>128000||Buffer.from(text).toString('utf8')!==text)fail('EMAIL_REPORT_NOT_VERIFIED');
+ const sha256=hash(text);
+ return {...canonical,revisionId:'publication-parts:'+sha256,sha256,text};
 }
 
 // Host composition for the existing daily worker. The resolver must read the
 // server's confirmed per-watch opt-in and account verification, not a request
 // body. Absence of configuration has no side effects.
-export function createScheduledReportEmailHook({resolveConfirmedDestination,transport}){
- if(typeof resolveConfirmedDestination!=='function'||typeof transport!=='function')fail('EMAIL_TRANSPORT_NOT_CONFIGURED');
- return async ({projectDir,watchId,date,conversationId,messageId,runId,signal})=>{
+export function createScheduledReportEmailHook({resolveConfirmedDestination,transport,fullReportOrigin,readPublishedParts}){
+ if(typeof resolveConfirmedDestination!=='function'||typeof transport!=='function'||readPublishedParts!==undefined&&typeof readPublishedParts!=='function')fail('EMAIL_TRANSPORT_NOT_CONFIGURED');
+ return async ({projectDir,watchId,date,conversationId,messageId,runId,scheduledAt,briefLabel,signal})=>{
   if(!token(watchId,128)||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))fail('EMAIL_OCCURRENCE_REQUIRED');
   const selector={projectDir,watchId,date};
   const destination=await resolveConfirmedDestination(selector);
   if(destination?.enabled!==true||destination.verified!==true||signal?.aborted)return {status:'not-configured',attempts:0};
-  const ref=await readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId});
+  const delivery={directory:join(projectDir,'scheduled-email'),occurrenceId:watchId+':'+date};
+  const read=()=>readCompletedConversationEmailReport({projectDir,conversationId,messageId,runId,readPublishedParts});
+  const ref=await read();
   return deliverScheduledReportEmail({
-   directory:join(projectDir,'scheduled-email'),occurrenceId:watchId+':'+date,reportRef:ref,destination,
-   readCompletedReport:value=>readCompletedConversationEmailReport({projectDir,...value}),
+   ...delivery,reportRef:ref,destination,readCompletedReport:read,
    recheckDestination:()=>signal?.aborted?null:resolveConfirmedDestination(selector),
-   transport,
+   transport,...(fullReportOrigin?{fullReport:{ownerOrigin:fullReportOrigin,date,scheduledAt,briefLabel}}:{}),
   });
  };
 }

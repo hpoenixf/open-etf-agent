@@ -1,3 +1,4 @@
+import {WEB_ORIGINAL_MAX_BYTES} from './web-policy.mjs';
 import {validWebTextPage,webTextPageLimit} from './web-text-pages.mjs';
 import {normalizeWebProvenance,webDocumentIdentity,webOriginalBytes,validateWebPage} from './web-source.mjs';
 import {validPdfCell, validPdfCellText, validPdfTables} from './pdf-table-evidence.mjs';
@@ -75,7 +76,7 @@ export function normalizeDocumentCatalog(value) {
  const documents=value.documents.map(d=>{
   if(!object(d)||Object.keys(d).sort().join(',')!==(value.schemaVersion==='document-catalog@2'&&d.web!==undefined?'id,name,originalBase64,pages,version,web':'id,name,pages,version')||!protectedId(d.id)||seen.has(d.id)||!protectedId(d.version)||`${d.id}@${d.version}:p16`.length>200||typeof d.name!=='string'||!d.name||d.name.length>200||/[\u0000-\u001f]/.test(d.name)||!Array.isArray(d.pages)||d.pages.length<1||d.pages.length>16)invalid();
   seen.add(d.id);const web=d.web===undefined?undefined:normalizeWebProvenance(d.web);const pageLimit=web?webTextPageLimit(web.extraction.profile):64000;const pages=d.pages.map(text=>{if(typeof text!=='string'||!text||Buffer.byteLength(text)>pageLimit)invalid();bytes+=Buffer.byteLength(text);if(bytes>1048576)invalid();return text;});
-  if(web){const identity=webDocumentIdentity(web);if(d.id!==identity.id||d.version!==identity.version||pages.length!==web.pageMap.length)invalid();for(const [i,text]of pages.entries())if(!validWebTextPage(text,web.extraction.profile)||web.pageMap[i].sha256!==sha256(text)||web.pageMap[i].bytes!==Buffer.byteLength(text))invalid();originalBytes+=webOriginalBytes(web,d.originalBase64).length;if(originalBytes>524288)invalid();}
+  if(web){const identity=webDocumentIdentity(web);if(d.id!==identity.id||d.version!==identity.version||pages.length!==web.pageMap.length)invalid();for(const [i,text]of pages.entries())if(!validWebTextPage(text,web.extraction.profile)||web.pageMap[i].sha256!==sha256(text)||web.pageMap[i].bytes!==Buffer.byteLength(text))invalid();originalBytes+=webOriginalBytes(web,d.originalBase64).length;if(originalBytes>WEB_ORIGINAL_MAX_BYTES)invalid();}
   return Object.freeze({id:d.id,name:d.name,version:d.version,pages:Object.freeze(pages),...(web?{web,originalBase64:d.originalBase64}:{})});
  }).sort((a,b)=>a.id.localeCompare(b.id));
  if(value.schemaVersion==='document-catalog@2'&&bytes>524288)invalid();

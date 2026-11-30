@@ -185,13 +185,13 @@ async function loadWebEntries(dirs,manifest,documents,signal){
     if(index>=prior.length&&(web.admissionSha256!==a.admissionSha256||web.requestedUrl!==plan.urls[index-prior.length]))fail('PROJECT_SOURCE_WEB_ADMISSION_CHANGED');
     const snapshot=await readObject(dirs,e.snapshotSha256,1048576,signal),identity=webDocumentIdentity(web);
     if(!exact(snapshot,'id,name,version,pages')||snapshot.id!==identity.id||snapshot.version!==identity.version||!Array.isArray(snapshot.pages)||snapshot.pages.length!==web.pageMap.length||snapshot.pages.some((text,i)=>!validWebTextPage(text,web.extraction.profile)||sha256(text)!==web.pageMap[i].sha256||Buffer.byteLength(text)!==web.pageMap[i].bytes)||sha256(snapshot.pages.join(''))!==transport.textSha256)fail('PROJECT_SOURCE_WEB_SNAPSHOT_CHANGED');
-    const original=await readBounded(join(dirs.objects,`${web.originalSha256}.bin`),262144,signal);webOriginalBytes(web,original.toString('base64'));
+    const original=await readBounded(join(dirs.objects,`${web.originalSha256}.bin`),web.originalBytes,signal);webOriginalBytes(web,original.toString('base64'));
     originalTotal+=original.length;textTotal+=snapshot.pages.reduce((n,text)=>n+Buffer.byteLength(text),0);
     if(originalTotal>ACQUISITION_LIMITS.originalBytes||textTotal>ACQUISITION_LIMITS.textBytes)fail('PROJECT_SOURCE_WEB_LIMIT');
     documents.push({...snapshot,web,originalBase64:original.toString('base64')});
     if(index>=prior.length){summary.completedPages++;summary.requestCount+=transport.requestCount;if(plan.schemaVersion==='web-acquisition-plan@2')summary.receivedBytes+=transport.receivedBytes;summary.originalBytes+=original.length;summary.textBytes+=snapshot.pages.reduce((n,text)=>n+Buffer.byteLength(text),0);}
   }
-  if(summary.requestCount>plan.limits.requests||(plan.schemaVersion==='web-acquisition-plan@2'&&summary.receivedBytes>plan.limits.networkBytes))fail('PROJECT_SOURCE_WEB_LIMIT');
+  if(summary.originalBytes>plan.limits.originalBytes||summary.textBytes>plan.limits.textBytes||summary.requestCount>plan.limits.requests||(plan.schemaVersion==='web-acquisition-plan@2'&&summary.receivedBytes>plan.limits.networkBytes))fail('PROJECT_SOURCE_WEB_LIMIT');
   return summary;
 }
 

@@ -80,3 +80,35 @@ test('Failed terminal counters are bounded local observations, and unobserved di
  const unknown={...saved,dispatchOutcomeKnown:false,unknownRequests:null};assert.deepEqual(validateWebAcquisitionTerminal(unknown,plan),unknown);
  await writeFile(path,original);assert.equal((await inspectWebAcquisition({projectDir,acquisitionId:'failure-counts'})).status,'failed');assert.equal(network.calls.length,count);
 });
+
+test('2 MiB HTML with a small extract is retained and cold-readable; larger input is rejected',async t=>{
+ const {WEB_ORIGINAL_MAX_BYTES}=await import('../src/web-policy.mjs');
+ const {openArtifactStore}=await import('../src/artifacts.mjs');
+ const head='<html><body><p>Visible source evidence.</p><!--',tail='--></body></html>';
+ const original=Buffer.from(head+'x'.repeat(WEB_ORIGINAL_MAX_BYTES-head.length-tail.length)+tail);
+ const network=mockWebNetwork(t,{routes:{...routes,
+   [url]:{body:original,headers:{'content-type':'text/html','content-length':String(original.length)}},
+   [second]:{chunks:[original,Buffer.from('x')],headers:{'content-type':'text/html'}}}});
+ const projectDir=await fixture(t),result=await acquire(projectDir,'larger-page');
+ const doc=result.catalog.documents[0];
+ assert.equal(doc.web.originalBytes,2097152);
+ assert.match(doc.pages.join(''),/Visible source evidence\./);
+ assert.equal((await inspectWebAcquisition({projectDir,acquisitionId:'larger-page'})).originalBytes,original.length);
+ const directory=join(projectDir,'raw-artifacts');await mkdir(directory);
+ const store=await openArtifactStore({directory});
+ const saved=await store.put({format:'web-original',content:original});
+ assert.deepEqual((await store.read(saved.artifactId)).bytes,original);
+ await assert.rejects(acquire(projectDir,'over-limit',{urls:[second]}),e=>e.code==='WEB_BODY_LIMIT');
+ assert.equal((await inspectWebAcquisition({projectDir,acquisitionId:'over-limit'})).status,'failed');
+ assert.equal(network.calls.length,4);
+});
+
+test('Archived direct and platform plans retain their exact old limits and admit no mixed profiles',async()=>{
+ const {normalizeWebAcquisitionPlan}=await import('../src/web-acquisition-records.mjs');
+ const limits={urls:4,originalBytes:524288,textBytes:524288,timeoutMs:30000,requests:16};
+ const common={projectId:'project',acquisitionId:'old',baseManifestSha256:null,urls:[url],allowedUrls:[url],profile:'public-static-web@1'};
+ const direct={schemaVersion:'web-acquisition-plan@1',...common,limits};
+ const platform={schemaVersion:'web-acquisition-plan@2',...common,limits:{...limits,networkBytes:1048576},networkProfile:'platform-doh-pinned@1'};
+ for(const plan of [direct,platform])assert.deepEqual(normalizeWebAcquisitionPlan(plan),plan);
+ assert.throws(()=>normalizeWebAcquisitionPlan({...platform,limits:{...platform.limits,originalBytes:2097152}}),/WEB_ACQUISITION_RECORD_INVALID/);
+});

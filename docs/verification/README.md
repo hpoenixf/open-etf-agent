@@ -1,5 +1,25 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.0.9 candidate · Owner clarification in the same research Run](v109-release-candidate.md)
+- [v1.0.8 candidate · Filing finalization and partial delivery](v108-release-candidate.md)
+- [v1.0.6 · Safer linked PDF table reading](v106-release.md)
+- [v1.0.5 · Linked PDF cells and controlled chart calculations](v105-release.md)
+- [v1.0.4 · Advanced chart profiles](v104-release.md)
+- [v1.0.3 · Grounded bar and pie charts](v103-release.md)
+
+- [v1.0.2 candidate · Scoped observation, citations and answer image](v102-release.md)
+
+- [v0.70.0 · Self-host deployment diagnosis](v070-self-host-diagnostics.md)
+- [v0.69.0 · Skill author preflight](v069-skill-author-preflight.md)
+- [v0.68.0 · ETF snapshot comparison](v068-etf-snapshot-comparison.md)
+- [v0.67.0 · Offline research report bundle](v067-offline-report-bundle.md)
+- [v0.51.0 · Offline delivery evaluation](v051-offline-delivery-evaluation.md)
+- [v0.50.0 candidate: Daily Brief and complete scheduled email](v050-daily-brief-and-complete-email.md)
+- [v0.49.0: Research runtime reliability](v049-research-runtime-reliability.md)
+- [v0.48.0 candidate: Verified web sources for saved answers](v048-verified-web-sources.md)
+- [v0.47.0 retained web excerpts and readable answers](v047-retained-web-and-answer-delivery.md)
+- [v0.46.1 compact research workbench](v0461-compact-workbench.md)
+
 - [v0.46 Deep research evidence milestones](v046-deep-evidence-milestones.md)
 
 - [v0.45 research controls: real Runtime 10/10 delivery, 9/10 release qualification](v045-research-intent.md)
@@ -280,3 +300,5 @@ The later [main CI failure](https://github.com/hpoenixf/open-etf-agent/actions/r
 ## v0.31 Local Knowledge
 
 [9/10 Runtime cohort, exact-query score, retained failures and release equivalence](v031-release.md) · [Runtime declaration](v031-decision.safe.json) · [Execution inputs](v031-execution-inputs.safe.json) · [Release packaging](v031-packaging.safe.json).
+
+- [v1.0.0: Integrated research, evidence and operation](v100-release.md)

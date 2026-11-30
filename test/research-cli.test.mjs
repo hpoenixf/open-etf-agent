@@ -12,6 +12,14 @@ test('strict CLI parsing and help reject duplicate, unknown, missing, positional
  for(const args of [['project','inspect','--project','x','--project','y'],['project','inspect','--project','x','--wat','y'],['project','inspect'],['project','inspect','--project','x','extra'],['memory','save','--project','x','--intent','i','--text','x','--approve-intent','true']])assert.throws(()=>parseResearchArguments(args));
  assert.match((await cli(['--help'])).out,/Submit does not call a model/);assert.equal((await cli(['nonsense'])).code,1);
 });
+test('A36 research CLI --task-time JSON preserves calendar opt-in in the project task',async t=>{
+ const f=await fixture(t);await writeFile(f.configPath,JSON.stringify({...config,capabilities:['report','task-time']}));assert.equal((await cli(['project','init','--project',f.project,'--config',f.configPath])).code,0);
+ const source=await cli(['source','import','--project',f.project,'--files',f.files]);assert.equal(source.code,0,source.err);
+ const calendar={schemaVersion:'venue-calendar-input@1',venue:'SYNTH',timeZone:'America/New_York',revision:'cli-r1',coverage:{from:'2026-03-09',through:'2026-03-09'},rows:[{date:'2026-03-09',status:'open',open:'2026-03-09T09:30:00.000-04:00',close:'2026-03-09T13:00:00.000-04:00'}]};
+ const taskTime=join(f.directory,'task-time.json');await writeFile(taskTime,JSON.stringify({anchorInstant:'2026-03-09T17:00:00.000Z',timeZone:'UTC',marketCalendar:calendar}));
+ const result=await cli(['run','submit','--project',f.project,'--run','calendar','--question',f.question,'--manifest',source.json.manifestSha256,'--task-time',taskTime]);assert.equal(result.code,0,result.err);
+ const {inspectResearchTask}=await import('../src/research-project.mjs');const saved=await inspectResearchTask({projectDir:f.project,runId:'calendar'});assert.equal(saved.definition.taskTime.tradingCalendar.sessionDate,'2026-03-09');assert.equal(saved.definition.taskTime.tradingCalendar.source.revision,'cli-r1');
+});
 test('explicit source import and list bind original manifest, submit and inspect do not dispatch',async t=>{
  const f=await setup(t);const listed=await cli(['source','list','--project',f.project,'--manifest',f.manifest]);assert.equal(listed.json.manifestSha256,f.manifest);assert.equal(listed.json.manifest.files.length,1);assert.equal(listed.out.includes('annual fee'),false);
  const args=['run','submit','--project',f.project,'--run','cli-test','--question',f.question,'--manifest',f.manifest];const submitted=await cli(args);assert.equal(submitted.code,0,submitted.err);assert.equal(submitted.json.runId,'cli-test');assert.equal(submitted.json.run.status,'active');assert.equal(submitted.out.includes('Summarize'),false);
@@ -73,4 +81,23 @@ test('project update preserves identity and old task config; stale expected hash
 
 test('FIFO question input fails without blocking the CLI',async t=>{
  const f=await setup(t),fifo=join(f.directory,'question.fifo');const created=spawnSync('mkfifo',[fifo],{encoding:'utf8'});assert.equal(created.status,0,created.stderr);const result=spawnSync(process.execPath,[resolve('src/research-cli.mjs'),'run','submit','--project',f.project,'--run','fifo-test','--question',fifo,'--manifest',f.manifest],{encoding:'utf8',timeout:3000});assert.equal(result.error,undefined);assert.equal(result.status,1);assert.match(result.stderr,/CLI_UNSAFE_TEXT_FILE/);
+});
+
+test('CLI --skill pins the explicit method without a depth switch or model dispatch',async t=>{
+ const f=await setup(t),args=['run','submit','--project',f.project,'--run','skill-case','--question',f.question,'--manifest',f.manifest,'--skill'];
+ const selected=await cli([...args,'long-horizon-analysis']);
+ assert.equal(selected.code,0,selected.err);assert.equal(selected.json.skillId,'long-horizon-analysis');
+ assert.equal(selected.json.run.rootUsage.model,0);
+ const {inspectResearchTask}=await import('../src/research-project.mjs');
+ const state=await inspectResearchTask({projectDir:f.project,runId:'skill-case'});
+ assert.equal(state.definition.researchDepth,undefined);
+ assert.equal(state.run.definition.config.allowedTools.includes('read_research_skill'),false);
+ assert.equal((await cli([...args,'market-hotspot-analysis'])).code,1);
+ const auto=await cli([...args.slice(0,5),'skill-auto',...args.slice(6),'auto']);
+ assert.equal(auto.code,0,auto.err);
+ const inferred=await inspectResearchTask({projectDir:f.project,runId:'skill-auto'});
+ assert.equal(inferred.definition.researchDepth,undefined);
+ assert.ok(inferred.run.definition.config.allowedTools.includes('read_research_skill'));
+ assert.equal(inferred.run.rootUsage.model,0);
+ assert.equal((await cli([...args.slice(0,5),'invalid-skill',...args.slice(6),'unrecognized'])).code,1);
 });

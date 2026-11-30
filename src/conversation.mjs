@@ -1,4 +1,7 @@
+import {inputChartChoice,hasSuppliedChartData} from './financial-chart-input.mjs';
+import {isResearchSkillChoice} from './financial-analysis-methods.mjs';
 import {offerReasoningEffort} from './gateway.mjs';
+import {agentChartChoice} from './financial-chart-agent.mjs';
 import {ownerChartChoice, readOwnerChartViews} from './financial-chart-owner.mjs';
 import { validateDailyContext, buildDailyQuestion } from './conversation-daily-context.mjs';
 import {readConversationCalculations} from './conversation-history.mjs';
@@ -7,8 +10,11 @@ import {lstat,readdir} from 'node:fs/promises';
 import {buildOwnerFollowupQuestion,MAX_OWNER_HISTORY_CANDIDATES,MAX_OWNER_HISTORY_TURNS} from './conversation-owner-context.mjs';
 import {sha256} from './source.mjs';
 import {safeDirectory,ensureSafeDirectory,publishImmutable} from './storage-files.mjs';
-import {readProjectJson,inspectResearchProject,submitResearchTask,inspectResearchTask,workResearchTask,cancelResearchTask,readResearchReport,readResearchOutput,resumeResearchTaskAdmission,supportsOwnerFreeform,respondResearchTask,inspectResearchInteraction,listResearchInteractions,controlResearchTask,inspectResearchControl} from './research-project.mjs';
+import {readProjectJson,inspectResearchProject,submitResearchTask,inspectResearchTask,workResearchTask,cancelResearchTask,readResearchReport,readResearchOutput,resumeResearchTaskAdmission,OWNER_CLARIFICATION,supportsOwnerFreeform,supportsOwnerClarificationRoute,respondResearchTask,inspectResearchInteraction,listResearchInteractions,controlResearchTask,inspectResearchControl} from './research-project.mjs';
 import {readReportReview} from './report-review.mjs';
+import {readResearchPublication} from './research-project.mjs';
+import {OWNER_LINKED_PDF_REVISION,OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS} from './gui-owner-web.mjs';
+import {readOwnerWebSources} from './conversation-owner-read-sources.mjs';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const id=v=>{if(typeof v!=='string'||!/^[A-Za-z0-9_-]{1,48}$/.test(v))fail('CONVERSATION_INVALID_ID');return v;};
 const hash=v=>sha256(JSON.stringify(v));
@@ -20,7 +26,39 @@ async function location(projectDir,conversationId){projectDir=await safeDirector
 export async function createConversation({projectDir,conversationId}){projectDir=await safeDirectory(projectDir);id(conversationId);const project=await inspectResearchProject({projectDir});const directory=await ensureSafeDirectory(join(projectDir,'conversations',conversationId));const meta={schemaVersion:'research-conversation@1',conversationId,projectId:project.projectId};await immutable(directory,'conversation.json',meta);await ensureSafeDirectory(join(directory,'messages'));return meta;}
 function validateIntent(record,meta){const {digest,...body}=record;if(digest!==hash(body)||body.schemaVersion!=='conversation-message@1'||body.projectId!==meta.projectId||body.conversationId!==meta.conversationId)fail('CONVERSATION_MESSAGE_CHANGED');id(body.messageId);if(body.runId!=='conversation-'+hash([meta.projectId,meta.conversationId,body.messageId]).slice(0,40)||typeof body.question!=='string'||Buffer.byteLength(body.question)>16000)fail('CONVERSATION_MESSAGE_CHANGED');return record;}
 async function intent(loc,messageId){return validateIntent(await readProjectJson(join(loc.directory,'messages',id(messageId)+'.json')),loc.meta);}
-export async function inspectConversation({projectDir,conversationId}){const loc=await location(projectDir,conversationId);const names=await readdir(join(loc.directory,'messages'));if(names.length>1024)fail('CONVERSATION_LIST_TOO_LARGE');const messages=[];for(const name of names.sort()){if(!/^[A-Za-z0-9_-]{1,48}\.json$/.test(name))continue;const record=await intent(loc,name.slice(0,-5));let task;try{task=await checkedTask(loc,record);}catch(e){if(!['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))throw e;}messages.push({messageId:record.messageId,parentMessageId:record.input.parent?.messageId??null,runId:record.runId,status:task?.run?.status??'admission-pending',digest:record.digest});}return {...loc.meta,messages};}
+const messageFilename = /^[A-Za-z0-9_-]{1,48}\.json$/;
+async function messageFiles(loc,{chronological=false}={}){
+ const directory=await safeDirectory(join(loc.directory,'messages'));
+ const entries=await readdir(directory,{withFileTypes:true});
+ if(entries.length>1024)fail('CONVERSATION_LIST_TOO_LARGE');
+ const names=entries.filter(entry=>entry.isFile()&&messageFilename.test(entry.name)).map(entry=>entry.name).sort();
+ if(!chronological)return names.map(name=>({name}));
+ const rows=[];
+ // These immutable intent mtimes reflect the original server-side submission,
+ // unlike client IDs, task completion, access time or a directory's mtime.
+ for(let offset=0;offset<names.length;offset+=8){
+  const batch=await Promise.all(names.slice(offset,offset+8).map(async name=>{
+   try{
+    const stat=await lstat(join(directory,name),{bigint:true});
+    return stat.isFile()?{name,written:stat.mtimeNs}:null;
+   }catch(error){if(error.code==='ENOENT')return null;throw error;}
+  }));
+  rows.push(...batch.filter(Boolean));
+ }
+ return rows.sort((a,b)=>a.written<b.written?-1:a.written>b.written?1:a.name<b.name?-1:a.name>b.name?1:0);
+}
+export async function inspectConversation({projectDir,conversationId,chronological=false}){
+ const loc=await location(projectDir,conversationId);
+ const messages=[];
+ for(const {name} of await messageFiles(loc,{chronological})){
+  const record=await intent(loc,name.slice(0,-5));
+  let task;
+  try{task=await checkedTask(loc,record);}
+  catch(e){if(!['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))throw e;}
+  messages.push({messageId:record.messageId,parentMessageId:record.input.parent?.messageId??null,runId:record.runId,status:task?.run?.status??'admission-pending',digest:record.digest});
+ }
+ return {...loc.meta,messages};
+}
 // User-visible history is not an execution lineage. Only clean, published
 // freeform turns in this exact conversation and authority profile can become
 // context. Read the original visible question, never a recursively framed one.
@@ -52,7 +90,7 @@ async function ownerPreviousTurns(loc,messageId,configSha256){
  }
  return turns;
 }
-export async function submitConversationMessage({projectDir,conversationId,messageId,text,sourceManifestSha256,parent=null,review=null,continuationOfMessageId=null,authorization,dailyResearch,chartSkill,researchDepth,reasoningEffort}){
+export async function submitConversationMessage({projectDir,conversationId,messageId,text,sourceManifestSha256,parent=null,review=null,continuationOfMessageId=null,authorization,dailyResearch,dailyBrief,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,approveGeminiPublic,enableOwnerClarification}){
  const loc=await location(projectDir,conversationId);id(messageId);
  if(typeof text!=='string'||!text.trim()||text.includes('\0')||Buffer.byteLength(text)>12000||Buffer.from(text).toString('utf8')!==text)fail('CONVERSATION_INVALID_TEXT');
  const freeform=sourceManifestSha256===null;
@@ -61,16 +99,28 @@ export async function submitConversationMessage({projectDir,conversationId,messa
  if(parent!==null&&(!parent||typeof parent!=='object'||Array.isArray(parent)||!same(Object.keys(parent).sort(),['end','messageId','start'])||parent.messageId===messageId||!Number.isSafeInteger(parent.start)||!Number.isSafeInteger(parent.end)||parent.start<0||parent.end<=parent.start))fail('CONVERSATION_INVALID_PARENT');
  if(review!==null&&(!parent||!review||typeof review!=='object'||!same(Object.keys(review).sort(),['directory','runId'])||typeof review.directory!=='string'||typeof review.runId!=='string'))fail('CONVERSATION_INVALID_REVIEW');
  if(continuationOfMessageId!==null){id(continuationOfMessageId);if(continuationOfMessageId===messageId||parent||review)fail('CONVERSATION_INVALID_CONTINUATION');}
+ if(skillId!==undefined&&(!isResearchSkillChoice(skillId)||dailyResearch!==undefined))fail('CONVERSATION_FINANCIAL_SKILL');
+ if(dailyBrief!==undefined&&dailyResearch===undefined)fail('CONVERSATION_DAILY_CONTEXT_INVALID');
  if(dailyResearch!==undefined){if(!freeform)fail('CONVERSATION_DAILY_CONTEXT_INVALID');validateDailyContext(dailyResearch,{conversationId,messageId});}
  if(chartSkill!==undefined&&(!freeform||dailyResearch!==undefined||!ownerChartChoice(chartSkill)||
-   (await inspectResearchProject({projectDir:loc.projectDir})).config.ownerConnectivity?.wind!==true))fail('CONVERSATION_CHART_UNAVAILABLE');
+   (agentChartChoice(chartSkill)?false:inputChartChoice(chartSkill)?!hasSuppliedChartData(text):(await inspectResearchProject({projectDir:loc.projectDir})).config.ownerConnectivity?.wind!==true)))fail('CONVERSATION_CHART_UNAVAILABLE');
  if(researchDepth!==undefined&&(!['auto','standard','deep'].includes(researchDepth)||dailyResearch!==undefined||parent!==null||review!==null||continuationOfMessageId!==null||
    !authorization?.providerApproved||!authorization?.dataApproved||!authorization?.costApproved||
    !supportsOwnerFreeform((await inspectResearchProject({projectDir:loc.projectDir})).config)))fail('CONVERSATION_RESEARCH_DEPTH_UNAVAILABLE');
  if(reasoningEffort!==undefined&&(dailyResearch!==undefined||parent!==null||review!==null||continuationOfMessageId!==null||
    !authorization?.providerApproved||!authorization?.dataApproved||!authorization?.costApproved||
    !offerReasoningEffort((await inspectResearchProject({projectDir:loc.projectDir})).config).options.includes(reasoningEffort)))fail('CONVERSATION_REASONING_EFFORT_UNAVAILABLE');
- const input={text,sourceManifestSha256,parent,review,...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchDepth===undefined?{}:{researchDepth}),...(chartSkill===undefined?{}:{chartSkill}),...(dailyResearch===undefined?{}:{dailyResearch}),...(continuationOfMessageId===null?{}:{continuationOfMessageId})};await immutable(loc.directory,messageId+'.request.json',{schemaVersion:'conversation-request@1',projectId:loc.meta.projectId,conversationId,messageId,input});const admittedProject=await inspectResearchProject({projectDir:loc.projectDir});let record;
+ if(ownerLinkedPdfRevision!==undefined&&(![OWNER_LINKED_PDF_REVISION,OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)||
+   ([OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)&&!agentChartChoice(chartSkill))||!freeform||dailyResearch!==undefined||
+   !authorization?.providerApproved||!authorization?.dataApproved||!authorization?.costApproved||
+   (await inspectResearchProject({projectDir:loc.projectDir})).config.ownerConnectivity?.linkedPdf!==true))fail('CONVERSATION_LINKED_PDF_UNAVAILABLE');
+ const geminiPublicSha256=approveGeminiPublic===true?sha256(text):undefined;
+ if(approveGeminiPublic!==undefined&&(!geminiPublicSha256||!freeform||dailyResearch!==undefined||skillId!==undefined||chartSkill!==undefined||
+   ownerLinkedPdfRevision!==undefined||!(await inspectResearchProject({projectDir:loc.projectDir})).config.ownerGeminiFree))fail('CONVERSATION_GEMINI_PUBLIC_SCOPE');
+ if(enableOwnerClarification!==undefined&&(enableOwnerClarification!==true||!freeform||researchDepth===undefined||
+   dailyResearch!==undefined||geminiPublicSha256!==undefined||
+   !supportsOwnerClarificationRoute((await inspectResearchProject({projectDir:loc.projectDir})).config,authorization)))fail('CONVERSATION_CLARIFICATION_UNAVAILABLE');
+ const input={...(enableOwnerClarification===true?{enableOwnerClarification}:{}),...(geminiPublicSha256===undefined?{}:{geminiPublicSha256}),...(skillId===undefined?{}:{skillId}),...(ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision}),text,sourceManifestSha256,parent,review,...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchDepth===undefined?{}:{researchDepth}),...(chartSkill===undefined?{}:{chartSkill}),...(dailyResearch===undefined?{}:{dailyResearch}),...(continuationOfMessageId===null?{}:{continuationOfMessageId})};await immutable(loc.directory,messageId+'.request.json',{schemaVersion:'conversation-request@1',projectId:loc.meta.projectId,conversationId,messageId,input});const admittedProject=await inspectResearchProject({projectDir:loc.projectDir});let record;
  try{record=await intent(loc,messageId);if(!same(record.input,input))fail('CONVERSATION_ID_CONFLICT');}catch(e){if(e.code!=='ENOENT')throw e;}
  if(!record){
   if(admittedProject.config.capabilities.includes('schedule'))fail('CONVERSATION_SCHEDULE_UNSUPPORTED');
@@ -122,25 +172,31 @@ export async function submitConversationMessage({projectDir,conversationId,messa
    if(previous.runId!==b.runId||previous.sha256!==b.sha256||previous.intentSha256!==b.intentSha256)fail('CONVERSATION_DAILY_BASELINE_MISMATCH');
    priorText=previous.text;
   }
-  const question=dailyResearch?buildDailyQuestion(text,dailyResearch,priorText):freeform?buildOwnerFollowupQuestion(text,await ownerPreviousTurns(loc,messageId,admittedProject.configSha256)):PREFIX+JSON.stringify({request:text,previousReport:context,advisoryReview:advice,...(continuation?{continuation}: {})});if(Buffer.byteLength(question)>16000)fail('CONVERSATION_CONTEXT_TOO_LARGE');
-  const body={schemaVersion:'conversation-message@1',projectId:loc.meta.projectId,configSha256:admittedProject.configSha256,conversationId,messageId,runId:'conversation-'+hash([loc.meta.projectId,conversationId,messageId]).slice(0,40),input,question,...(continuationRoot?{continuationRoot}:{})};record={...body,digest:hash(body)};await immutable(join(loc.directory,'messages'),messageId+'.json',record);
+  const previous=geminiPublicSha256?await readdir(join(loc.directory,'messages')):null;
+  if(previous?.some(name=>/^[A-Za-z0-9_-]{1,48}\.json$/.test(name)&&name!==messageId+'.json'))fail('CONVERSATION_GEMINI_PUBLIC_SCOPE');
+  const question=geminiPublicSha256?text:dailyResearch?buildDailyQuestion(text,dailyResearch,priorText,dailyBrief):freeform?buildOwnerFollowupQuestion(text,await ownerPreviousTurns(loc,messageId,admittedProject.configSha256)):PREFIX+JSON.stringify({request:text,previousReport:context,advisoryReview:advice,...(continuation?{continuation}: {})});if(Buffer.byteLength(question)>16000)fail('CONVERSATION_CONTEXT_TOO_LARGE');
+  const body={schemaVersion:'conversation-message@1',projectId:loc.meta.projectId,configSha256:admittedProject.configSha256,conversationId,messageId,runId:'conversation-'+hash([loc.meta.projectId,conversationId,messageId]).slice(0,40),input,question,...(dailyBrief?{appliedSkillId:'auto'}:{}),...(continuationRoot?{continuationRoot}:{})};record={...body,digest:hash(body)};await immutable(join(loc.directory,'messages'),messageId+'.json',record);
  }
  let admission;try{admission=await readProjectJson(join(loc.directory,messageId+'.admitted.json'));}catch(e){if(e.code!=='ENOENT')throw e;}
  if(admission){const admitted=await checkedTask(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:admitted.run.status};}
  let taskFile;try{taskFile=await readProjectJson(join(loc.projectDir,'tasks',record.runId+'.json'));}catch(e){if(e.code!=='ENOENT')throw e;}
- if(taskFile){const existing=await resumeResearchTaskAdmission({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:existing.status};}
+ if(taskFile){const existing=await resumeResearchTaskAdmission({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort,ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision,skillId:record.appliedSkillId??record.input.skillId,geminiPublicSha256:record.input.geminiPublicSha256,enableOwnerClarification:record.input.enableOwnerClarification});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:existing.status};}
  if(admittedProject.configSha256!==record.configSha256)fail('CONVERSATION_CONFIG_CHANGED_BEFORE_ADMISSION');
- const task=await submitResearchTask({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,authorization,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:task.status};
+ const task=await submitResearchTask({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,authorization,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort,ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision,skillId:record.appliedSkillId??record.input.skillId,geminiPublicSha256:record.input.geminiPublicSha256,enableOwnerClarification:record.input.enableOwnerClarification});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:task.status};
 }
 export async function workConversationMessage({projectDir,conversationId,messageId,...controls}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);const task=await checkedTask(loc,record);if(task.run.status==='active'&&(await inspectResearchProject({projectDir:loc.projectDir})).configSha256!==record.configSha256)fail('CONVERSATION_EXECUTION_AUTHORITY_CHANGED');return workResearchTask({...controls,projectDir:loc.projectDir,runId:record.runId});}
 export async function cancelConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record);return cancelResearchTask({projectDir:loc.projectDir,runId:record.runId});}
-// Lightweight History metadata: read only the first immutable intent, never task output.
-export async function readConversationTitle({projectDir,conversationId}){
- const loc=await location(projectDir,conversationId),names=await readdir(await safeDirectory(join(loc.directory,'messages')));
- if(names.length>1024)fail('CONVERSATION_LIST_TOO_LARGE');
- const name=names.filter(n=>/^[A-Za-z0-9_-]{1,48}\.json$/.test(n)).sort()[0];
- if(!name)return null;
- return titleForConversationInput((await intent(loc,name.slice(0,-5))).input.text);
+// History needs only file metadata and the first immutable intent, not any Run output.
+export async function readConversationHistoryEntry({projectDir,conversationId}){
+ const loc=await location(projectDir,conversationId);
+ const rows=await messageFiles(loc,{chronological:true});
+ const first=rows[0],last=rows.at(-1);
+ const createdAt=(await lstat(join(loc.directory,'conversation.json'),{bigint:true})).mtimeNs;
+ return {
+  id:conversationId,
+  title:first?titleForConversationInput((await intent(loc,first.name.slice(0,-5))).input.text):null,
+  lastActivity:last?.written??createdAt,
+ };
 }
 export function titleForConversationInput(text){
  if(!text)return null;
@@ -169,14 +225,41 @@ export async function inspectConversationMessage({projectDir,conversationId,mess
 export async function readConversationCharts({projectDir,conversationId,messageId}){
  const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
  const {run}=await checkedTask(loc,record);
- return ownerChartChoice(record.input.chartSkill)?readOwnerChartViews(run):[];
+ return ownerChartChoice(record.input.chartSkill)?readOwnerChartViews(run,{operatorText:record.input.text,chartSkill:record.input.chartSkill}):[];
 }
-export async function readConversationInput({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);return {text:record.input.text,sourceManifestSha256:record.input.sourceManifestSha256,...(record.input.chartSkill?{chartSkill:record.input.chartSkill}:{}),...(record.input.researchDepth===undefined?{}:{researchDepth:record.input.researchDepth}),...(record.input.reasoningEffort===undefined?{}:{reasoningEffort:record.input.reasoningEffort})};}
+export async function readConversationInput({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);return {text:record.input.text,...(record.input.skillId===undefined?{}:{skillId:record.input.skillId}),...(record.input.ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision}),sourceManifestSha256:record.input.sourceManifestSha256,...(record.input.chartSkill?{chartSkill:record.input.chartSkill}:{}),...(record.input.researchDepth===undefined?{}:{researchDepth:record.input.researchDepth}),...(record.input.reasoningEffort===undefined?{}:{reasoningEffort:record.input.reasoningEffort})};}
 export async function readConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record);const output=await readResearchOutput({projectDir:loc.projectDir,runId:record.runId});return {conversationId,messageId,input:record.input,digest:record.digest,output};}
+// Exact canonical answer only: no aggregate History, report, or Progress reads.
+export async function readConversationBody({projectDir,conversationId,messageId}){
+ const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
+ if(record.messageId!==messageId)fail('CONVERSATION_MESSAGE_CHANGED');
+ await checkedTask(loc,record);
+ const {status,publication}=await readResearchPublication({projectDir:loc.projectDir,runId:record.runId});
+ if(!publication)return {conversationId,messageId,status,body:null};
+ if(publication.receipt.runId!==record.runId||publication.receipt.rootId!==record.runId)fail('CONVERSATION_TASK_MISMATCH');
+ const text=publication.content.text;
+ return {conversationId,messageId,status,body:{text,sha256:sha256(text),revision:publication.receipt.revision}};
+}
+
+
+// Lazy readback. Keep Publication and its exact body path independent of the
+// availability of a supplemental original-excerpts list.
+export async function readConversationSources({projectDir,conversationId,messageId}){
+ const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
+ if(record.messageId!==messageId)fail('CONVERSATION_MESSAGE_CHANGED');
+ const {definition,run}=await checkedTask(loc,record);
+ const {status,publication}=await readResearchPublication({projectDir:loc.projectDir,runId:record.runId});
+ if(!publication)return {status,published:false};
+ if(publication.receipt.runId!==record.runId||publication.receipt.rootId!==record.runId)fail('CONVERSATION_TASK_MISMATCH');
+ let sources;
+ try{sources=await readOwnerWebSources({projectDir:loc.projectDir,definition,run,publication});}
+ catch{sources={availability:'unavailable',readSources:[]};}
+ return {published:true,view:{...sources,projectId:loc.meta.projectId,conversationId,messageId}};
+}
 
 function admissionFact(record,task){return {schemaVersion:'conversation-admission@1',intentDigest:record.digest,taskDefinitionHash:hash(canonical(task.definition)),sessionDefinitionHash:hash(canonical(task.run.definition))};}
 async function saveAdmission(loc,record){const task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});await immutable(loc.directory,record.messageId+'.admitted.json',admissionFact(record,task));}
-async function checkedTask(loc,record){const admission=await readProjectJson(join(loc.directory,record.messageId+'.admitted.json'));let task;try{task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});}catch(e){if(['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))fail('CONVERSATION_ADMITTED_SESSION_UNAVAILABLE');throw e;}if(!same(admission,admissionFact(record,task))||hash(canonical(task.definition.config))!==record.configSha256||task.definition.projectId!==loc.meta.projectId||task.definition.question!==record.question||task.definition.sourceManifestSha256!==record.input.sourceManifestSha256||task.definition.chartSkill!==record.input.chartSkill||task.definition.researchDepth!==record.input.researchDepth||task.definition.reasoningEffort!==record.input.reasoningEffort)fail('CONVERSATION_TASK_MISMATCH');return task;}
+async function checkedTask(loc,record){const admission=await readProjectJson(join(loc.directory,record.messageId+'.admitted.json'));let task;try{task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});}catch(e){if(['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))fail('CONVERSATION_ADMITTED_SESSION_UNAVAILABLE');throw e;}if(!same(admission,admissionFact(record,task))||hash(canonical(task.definition.config))!==record.configSha256||task.definition.projectId!==loc.meta.projectId||task.definition.question!==record.question||(task.definition.ownerClarification===OWNER_CLARIFICATION)!==(record.input.enableOwnerClarification===true)||task.definition.geminiPublicSha256!==record.input.geminiPublicSha256||task.definition.sourceManifestSha256!==record.input.sourceManifestSha256||task.definition.ownerLinkedPdfRevision!==record.input.ownerLinkedPdfRevision||task.definition.skillId!==(record.appliedSkillId??record.input.skillId)||task.definition.chartSkill!==record.input.chartSkill||task.definition.researchDepth!==record.input.researchDepth||task.definition.reasoningEffort!==record.input.reasoningEffort)fail('CONVERSATION_TASK_MISMATCH');return task;}
 
 
 // Clarification is routed to the original persisted question, never inferred

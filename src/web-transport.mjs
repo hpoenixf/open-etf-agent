@@ -3,11 +3,15 @@ import {PLATFORM_PROFILE,prepareWebNetworkProfile,readPreparedWebNetworkProfile,
 import https from 'node:https';
 import {createHash} from 'node:crypto';
 import robotsParser from 'robots-parser';
-import {WEB_USER_AGENT,normalizeWebUrl,publicAddresses,webLimits,webFailure,boundedRobotsText,normalizeRobotsOctets} from './web-policy.mjs';
+import {WEB_LIMITS,WEB_USER_AGENT,normalizeWebUrl,publicAddresses,webLimits,webFailure,forwardWebAcquisitionAbort,boundedRobotsText,normalizeRobotsOctets} from './web-policy.mjs';
+import {LINKED_PDF_LIMITS} from './pdf-parse-limits.mjs';
 import {extractWebText} from './web-extraction.mjs';
 export {prepareWebNetworkProfile} from './web-platform-profile.mjs';
 export {WEB_LIMITS,WEB_USER_AGENT,normalizeWebUrl} from './web-policy.mjs';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const locallyClosedOriginalTimeouts=new WeakMap();
+export const originalDirectGetTimeoutProof=error=>locallyClosedOriginalTimeouts.get(error);
+const CLOSE_GRACE_MS=250;
 const redirectCodes=new Set([301,302,303,307,308]);
 const aborted=signal=>{if(signal.aborted)throw signal.reason;};
 function resolveAddress(hostname,signal,timeoutMs){
@@ -20,15 +24,33 @@ function resolveAddress(hostname,signal,timeoutMs){
   dns.lookup(hostname,{all:true,verbatim:true},(error,records)=>{if(error){done(webFailure('WEB_DNS_UNAVAILABLE'));return;}try{done(null,publicAddresses(records)[0]);}catch(error){done(error);}});
  });
 }
-function requestBytes(url,address,signal,maximum,state,platformConfig,extraHeaders={}){
+function requestBytes(url,address,signal,maximum,state,platformConfig,extraHeaders={},proveClose=false){
  return new Promise((resolve,reject)=>{
-  let request,response,transport,settled=false,ended=false;const chunks=[];let bytes=0;
-  const done=(error,value)=>{if(settled)return;settled=true;signal.removeEventListener('abort',abort);state.proxyConnectionAttempts+=transport?.connectionAttempts??0;transport?.dispose();if(error){response?.destroy();request?.destroy();reject(error);}else resolve(value);};
-  const abort=()=>done(signal.reason);signal.addEventListener('abort',abort,{once:true});if(signal.aborted){abort();return;}
+  let request,response,transport,settled=false,closing=false,ended=false;const chunks=[];let bytes=0;
+  const done=(error,value)=>{if(settled||closing)return;settled=true;signal.removeEventListener('abort',abort);state.proxyConnectionAttempts+=transport?.connectionAttempts??0;transport?.dispose();if(error){response?.destroy();if(!request?.destroyed)request?.destroy();reject(error);}else resolve(value);};
+  const abort=()=>{
+   const reason=signal.reason;
+   // One original direct GET had no response. Closing the locally owned
+   // transport is provable; whether the remote ever received it is not.
+   if(!proveClose||reason?.code!=='WEB_TIMEOUT'||!request||response)return done(reason);
+   closing=true;
+   const finishClose=observed=>{
+    clearTimeout(grace);
+    request.removeListener('close',onClose);
+    if(observed&&request.destroyed&&(!request.socket||request.socket.destroyed))locallyClosedOriginalTimeouts.set(reason,proveClose);
+    closing=false;done(reason);
+   };
+   const onClose=()=>finishClose(true);
+   const grace=setTimeout(()=>finishClose(false),CLOSE_GRACE_MS);
+   request.once('close',onClose);
+   request.destroy();
+  };
+  signal.addEventListener('abort',abort,{once:true});if(signal.aborted){abort();return;}
   try{
    transport=platformConfig?platformPinnedTransport(url,address,signal,platformConfig):null;
    state.requests++;
    request=https.request(transport?.url??url,{method:'GET',agent:false,maxHeaderSize:8192,rejectUnauthorized:true,servername:url.hostname,lookup:(_host,options,callback)=>options?.all?callback(null,[address]):callback(null,address.address,address.family),headers:{'User-Agent':WEB_USER_AGENT,'Accept':'text/html, text/plain;q=0.9','Accept-Encoding':'identity',...extraHeaders,...transport?.options.headers},...(transport?{agent:transport.options.agent,servername:transport.options.servername,rejectUnauthorized:true}: {})},res=>{
+    if(closing||settled){res.destroy();return;}
     response=res;const status=res.statusCode,headers=res.headers;
     if(!Number.isSafeInteger(status)){done(webFailure('WEB_HTTP_INVALID'));return;}
     const result={url:url.href,status,contentType:headers['content-type']??null,location:headers.location??null,body:Buffer.alloc(0)};
@@ -48,24 +70,37 @@ function requestBytes(url,address,signal,maximum,state,platformConfig,extraHeade
 }
 function httpFailure(status){if(status===401||status===403)return webFailure('WEB_ACCESS_DENIED',{httpStatus:status});if(status===429)return webFailure('WEB_RATE_LIMITED',{httpStatus:status});return webFailure('WEB_HTTP_STATUS',{httpStatus:status});}
 /** Explicitly admitted pages only. This API accepts no transport/proxy injection. */
-export async function acquireWebPage({url,allowedUrls,signal,limits:input,networkProfile='system-direct@1',preparedNetworkProfile}={}){
+export async function acquireWebPage(options){
+ return acquirePublicDocument(options);
+}
+// This host-only entry point is never a model tool; caller owns exact link authorization.
+// One exact admitted URL, no redirects beyond the existing robot rules.
+export async function acquireApprovedWebPdf({url,signal,networkProfile,preparedNetworkProfile}={}){
+ return acquirePublicDocument({url,allowedUrls:[url],signal,networkProfile,preparedNetworkProfile},true);
+}
+async function acquirePublicDocument({url,allowedUrls,signal,limits:input,networkProfile='system-direct@1',preparedNetworkProfile,recordLocalTimeoutClose=false}={},pdf=false){
  if(!['system-direct@1',PLATFORM_PROFILE].includes(networkProfile))throw webFailure('WEB_NETWORK_PROFILE_INVALID');
  const platformConfig=readPreparedWebNetworkProfile(preparedNetworkProfile??prepareWebNetworkProfile(networkProfile),networkProfile);
- const limits=webLimits(input),requestedUrl=normalizeWebUrl(url);
+ // Only the exact host-approved linked-PDF entry point gets the larger
+ // bounded transport. Keep at most the old allowance for all overhead.
+ const limits=pdf?{...WEB_LIMITS,bodyBytes:LINKED_PDF_LIMITS.bytes,totalBytes:LINKED_PDF_LIMITS.bytes+524288}:webLimits(input),requestedUrl=normalizeWebUrl(url);
  if(!Array.isArray(allowedUrls)||allowedUrls.length<1||allowedUrls.length>16)throw webFailure('WEB_AUTHORITY_INVALID');
  const allowed=new Set(allowedUrls.map(normalizeWebUrl));if(allowed.size!==allowedUrls.length||!allowed.has(requestedUrl))throw webFailure('WEB_URL_NOT_ADMITTED');
  const deadlineAt=Date.now()+limits.timeoutMs;
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(webFailure('WEB_TIMEOUT')),limits.timeoutMs),forward=()=>controller.abort(webFailure('WEB_CANCELLED'));
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(webFailure('WEB_TIMEOUT')),limits.timeoutMs),forward=()=>controller.abort(forwardWebAcquisitionAbort(signal?.reason));
  signal?.addEventListener('abort',forward,{once:true});if(signal?.aborted)forward();
  const state={requests:0,responses:0,receivedBytes:0,proxyConnectionAttempts:0,remainingBytes:limits.totalBytes},redirects=[],robots=[],cache=new Map(),dnsObservations=[];
  function checkDeadline(){if(Date.now()>=deadlineAt&&!controller.signal.aborted)controller.abort(webFailure('WEB_TIMEOUT'));aborted(controller.signal);}
- async function fetchPinned(u,address,maximum,headers={}){checkDeadline();if(state.requests>=limits.requests)throw webFailure('WEB_REQUEST_LIMIT');return requestBytes(u,address,controller.signal,maximum,state,platformConfig,headers);}
+ async function fetchPinned(u,address,maximum,headers={},proveClose=false){checkDeadline();if(state.requests>=limits.requests)throw webFailure('WEB_REQUEST_LIMIT');return requestBytes(u,address,controller.signal,maximum,state,platformConfig,headers,proveClose);}
  const platformResolve=platformConfig?createPlatformResolver(fetchPinned,dnsObservations):null;
- async function fetchOne(href,maximum){checkDeadline();const u=new URL(normalizeWebUrl(href)),address=platformResolve?await platformResolve(u.hostname):await resolveAddress(u.hostname,controller.signal,Math.min(limits.dnsMs,limits.timeoutMs));aborted(controller.signal);return fetchPinned(u,address,maximum);}
+ async function fetchOne(href,maximum,headers,proveClose=false){checkDeadline();const u=new URL(normalizeWebUrl(href)),address=platformResolve?await platformResolve(u.hostname):await resolveAddress(u.hostname,controller.signal,Math.min(limits.dnsMs,limits.timeoutMs));aborted(controller.signal);return fetchPinned(u,address,maximum,headers,proveClose);}
  async function rulesFor(page){
   const origin=new URL(page).origin;if(cache.has(origin))return cache.get(origin);
   let href=origin+'/robots.txt',redirectCount=0;const hops=[];
-  while(true){const response=await fetchOne(href,limits.robotsBytes);hops.push({url:href,status:response.status});
+  while(true){
+   const proof=recordLocalTimeoutClose===true&&!pdf&&!platformConfig&&page===requestedUrl&&redirectCount===0&&
+    state.requests===0?'direct-original-robots-close@1':false;
+   const response=await fetchOne(href,limits.robotsBytes,undefined,proof);hops.push({url:href,status:response.status});
    if(redirectCodes.has(response.status)){
     if(++redirectCount>limits.redirects||typeof response.location!=='string')throw webFailure('WEB_ROBOTS_REDIRECT');
     const next=normalizeWebUrl(new URL(response.location,href).href),u=new URL(next);
@@ -83,13 +118,19 @@ export async function acquireWebPage({url,allowedUrls,signal,limits:input,networ
   for(let i=0;;i++){
    const rules=await rulesFor(href);aborted(controller.signal);
    if(rules&&rules.isAllowed(normalizeRobotsOctets(href),WEB_USER_AGENT)!==true)throw webFailure('WEB_ROBOTS_DISALLOWED');
-   const response=await fetchOne(href,limits.bodyBytes);
+   const proveClose=recordLocalTimeoutClose===true&&!pdf&&!platformConfig&&i===0&&href===requestedUrl&&
+    state.requests===1&&state.responses===1?'direct-original-get-close@1':false;
+   const response=await fetchOne(href,limits.bodyBytes,pdf?{'Accept':'application/pdf'}:undefined,proveClose);
    if(redirectCodes.has(response.status)){
     if(i>=limits.redirects||typeof response.location!=='string')throw webFailure('WEB_REDIRECT_LIMIT');
     const next=normalizeWebUrl(new URL(response.location,href).href);if(!allowed.has(next))throw webFailure('WEB_REDIRECT_NOT_ADMITTED');redirects.push({url:href,status:response.status,location:next});href=next;continue;
    }
    if(response.status!==200)throw httpFailure(response.status);
-   aborted(controller.signal);const extraction=extractWebText(response.body,response.contentType,{limits});checkDeadline();
+   aborted(controller.signal);
+   const extraction=pdf?{}:extractWebText(response.body,response.contentType,{limits});
+   if(pdf&&(typeof response.contentType!=='string'||response.contentType.trim().toLowerCase()!=='application/pdf'))throw webFailure('WEB_PDF_CONTENT_TYPE');
+   if(pdf&&!response.body.subarray(0,5).equals(Buffer.from('%PDF-')))throw webFailure('WEB_PDF_INVALID_MAGIC');
+   checkDeadline();
    return {body:response.body,requestedUrl,finalUrl:href,fetchedAt:new Date().toISOString(),contentType:response.contentType,redirects,robots,...extraction,networkProfile,dnsObservations,proxyConnectionAttempts:state.proxyConnectionAttempts,receivedBytes:state.receivedBytes,requestCount:state.requests};
   }
  }catch(error){
