@@ -91,7 +91,8 @@ test('shared Go sends guest-only input once, with independent upstream sessions 
   assert.equal((await answer(site,b,'Synthetic guest B')).status,200);
   assert.equal((await answer(site,b,'At quota')).status,502);
   assert.equal(seen.length,3);
-  assert.equal(new Set(seen.map(item=>item.headers['x-opencode-session'])).size,3);
+  assert.notEqual(seen[0].headers['x-opencode-session'],seen[1].headers['x-opencode-session']);
+  assert.equal(seen[1].headers['x-opencode-session'],seen[2].headers['x-opencode-session']);
   for(const item of seen){
     assert.equal(item.url,goEndpoint);assert.equal(item.redirect,'error');
     assert.equal(item.headers.authorization,'Bearer '+providerKey);
