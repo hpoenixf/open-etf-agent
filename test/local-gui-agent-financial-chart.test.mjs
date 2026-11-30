@@ -224,7 +224,7 @@ for(const provider of ['deepseek','glm']) test(`a filing with eight distinct bac
  const cold=(await get(conv)).messages[0];assert.deepEqual(cold.chartViews,m.chartViews);assert.equal(cold.output.answer,m.output.answer);
 });
 
-test('event annotations require an exact plotted non-null date and original or operator wording; unsupported markers do not suppress the chart',async()=>{
+test('event annotations preserve exact in-range dates with original or operator wording; unsupported markers do not suppress the chart',async()=>{
  const asOf='2026-01-07', keys=['2026-01-02','2026-01-05',asOf];
  const time={kind:'financial-trend',unit:'HKD',asOf,keys,series:[{label:'Close',values:[400,382.4,null]}]};
  const body='January 5, 2026: Released a new filing. Prospectus published.';
@@ -238,16 +238,19 @@ test('event annotations require an exact plotted non-null date and original or o
   {date:keys[1],label:'Invented event',ref,quote:body},
   {date:keys[1],label:'User supplied opening'},
   {date:'2026-01-03',label:'User supplied opening'},
+  {date:'2026-01-03',label:'Synthetic policy starts'},
+  {date:'2026-01-08',label:'Outside selected window'},
   {date:asOf,label:'User supplied opening'},
  ];
  const arguments_={dataset:time,events};
  const call={id:'event-chart',name:'render_financial_chart',arguments:arguments_};
  run.snapshot.messages.push({role:'assistant',calls:[call]});
- const options={operatorText:'2026-01-02 User supplied opening; 2026-01-05 Different event; 2026-01-03; 2026-01-07'};
+ const options={operatorText:'2026-01-02 User supplied opening; 2026-01-05 Different event; 2026-01-03 Synthetic policy starts; 2026-01-07; 2026-01-08 Outside selected window'};
  const skill=openAgentChart({readRun:()=>run,...options});
  const result=await skill.execute(arguments_,{callId:call.id});
  assert.equal(result.status,'saved');
  assert.deepEqual(result.view.events,[{date:keys[0],series:0,label:'User supplied opening'},
+  {date:'2026-01-03',series:0,label:'Synthetic policy starts'},
   {date:keys[1],series:0,label:'Released a new filing',details:'Prospectus published',ref}]);
  assert.equal(result.view.sources[0].url,'https://example.com/events.pdf#page=2');
  assert.equal(result.view.provenance,'agent-supplied','event evidence alone does not prove the numeric series');

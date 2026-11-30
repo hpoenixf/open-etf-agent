@@ -103,12 +103,12 @@ export function createFinancialChartView(doc,view){
  const dual=dualCharts.includes(view.chart), linked=view.chart==='combo'||dual;
  const unitFor=series=>dual?series.unit:view.unit;
  const eventCharts=['line','multi-line','area','candlestick','combo','dual-line','dual-combo','stacked-area-line'];
+ const isEventDate=d=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(d??''))return false;const ts=Date.parse(d);return Number.isFinite(ts)&&new Date(ts).toISOString().slice(0,10)===d;};
  const events=eventCharts.includes(view.chart)&&Array.isArray(view.events)?view.events.slice(0,6).filter(e=>
   e&&safe(e.label)&&e.label.trim()&&e.label.length<=60&&(e.details===undefined||safe(e.details)&&e.details.length<=180)&&
-  /^\d{4}-\d{2}-\d{2}$/.test(e.date??'')&&Number.isInteger(e.series)&&
-  view.series[e.series]?.values[view.keys.indexOf(e.date)]!=null&&
-  !(view.chart==='stacked-area-line'&&view.series[e.series].axis==='left'&&
-    view.series.slice(0,-1).some(s=>s.values[view.keys.indexOf(e.date)]===null))):[];
+  isEventDate(e.date)&&Number.isInteger(e.series)&&view.series[e.series]&&
+  (timeCharts.includes(view.chart)?e.date>=view.keys[0]&&e.date<=view.keys.at(-1):
+    view.series[e.series].values[view.keys.indexOf(e.date)]!=null)):[];
  const figure=html('figure'), caption=html('figcaption',view.title+' · '+(dual?'左轴 '+view.axes.left.unit+' / 右轴 '+view.axes.right.unit:view.unit)+(view.asOf===null?' · 未提供日期':' · 截至 '+view.asOf));
  figure.setAttribute('class','financial-chart-figure');
  figure.append(caption,html('p',view.provenance==='synthetic'?'合成样例，不是实时数据。':
@@ -243,7 +243,8 @@ export function createFinancialChartView(doc,view){
   const dateAxis=timeCharts.includes(view.chart);
   const xValues=dateAxis?view.keys.map(k=>Date.parse(k)):null;
   const periodPadding=view.chart==='dual-combo'?Math.min(14,W/view.keys.length*.4):0;
-  const x=i=>dateAxis?(xValues.length===1?(x0+x1)/2:x0+periodPadding+(W-2*periodPadding)*(xValues[i]-xValues[0])/(xValues.at(-1)-xValues[0])):x0+W*(i+.5)/view.keys.length;
+  const xDate=value=>xValues.length===1?(x0+x1)/2:x0+periodPadding+(W-2*periodPadding)*(value-xValues[0])/(xValues.at(-1)-xValues[0]);
+  const x=i=>dateAxis?xDate(xValues[i]):x0+W*(i+.5)/view.keys.length;
   marks('line',{x1:x0,y1:y0,x2:x0,y2:y1,stroke:'#68737b'});
   const zeroVisible=-offset>=lo&&-offset<=hi;
   marks('line',{x1:x0,y1:zeroVisible?y(0):y1,x2:x1,y2:zeroVisible?y(0):y1,stroke:'#68737b'});
@@ -344,11 +345,14 @@ export function createFinancialChartView(doc,view){
    interactive(hit,heading,rows,cx,markerY);
   });
   for(const [lane,event] of events.entries()){
-   const j=view.keys.indexOf(event.date),s=view.series[event.series],v=s.values[j],cx=x(j);
-   // An event is attached to an actual rendered observation; use the close for OHLC.
-   const value=typeof v==='number'?v:v.close;
-   const plotted=stackArea&&s.axis==='left'?leftSeries.slice(0,event.series+1).reduce((sum,component)=>sum+component.values[j],0):value;
-   const cy=(dual&&s.axis==='right'?rightY:y)(plotted);
+   const j=view.keys.indexOf(event.date),s=view.series[event.series],v=s.values[j];
+   const cx=dateAxis?xDate(Date.parse(event.date)):x(j);
+   const stack=stackArea&&s.axis==='left';
+   const observed=v!=null&&(!stack||leftSeries.every(component=>component.values[j]!=null));
+   const value=typeof v==='number'?v:v?.close;
+   const plotted=observed&&stack?leftSeries.slice(0,event.series+1).reduce((sum,component)=>sum+component.values[j],0):value;
+   // Calendar events can sit between reports. Anchor to the time axis without inventing an ordinate.
+   const cy=observed?(dual&&s.axis==='right'?rightY:y)(plotted):y1;
    const labelY=13+lane*17,chars=[...event.label],short=chars.length>24?chars.slice(0,23).join('')+'…':event.label;
    const tag=event.date.slice(5)+' '+short;
    const width=[...tag].reduce((n,c)=>n+(/^[\x00-\x7f]$/.test(c)?7:12),0);
@@ -358,13 +362,13 @@ export function createFinancialChartView(doc,view){
     svgEl('text',{x:tx,y:labelY,'text-anchor':'middle',fill:'#293542','font-size':12},tag),
     svgEl('line',{x1:cx,x2:cx,y1:labelY+4,y2:cy,stroke:'#596573','stroke-width':1.1,'stroke-dasharray':'4 3','pointer-events':'none'}),
     svgEl('circle',{cx,cy,r:12,fill:'transparent'}),
-    svgEl('circle',{cx,cy,r:5,fill:'#f59e0b',stroke:'#7c4007','stroke-width':1})
+    svgEl('circle',{cx,cy,r:5,fill:observed?'#f59e0b':'#ffffff',stroke:'#7c4007','stroke-width':1})
    );
    const source=Array.isArray(view.sources)?view.sources.find(row=>event.ref&&row?.ref===event.ref):null;
    let sourceText;
    try{const u=new URL(source?.url);if(u.protocol==='https:'&&!u.username&&!u.password)sourceText='出处：'+u.hostname+(source.pdf?' · 第 '+source.page+' 页':'');}catch{}
    interactive(group,event.date+' · '+event.label,[...(event.details?[event.details]:[]),
-    s.label+(typeof v==='number'?'':'（收盘）')+' '+exact(value,s.unit??view.unit),...(sourceText?[sourceText]:[])],cx,cy);
+    observed?s.label+(typeof v==='number'?'':'（收盘）')+' '+exact(value,s.unit??view.unit):'该日期无数据观测',...(sourceText?[sourceText]:[])],cx,cy);
   }
  }
  if(supplied(view)&&view.chart!=='heatmap'){ const legend=html('p'); legend.setAttribute('aria-label','图例');legend.setAttribute('class','financial-chart-legend');

@@ -141,7 +141,7 @@ test('undated agent category data still renders without a fabricated date captio
 test('event labels are static, leaders end at the observed mark, and the popup works by hover, focus and tap',()=>{
  const event={date:'2026-01-02',label:'发行公告',details:'发行票据公告已发布',series:0,ref:'fixture'};
  const {nodes,tip,targets,figure}=draw('line',[{label:'收盘价',values:[400,382.4,438]}],undefined,{
-  unit:'HKD',events:[event,{...event,date:'2026-01-04',label:'Not an observation'}],
+  unit:'HKD',events:[event,{...event,date:'2026-02-04',label:'Outside date window'}],
   sources:[{ref:'fixture',url:'https://example.com/announcement',pdf:false}]});
  const mark=targets.find(n=>n.attrs.class==='financial-chart-event');
  assert.ok(mark);
@@ -161,4 +161,25 @@ test('event labels are static, leaders end at the observed mark, and the popup w
  figure.events.click({target:dot});
  assert.equal(tip.hidden,false);
  mark.events.keydown({key:'Escape',preventDefault(){}});assert.equal(tip.hidden,true);
+});
+
+test('events between dated observations or on missing observations mark the time axis without a value',()=>{
+ const keys=['2024-12-31','2025-01-31','2025-02-28'];
+ const {nodes,targets,tip}=draw('line',[{label:'Synthetic output',values:[10,null,20]}],keys,{
+  unit:'count',events:[{date:'2025-01-01',label:'Synthetic mandate',series:0,ref:'fixture'},
+   {date:'2025-01-31',label:'Reporting gap',series:0},
+   {date:'2025-02-30',label:'Invalid calendar date',series:0}],
+  sources:[{ref:'fixture',url:'https://example.com/announcement',pdf:false}]});
+ const groups=targets.filter(n=>n.attrs.class==='financial-chart-event');
+ assert.equal(groups.length,2);
+ const [,line,,dot]=groups[0].children;
+ assert.equal(line.attrs.x1,line.attrs.x2);
+ assert.equal(line.attrs.y2,'278');
+ assert.equal(dot.attrs.fill,'#ffffff');
+ assert.ok(Math.abs(Number(dot.attrs.cx)-(66+550/59))<1e-10);
+ assert.equal(groups[1].children[1].attrs.y2,'278');
+ groups[0].events.pointerdown({pointerType:'touch'});groups[0].events.click({pointerType:'touch'});
+ assert.equal(tip.hidden,false);
+ assert.deepEqual(tip.children.map(n=>n.textContent),['2025-01-01 · Synthetic mandate','该日期无数据观测','出处：example.com']);
+ assert.equal(nodes.filter(n=>n.tag==='tbody')[0].children.length,3);
 });

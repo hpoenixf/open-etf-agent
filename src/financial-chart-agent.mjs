@@ -123,8 +123,12 @@ function chartEvents(input,view,candidates,operatorText,refs){
   if(!e||!['date,label','date,label,series','date,details,label','date,details,label,series','date,label,quote,ref','date,label,quote,ref,series','date,details,label,quote,ref','date,details,label,quote,ref,series'].includes(Object.keys(e).sort().join(','))||
      !/^\d{4}-\d{2}-\d{2}$/.test(e.date??'')||!eventText(e.label,60)||e.details!==undefined&&!eventText(e.details,180))continue;
   const i=view.keys.indexOf(e.date),series=e.series??0;
-  if(i<0||!Number.isSafeInteger(series)||series<0||series>=view.series.length||view.series[series].values[i]==null)continue;
-  if(view.chart==='stacked-area-line'&&view.series[series].axis==='left'&&view.series.slice(0,-1).some(s=>s.values[i]===null))continue;
+  if(!Number.isSafeInteger(series)||series<0||series>=view.series.length)continue;
+  const ts=Date.parse(e.date);
+  if(!Number.isFinite(ts)||new Date(ts).toISOString().slice(0,10)!==e.date)continue;
+  if(view.chart==='combo'){
+   if(i<0||view.series[series].values[i]==null)continue;
+  }else if(e.date<view.keys[0]||e.date>view.keys.at(-1))continue;
   let source;
   // A date elsewhere in a list must not be attached to another event.
   const hasEvent=(body)=>typeof body==='string'&&body.split(/[\r\n;；。！？]|(?<=\.)\s+/u)
