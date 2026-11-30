@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.11",
-  "reviewedSource": "a236e32f9276ed1760b0660e6bca534e4664d22a",
+  "reviewedVersion": "1.0.12",
+  "reviewedSource": "a26ed2d87de4e2991fc9d0351ca509c5b97dc09e",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v111-release-candidate.md",
+  "evidence": "docs/verification/v112-release-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -1080,8 +1080,8 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "Cited PDF cells and chart formulas",
-        "zh": "PDF 单元格引用与受控图表公式"
+        "en": "PDF cells, chart events, dual axes",
+        "zh": "PDF 引用、图表事件与双轴"
       },
       "boundary": {
         "en": "Same owner and turn; not citations",

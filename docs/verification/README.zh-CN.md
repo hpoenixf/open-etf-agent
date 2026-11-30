@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.0.12 候选：金融图表事件和双轴](v112-release-candidate.md)
 - [v1.0.11 候选：隔离访客会话，默认关闭](v111-release-candidate.md)
 - [v1.0.10 候选：早晚报完整邮件与正文投影](v110-release-candidate.md)
 
