@@ -165,6 +165,8 @@ test('daily brief Skill is selected only at the scheduler boundary and preserves
  assert.match(prompts[0],/select up to N worthy items/);
  assert.match(prompts[0],/without padding or theme quotas/);
  assert.match(prompts[0],/Keep rejected items and reasons internal; omit them from all report sections and emails/);
+ assert.match(prompts[0],/Keep tool\/search failures, access or data gaps and retries in internal diagnostics, never in reports or email/);
+ assert.match(prompts[0],/Omit unsupported claims; report material public non-disclosure only with evidence/);
  assert.match(prompts[0],/do not fetch or report closes/);
  assert.match(prompts[0],/把已证实的事实和你的推断分开/);
  assert.match(prompts[0],/never call an intraday value a close/);
