@@ -52,3 +52,27 @@ test('standalone CLI reads JSON and CRLF CSV and prints a reproducible result',(
   assert.equal(child.status,0,child.stderr);
   assert.equal(JSON.parse(child.stdout).holdings.value,8000);
 });
+test('standalone HTML export binds inputs, retains chart and formulas, and omits local paths',async()=>{
+  const {createHash}=await import('node:crypto');
+  const args=['src/etf-compare-cli.mjs','--left',leftPath,'--right',rightPath,'--start',window.start,'--end',window.end,'--format','html'];
+  const child=spawnSync(process.execPath,args,{encoding:'utf8'});
+  assert.equal(child.status,0,child.stderr);
+  for (const path of [leftPath,rightPath]) {
+    assert.ok(child.stdout.includes(createHash('sha256').update(await readFile(path)).digest('hex')));
+    assert.ok(!child.stdout.includes(path));
+  }
+  assert.match(child.stdout,/<svg role="img"/);
+  assert.match(child.stdout,/8% vs 3%; difference 5 pp/);
+  assert.match(child.stdout,/Formulas and input values/);
+  assert.match(child.stdout,/end \/ start - 1/);
+  assert.match(child.stdout,/default-src 'none'/);
+  assert.equal(spawnSync(process.execPath,[...args,'--format','json']).status,1);
+});
+test('HTML escapes data markup and never draws incomparable returns',async()=>{
+  const {renderEtfComparisonReport}=await import('../src/etf-compare-report.mjs');
+  const comparison=compareEtfSnapshots({...left,fundId:'<script>alert(1)</script>'},{...right,asOf:'2026-11-01'},window);
+  const html=renderEtfComparisonReport(comparison,['a'.repeat(64),'b'.repeat(64)]);
+  assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html,/<script|<svg/);
+  assert.match(html,/Incomparable: snapshot-date-mismatch/);
+});
