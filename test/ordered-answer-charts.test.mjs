@@ -23,3 +23,28 @@ test('an unknown, ambiguous or repeated chart cannot become an inline claim',()=
  assert.deepEqual(a.items,[{type:'markdown',text:'Text'},{type:'chart',view:A}]);
  assert.deepEqual(a.unplaced,[B,other]);
 });
+
+test('screen and PNG share authored block order; legacy and incompletely stored text safely fall back',async()=>{
+ const {composeOrderedAnswer}=await import('../src/ordered-answer-charts.mjs');
+ const {answerImageBlocks}=await import('../src/gui/answer-image.mjs');
+ const txt=textContent=>({nodeType:3,textContent});
+ const p=t=>({tagName:'P',nodeType:1,childNodes:[txt(t)]});
+ const figure=view=>({tagName:'FIGURE',title:view.title});
+ const callbacks={
+  markdown:p,
+  chartSlot:()=>({tagName:'SECTION',className:'answer-chart-inline',children:[]}),
+ };
+ const manifest=[{text:'First',chartIds:[A.integrity]},{text:'Second',chartIds:[B.integrity]}];
+ const payload=JSON.parse(JSON.stringify({parts:manifest,views:[B,A],savedText:'First\r\n\r\nSecond'}));
+ const render=composeOrderedAnswer(payload,callbacks);
+ const painted=render.jobs.map(({chart,slot})=>{
+  const fig=figure(chart);slot.children.push(fig);return fig;
+ });
+ assert.deepEqual(render.blocks.map(block=>block.childNodes?.[0]?.textContent??block.children[0].title),
+  ['First',A.title,'Second',B.title]);
+ assert.deepEqual(answerImageBlocks(render.blocks,[...painted].reverse()).map(block=>block.figure?.title??block.text),
+  ['First',A.title,'Second',B.title]);
+ assert.equal(composeOrderedAnswer({...payload,parts:[]},callbacks),null);
+ assert.equal(composeOrderedAnswer({...payload,parts:manifest.slice(0,1)},callbacks),null);
+ assert.equal(composeOrderedAnswer({...payload,savedText:'First\n\nSecond\n\nAdditional final content'},callbacks),null);
+});

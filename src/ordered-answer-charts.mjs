@@ -21,3 +21,23 @@ export function projectOrderedAnswerCharts(parts,views){
  const unplaced=views.filter(v=>!used.has(v?.integrity));
  return {items,unplaced};
 }
+
+// Accept ordered parts only if they account for the whole saved answer.
+// A partial or stale manifest must never replace authoritative Markdown.
+export function composeOrderedAnswer({parts,views,savedText}, {markdown,chartSlot}){
+ if(!Array.isArray(parts)||!Array.isArray(views)||typeof savedText!=='string'||!parts.length||parts.length>64)return null;
+ if(parts.some(part=>typeof part?.text!=='string'))return null;
+ const normalize=value=>value.replace(/\r\n?/g,'\n').trim();
+ if(normalize(parts.map(part=>part.text).filter(text=>text.trim()).join('\n\n'))!==normalize(savedText))return null;
+ const {items,unplaced}=projectOrderedAnswerCharts(parts,views);
+ if(!items.some(item=>item.type==='chart'))return null;
+ const jobs=[];
+ const blocks=items.map(item=>{
+  if(item.type==='markdown')return markdown(item.text);
+  const slot=chartSlot();
+  jobs.push({chart:item.view,slot});
+  return slot;
+ });
+ // The same blocks are mounted in the page and handed to PNG export.
+ return {blocks,jobs,unplaced};
+}
