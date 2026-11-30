@@ -31,6 +31,9 @@ still supported for richer units and chart types.
 | `financial-multi-line` | Two to four aligned, comparable ISO-date series | How did two strategies' cumulative returns compare over the same dates? |
 | `financial-area` | One dated series with a meaningful zero; fill stops at missing data | Which weeks recorded net inflows vs. outflows? |
 | `financial-combo` | Exactly two comparable series; first is bar, second is line, with one shared unit and axis | How did actual same-currency revenue compare to its target? |
+| `financial-dual-combo` | Two dated series with different units: first left-axis bar, second right-axis line | How did a monthly percentage change compare with the level? |
+| `financial-dual-line` | Two dated line series with different units, left then right | How did two separately measured indicators change over the same dates? |
+| `financial-stacked-area-line` | Two to three same-unit nonnegative additive components and one right-axis percentage line | How did the composition and its reported share evolve? |
 | `financial-ohlc` | One dated user-supplied series of open, high, low, and close; a null bar is missing | How did the range and direction vary across these supplied observations? |
 | `financial-heatmap` | A 2–12 row by 2–12 column matrix of comparable values; rows are `series`, columns are `keys` | Which market and month combinations had high or low returns? |
 
@@ -41,6 +44,22 @@ identical bases (e.g. all GAAP). Null is missing, not zero. Never stack
 non-additive ratios or totals with their components. Do not use a pie if
 segments overlap or totals include undisclosed denominator differences.
 For a time series, encode the fiscal period-end dates, not publication times.
+The three dual-axis kinds require explicit `unit` on every series,
+`dataset.unit` matching the left series, and a different unit on the final
+right series. Examples of supported physical units include `tonne`,
+`thousand tonnes`, `million tonnes`, `barrel`, and `USD/barrel`.
+For a stacked-area chart, the right unit is `%` and its range is 0–100; stack
+only nonnegative components, not totals. A missing left component breaks the
+whole stack for that period rather than being drawn as zero. The right line
+independently preserves its own gaps. Independent axis scales do not prove
+proportionality or causation.
+
+Synthetic example:
+
+```financial-chart-data
+{"kind":"financial-stacked-area-line","asOf":"2026-06-30","unit":"million tonnes","keys":["2026-03-31","2026-06-30"],"series":[{"label":"Component A","unit":"million tonnes","values":[6,8]},{"label":"Component B","unit":"million tonnes","values":[4,5]},{"label":"Reported industrial share","unit":"%","values":[40,38.5]}]}
+```
+
 The graphic and companion table explicitly label operator input as not
 independently verified. The existing Wind close-only pathway and underlying
 OHLC renderer are unchanged; a closing-price source is not an OHLC source.

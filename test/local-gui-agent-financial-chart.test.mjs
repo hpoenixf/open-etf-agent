@@ -223,3 +223,38 @@ for(const provider of ['deepseek','glm']) test(`a filing with eight distinct bac
  await gui.close();gui=await startLocalGui(opts);
  const cold=(await get(conv)).messages[0];assert.deepEqual(cold.chartViews,m.chartViews);assert.equal(cold.output.answer,m.output.answer);
 });
+
+test('event annotations require an exact plotted non-null date and original or operator wording; unsupported markers do not suppress the chart',async()=>{
+ const asOf='2026-01-07', keys=['2026-01-02','2026-01-05',asOf];
+ const time={kind:'financial-trend',unit:'HKD',asOf,keys,series:[{label:'Close',values:[400,382.4,null]}]};
+ const body='January 5, 2026: Released a new filing. Prospectus published.';
+ const sourceRef='web-pdf-page:sha256:'+'a'.repeat(64),ref='PDF:'+sourceRef;
+ const pdf={id:'pdf-event',name:'public_web_linked_pdf_page',arguments:{page:2}};
+ const value={kind:'web-pdf-original-page',url:'https://example.com/events.pdf',page:2,sourceRef,text:body,sha256:createHash('sha256').update(body).digest('hex')};
+ const run={runId:'time-fixture',snapshot:{messages:[{role:'assistant',calls:[pdf]},{role:'tool',callId:pdf.id,result:{callId:pdf.id,status:'succeeded',dispatched:true,value}}]}};
+ const events=[
+  {date:keys[1],label:'Released a new filing',details:'Prospectus published',ref,quote:body},
+  {date:keys[0],label:'User supplied opening',series:0},
+  {date:keys[1],label:'Invented event',ref,quote:body},
+  {date:keys[1],label:'User supplied opening'},
+  {date:'2026-01-03',label:'User supplied opening'},
+  {date:asOf,label:'User supplied opening'},
+ ];
+ const arguments_={dataset:time,events};
+ const call={id:'event-chart',name:'render_financial_chart',arguments:arguments_};
+ run.snapshot.messages.push({role:'assistant',calls:[call]});
+ const options={operatorText:'2026-01-02 User supplied opening; 2026-01-05 Different event; 2026-01-03; 2026-01-07'};
+ const skill=openAgentChart({readRun:()=>run,...options});
+ const result=await skill.execute(arguments_,{callId:call.id});
+ assert.equal(result.status,'saved');
+ assert.deepEqual(result.view.events,[{date:keys[0],series:0,label:'User supplied opening'},
+  {date:keys[1],series:0,label:'Released a new filing',details:'Prospectus published',ref}]);
+ assert.equal(result.view.sources[0].url,'https://example.com/events.pdf#page=2');
+ assert.equal(result.view.provenance,'agent-supplied','event evidence alone does not prove the numeric series');
+ assert.deepEqual(result.view.series[0].values,[400,382.4,null]);
+ run.snapshot.messages.push({role:'tool',callId:call.id,result:{callId:call.id,status:'succeeded',dispatched:true,value:result}});
+ assert.deepEqual(await readAgentChartViews(run,options),[result.view]);
+ await assert.rejects(skill.verifyResult({...result,view:{...result.view,events:[]}},{call}),{code:'CHART_RESULT_CHANGED'});
+ const bad=await skill.execute({dataset:time,events:[{date:asOf,label:'User supplied opening'}]},{callId:call.id});
+ assert.equal(bad.status,'saved');assert.equal(bad.view.events,undefined);
+});

@@ -13,6 +13,8 @@ import unicodedata
 
 MONEY = {code + scale for code in ("CNY", "HKD", "USD") for scale in ("", " million", " billion")}
 COMMON = MONEY | {"%", "x", "count"}
+DUAL_UNITS = COMMON | {"CNY 100 million", "tonne", "thousand tonnes", "million tonnes", "barrel", "USD/barrel"}
+DUAL_KINDS = {"financial-dual-combo", "financial-dual-line", "financial-stacked-area-line"}
 SHARE_PRICE = {code + "/share" for code in ("CNY", "HKD", "USD")}
 OHLC = ("open", "high", "low", "close")
 # units, dated keys, bounds on points, bounds on series
@@ -24,6 +26,9 @@ PROFILES = {
     "financial-multi-line": (COMMON, True, (2, 180), (2, 4)),
     "financial-area": (COMMON, True, (2, 180), (1, 1)),
     "financial-combo": (COMMON, False, (2, 24), (2, 2)),
+    "financial-dual-combo": (DUAL_UNITS, True, (2, 180), (2, 2)),
+    "financial-dual-line": (DUAL_UNITS, True, (2, 180), (2, 2)),
+    "financial-stacked-area-line": (DUAL_UNITS, True, (2, 180), (3, 4)),
     "financial-ohlc": (SHARE_PRICE, True, (1, 180), (1, 1)),
     "financial-heatmap": (COMMON, False, (2, 12), (2, 12)),
 }
@@ -67,8 +72,9 @@ def normalize_value(value, kind):
 def prepare_dataset(*, kind, as_of, unit, keys, series):
     """Validate trusted caller-calculated rows; return a fresh JSON-ready object.
 
-    Each series is {"label": str, "values": [number | None | OHLC]}. No source
-    authenticity, unit conversion, arbitrary computation, or execution here.
+    Each series is {"label": str, "values": [number | None | OHLC]}.
+    Dual-axis kinds additionally require the exact unit on each series.
+    No source authentication, conversion, computation, or execution here.
     """
     if type(kind) is not str or kind not in PROFILES:
         raise ValueError("unknown chart kind")
@@ -87,8 +93,10 @@ def prepare_dataset(*, kind, as_of, unit, keys, series):
     if not isinstance(series, (list, tuple)) or not count[0] <= len(series) <= count[1]:
         raise ValueError("invalid number of chart series")
     normalized = []
+    dual = kind in DUAL_KINDS
+    fields = {"label", "unit", "values"} if dual else {"label", "values"}
     for row in series:
-        if type(row) is not dict or set(row) != {"label", "values"} or not valid_label(row["label"]):
+        if type(row) is not dict or set(row) != fields or not valid_label(row["label"]):
             raise ValueError("expected a series label and values")
         raw = row["values"]
         if not isinstance(raw, (list, tuple)) or len(raw) != len(keys):
@@ -96,9 +104,22 @@ def prepare_dataset(*, kind, as_of, unit, keys, series):
         values = [normalize_value(value, kind) for value in raw]
         if all(value is None for value in values):
             raise ValueError("each series needs at least one observation")
-        normalized.append({"label": row["label"], "values": values})
+        if dual and (type(row["unit"]) is not str or row["unit"] not in DUAL_UNITS):
+            raise ValueError("invalid series unit")
+        normalized.append({"label": row["label"], "values": values, **({"unit": row["unit"]} if dual else {})})
     if len({row["label"] for row in normalized}) != len(normalized):
         raise ValueError("series labels must be unique")
+    if dual:
+        left, right = normalized[:-1], normalized[-1]
+        if any(row["unit"] != unit for row in left) or right["unit"] == unit:
+            raise ValueError("left units must match; right unit must differ")
+        if kind == "financial-stacked-area-line":
+            if (unit == "%" or right["unit"] != "%" or
+                any(v is not None and not 0 <= v <= 100 for v in right["values"]) or
+                any(v is not None and v < 0 for row in left for v in row["values"]) or
+                not any(all(row["values"][j] is not None and row["values"][j-1] is not None for row in left)
+                        for j in range(1, len(keys)))):
+                raise ValueError("stacked areas require nonnegative comparable complete spans and a 0–100 right share")
     if kind == "financial-share":
         values = normalized[0]["values"]
         total = sum((float(value) for value in values if value is not None), 0.0)
@@ -124,7 +145,7 @@ def csv_number(cell):
 
 
 def dataset_from_csv(stream, *, kind, as_of, unit, key_column, value_columns,
-                     ohlc_label=None):
+                     ohlc_label=None, series_units=None):
     """Read selected columns only; retain source row and series order."""
     if type(kind) is not str or kind not in PROFILES:
         raise ValueError("unknown chart kind")
@@ -135,6 +156,11 @@ def dataset_from_csv(stream, *, kind, as_of, unit, key_column, value_columns,
             raise ValueError("OHLC requires four columns in open/high/low/close order and one label")
     elif ohlc_label is not None:
         raise ValueError("OHLC label can only be used with financial-ohlc")
+    if kind in DUAL_KINDS:
+        if not isinstance(series_units, (list, tuple)) or len(series_units) != len(value_columns):
+            raise ValueError("specify one series unit for each selected value column")
+    elif series_units is not None:
+        raise ValueError("per-series units require an explicit dual-axis chart kind")
     selected = [key_column, *value_columns]
     if not all(valid_label(name) for name in selected) or len(set(selected)) != len(selected):
         raise ValueError("column selections must be distinct, nonempty names")
@@ -168,6 +194,8 @@ def dataset_from_csv(stream, *, kind, as_of, unit, key_column, value_columns,
         series = [{"label": ohlc_label, "values": observations}]
     else:
         series = [{"label": label, "values": values} for label, values in zip(value_columns, columns)]
+        if series_units is not None:
+            series = [{**row, "unit": value} for row, value in zip(series, series_units)]
     return prepare_dataset(kind=kind, as_of=as_of, unit=unit, keys=keys, series=series)
 
 
@@ -181,6 +209,7 @@ def main(argv=None):
     parser.add_argument("--value-column", required=True, action="append",
                         help="repeat to select multiple series; for OHLC use open/high/low/close order")
     parser.add_argument("--ohlc-label")
+    parser.add_argument("--series-unit", action="append", help="dual-axis only: one per value column, left first and right last")
     parser.add_argument("--fenced", action="store_true", help="wrap JSON in an owner chart-data code block")
     args = parser.parse_args(argv)
     try:
@@ -194,7 +223,7 @@ def main(argv=None):
         result = dataset_from_csv(
             io.StringIO(data.decode("utf-8-sig"), newline=""), kind=args.kind, as_of=args.as_of,
             unit=args.unit, key_column=args.key_column, value_columns=args.value_column,
-            ohlc_label=args.ohlc_label,
+            ohlc_label=args.ohlc_label, series_units=args.series_unit,
         )
         output = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         if args.fenced:
