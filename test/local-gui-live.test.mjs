@@ -78,7 +78,7 @@ async function fixture(t,operatorConfig=config) {
 async function settled(gui,path) {
   for (let i=0;i<120;i++) {
     const body=await gui.get(path).then(r=>r.json());
-    if (body.messages?.[0]?.status==='completed') return body;
+    if (body.messages?.[0]?.status==='completed'&&!body.messages[0].working) return body;
     await delay(25);
   }
   assert.fail('Original live Run did not complete through mocked transport');
@@ -400,10 +400,12 @@ test('owner five-lane startup releases a mature legacy unknown without dispatch 
   let before;
   for(let i=0;i<120;i++){
     before=(await base.get(path).then(r=>r.json())).messages[0];
-    if(before.status==='failed')break;
+    // Wait for the old host's worker slot, not just the durable Run terminal state.
+    if(before?.status==='failed'&&!before.working)break;
     await delay(20);
   }
   assert.equal(before.status,'failed');
+  assert.equal(before.working,false);
   await base.close();
   const original=(await inspectResearchCapacity({projectDir:f.dir,runId})).requests[0];
   assert.equal(original.state,'unknown');assert.equal(original.localRelease,undefined);
