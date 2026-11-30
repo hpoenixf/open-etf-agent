@@ -29,9 +29,12 @@ export function answerImageBlocks(articles,charts=[]){
   if(text.trim()||kind==='rule')rows.push({kind,text,runs,...extra});
  };
  const visit=(node,indent=0,quote=0)=>{
-  if(node.tagName==='SECTION'&&node.className==='answer-chart-inline'){
+  if(node.tagName==='SECTION'&&['answer-chart-inline','answer-chart-overview'].includes(node.className)){
    // Only include figures already returned by the trusted chart renderer.
-   for(const figure of node.children??[])addChart(figure);
+   for(const child of node.children??[]){
+    if(trusted.has(child))addChart(child);
+    else if(node.className==='answer-chart-overview'&&child.tagName==='H3')visit(child,indent,quote);
+   }
    return;
   }
   const tag=node.tagName??'',meta={indent,quote};

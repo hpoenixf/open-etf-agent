@@ -516,11 +516,21 @@ function showAnswerCharts(response,views,blocks=[]){
     node.replaceWith(slot);jobs.push({chart:views[i],slot});
   }
   const tail=views.filter((_,i)=>!matched.has(i));
-  let container,heading,tailPainted=0;
+  let container,heading,tailPainted=0,overview=false;
   if(tail.length){
     container=make('section',undefined,'answer-charts');
     heading=make('h3','图表加载中…');
-    container.append(heading);response.append(container);
+    container.append(heading);
+    // Old answers may have trusted saved charts but no placement instruction.
+    // Put those in a separately labeled overview before the first subsection;
+    // never guess which chart supports which claim.
+    const article=blocks.find(block=>Array.from(block.children).some(node=>/^H[2-6]$/.test(node.tagName)));
+    const firstSection=article&&Array.from(article.children).find(node=>/^H[2-6]$/.test(node.tagName));
+    if(!matched.size&&firstSection){
+      overview=true;
+      container.className='answer-chart-overview';
+      article.insertBefore(container,firstSection);
+    }else response.append(container);
     container.setAttribute('aria-busy','true');
     for(const chart of tail)jobs.push({chart,slot:null});
   }
@@ -540,7 +550,7 @@ function showAnswerCharts(response,views,blocks=[]){
     if(slot)slot.setAttribute('aria-busy','false');
     if(finished()&&container){
       container.hidden=!tailPainted;
-      heading.textContent=(matched.size?'其他图表':'实际交付图表')+' · '+tailPainted+' 张';
+      heading.textContent=(overview?'图表概览':matched.size?'其他图表':'实际交付图表')+' · '+tailPainted+' 张';
       container.setAttribute('aria-busy','false');
     }
   };

@@ -130,3 +130,10 @@ test('PNG paints anchored figures where they occur and unanchored figures once a
  assert.ok(drawn.some(x=>x.t==='保留末行'));
  assert.ok(drawn.some(x=>x.t==='未能纳入 1 张图表，请在原回答中查看。'));
 });
+
+test('PNG projection preserves the overview location and excludes foreign figures',()=>{
+ const plot=el('FIGURE'),foreign=el('FIGURE');
+ const section={...el('SECTION',el('H3',txt('图表概览')),plot,foreign),className:'answer-chart-overview'};
+ const blocks=answerImageBlocks([el('DIV',el('H1',txt('开头')),section,el('H2',txt('市场结构')))], [plot]);
+ assert.deepEqual(blocks.map(b=>b.figure??b.text),['开头','图表概览',plot,'市场结构']);
+});

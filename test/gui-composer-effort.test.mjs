@@ -548,3 +548,19 @@ test('original chart receipts place an inline figure in its own section and keep
  assert.equal(tail.children[0].textContent,'其他图表 · 3 张');
  assert.equal(run('finish().map(n=>n.textContent).join(",")'),'inline,tail,ambiguous-1,ambiguous-2');
 });
+
+test('legacy answer missing chart anchors puts a labeled overview before the first subsection, never guessing a chart-to-claim match',()=>{
+ const {get,run}=boot();
+ run(`const response=byId('legacy'),block=make('div');
+ block.insertBefore=(x,b)=>block.children.splice(block.children.indexOf(b),0,x);
+ const h=make('h2','市场结构');h.tagName='H2';
+ block.append(make('h1','收盘全景'),make('p','市场导语'),h,make('p','正文'));
+ response.append(block);
+ createFinancialChartView=(doc,v)=>make('figure',v.id);
+ const finish=showAnswerCharts(response,[{id:'a'},{id:'b'}],[block]);`);
+ const [block]=get('legacy').children;
+ assert.deepEqual(block.children.map(n=>n.textContent??null),['收盘全景','市场导语',null,'市场结构','正文']);
+ assert.equal(block.children[2].className,'answer-chart-overview');
+ assert.equal(block.children[2].children[0].textContent,'图表概览 · 2 张');
+ assert.equal(run('finish().map(n=>n.textContent).join(",")'),'a,b');
+});
