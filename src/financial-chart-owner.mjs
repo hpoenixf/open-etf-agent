@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { CHART_TOOL_NAME, createFinancialChartSkill, projectFinancialChart, sealFinancialChartEvidence } from './financial-chart.mjs';
 
 import {CHART_COMPUTE_DATE_MODE,linkedChartComputeMode} from './financial-chart-compute.mjs';
-import {agentChartChoice,readAgentChartViews} from './financial-chart-agent.mjs';
+import {addExplicitOperatorChartEvents,agentChartChoice,readAgentChartViews} from './financial-chart-agent.mjs';
 import {inputChartChoice,suppliedChartDatasets} from './financial-chart-input.mjs';
 
 export const OWNER_CHART_SKILL='financial-chart@1';
@@ -163,8 +163,9 @@ export async function readOwnerChartViews(run,{operatorText,chartSkill}={}){
    ?datasets.find(d=>d.kind===selection.kind):null;
   if(supplied&&!source)continue;
   try{
-   views.push(await projectFinancialChart({runId:run.runId,callId:chart.callId,
-    readCommittedChartResult:()=>chart,readCommittedEvidence:({runId,receiptId})=>runId!==prefix.runId?null:supplied?source.receipts.find(x=>x.receiptId===receiptId)??null:readWindEvidence(prefix,receiptId)}));
+   const view=await projectFinancialChart({runId:run.runId,callId:chart.callId,
+    readCommittedChartResult:()=>chart,readCommittedEvidence:({runId,receiptId})=>runId!==prefix.runId?null:supplied?source.receipts.find(x=>x.receiptId===receiptId)??null:readWindEvidence(prefix,receiptId)});
+   views.push(supplied&&datasets.length===1?addExplicitOperatorChartEvents(view,operatorText):view);
    if(selection)seen.add(selection.kind);
   }catch(error){if(!supplied)throw error;}
  }

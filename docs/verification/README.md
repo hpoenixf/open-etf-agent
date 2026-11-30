@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.0.12 candidate · Financial chart events and dual axes](v112-release-candidate.md)
 - [v1.0.11 candidate · Isolated guest chat, off by default](v111-release-candidate.md)
 - [v1.0.10 candidate · Full Daily Watch mail and publication projection](v110-release-candidate.md)
 - [v1.0.9 candidate · Owner clarification in the same research Run](v109-release-candidate.md)

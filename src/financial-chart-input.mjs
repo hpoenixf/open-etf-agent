@@ -45,13 +45,22 @@ export function sealDataset(d,runId,{prose=false,sourceText=null,position=0,mode
    const total=d.series[0]?.values?.reduce((a,v)=>a+(v??0),0);
    if(prose&&(!(total>0)||total>100+1e-9))throw new Error('invalid share');
  }
+ if(limits.dual){
+  const left=d.series.slice(0,-1),right=d.series.at(-1);
+  const area=d.kind==='financial-stacked-area-line';
+  if(!right||right.unit===d.unit||left.some(s=>s?.unit!==d.unit)||area&&
+    (d.unit==='%'||right.unit!=='%'||right.values?.some(v=>v!==null&&(v<0||v>100))||
+    left.some(s=>s.values?.some(v=>v!==null&&v<0))||
+    !d.keys.some((_,j)=>j>0&&left.every(s=>s.values?.[j]!=null&&s.values?.[j-1]!=null))))
+    throw new Error('invalid dual-axis data');
+ }
  if(new Set(d.series.map(s=>s?.label)).size!==d.series.length)throw new Error('duplicate series label');
  const origin=hash(prose?{d,sourceText,position}:d);
  const toolCallId=modelCallId??('operator-chart-'+origin);
  const receipts=d.series.map(s=>{
-  if(!exact(s,'label,values')||!Array.isArray(s.values)||s.values.length!==d.keys.length)throw new Error('invalid series');
+  if(!exact(s,limits.dual?'label,unit,values':'label,values')||!Array.isArray(s.values)||s.values.length!==d.keys.length)throw new Error('invalid series');
   return {...sealFinancialChartEvidence({
-   schemaVersion:'chart-typed-evidence@1',runId,toolCallId,metric:d.kind,unit:d.unit,basis:modelCallId?(sourceChecked?'source-checked':'agent-supplied'):'user-supplied',
+   schemaVersion:'chart-typed-evidence@1',runId,toolCallId,metric:d.kind,unit:limits.dual?s.unit:d.unit,basis:modelCallId?(sourceChecked?'source-checked':'agent-supplied'):'user-supplied',
    dimension:limits.dimension,asOf:d.asOf,periodStart:null,label:s.label,
    provenance:modelCallId?(sourceChecked?'document-reported':'agent-supplied'):'user-supplied',originReceiptIds:[...sourceRefs.map(ref=>'typed-source:sha256:'+hash(ref)), 'typed-source:sha256:'+origin],rows:d.keys.map((key,i)=>({key,value:s.values[i]})),
   }),status:'succeeded',toolCallId};

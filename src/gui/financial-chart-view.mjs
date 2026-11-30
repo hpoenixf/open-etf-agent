@@ -44,12 +44,14 @@ const number=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e9;
 const safe=s=>typeof s==='string'&&s.length<=200&&!/[\p{C}]/u.test(s);
 const candle=v=>v&&Object.keys(v).sort().join(',')==='close,high,low,open'&&[v.open,v.high,v.low,v.close].every(number)
  &&v.low>0&&v.low<=Math.min(v.open,v.close)&&v.high>=Math.max(v.open,v.close);
-const timeCharts=['line','candlestick','multi-line','area'];
+const dualKinds={'dual-combo':'financial-dual-combo','dual-line':'financial-dual-line','stacked-area-line':'financial-stacked-area-line'};
+const dualCharts=Object.keys(dualKinds);
+const timeCharts=['line','candlestick','multi-line','area',...dualCharts];
 const suppliedBases={'user-supplied':'user-supplied','agent-supplied':'agent-supplied','source-checked':'document-reported'};
 const supplied=view=>Object.hasOwn(suppliedBases,view.basis)&&suppliedBases[view.basis]===view.provenance;
-const newCharts=['heatmap','combo','multi-line','area'];
+const newCharts=['heatmap','combo','multi-line','area',...dualCharts];
 const seriesBounds=chart=>chart==='heatmap'?[2,12]:chart==='combo'?[2,2]:chart==='multi-line'?[2,4]:
- ['line','bar','stacked'].includes(chart)?[1,4]:[1,1];
+ chart==='stacked-area-line'?[3,4]:dualCharts.includes(chart)?[2,2]:['line','bar','stacked'].includes(chart)?[1,4]:[1,1];
 function valid(view){
  const [min,max]=seriesBounds(view?.chart);
  if(view?.schemaVersion!=='financial-chart-view@1'||typeof view.integrity!=='string'||!/^[a-f0-9]{64}$/.test(view.integrity)
@@ -65,6 +67,18 @@ function valid(view){
   new Set(view.keys).size!==view.keys.length||new Set(view.series.map(s=>s.label)).size!==view.series.length||
   view.series.some(s=>!s.values.some(number))))return false;
  if(view.chart==='combo'&&(view.series[0].mark!=='bar'||view.series[1].mark!=='line'))return false;
+ if(dualCharts.includes(view.chart)){
+  const rightUnit=view.axes?.right?.unit,leftUnit=view.axes?.left?.unit;
+  const stackArea=view.chart==='stacked-area-line';
+  if(view.kind!==dualKinds[view.chart]||!safe(leftUnit)||!safe(rightUnit)||leftUnit!==view.unit||rightUnit===leftUnit||
+     !view.series.every((s,i)=>{
+      const right=i===view.series.length-1;
+      return s.axis===(right?'right':'left')&&s.unit===(right?rightUnit:leftUnit)&&
+       s.mark===(right||view.chart==='dual-line'?'line':stackArea?'area':'bar')&&
+       (!stackArea||s.values.every(v=>v===null||v>=0&&(!right||v<=100)));
+     })||stackArea&&(rightUnit!=='%'||leftUnit==='%'||
+       !view.keys.some((_,j)=>j>0&&view.series.slice(0,-1).every(s=>s.values[j]!==null&&s.values[j-1]!==null))))return false;
+ }else if(view.axes!==undefined||view.series.some(s=>s.axis!==undefined||s.unit!==undefined))return false;
  if(view.chart==='candlestick'&&supplied(view)&&view.kind!=='financial-ohlc')return false;
  if(view.kind==='financial-ohlc'&&(view.chart!=='candlestick'||!supplied(view)||
     !['CNY/share','USD/share','HKD/share'].includes(view.unit)||!view.series[0].values.some(candle)))return false;
@@ -86,7 +100,16 @@ export function createFinancialChartView(doc,view){
   if(text!==undefined)el.textContent=text;
   return el;
  };
- const figure=html('figure'), caption=html('figcaption',view.title+' · '+view.unit+(view.asOf===null?' · 未提供日期':' · 截至 '+view.asOf));
+ const dual=dualCharts.includes(view.chart), linked=view.chart==='combo'||dual;
+ const unitFor=series=>dual?series.unit:view.unit;
+ const eventCharts=['line','multi-line','area','candlestick','combo','dual-line','dual-combo','stacked-area-line'];
+ const isEventDate=d=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(d??''))return false;const ts=Date.parse(d);return Number.isFinite(ts)&&new Date(ts).toISOString().slice(0,10)===d;};
+ const events=eventCharts.includes(view.chart)&&Array.isArray(view.events)?view.events.slice(0,6).filter(e=>
+  e&&safe(e.label)&&e.label.trim()&&e.label.length<=60&&(e.details===undefined||safe(e.details)&&e.details.length<=180)&&
+  isEventDate(e.date)&&Number.isInteger(e.series)&&view.series[e.series]&&
+  (timeCharts.includes(view.chart)?e.date>=view.keys[0]&&e.date<=view.keys.at(-1):
+    view.series[e.series].values[view.keys.indexOf(e.date)]!=null)):[];
+ const figure=html('figure'), caption=html('figcaption',view.title+' · '+(dual?'左轴 '+view.axes.left.unit+' / 右轴 '+view.axes.right.unit:view.unit)+(view.asOf===null?' · 未提供日期':' · 截至 '+view.asOf));
  figure.setAttribute('class','financial-chart-figure');
  figure.append(caption,html('p',view.provenance==='synthetic'?'合成样例，不是实时数据。':
   view.provenance==='user-supplied'?'用户提供的数据，未独立核验。':view.provenance==='agent-supplied'?'由模型整理或计算，图中数值未逐项核验。':'按来源报告的数据，不代表独立验证或实时行情。'));
@@ -101,7 +124,7 @@ export function createFinancialChartView(doc,view){
  figure.append(tooltip);
  const targets=[];
  let hovered=null,focused=null,pinned=null,updateGuide=()=>{};
- const exact=value=>value===null?'缺失':String(value)+' '+view.unit;
+ const exact=(value,unit=view.unit)=>value===null?'缺失':String(value)+' '+unit;
  function update(){
   const active=hovered??focused??pinned;
   tooltip.hidden=active===null;
@@ -124,7 +147,7 @@ export function createFinancialChartView(doc,view){
   const entry={node,heading,rows,x,y};
   let directPointer=false;
   targets.push(entry);
-  node.setAttribute('tabindex',targets.length===1||view.chart==='combo'?'0':'-1');
+  node.setAttribute('tabindex',targets.length===1||linked?'0':'-1');
   node.setAttribute('aria-label',heading+'：'+rows.join('；'));
   node.addEventListener?.('pointerenter',e=>{if(e?.pointerType!=='touch'){hovered=entry;update();}});
   node.addEventListener?.('pointerleave',()=>{if(hovered===entry){hovered=null;update();}});
@@ -146,13 +169,13 @@ export function createFinancialChartView(doc,view){
     (e.key==='ArrowDown'||e.key==='ArrowUp')?(e.key==='ArrowDown'?1:-1)*(view.chart==='heatmap'?view.keys.length:1):0;
    const next=e.key==='Home'?targets[0]:e.key==='End'?targets.at(-1):step?targets[at+step]:null;
    if(next){
-    if(view.chart!=='combo'){node.setAttribute('tabindex','-1');next.node.setAttribute('tabindex','0');}
+    if(!linked){node.setAttribute('tabindex','-1');next.node.setAttribute('tabindex','0');}
     hovered=pinned=null;
     next.node.focus?.();e.preventDefault();
    }
   });
  }
- figure.addEventListener?.('click',e=>{if(!targets.some(t=>t.node===e.target)){pinned=null;update();}});
+ figure.addEventListener?.('click',e=>{if(!targets.some(t=>t.node===e.target||t.node.contains?.(e.target))){pinned=null;update();}});
  const coordinate=(x,y)=>[x.toFixed(3),y.toFixed(3)].join(' ');
  if(view.chart==='pie'){
   let start=-Math.PI/2;
@@ -196,21 +219,32 @@ export function createFinancialChartView(doc,view){
   });
   svg.append(svgEl('text',{x:510,y:292,'font-size':11},'灰色：缺失'));
  }else{
-  const flattened=view.series.flatMap(s=>s.values.filter(v=>v!==null).flatMap(v=>typeof v==='number'?[v]:[v.low,v.high]));
+  const stackArea=view.chart==='stacked-area-line';
+  const leftSeries=dual?view.series.slice(0,-1):view.series;
+  const flattened=leftSeries.flatMap(s=>s.values.filter(v=>v!==null).flatMap(v=>typeof v==='number'?[v]:[v.low,v.high]));
   if(!flattened.length)throw new Error('Empty approved chart projection');
-  const stacks=view.keys.map((_,j)=>view.series.reduce((pair,s)=>{
+  const stacks=view.keys.map((_,j)=>leftSeries.reduce((pair,s)=>{
    const v=s.values[j];if(v!==null)pair[v<0?0:1]+=v;return pair;
   },[0,0]));
   if(view.chart==='stacked')flattened.push(...stacks.flat());
-  const zeroBased=['bar','stacked','combo','area'].includes(view.chart);
+  const completeStack=view.keys.map((_,j)=>leftSeries.every(s=>s.values[j]!==null));
+  if(stackArea)flattened.push(...stacks.filter((_,j)=>completeStack[j]).map(pair=>pair[1]));
+  const zeroBased=['bar','stacked','combo','area','dual-combo','stacked-area-line'].includes(view.chart);
   const {offset,lo,hi,ticks}=verticalScale(Math.min(...flattened),Math.max(...flattened),zeroBased);
-  if(offset!==0)figure.append(html('p','纵轴基准：'+String(offset)+' '+view.unit+'（刻度为相对值）'));
-  const x0=66,x1=616,y0=18,y1=278,W=x1-x0;
+  if(offset!==0)figure.append(html('p',(dual?'左轴基准：':'纵轴基准：')+String(offset)+' '+view.unit+'（刻度为相对值）'));
+  const x0=66,x1=dual?574:616,y0=(dual?30:18)+events.length*17,y1=278,W=x1-x0;
+  const rightData=dual?view.series.at(-1).values.filter(number):[];
+  const rightScale=dual?(stackArea?{lo:0,hi:100,offset:0,ticks:[0,25,50,75,100]}:
+   verticalScale(Math.min(...rightData),Math.max(...rightData),false)):null;
+  const rightY=v=>y1-(v-rightScale.offset-rightScale.lo)/(rightScale.hi-rightScale.lo)*(y1-y0);
+  if(rightScale?.offset)figure.append(html('p','右轴基准：'+String(rightScale.offset)+' '+view.axes.right.unit+'（刻度为相对值）'));
   const axisY=v=>y1-(v-lo)/(hi-lo)*(y1-y0);
   const y=v=>axisY(v-offset);
   const dateAxis=timeCharts.includes(view.chart);
   const xValues=dateAxis?view.keys.map(k=>Date.parse(k)):null;
-  const x=i=>dateAxis?(xValues.length===1?(x0+x1)/2:x0+W*(xValues[i]-xValues[0])/(xValues.at(-1)-xValues[0])):x0+W*(i+.5)/view.keys.length;
+  const periodPadding=view.chart==='dual-combo'?Math.min(14,W/view.keys.length*.4):0;
+  const xDate=value=>xValues.length===1?(x0+x1)/2:x0+periodPadding+(W-2*periodPadding)*(value-xValues[0])/(xValues.at(-1)-xValues[0]);
+  const x=i=>dateAxis?xDate(xValues[i]):x0+W*(i+.5)/view.keys.length;
   marks('line',{x1:x0,y1:y0,x2:x0,y2:y1,stroke:'#68737b'});
   const zeroVisible=-offset>=lo&&-offset<=hi;
   marks('line',{x1:x0,y1:zeroVisible?y(0):y1,x2:x1,y2:zeroVisible?y(0):y1,stroke:'#68737b'});
@@ -219,10 +253,28 @@ export function createFinancialChartView(doc,view){
    if(!(zeroVisible&&value===-offset))marks('path',{d:'M '+coordinate(x0,cy)+' H '+x1,fill:'none',stroke:'#e2e8f0','aria-hidden':'true'});
    svg.append(svgEl('text',{x:x0-6,y:cy+4,'text-anchor':'end',fill:'#293542','font-size':11},tick(value)));
   }
+  if(dual){
+   marks('line',{x1:x1,x2:x1,y1:y0,y2:y1,stroke:'#68737b'});
+   for(const value of rightScale.ticks)svg.append(svgEl('text',{x:x1+6,y:rightY(value+rightScale.offset)+4,'text-anchor':'start',fill:'#293542','font-size':11},tick(value)));
+   svg.append(svgEl('text',{x:x0,y:17+events.length*17,'text-anchor':'start',fill:'#293542','font-size':11},'左轴 '+view.axes.left.unit+(offset?'（相对值）':'')),
+    svgEl('text',{x:x1,y:17+events.length*17,'text-anchor':'end',fill:'#293542','font-size':11},'右轴 '+view.axes.right.unit+(rightScale.offset?'（相对值）':'')));
+  }
   const bases=view.keys.map(()=>[0,0]);
   view.series.forEach((s,i)=>{
-   const color=COLORS[i];
-   if(view.chart==='area'){
+   const color=COLORS[i], seriesY=dual&&s.axis==='right'?rightY:y;
+   if(stackArea&&s.mark==='area'){
+    let upper=[], lower=[];
+    const flush=()=>{
+     if(upper.length>1)marks('polygon',{points:[...upper,...lower.reverse()].join(' '),
+      fill:color,'fill-opacity':.30,'data-chart-mark':'stack-area'});
+     upper=[];lower=[];
+    };
+    s.values.forEach((v,j)=>{
+     if(!completeStack[j]){flush();return;}
+     const bottom=bases[j][1],top=bottom+v;
+     bases[j][1]=top;upper.push(coordinate(x(j),y(top)));lower.push(coordinate(x(j),y(bottom)));
+    });flush();
+   }else if(view.chart==='area'){
     let points=[];
     const flush=()=>{
      if(points.length>1)marks('polygon',{points:[coordinate(points[0][0],y(0)),...points.map(([px,py])=>coordinate(px,py)),coordinate(points.at(-1)[0],y(0))].join(' '),
@@ -232,17 +284,18 @@ export function createFinancialChartView(doc,view){
      points=[];
     };
     s.values.forEach((v,j)=>{if(v===null)flush();else points.push([x(j),y(v)]);});flush();
-   }else if(['line','multi-line'].includes(view.chart)||view.chart==='combo'&&s.mark==='line'){
+   }else if(['line','multi-line'].includes(view.chart)||linked&&s.mark==='line'){
     let prior=null;
     s.values.forEach((v,j)=>{
      if(v===null){prior=null;return;}
-     const point={x:x(j),y:y(v)};
+     const point={x:x(j),y:seriesY(v)};
      if(prior)marks('line',{x1:prior.x,x2:point.x,y1:prior.y,y2:point.y,stroke:color,'stroke-width':2});
      marks('circle',{cx:point.x,cy:point.y,r:2,fill:color});prior=point;
     });
-   }else if(['bar','stacked','combo'].includes(view.chart)){
-    const stacked=view.chart==='stacked', slots=stacked||view.chart==='combo'?1:view.series.length;
-    const width=Math.min(25,W/view.keys.length*.75/slots);
+   }else if(['bar','stacked','combo','dual-combo'].includes(view.chart)){
+    const stacked=view.chart==='stacked', slots=stacked||linked?1:view.series.length;
+    const nearby=view.chart==='dual-combo'?Math.min(...view.keys.slice(1).map((_,j)=>x(j+1)-x(j)))*.76:Infinity;
+    const width=Math.min(25,W/view.keys.length*.75/slots,nearby,view.chart==='dual-combo'?2*periodPadding:Infinity);
     s.values.forEach((v,j)=>{
      if(v===null||v===0)return;
      const b=stacked?bases[j][v<0?0:1]:0;
@@ -263,8 +316,8 @@ export function createFinancialChartView(doc,view){
   });
   [0,view.keys.length-1].filter((x,i,a)=>a.indexOf(x)===i).forEach(i=>svg.append(svgEl('text',
    {x:x(i),y:307,'text-anchor':i===0?'start':'end',fill:'#293542','font-size':11},keyTick(view.keys[i],18))));
-  const combo=view.chart==='combo';
-  const help='将鼠标移到某期或用 Tab 选中，查看同一时期的柱值和线值。';
+  const combo=linked;
+  const help=dual?'将鼠标移到某期或用 Tab 选中，查看两轴的原始数值。':'将鼠标移到某期或用 Tab 选中，查看同一时期的柱值和线值。';
   let readout,guide;
   if(combo){
    readout=html('p',help);readout.setAttribute('aria-live','polite');
@@ -282,18 +335,44 @@ export function createFinancialChartView(doc,view){
    const rows=view.series.flatMap(s=>{
     const value=s.values[j];
     if(view.chart==='candlestick'&&value!==null)return [['开',value.open],['高',value.high],['低',value.low],['收',value.close]].map(([label,v])=>label+' '+exact(v));
-    const role=combo?(s.mark==='bar'?'（柱）':'（线）'):'';
-    return [s.label+role+' '+exact(value)];
+    const role=dual?'（'+(s.axis==='right'?'右轴':'左轴')+'）':combo?(s.mark==='bar'?'（柱）':'（线）'):'';
+    return [s.label+role+' '+exact(value,unitFor(s))];
    });
-   const available=view.series.map(s=>s.values[j]).filter(v=>v!==null);
-   const markerY=available.length?Math.min(...available.map(v=>y(typeof v==='number'?v:v.high))):(y0+y1)/2;
+   const available=view.series.flatMap(s=>s.values[j]===null?[]:[(s.axis==='right'?rightY:y)(typeof s.values[j]==='number'?s.values[j]:s.values[j].high)]);
+   const markerY=available.length?Math.min(...available):(y0+y1)/2;
    const hit=combo?marks('rect',{x:left,y:y0,width:right-left,height:y1-y0,fill:'transparent',class:'financial-chart-period-hit'}):
     marks('path',{d:'M '+coordinate(left,y0)+' H '+right+' V '+y1+' H '+left+' Z',fill:'transparent',class:'financial-chart-period-hit'});
    interactive(hit,heading,rows,cx,markerY);
   });
+  for(const [lane,event] of events.entries()){
+   const j=view.keys.indexOf(event.date),s=view.series[event.series],v=s.values[j];
+   const cx=dateAxis?xDate(Date.parse(event.date)):x(j);
+   const stack=stackArea&&s.axis==='left';
+   const observed=v!=null&&(!stack||leftSeries.every(component=>component.values[j]!=null));
+   const value=typeof v==='number'?v:v?.close;
+   const plotted=observed&&stack?leftSeries.slice(0,event.series+1).reduce((sum,component)=>sum+component.values[j],0):value;
+   // Calendar events can sit between reports. Anchor to the time axis without inventing an ordinate.
+   const cy=observed?(dual&&s.axis==='right'?rightY:y)(plotted):y1;
+   const labelY=13+lane*17,chars=[...event.label],short=chars.length>24?chars.slice(0,23).join('')+'…':event.label;
+   const tag=event.date.slice(5)+' '+short;
+   const width=[...tag].reduce((n,c)=>n+(/^[\x00-\x7f]$/.test(c)?7:12),0);
+   const tx=Math.max(6+width/2,Math.min(634-width/2,cx));
+   const group=marks('g',{class:'financial-chart-event',role:'button'});
+   group.append(
+    svgEl('text',{x:tx,y:labelY,'text-anchor':'middle',fill:'#293542','font-size':12},tag),
+    svgEl('line',{x1:cx,x2:cx,y1:labelY+4,y2:cy,stroke:'#596573','stroke-width':1.1,'stroke-dasharray':'4 3','pointer-events':'none'}),
+    svgEl('circle',{cx,cy,r:12,fill:'transparent'}),
+    svgEl('circle',{cx,cy,r:5,fill:observed?'#f59e0b':'#ffffff',stroke:'#7c4007','stroke-width':1})
+   );
+   const source=Array.isArray(view.sources)?view.sources.find(row=>event.ref&&row?.ref===event.ref):null;
+   let sourceText;
+   try{const u=new URL(source?.url);if(u.protocol==='https:'&&!u.username&&!u.password)sourceText='出处：'+u.hostname+(source.pdf?' · 第 '+source.page+' 页':'');}catch{}
+   interactive(group,event.date+' · '+event.label,[...(event.details?[event.details]:[]),
+    observed?s.label+(typeof v==='number'?'':'（收盘）')+' '+exact(value,s.unit??view.unit):'该日期无数据观测',...(sourceText?[sourceText]:[])],cx,cy);
+  }
  }
  if(supplied(view)&&view.chart!=='heatmap'){ const legend=html('p'); legend.setAttribute('aria-label','图例');legend.setAttribute('class','financial-chart-legend');
- const legendItems=view.chart==='pie'?[...view.keys,view.coverage.remainderLabel]:view.series.map(s=>s.label+(s.mark==='bar'?'（柱）':s.mark==='line'?'（线）':''));
+ const legendItems=view.chart==='pie'?[...view.keys,view.coverage.remainderLabel]:view.series.map(s=>s.label+(dual?'（'+unitFor(s)+' · '+(s.axis==='right'?'右轴':'左轴')+'）':s.mark==='bar'?'（柱）':s.mark==='line'?'（线）':''));
  legendItems.forEach((label,i)=>{
   const swatch=svgEl('svg',{viewBox:'0 0 10 10',width:10,height:10,'aria-hidden':'true'});
   swatch.append(svgEl('rect',{width:10,height:10,fill:view.chart==='pie'&&i===legendItems.length-1?'#8a9099':COLORS[i%COLORS.length]}));
@@ -304,7 +383,7 @@ export function createFinancialChartView(doc,view){
  details.append(html('p','统计口径：'+view.basis+(view.periodStart?' · 开始 '+view.periodStart:'')));
  const table=html('table'), header=html('tr'), body=html('tbody'), rows=[...view.keys];
  const matrix=view.chart==='heatmap';
- ['项目',...(matrix?view.keys:view.series.map(s=>s.label))].forEach(label=>header.append(html('th',label)));
+ ['项目',...(matrix?view.keys:view.series.map(s=>s.label+(dual?'（'+unitFor(s)+'）':'')))].forEach(label=>header.append(html('th',label)));
  const head=html('thead');head.append(header);table.append(head,body);
  if(view.chart==='pie')rows.push(view.coverage.remainderLabel);
  if(matrix)view.series.forEach(s=>{

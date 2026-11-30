@@ -7,7 +7,7 @@ function draw(chart, series, keys=['2026-01-01','2026-01-02','2026-01-09'], opti
  let current=null;
  const make=tag=>{
   const n={tag,attrs:{},children:[],events:{},style:{},offsetWidth:185,offsetHeight:80,textContent:'',
-   append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},
+   contains(candidate){return this.children.includes(candidate);},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},
    setAttribute(k,v){this.attrs[k]=String(v);},addEventListener(type,fn){this.events[type]=fn;},
    getBoundingClientRect(){return tag==='figure'?{left:8,top:100,width:220,height:210}:{left:16,top:147,width:204,height:102};},
    focus(){if(current&&current!==this)current.events.blur();current=this;this.events.focus();},
@@ -136,4 +136,50 @@ test('undated agent category data still renders without a fabricated date captio
   {basis:'agent-supplied',provenance:'agent-supplied',asOf:null});
  assert.equal(v.nodes.find(n=>n.tag==='figcaption').textContent,'测试图 · % · 未提供日期');
  assert.equal(v.targets.length,3);
+});
+
+test('event labels are static, leaders end at the observed mark, and the popup works by hover, focus and tap',()=>{
+ const event={date:'2026-01-02',label:'发行公告',details:'发行票据公告已发布',series:0,ref:'fixture'};
+ const {nodes,tip,targets,figure}=draw('line',[{label:'收盘价',values:[400,382.4,438]}],undefined,{
+  unit:'HKD',events:[event,{...event,date:'2026-02-04',label:'Outside date window'}],
+  sources:[{ref:'fixture',url:'https://example.com/announcement',pdf:false}]});
+ const mark=targets.find(n=>n.attrs.class==='financial-chart-event');
+ assert.ok(mark);
+ assert.equal(nodes.filter(n=>n.attrs.class==='financial-chart-event').length,1);
+ const [label,leader,hit,dot]=mark.children;
+ assert.equal(label.textContent,'01-02 发行公告');
+ assert.equal(leader.attrs.x1,leader.attrs.x2);
+ assert.equal(leader.attrs.x2,dot.attrs.cx);assert.equal(leader.attrs.y2,dot.attrs.cy);
+ assert.ok(Number(hit.attrs.r)>Number(dot.attrs.r));
+ const value=()=>tip.children.map(x=>x.textContent);
+ mark.events.pointerenter({pointerType:'mouse'});
+ assert.deepEqual(value(),['2026-01-02 · 发行公告','发行票据公告已发布','收盘价 382.4 HKD','出处：example.com']);
+ mark.events.pointerleave(); assert.equal(tip.hidden,true);
+ mark.events.focus(); assert.equal(tip.hidden,false);
+ mark.events.blur(); assert.equal(tip.hidden,true);
+ mark.events.pointerdown({pointerType:'touch'});mark.events.click({pointerType:'touch'});
+ figure.events.click({target:dot});
+ assert.equal(tip.hidden,false);
+ mark.events.keydown({key:'Escape',preventDefault(){}});assert.equal(tip.hidden,true);
+});
+
+test('events between dated observations or on missing observations mark the time axis without a value',()=>{
+ const keys=['2024-12-31','2025-01-31','2025-02-28'];
+ const {nodes,targets,tip}=draw('line',[{label:'Synthetic output',values:[10,null,20]}],keys,{
+  unit:'count',events:[{date:'2025-01-01',label:'Synthetic mandate',series:0,ref:'fixture'},
+   {date:'2025-01-31',label:'Reporting gap',series:0},
+   {date:'2025-02-30',label:'Invalid calendar date',series:0}],
+  sources:[{ref:'fixture',url:'https://example.com/announcement',pdf:false}]});
+ const groups=targets.filter(n=>n.attrs.class==='financial-chart-event');
+ assert.equal(groups.length,2);
+ const [,line,,dot]=groups[0].children;
+ assert.equal(line.attrs.x1,line.attrs.x2);
+ assert.equal(line.attrs.y2,'278');
+ assert.equal(dot.attrs.fill,'#ffffff');
+ assert.ok(Math.abs(Number(dot.attrs.cx)-(66+550/59))<1e-10);
+ assert.equal(groups[1].children[1].attrs.y2,'278');
+ groups[0].events.pointerdown({pointerType:'touch'});groups[0].events.click({pointerType:'touch'});
+ assert.equal(tip.hidden,false);
+ assert.deepEqual(tip.children.map(n=>n.textContent),['2025-01-01 · Synthetic mandate','该日期无数据观测','出处：example.com']);
+ assert.equal(nodes.filter(n=>n.tag==='tbody')[0].children.length,3);
 });

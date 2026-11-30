@@ -10,6 +10,8 @@ const fail=code=>{throw Object.assign(new Error(code),{code});};
 const maxPoints=180,maxSeries=4,maxBars=24,maxHeatmap=12;
 const bounds=p=>p.chart==='heatmap'?{minSeries:2,maxSeries:maxHeatmap,minPoints:2,maxPoints:maxHeatmap}:
  p.chart==='combo'?{minSeries:2,maxSeries:2,minPoints:2,maxPoints:maxBars}:
+ p.chart==='dual-combo'||p.chart==='dual-line'?{minSeries:2,maxSeries:2,minPoints:2,maxPoints}:
+ p.chart==='stacked-area-line'?{minSeries:3,maxSeries,minPoints:2,maxPoints}:
  p.chart==='area'?{minSeries:1,maxSeries:1,minPoints:2,maxPoints}:
  p.chart==='multi-line'?{minSeries:2,maxSeries,minPoints:2,maxPoints}:
  {minSeries:1,maxSeries:['line','stacked'].includes(p.chart)||p===profiles['financial-columns']?maxSeries:1,
@@ -29,6 +31,7 @@ const originReceipt=v=>string(v,/^(?:result|calculation|artifact|typed-source):s
 
 const financialMoneyUnits=['CNY','CNY million','CNY 100 million','CNY billion','HKD','HKD million','HKD billion','USD','USD million','USD billion'];
 const comparableUnits=[...financialMoneyUnits,'%','x','count'];
+export const financialDualUnits=Object.freeze([...comparableUnits,'tonne','thousand tonnes','million tonnes','barrel','USD/barrel']);
 const profiles={
  'exchange-close-line':{chart:'line',title:'场内基金未复权日收盘价',units:['exchange-price-unit'],bases:['exchange-daily-close-unadjusted'],dim:'date'},
  'nav-series':{chart:'line',title:'单位净值走势',units:['CNY/unit','USD/unit','HKD/unit'],bases:['fund-nav-per-unit'],dim:'date'},
@@ -42,6 +45,9 @@ const profiles={
  'financial-share':{chart:'pie',title:'财务构成占比',units:['%'],bases:['user-supplied'],dim:'category'},
  'financial-heatmap':{chart:'heatmap',title:'二维指标热力图',units:comparableUnits,bases:['user-supplied'],dim:'category'},
  'financial-combo':{chart:'combo',title:'同口径柱线组合',units:comparableUnits,bases:['user-supplied'],dim:'category'},
+ 'financial-dual-combo':{chart:'dual-combo',title:'双轴柱线走势',units:financialDualUnits,bases:['user-supplied'],dim:'date',dual:true},
+ 'financial-dual-line':{chart:'dual-line',title:'双轴折线走势',units:financialDualUnits,bases:['user-supplied'],dim:'date',dual:true},
+ 'financial-stacked-area-line':{chart:'stacked-area-line',title:'堆叠面积与占比走势',units:financialDualUnits,bases:['user-supplied'],dim:'date',dual:true},
  'financial-multi-line':{chart:'multi-line',title:'多指标走势对比',units:comparableUnits,bases:['user-supplied'],dim:'date'},
  'financial-area':{chart:'area',title:'指标面积走势',units:comparableUnits,bases:['user-supplied'],dim:'date'},
  'financial-ohlc':{chart:'candlestick',title:'用户提供的开盘、最高、最低、收盘',units:['CNY/share','USD/share','HKD/share'],bases:['user-supplied'],dim:'date'},
@@ -49,7 +55,7 @@ const profiles={
 };
 export function financialChartInputLimits(kind){
  const p=Object.hasOwn(profiles,kind)?profiles[kind]:null;
- return p?.bases.includes('user-supplied')?{...bounds(p),dimension:p.dim}:null;
+ return p?.bases.includes('user-supplied')?{...bounds(p),dimension:p.dim,...(p.dual?{dual:true}:{})}:null;
 }
 function request(v){
  if(!exact(v,['kind','receiptIds'])||typeof v.kind!=='string'||!Object.hasOwn(profiles,v.kind)||!list(v.receiptIds,maxHeatmap)
@@ -108,17 +114,26 @@ export async function compileFinancialChart({runId,selection,readCommittedEviden
   records.push({receiptId,data});
  }
  const first=records[0].data;
- if(records.some(({data})=>['unit','basis','dimension','asOf','periodStart','provenance'].some(k=>data[k]!==first[k])))fail('CHART_NONCOMPARABLE');
+ const axis=profiles[wanted.kind];
+ const comparable=['basis','dimension','asOf','periodStart','provenance',...(axis.dual?[]:['unit'])];
+ if(records.some(({data})=>comparable.some(k=>data[k]!==first[k])))fail('CHART_NONCOMPARABLE');
+ const right=records.at(-1).data, stackArea=axis.chart==='stacked-area-line';
+ if(axis.dual&&(right.unit===first.unit||records.slice(0,-1).some(({data})=>data.unit!==first.unit)))fail('CHART_NONCOMPARABLE');
+ if(stackArea&&(first.unit==='%'||right.unit!=='%'||right.rows.some(r=>r.value!==null&&(r.value<0||r.value>100))||
+   records.slice(0,-1).some(({data})=>data.rows.some(r=>r.value!==null&&r.value<0))))fail('CHART_NONCOMPARABLE');
  if(new Set(records.map(x=>x.data.label)).size!==records.length)fail('CHART_NONCOMPARABLE');
- const axis=profiles[wanted.kind], keys=axis.dim==='date'?[...new Set(records.flatMap(({data})=>data.rows.map(r=>r.key)))].sort():first.rows.map(r=>r.key);
+ const keys=axis.dim==='date'?[...new Set(records.flatMap(({data})=>data.rows.map(r=>r.key)))].sort():first.rows.map(r=>r.key);
  const {minPoints,maxPoints:pointLimit}=bounds(axis);
  if(keys.length<minPoints||keys.length>pointLimit)fail('CHART_POINT_LIMIT');
- if(wanted.kind.startsWith('financial-')&&axis.dim!=='date'&&records.some(({data})=>JSON.stringify(data.rows.map(r=>r.key))!==JSON.stringify(keys)))fail('CHART_NONCOMPARABLE');
+ if(wanted.kind.startsWith('financial-')&&(axis.dim!=='date'||axis.dual)&&records.some(({data})=>JSON.stringify(data.rows.map(r=>r.key))!==JSON.stringify(keys)))fail('CHART_NONCOMPARABLE');
  const series=records.map(({receiptId,data},i)=>{
   const index=new Map(data.rows.map(({key,value})=>[key,value]));
   return {label:data.label,receiptId,originReceiptIds:[...data.originReceiptIds],values:keys.map(k=>index.get(k)??null),
-   ...(axis.chart==='combo'?{mark:i===0?'bar':'line'}:{})};
+   ...(axis.chart==='combo'?{mark:i===0?'bar':'line'}:{}),
+   ...(axis.dual?{axis:i===records.length-1?'right':'left',unit:data.unit,
+    mark:i===records.length-1||axis.chart==='dual-line'?'line':stackArea?'area':'bar'}:{})};
  });
+ if(stackArea&&!keys.some((_,j)=>j>0&&series.slice(0,-1).every(s=>s.values[j]!==null&&s.values[j-1]!==null)))fail('CHART_NONCOMPARABLE');
  let coverage;
  if(axis.chart==='pie'){
   const values=series[0].values;
@@ -128,7 +143,7 @@ export async function compileFinancialChart({runId,selection,readCommittedEviden
  }
  const spec={schemaVersion:CHART_SCHEMA,runId,kind:wanted.kind,chart:axis.chart,title:axis.title,
   dimension:axis.dim,unit:first.unit,basis:first.basis,asOf:first.asOf,periodStart:first.periodStart,
-  provenance:first.provenance,keys,series,...(coverage?{coverage}:{})};
+  provenance:first.provenance,keys,series,...(axis.dual?{axes:{left:{unit:first.unit},right:{unit:right.unit}}}:{}),...(coverage?{coverage}:{})};
  return {...spec,sha256:hash(JSON.stringify(spec))};
 }
 

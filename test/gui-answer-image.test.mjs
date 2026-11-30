@@ -65,17 +65,23 @@ test('draws chart primitives without external image loads and isolates broken ch
  const svg=(localName,attrs={},label='')=>({localName,namespaceURI:ns,getAttribute:k=>attrs[k]??null,textContent:label,children:[]});
  const plot=svg('svg',{viewBox:'0 0 640 320'});
  plot.children.push(svg('path',{d:'M 0 2 L 90 90',stroke:'#123456',fill:'none'}),svg('text',{x:'10',y:'20'},'一季度'));
+ const event=svg('g',{class:'financial-chart-event'});
+ event.children.push(svg('text',{x:'80',y:'20'},'01-02 发行公告'),svg('line',{x1:'90',x2:'90',y1:'24',y2:'79',stroke:'#596573','stroke-dasharray':'4 3'}),
+  svg('circle',{cx:'90',cy:'79',r:'5',fill:'#f59e0b'}));
+ plot.children.push(event);
  const note=(textContent,live=false)=>({localName:'p',textContent,hasAttribute:k=>live&&k==='aria-live'});
  const chart=main=>({children:[main,note('合成样例，不是实时数据。'),note('纵轴基准：100 亿元（刻度为相对值）'),note('悬停状态',true)],querySelector:k=>k==='figcaption'?{textContent:'报告图表 · 亿元'}:null,querySelectorAll:()=>[]});
- const painted=[], drawn=[];
+ const painted=[], drawn=[], dashes=[];
  function context(){return {scale(){},save(){},restore(){},translate(){},fillRect(){},measureText:t=>({width:t.length*12}),
-  fill(p){painted.push(p.data);},stroke(p){painted.push(p.data);},fillText(t,x,y){drawn.push([t,x,y,this.font]);},drawImage(c){painted.push(c.width);}};}
+  setLineDash(d){dashes.push(d);},fill(p){painted.push(p.data);},stroke(p){painted.push(p.data);},fillText(t,x,y){drawn.push([t,x,y,this.font]);},drawImage(c){painted.push(c.width);}};}
  const canvas=()=>({getContext:()=>context(),toBlob(cb){cb(new Blob(['PNG']));}});
  const link={click(){},remove(){}};
  const doc={defaultView:{Path2D:class{constructor(data){this.data=data;}}},createElement:tag=>tag==='canvas'?canvas():link,body:{append(){}}};
  const article=el('DIV',el('H3',txt('次级标题')),el('BLOCKQUOTE',el('P',el('STRONG',txt('重点')))),el('UL',el('LI',txt('条目'),el('UL',el('LI',txt('子项'))))));
  await downloadAnswerImage(doc,[article],'chart-export',[chart(svg('svg')),chart(plot)]);
  assert.ok(painted.includes('M 0 2 L 90 90'));assert.ok(painted.includes(816));assert.ok(drawn.some(([v])=>v==='一季度'));
+ assert.ok(painted.includes('M 90 24 L 90 79'));assert.deepEqual(dashes,[[4,3],[]]);
+ assert.ok(drawn.some(([v])=>v==='01-02 发行公告'));
  assert.ok(drawn.some(([v])=>v==='合成样例，不是实时数据。'));
  assert.ok(drawn.some(([v])=>v.includes('纵轴基准：100')));
  assert.ok(!drawn.some(([v])=>v==='悬停状态'));

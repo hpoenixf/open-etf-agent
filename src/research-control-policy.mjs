@@ -66,7 +66,7 @@ export function chartDisplayKey(view){
    !Array.isArray(view.keys)||!Array.isArray(view.series))return null;
  // A receipt contains call identity; use the projected data to identify a chart.
  return JSON.stringify([view.kind,view.unit,view.asOf,view.periodStart,view.keys,
-  view.series.map(s=>[s.label,s.values,s.mark])]);
+  view.series.map(s=>[s.label,s.values,s.mark,...(view.axes?[s.axis,s.unit]:[])]),...(Array.isArray(view.events)&&view.events.length?[view.events]:[])]);
 }
 export function savedChartCount(messages){
  const proposals=new Map(), saved=new Set();

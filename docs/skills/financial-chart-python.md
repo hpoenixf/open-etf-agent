@@ -23,7 +23,14 @@ owner composer instead of an API, add `--fenced` and paste the complete
 existing operator-supplied path. The newer direct tool can receive the same
 dataset; its separate evidence contract, when available, determines provenance.
 
-Repeat `--value-column` to include multiple comparable series. For
+Repeat `--value-column` to include multiple comparable series. For explicit
+dual-axis kinds, pass `--unit` for the left axis and repeat `--series-unit` in
+the same order as the selected columns: left series first, right series last.
+For example, `--kind financial-dual-combo --unit tonne --value-column level
+--value-column change --series-unit tonne --series-unit %` preserves two
+measured units and does not convert either series. Stacked area plus line
+requires two to three nonnegative, same-unit components and one percentage
+series last. For
 candlesticks, choose the four columns in open/high/low/close order and specify
 `--ohlc-label`; an entirely empty bar is missing. Empty cells otherwise become
 JSON `null`, not zero. The producer rejects invalid dates, duplicate labels,

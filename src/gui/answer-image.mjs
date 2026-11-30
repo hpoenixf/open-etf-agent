@@ -99,7 +99,10 @@ function drawChartSvg(ctx,svg,Path){
  // Draw only the fixed SVG primitives emitted by financial-chart-view; never
  // serialize markup or depend on blob/data image loading under the GUI CSP.
  if(svg?.namespaceURI!==svgNS||svg.getAttribute('viewBox')!=='0 0 640 320'||!Path)throw Error('CHART_IMAGE_UNAVAILABLE');
- for(const node of svg.children){
+ const primitives=Array.from(svg.children).flatMap(node=>
+  node.namespaceURI===svgNS&&node.localName==='g'&&node.getAttribute('class')==='financial-chart-event'?
+   Array.from(node.children):[node]);
+ for(const node of primitives){
   if(node.namespaceURI!==svgNS)continue;
   const attr=k=>node.getAttribute(k), num=(k,fallback=0)=>attr(k)===null?fallback:Number(attr(k));
   const tag=node.localName;
@@ -124,7 +127,12 @@ function drawChartSvg(ctx,svg,Path){
   if(!['line','polyline'].includes(tag)&&fill!=='none'&&fill!=='transparent'){
    ctx.fillStyle=fill;ctx.globalAlpha=num('fill-opacity',1);ctx.fill(path);ctx.globalAlpha=1;
   }
-  if(stroke!=='none'){ctx.strokeStyle=stroke;ctx.lineWidth=num('stroke-width',1);ctx.stroke(path);}
+  if(stroke!=='none'){
+   const dash=attr('stroke-dasharray');
+   if(dash==='4 3')ctx.setLineDash?.([4,3]);
+   ctx.strokeStyle=stroke;ctx.lineWidth=num('stroke-width',1);ctx.stroke(path);
+   if(dash==='4 3')ctx.setLineDash?.([]);
+  }
  }
 }
 function appendChart(doc,figure,rect,place,measure){
