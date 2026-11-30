@@ -48,3 +48,22 @@ test('screen and PNG share authored block order; legacy and incompletely stored 
  assert.equal(composeOrderedAnswer({...payload,parts:manifest.slice(0,1)},callbacks),null);
  assert.equal(composeOrderedAnswer({...payload,savedText:'First\n\nSecond\n\nAdditional final content'},callbacks),null);
 });
+
+test('legacy render metadata resolves only real, unambiguous receipts of this turn',async()=>{
+ const {resolveOrderedChartParts}=await import('../src/ordered-answer-charts.mjs');
+ const ref=letter=>'chart-evidence:sha256:'+letter.repeat(64);
+ const withRefs=(view,...keys)=>({...view,series:keys.map(receiptId=>({receiptId}))});
+ const first=withRefs(A,ref('c'),ref('f'));
+ const second=withRefs(B,ref('d'),ref('f'));
+ assert.deepEqual(resolveOrderedChartParts([
+  {markdown:'A',chartRefs:[ref('e'),ref('f'),ref('c'),ref('c')]},
+  {markdown:'B',chartRefs:[ref('c'),ref('d')]},
+  {markdown:'C'},
+ ],[second,first]),[
+  {text:'A',chartIds:[A.integrity]},
+  {text:'B',chartIds:[B.integrity]},
+  {text:'C',chartIds:[]},
+ ]);
+ assert.deepEqual(resolveOrderedChartParts([{markdown:'A',chartRefs:[ref('c')]}],[first,first]),
+ [{text:'A',chartIds:[]}]);
+});

@@ -41,3 +41,38 @@ export function composeOrderedAnswer({parts,views,savedText}, {markdown,chartSlo
  // The same blocks are mounted in the page and handed to PNG export.
  return {blocks,jobs,unplaced};
 }
+
+const evidence=/^chart-evidence:sha256:[a-f0-9]{64}$/;
+
+// Model references IDs it received during this run. Resolve them only against
+// verified saved views, not values or positions suggested by the model.
+export function resolveOrderedChartParts(answerParts,views){
+ const byReceipt=new Map();
+ const seenIntegrity=new Set(),duplicateIntegrity=new Set();
+ for(const view of views){
+  const id=view?.integrity;
+  if(typeof id!=='string'||!(/^[a-f0-9]{64}$/).test(id))continue;
+  if(seenIntegrity.has(id))duplicateIntegrity.add(id);
+  seenIntegrity.add(id);
+  for(const series of view.series??[]){
+   const key=series?.receiptId;
+   if(typeof key!=='string'||!evidence.test(key))continue;
+   if(!byReceipt.has(key))byReceipt.set(key,new Set());
+   byReceipt.get(key).add(id);
+  }
+ }
+ const used=new Set();
+ return answerParts.map(part=>{
+  const {markdown,chartRefs}=part??{};
+  const text=typeof markdown==='string'?markdown:'';
+  const chartIds=[];
+  if(Array.isArray(chartRefs)&&chartRefs.length<=16)for(const ref of chartRefs){
+   const choices=byReceipt.get(ref);
+   if(choices?.size!==1)continue;
+   const [id]=choices;
+   if(duplicateIntegrity.has(id)||used.has(id))continue;
+   used.add(id);chartIds.push(id);
+  }
+  return {text,chartIds};
+ });
+}
