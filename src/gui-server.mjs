@@ -13,7 +13,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationCharts, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
+  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -244,39 +244,27 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       .map(({id,title})=>({id,title}));
   }
   async function detail(conversationId) {
-    const c = await inspectConversation({ projectDir, conversationId, chronological:true });
     const messages = [];
-    for (const m of c.messages) {
-      const key = workKey(conversationId, m.messageId);
-      const workerWasRunning = working.has(key);
-      let run, output = null, error = null;
-      const input = await readConversationInput({ projectDir, conversationId, messageId: m.messageId });
-      if (m.status !== 'admission-pending') {
-        ({ run } = await inspectResearchTask({ projectDir, runId: m.runId }));
-        try {
-          const view = await readConversationMessage({ projectDir, conversationId, messageId: m.messageId });
-          output = projectedOutput(view.output);
-        } catch (e) {
-          if (e.code !== 'PROJECT_REPORT_NOT_READY') error = 'OUTPUT_READ_FAILED';
-        }
+    const isWorking=messageId=>working.has(workKey(conversationId,messageId));
+    for await (const m of readConversationDisplayTurns({projectDir,conversationId,isWorking})){
+      const {input,run,chartViews,workerWasRunning}=m;
+      let output=null,error=m.outputError;
+      if(m.output){
+        try{output=projectedOutput(m.output);}
+        catch{error='OUTPUT_READ_FAILED';}
       }
-      const status = run?.status ?? m.status;
-      let chartViews=[];
-      if(input.chartSkill&&status==='completed'){
-        try{chartViews=await readConversationCharts({projectDir,conversationId,messageId:m.messageId});}
-        catch{/* Invalid or missing committed chart data is never shown. */}
-      }
+      const status=run?.status??'admission-pending';
       const effectiveResearchIntent=observedResearchRoute(input,run);
       const deepProgress=readDeepResearchProgress(run?.definition?.config?.researchProfile,run?.snapshot,{deliveryReadback:status==='completed'&&readableDelivery(output)});
       const effort=await readGuiReasoningEffort(projectDir,run,input.reasoningEffort);
       messages.push({
         id: m.messageId, runId: m.runId, status, phase: run?.snapshot?.phase ?? null,
         // A worker can finish during these reads. Keep polling an active snapshot.
-        code: run?.snapshot?.code ?? null, working: status === 'active' && (workerWasRunning || working.has(key)),
+        code: run?.snapshot?.code ?? null, working: status === 'active' && (workerWasRunning || isWorking(m.messageId)),
         question: input.text, sourceId: input.sourceManifestSha256, ...(effort?{reasoningEffort:effort}:{}), ...(chartViews.length?{chartViews}:{}), ...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}), ...(effectiveResearchIntent?{effectiveResearchIntent}:{}), ...(deepProgress?{deepProgress}:{}), ...(['research','deep'].includes(effectiveResearchIntent)&&output?{evidenceAssessment:'unreviewed'}:{}), ...(freeform&&input.sourceManifestSha256?{attachment:await pdfAttachment(conversationId,input.sourceManifestSha256)}:{}), output, error,
       });
     }
-    return { id: c.conversationId, title: titleForConversationInput(messages[0]?.question), messages };
+    return { id: conversationId, title: titleForConversationInput(messages[0]?.question), messages };
   }
   let uploading=false;
   const pdfDirectory=conversationId=>join(projectDir,'conversations',conversationId,'pdf-uploads');
