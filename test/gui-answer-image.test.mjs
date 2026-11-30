@@ -89,3 +89,38 @@ test('Markdown export projection skips inline chart DOM which is exported throug
  const slot={...el('SECTION',el('P',txt('图表数据'))),className:'answer-chart-inline'};
  assert.deepEqual(answerImageBlocks([el('DIV',el('P',txt('正文')),slot)]).map(b=>b.text),['正文']);
 });
+
+test('PNG paints anchored figures where they occur and unanchored figures once at the end',async()=>{
+ const ns='http://www.w3.org/2000/svg';
+ const makeFigure=caption=>({tagName:'FIGURE',nodeType:1,children:[
+  {localName:'svg',namespaceURI:ns,children:[],getAttribute:n=>n==='viewBox'?'0 0 640 320':null},
+ ],querySelector:k=>k==='figcaption'?{textContent:caption}:null,querySelectorAll:()=>[]});
+ const first=makeFigure('图一'),second=makeFigure('图二'),tail=makeFigure('其他图'),unknown=makeFigure('非导出图');
+ const slot=(...p)=>({...el('SECTION',...p),className:'answer-chart-inline'});
+ const root=[el('DIV',el('H2',txt('开头')),slot(first),el('H2',txt('中段')),slot(second,unknown),slot(first)),
+  el('DIV',el('P',txt('末段正文')))];
+ const figures=[tail,second,first,second];
+ const plan=answerImageBlocks(root,figures);
+ assert.deepEqual(plan.map(b=>b.figure??b.text),['开头',first,'中段',second,'末段正文',tail]);
+ const drawn=[],plots=[];
+ const context=()=>({
+  scale(){},fillRect(){},measureText:t=>({width:t.length*12}),fill(){},stroke(){},save(){},restore(){},translate(){},
+  fillText(t,x,y){drawn.push({t,y});},drawImage(_,x,y){plots.push(y);},
+ });
+ const doc={defaultView:{Path2D:class{}},body:{append(){}},createElement(tag){
+  return tag==='canvas'?{getContext:context,toBlob(cb){cb(new Blob(['PNG']));}}:{click(){},remove(){}};
+ }};
+ await downloadAnswerImage(doc,root,'order-1',figures);
+ const val=name=>drawn.find(x=>x.t===name).y;
+ assert.equal(plots.length,3);
+ assert.ok(val('开头')<val('图一')&&val('图一')<plots[0]&&plots[0]<val('中段'));
+ assert.ok(val('中段')<val('图二')&&val('图二')<plots[1]&&plots[1]<val('末段正文'));
+ assert.ok(val('末段正文')<val('其他图')&&val('其他图')<plots[2]);
+ assert.ok(!drawn.some(x=>x.t==='非导出图'));
+ drawn.length=0;plots.length=0;
+ const long=[el('DIV',slot(first),el('P',txt('正文\n'.repeat(328)+'保留末行')))];
+ await downloadAnswerImage(doc,long,'long-but-usable',[first]);
+ assert.equal(plots.length,0);
+ assert.ok(drawn.some(x=>x.t==='保留末行'));
+ assert.ok(drawn.some(x=>x.t==='未能纳入 1 张图表，请在原回答中查看。'));
+});

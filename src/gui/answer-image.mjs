@@ -18,14 +18,22 @@ function inline(node,style={}){
  const next={...style,...(tag==='STRONG'?{bold:true}:tag==='EM'?{italic:true}:tag==='CODE'?{mono:true}:tag==='A'?{link:true}:tag==='DEL'?{strike:true}:{})};
  return Array.from(node.childNodes??[]).flatMap(child=>inline(child,next));
 }
-export function answerImageBlocks(articles){
- const rows=[];
+export function answerImageBlocks(articles,charts=[]){
+ const rows=[], trusted=new Set(charts),seen=new Set();
+ const addChart=figure=>{
+  if(!trusted.has(figure)||seen.has(figure))return;
+  seen.add(figure);rows.push({kind:'chart',text:'',figure});
+ };
  const push=(kind,runs,extra={})=>{
   const text=runs.map(r=>r.text).join('');
   if(text.trim()||kind==='rule')rows.push({kind,text,runs,...extra});
  };
  const visit=(node,indent=0,quote=0)=>{
-  if(node.tagName==='SECTION'&&node.className==='answer-chart-inline')return; // Painted once from the dedicated chart list below.
+  if(node.tagName==='SECTION'&&node.className==='answer-chart-inline'){
+   // Only include figures already returned by the trusted chart renderer.
+   for(const figure of node.children??[])addChart(figure);
+   return;
+  }
   const tag=node.tagName??'',meta={indent,quote};
   if(/^H[1-6]$/.test(tag)){push('heading',inline(node),{...meta,level:Number(tag[1])});return;}
   if(tag==='PRE'){push('code',inline(node),meta);return;}
@@ -57,6 +65,7 @@ export function answerImageBlocks(articles){
   for(const child of node.childNodes??[])visit(child,indent,quote+(tag==='BLOCKQUOTE'?1:0));
  };
  for(const article of articles)visit(article);
+ for(const figure of trusted)addChart(figure); // Unanchored figures follow the answer.
  return rows;
 }
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
@@ -167,20 +176,23 @@ function drawLine(ctx,line,x,y){
  }
 }
 export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
- const blocks=answerImageBlocks(articles);
- if(!blocks.length&&!charts.length)throw Error('EMPTY_ANSWER_IMAGE');
+ const blocks=answerImageBlocks(articles,charts);
+ if(!blocks.length)throw Error('EMPTY_ANSWER_IMAGE');
  if(blocks.reduce((sum,b)=>sum+b.text.length,0)>40000)throw Error('ANSWER_IMAGE_TOO_LONG');
  const canvas=doc.createElement('canvas'), context=canvas.getContext('2d');
  if(!context)throw Error('ANSWER_IMAGE_UNAVAILABLE');
  let y=126, omitted=0;
- const draw=[];
+ const draw=[],textLayouts=new Map();
  const rect=(ctx,color,x,y,w,h)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
  const measure=(font,value)=>{context.font=font;return context.measureText(value).width;};
+ let remainingText=0;
  const place=(height,paint,isChart=false)=>{
-  if(y+height+footerHeight+33>maxHeight)return false;
+  if(y+height+remainingText+footerHeight+33>maxHeight)return false;
   draw.push({paint,y,isChart});y+=height;return true;
  };
  for(const b of blocks){
+  if(b.kind==='chart')continue;
+  const startY=y,start=draw.length;
   const inset=Math.min(b.indent*34+b.quote*22,224), x=padding+inset;
   const w=contentWidth-inset;
   let ok;
@@ -217,13 +229,25 @@ export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
    });
   }
   if(!ok)throw Error('ANSWER_IMAGE_TOO_LONG');
+  textLayouts.set(b,{height:y-startY,paints:draw.slice(start).map(p=>({...p,y:p.y-startY}))});
  }
- for(const figure of charts.slice(0,16)){
-  try{if(!appendChart(doc,figure,rect,(h,p)=>place(h,p,true),measure))omitted++;}
-  catch{omitted++;}
+ // Reserve all text first. An oversized/unsupported chart must not displace
+ // later paragraphs, and an unanchored chart must not jump ahead of text.
+ remainingText=y-126;
+ y=126;draw.length=0;
+ let chartCount=0;
+ for(const b of blocks){
+  if(b.kind==='chart'){
+   if(++chartCount>16){omitted++;continue;}
+   try{if(!appendChart(doc,b.figure,rect,(h,p)=>place(h,p,true),measure))omitted++;}
+   catch{omitted++;}
+   continue;
+  }
+  const layout=textLayouts.get(b);
+  for(const paint of layout.paints)draw.push({...paint,y:y+paint.y});
+  y+=layout.height;remainingText-=layout.height;
  }
- omitted+=Math.max(0,charts.length-16);
- const footerY=y+(charts.length?33:0);
+ const footerY=y+(chartCount?33:0);
  canvas.width=width;canvas.height=footerY+footerHeight;
  rect(context,'#fbfdff',0,0,width,canvas.height);
  rect(context,'#173249',0,0,width,8);
