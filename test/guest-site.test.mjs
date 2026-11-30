@@ -55,6 +55,54 @@ test('guest refuses a durable workspace and the owner provider route before open
   await assert.rejects(startGuestSite({...baseline,providerKey:undefined}),{code:'GUEST_PROVIDER_CONFIG'});
 });
 
+const goEndpoint='https://opencode.ai/inference/go/openai/v1/chat/completions';
+const guestGo={provider:'opencode-go-guest',endpoint:goEndpoint,model:'deepseek-v4.1-flash'};
+
+test('shared subscription requires exact guest profile and canonical endpoint',async()=>{
+  const baseline={origin:guestOrigin,runtimeRoot:process.cwd(),phraseVerifier,providerKey};
+  for(const id of ['synthetic','opencode-go-owner','OpenCode-Go-Guest']){
+    await assert.rejects(startGuestSite({...baseline,provider:{...guestGo,provider:id}}),{code:'GUEST_OWNER_PROVIDER_DISABLED'});
+  }
+  for(const endpoint of [
+    provider.endpoint, goEndpoint.replace('opencode.ai','test.opencode.ai'), goEndpoint.replace('https:','http:'),
+    goEndpoint.replace('opencode.ai','opencode.ai.attacker.invalid'), goEndpoint.replace('opencode.ai','name@opencode.ai'),
+    goEndpoint.replace('/inference/go/openai/', '/zen/go/'), goEndpoint+'?other=1',goEndpoint+'#fragment',
+  ]){
+    await assert.rejects(startGuestSite({...baseline,provider:{...guestGo,endpoint}}),{code:'GUEST_PROVIDER_CONFIG'});
+  }
+  await assert.rejects(startGuestSite({...baseline,provider:guestGo,providerKey:undefined}),{code:'GUEST_PROVIDER_CONFIG'});
+});
+
+test('shared Go sends guest-only input once, with independent upstream sessions and no fallback at quota',async t=>{
+  const runtimeRoot=await ram(t);if(!runtimeRoot)return;
+  const seen=[];
+  const site=await startGuestSite({origin:guestOrigin,runtimeRoot,phraseVerifier,provider:guestGo,providerKey,
+    fetchImpl:async(url,options)=>{
+      const input=JSON.parse(options.body);
+      seen.push({url:String(url),headers:options.headers,input,redirect:options.redirect});
+      if(seen.length===3)return new Response(null,{status:429});
+      return completion('synthetic guest reply');
+    }});
+  t.after(async()=>{await site.close();await rm(runtimeRoot,{recursive:true,force:true});});
+  const a=(await signIn(site)).body.token,b=(await signIn(site)).body.token;
+  assert.notEqual(a,b);
+  assert.equal((await post(site,'/api/guest/answer',{question:'invalid',history:[]},a,{headers:{cookie:ownerCookie}})).status,400);
+  assert.equal((await answer(site,a,'Synthetic guest A')).status,200);
+  assert.equal((await answer(site,b,'Synthetic guest B')).status,200);
+  assert.equal((await answer(site,b,'At quota')).status,502);
+  assert.equal(seen.length,3);
+  assert.equal(new Set(seen.map(item=>item.headers['x-opencode-session'])).size,3);
+  for(const item of seen){
+    assert.equal(item.url,goEndpoint);assert.equal(item.redirect,'error');
+    assert.equal(item.headers.authorization,'Bearer '+providerKey);
+    assert.match(item.headers['x-opencode-session'],/^open-etf-agent-[a-f0-9]{64}$/);
+    assert.deepEqual(item.input.tools,[]);assert.equal(item.input.model,guestGo.model);
+    assert.equal(item.headers.cookie,undefined);assert.equal(item.headers[guestHeader],undefined);
+  }
+  assert.ok(!JSON.stringify(seen[1].input).includes('Synthetic guest A'));
+  assert.deepEqual(await readdir(join(runtimeRoot,(await readdir(runtimeRoot))[0])),[]);
+});
+
 test('two independent guests cannot read one another or the functioning owner, even if they know actual IDs',async t=>{
   const runtimeRoot=await ram(t);
   if(!runtimeRoot)return;
