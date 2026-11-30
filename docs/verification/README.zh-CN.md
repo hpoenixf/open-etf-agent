@@ -1,5 +1,8 @@
 [English](README.md) | **简体中文**
 
+- [v1.0.11 候选：隔离访客会话，默认关闭](v111-release-candidate.md)
+- [v1.0.10 候选：早晚报完整邮件与正文投影](v110-release-candidate.md)
+
 - [v1.0.9 候选版 · 原研究任务内提问与继续](v109-release-candidate.zh-CN.md)
 - [v1.0.8 candidate · 财报终结与部分交付](v108-release-candidate.zh-CN.md)
 - [v1.0.6 · 更可靠地读取网页链接中的 PDF 表格](v106-release.zh-CN.md)

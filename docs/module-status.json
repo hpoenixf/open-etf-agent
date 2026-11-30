@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.10",
-  "reviewedSource": "6216655c681af9944cd8f7de3f1c6e5f89dc3252",
+  "reviewedVersion": "1.0.11",
+  "reviewedSource": "a236e32f9276ed1760b0660e6bca534e4664d22a",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v110-release-candidate.md",
+  "evidence": "docs/verification/v111-release-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -237,7 +237,7 @@
         "zh": "邮件独立授权，默认关闭",
         "en": "Mail requires explicit opt-in"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-daily-watch.mjs",
       "kind": "module",
       "article": {
@@ -762,7 +762,7 @@
         "en": "Uses retained bytes; no second fetch",
         "zh": "复用原始留存内容，不重新抓取"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/web-acquisition.mjs",
       "kind": "module",
       "article": {
@@ -1246,6 +1246,31 @@
         "title": {
           "zh": "Agent 深入：从一份报告到持续执行与专家协作",
           "en": "Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration"
+        }
+      }
+    },
+    {
+      "id": "guestsite",
+      "layer": "L6",
+      "group": "delivery",
+      "name": "Guest Session",
+      "summary": {
+        "zh": "短时访客会话与独立模型配置",
+        "en": "Transient guest chat and model route"
+      },
+      "boundary": {
+        "zh": "默认关闭；不读取 Owner 资料",
+        "en": "Off by default; no owner data"
+      },
+      "status": "enhanced",
+      "source": "src/guest-site.mjs",
+      "kind": "module",
+      "article": {
+        "slug": "agent-account-identity-private-scope",
+        "kind": "module-article",
+        "title": {
+          "zh": "账户身份：如何隔离每个人的研究",
+          "en": "Account identity and private research scope"
         }
       }
     }
