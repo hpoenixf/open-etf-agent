@@ -124,7 +124,7 @@ export function openSuppliedChartTools({runId,readRun,operatorText}){
   async verifyResult(result){if(digest(result)!==digest(readerResult))fail('CHART_RESULT_CHANGED');},
  },{
   ...chart,
-  description:'Compile one operator-provided dataset. Pass the exact kind and ordered receiptIds from one selection returned by read_supplied_chart_data. After success, place one full series chart-evidence receipt on its own Markdown line under the relevant heading to position the chart inline.',
+  description:'Compile one operator-provided dataset. Pass the exact kind and ordered receiptIds from one selection returned by read_supplied_chart_data.',
   parameters:{...chart.parameters,properties:{...chart.parameters.properties,kind:{type:'string',enum:selections.map(s=>s.kind)}}},
   validate(selection){
    chart.validate(selection);

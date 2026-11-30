@@ -36,8 +36,3 @@ Retain exact same-run original references in `evidence`; for per-point proof use
 For exact dated event markers, see events.md. No guessed dates or values.
 
 A source link alone does not prove each value. Mark unverified data; never invent citations. Call the script before publishing, not Mermaid or generic blocks. Correct specific data errors once, or continue with supported prose; layout is not a model parameter.
-
-To place each successfully saved chart inline, put one returned series
-`chart-evidence:sha256:…` receipt on a standalone Markdown line under the
-relevant heading. Use the exact full receipt once; do not use the chart
-integrity hash, abbreviate a receipt, or embed it in prose or a code fence.
