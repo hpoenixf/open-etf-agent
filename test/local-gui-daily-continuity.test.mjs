@@ -164,6 +164,7 @@ test('daily brief Skill is selected only at the scheduler boundary and preserves
  assert.match(prompts[0],/try both Skills: market-hotspot-analysis and long-horizon-analysis/);
  assert.match(prompts[0],/select up to N worthy items/);
  assert.match(prompts[0],/without padding or theme quotas/);
+ assert.match(prompts[0],/Keep rejected items and reasons internal; omit them from all report sections and emails/);
  assert.match(prompts[0],/do not fetch or report closes/);
  assert.match(prompts[0],/把已证实的事实和你的推断分开/);
  assert.match(prompts[0],/never call an intraday value a close/);
