@@ -1,4 +1,4 @@
-import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence} from './research-control-policy.mjs';
+import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence,repeatedInvalidChartInput} from './research-control-policy.mjs';
 import {finalizeFilingAnswer} from './filing-answer-finalizer.mjs';
 import {finalizeFromOriginals} from './protected-final-originals.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
@@ -482,7 +482,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           }
           const compose=filing&&state.filingCompositionRound===state.rounds;
           const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
-          const phase=controlled?(compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
+          const stalledChart=controlled&&!requireReport&&!scheduleOperation&&repeatedInvalidChartInput(state.messages);
+          const phase=controlled?(stalledChart?'deliver':compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
           const pdfRefs=filing&&phase==='deliver'?filingPdfEvidence(currentOwnerRequest(question),state.messages).map(row=>row.sourceRef):[];
           const toolsForTurn=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
             (tool.name!==RESEARCH_INTENT_TOOL||!controlled||state.rounds===0||
@@ -552,7 +553,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
                 }
               }
             }
-            const guard=phase==='deliver'?'Use this protected delivery turn to write the final answer. Do not call tools. Copy full exact [[PDF:<sourceRef>]] or [[WEB:<manifestSha256>:<page>]] markers from retained results next to the supported claims; do not use shortened hashes. Do not state a chart count; the interface shows the actual charts.':
+            const guard=phase==='deliver'?(stalledChart?'Chart retries were rejected. Deliver the supported findings and any already saved charts. Do not retry the charts. ':'')+'Use this protected delivery turn to write the final answer. Do not call tools. Copy full exact [[PDF:<sourceRef>]] or [[WEB:<manifestSha256>:<page>]] markers from retained results next to the supported claims; do not use shortened hashes. Do not state a chart count; the interface shows the actual charts.':
               phase==='compose'?'The question expressly asks for charts and linked PDF evidence was retained. Use this one output step to call render_financial_chart for the distinct comparisons the evidence supports, in a single call group. Pass exact PDF evidence references, values and units; if the evidence cannot support a chart, return text with exact full PDF markers. Do not search.':
               phase==='output'?'Do not acquire new evidence. Use the original documents and extracted data already retained. When charts were requested, render distinct supported comparisons in batches, not a separate model round for each chart. At most eight charts can be shown. Never invent values or count an unavailable chart as delivered. Write the answer with exact citation markers returned by tools and state any material gaps. Do not state a chart count; the interface shows the actual charts.':
               phase==='prepare'?'Evidence work is nearing its end. Consolidate the answer and prepare necessary charts.':null;

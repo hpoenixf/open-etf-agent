@@ -311,3 +311,31 @@ for (const variant of ['empty-with-evidence','empty-without-evidence','malformed
   assert.equal(requests,hasEvidence?3:1);
  });
 }
+
+test('repeated identical invalid chart arguments yield a protected final without exhausting research capacity',async t=>{
+ await mkdir('test-output',{recursive:true});
+ const projectDir=await mkdtemp(resolve('test-output/stalled-chart-delivery-'));
+ mockWebNetwork(t,{passthroughLoopback:true,routes:{'https://example.com/robots.txt':{body:'User-agent: *\nAllow: /\n'},[url]:{body:quotes.join('\n')}}});
+ let gui, turns=0;
+ t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
+ gui=await startLocalGui({projectDir,env:{ETF_GUI_PROVIDER_KEY:'synthetic-test-key',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},
+  liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:12,maxRounds:12},connectivity:{web:true}},
+  async fetchImpl(_url,{body}){
+   const rq=JSON.parse(body);turns++;
+   if(turns===1)return proposal('stalled-original','public_web_read',{url});
+   if(turns<=4)return proposal('invalid-'+turns,'render_financial_chart',{dataset:{...dataset,keys:['bad'],series:dataset.series}});
+   assert.equal(turns,5);assert.equal(Object.hasOwn(rq,'tools'),false);
+   assert.match(rq.messages.map(x=>x.content).join('\n'),/Chart retries were rejected/);
+   return Response.json({choices:[{message:{role:'assistant',content:null},finish_reason:'stop'}]});
+  }});
+ const post=(p,v)=>fetch(gui.origin+p,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(v)});
+ const get=p=>fetch(gui.origin+p).then(r=>r.json());
+ const conv='/api/conversations/'+(await post('/api/conversations',{}).then(r=>r.json())).id;
+ const accepted=await post(conv+'/messages',{messageId:'stalled-charts',question:'做一份有图表的深度早报',skillId:'auto',researchDepth:'deep'});
+ assert.equal(accepted.status,202,await accepted.text());
+ let m;for(let i=0;i<120;i++){m=(await get(conv)).messages[0];if(m&&!m.working&&['completed','failed'].includes(m.status))break;await delay(30);}
+ assert.equal(m?.status,'completed',JSON.stringify(m));
+ assert.match(m.output.answer,/部分交付/);
+ assert.match(m.output.answer,/\[\[WEB:[a-f0-9]{64}:1\]\]/);
+ assert.equal(turns,5);assert.equal(m.chartViews?.length??0,0);
+});
