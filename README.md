@@ -68,8 +68,8 @@ Articles can describe a broader system than the public module. Coverage records 
 
 **Recently updated reading**
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@6c08c352c68c35ee88cffeb59d438adac567f2b4 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[Start with a Report You Can Read Back: Open ETF Agent v0.1](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/en/articles/open-etf-agent-v01-first-readable-report.md) · [Making Agent Errors Correctable: Critical Thinking and Harness Engineering](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/en/articles/agent-critical-thinking-harness-correction.md) · [Understanding Code Mode: Letting an Agent Connect Tool Calls with Code](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/en/articles/agent-code-mode-read-only-tool-orchestration.md)
+<!-- Recent reading source: hpoenixf/eff-agent-article@d96ce356309dcc49cebbea2bb9db4f3da7667981 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[Two Views of Harnesses: Engineering Software and Running Agents](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/en/articles/development-harness-vs-agent-harness.md) · [The Daily Brief Is Ready. Why Not Just Send the Email Again?](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/en/articles/open-etf-agent-daily-mail-unknown.md) · [One Source Won’t Open. Can the Agent Still Write the Brief?](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/en/articles/open-etf-agent-daily-report-missing-source.md)
 
 <a id="quickstart"></a>
 ## Quickstart
@@ -102,11 +102,11 @@ npm run demo -- --case document-compare
 <a id="latest-three-modules"></a>
 ## Releases and development status
 
-**v1.0.13 candidate · ETF snapshot calculations and offline reports.** Export a reproducible self-contained HTML comparison from validated JSON/CSV; the default JSON output is unchanged. Conversation reads reuse request-local history. [Scope and verification](docs/verification/v113-release-candidate.md)
+**[v1.0.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.13) · ETF snapshot calculations and offline reports.** Export a reproducible self-contained HTML comparison from validated JSON/CSV; the default JSON output is unchanged. Conversation reads reuse request-local history. [Scope and verification](docs/verification/v113-release-candidate.md)
 
-**v1.0.12 candidate · Financial chart events and dual axes.** Mark evidenced events at their calendar dates on time-series charts without inventing data points; show series with different units on separate axes. [Scope and verification](docs/verification/v112-release-candidate.md)
+**[v1.0.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.12) · Financial chart events and dual axes.** Mark evidenced events at their calendar dates on time-series charts without inventing data points; show series with different units on separate axes. [Scope and verification](docs/verification/v112-release-candidate.md)
 
-**v1.0.11 · Isolated guest chat.** Optional, off by default, with temporary sessions that cannot read Owner data. [Setup](docs/guest-mode.md) · [Scope and verification](docs/verification/v111-release-candidate.md)
+**[v1.0.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.11) · Isolated guest chat.** Optional, off by default, with temporary sessions that cannot read Owner data. [Setup](docs/guest-mode.md) · [Scope and verification](docs/verification/v111-release-candidate.md)
 
 **[Latest official release](https://github.com/hpoenixf/open-etf-agent/releases/latest)** · [Release verification and limits](docs/verification/README.md). The three entries below are fixed development-module snapshots, not the latest three GitHub releases.
 
