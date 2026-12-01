@@ -34,7 +34,7 @@ test('Owner gets four typed user-supplied charts via GUI tool calls, with cold r
  async function done(id){
   for(let i=0;i<100;i++){
    const m=(await get(conv)).messages.find(x=>x.id===id);
-   if(m&&!['active','admission-pending'].includes(m.status))return m;
+   if(m?.working===false&&!['active','admission-pending'].includes(m.status))return m;
    await new Promise(r=>setTimeout(r,15));
   }
   assert.fail('did not settle');
@@ -50,7 +50,8 @@ test('Owner gets four typed user-supplied charts via GUI tool calls, with cold r
   const block=String.fromCharCode(96).repeat(3);
   const question='按表作图并解释。\n'+block+'financial-chart-data\n'+JSON.stringify({kind,keys,series,asOf:'2026-06-30',unit:type==='pie'?'%':'USD'})+'\n'+block;
   const id='typed-'+i;
-  assert.equal((await post(conv+'/messages',{messageId:id,question,...(i%2?{chartSkill:'financial-chart@1'}:{})})).status,202);
+  const accepted=await post(conv+'/messages',{messageId:id,question,...(i%2?{chartSkill:'financial-chart@1'}:{})});
+  assert.equal(accepted.status,202,accepted.status===202?undefined:await accepted.text());
   const m=await done(id);
   assert.equal(m.status,'completed',JSON.stringify(m));
   const [v]=m.chartViews??[];assert.ok(v,JSON.stringify(m));

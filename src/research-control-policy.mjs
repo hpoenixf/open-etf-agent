@@ -81,6 +81,32 @@ export function savedChartCount(messages){
  return saved.size;
 }
 
+// Rendering does not debit the research tool budget. Still stop a stalled
+// loop on repeated identical rejected inputs, not on distinct chart ideas.
+export function repeatedInvalidChartInput(messages){
+ const attempts=new Map();
+ const shape=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+   ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+ for(let i=0;i<messages.length;i++){
+  const group=messages[i];
+  if(group.role!=='assistant'||!Array.isArray(group.calls))continue;
+  const bad=new Set();let saved=false;
+  for(const [offset,call] of group.calls.entries()){
+   if(call.name!=='render_financial_chart')continue;
+   const reply=messages[i+offset+1],r=reply?.result,v=r?.value;
+   if(reply?.role!=='tool'||reply.callId!==call.id||r?.callId!==call.id||r.dispatched!==true||
+      r.status!=='succeeded'||v?.schemaVersion!=='agent-financial-chart@1')continue;
+   if(v.status==='saved'){saved=true;continue;}
+   if(v.status==='unavailable'&&['CHART_UNIT_UNSUPPORTED','CHART_DATA_INVALID'].includes(v.reason)){
+    bad.add(v.reason+':'+shape(call.arguments));
+   }
+  }
+  if(saved)attempts.clear();
+  for(const key of bad)attempts.set(key,(attempts.get(key)??0)+1);
+ }
+ return [...attempts.values()].some(n=>n>=3);
+}
+
 // Only a completed read made by this Run can satisfy the explicit final citation contract.
 export function filingPdfEvidence(question,messages){
  if(typeof question!=='string'||!/原文页引用|PDF.{0,24}(?:引用|页码)|(?:cite|citation).{0,30}(?:original|pdf)|(?:original|pdf).{0,30}(?:cite|citation)/iu.test(question.slice(0,2000)))return [];
