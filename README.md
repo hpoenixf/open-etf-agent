@@ -102,11 +102,11 @@ npm run demo -- --case document-compare
 <a id="latest-three-modules"></a>
 ## Releases and development status
 
+**[v1.0.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.14) · Local portfolio allocation and look-through.** Read a caller-owned JSON for weights and valuation dates, with optional composition disclosure. The preview makes no model calls and uploads no holdings. [Usage and verification](docs/verification/v114-release-candidate.md)
+
 **[v1.0.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.13) · ETF snapshot calculations and offline reports.** Export a reproducible self-contained HTML comparison from validated JSON/CSV; the default JSON output is unchanged. Conversation reads reuse request-local history. [Scope and verification](docs/verification/v113-release-candidate.md)
 
 **[v1.0.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.12) · Financial chart events and dual axes.** Mark evidenced events at their calendar dates on time-series charts without inventing data points; show series with different units on separate axes. [Scope and verification](docs/verification/v112-release-candidate.md)
-
-**[v1.0.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.11) · Isolated guest chat.** Optional, off by default, with temporary sessions that cannot read Owner data. [Setup](docs/guest-mode.md) · [Scope and verification](docs/verification/v111-release-candidate.md)
 
 **[Latest official release](https://github.com/hpoenixf/open-etf-agent/releases/latest)** · [Release verification and limits](docs/verification/README.md). The three entries below are fixed development-module snapshots, not the latest three GitHub releases.
 

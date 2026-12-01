@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.0.14 · Local portfolio allocation and look-through](v114-release-candidate.md)
 - [v1.0.13 candidate · ETF snapshot calculations and offline reports](v113-release-candidate.md)
 - [v1.0.12 candidate · Financial chart events and dual axes](v112-release-candidate.md)
 - [v1.0.11 candidate · Isolated guest chat, off by default](v111-release-candidate.md)

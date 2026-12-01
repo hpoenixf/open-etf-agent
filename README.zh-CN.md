@@ -102,11 +102,11 @@ npm run demo -- --case document-compare
 <a id="最近三个模块"></a>
 ## 最近版本与开发状态
 
+**[v1.0.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.14) · 本地持仓配置与穿透。** 用自备 JSON 查看配置权重及估值日期；可选成分披露文件，不上传个人持仓，也不调用模型。[用法与验证](docs/verification/v114-release-candidate.md)
+
 **[v1.0.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.13) · ETF 快照计算和离线报告。** 从已校验的 JSON/CSV 输入生成可复算的独立 HTML；JSON 默认输出不变。会话读取复用同一请求的历史结果。[范围与验证](docs/verification/v113-release-candidate.md)
 
 **[v1.0.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.12) · 金融图表事件和双轴。** 时间序列图可在事件真实日期标注有证据的事件，不补造观测值；不同单位的序列可用独立纵轴。 [范围与验证](docs/verification/v112-release-candidate.md)
-
-**[v1.0.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.11) · 隔离访客会话。** 默认关闭；临时会话不能读取 Owner 资料。 [部署方式](docs/guest-mode.md) · [范围与验证](docs/verification/v111-release-candidate.md)
 
 **[最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest)** · [各版验证范围与限制](docs/verification/README.zh-CN.md)。下方三项是固定的开发模块快照，不是最近三个 GitHub 正式发布。
 
