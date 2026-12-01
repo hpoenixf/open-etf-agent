@@ -30,4 +30,11 @@ const workerSource=join('scripts','local-embedding-worker.py'),workerTarget=join
 if(!(await lstat(workerSource)).isFile())throw new Error('Build accepts an ordinary embedding worker only');
 try{if((await lstat(workerTarget)).isSymbolicLink())throw new Error('Refuse symlink build worker');}catch(error){if(error.code!=='ENOENT')throw error;}
 await copyFile(workerSource,workerTarget);
+// Bundle the offline portfolio CLI alongside its checked dist/src modules.
+const previewSource=join('scripts','owner-portfolio-preview.mjs');
+const previewTarget=join(workerDirectory,'owner-portfolio-preview.mjs');
+if(!(await lstat(previewSource)).isFile())throw new Error('Build accepts an ordinary portfolio preview entry');
+try{if((await lstat(previewTarget)).isSymbolicLink())throw new Error('Refuse symlink portfolio preview target');}catch(error){if(error.code!=='ENOENT')throw error;}
+if(spawnSync(process.execPath,['--check',previewSource],{timeout:5000}).status!==0)throw new Error('Invalid portfolio preview entry');
+await copyFile(previewSource,previewTarget);
 process.stdout.write(JSON.stringify({ build: 'syntax-checked native ESM copy', directory: resolve('dist'), typescript: false }) + '\n');

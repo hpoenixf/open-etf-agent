@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.13",
-  "reviewedSource": "3e94dee6e66c2e93d55c62bdcccd9b4dcc2fcd6b",
+  "reviewedVersion": "1.0.14",
+  "reviewedSource": "38170b1d923c73768b96b4e98369d46334760b10",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v113-release-candidate.md",
+  "evidence": "docs/verification/v114-release-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -1187,7 +1187,7 @@
         "en": "Local JSON/CSV; no fetching",
         "zh": "仅本地 JSON/CSV，不自动取数"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/etf-compare-cli.mjs",
       "kind": "call-site",
       "article": {
@@ -1264,6 +1264,31 @@
       },
       "status": "bounded",
       "source": "src/guest-site.mjs",
+      "kind": "module",
+      "article": {
+        "slug": "agent-account-identity-private-scope",
+        "kind": "module-article",
+        "title": {
+          "zh": "账户身份：如何隔离每个人的研究",
+          "en": "Account identity and private research scope"
+        }
+      }
+    },
+    {
+      "id": "owner-portfolio",
+      "layer": "L6",
+      "group": "task",
+      "name": "Owner Portfolio",
+      "summary": {
+        "zh": "本地持仓汇总与底层资产穿透",
+        "en": "Local allocation and look-through"
+      },
+      "boundary": {
+        "zh": "仅本地输入；不含托管界面",
+        "en": "Local input; no hosted GUI"
+      },
+      "status": "enhanced",
+      "source": "src/owner-portfolio-snapshot.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-account-identity-private-scope",
