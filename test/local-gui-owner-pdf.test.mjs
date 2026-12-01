@@ -50,10 +50,11 @@ async function settled(gui,path,msg) {
  for(let i=0;i<160;i++){
   const state=await gui.get(path).then(r=>r.json());
   const turn=state.messages.find(x=>x.id===msg);
-  if(turn?.status==='completed'||turn?.status==='failed')return turn;
+  // A terminal record can be visible before the worker slot is released.
+  if((turn?.status==='completed'||turn?.status==='failed')&&turn.working===false)return turn;
   await delay(25);
  }
- throw Error('Timed out waiting for '+msg);
+ throw Error('Timed out waiting for terminal status and worker release: '+msg);
 }
 test('owner PDF upload binds one conversation, uses original page evidence and survives restart; ordinary mode retains web',async t=>{
  const {start,sent}=await launch(t),gui=await start();
@@ -77,7 +78,10 @@ test('owner PDF upload binds one conversation, uses original page evidence and s
  assert.equal((await gui.post(path+'/messages',earlier)).status,202);
  assert.equal((await settled(gui,path,earlier.messageId)).status,'completed');
  const input={messageId:'pdf-turn',question:'PDF_TURN_ONLY_SENTINEL 附件里写了什么？',attachmentId:a.id};
- assert.equal((await gui.post(other+'/messages',input)).status,400);
+ const rejected=await gui.post(other+'/messages',input);
+ const refusal=await rejected.json();
+ assert.equal(rejected.status,400,JSON.stringify(refusal));
+ assert.equal(refusal.error,'GUI_PDF_ATTACHMENT_UNKNOWN');
  assert.equal((await gui.post(path+'/messages',input)).status,202);
  const m=await settled(gui,path,input.messageId);
  assert.equal(m.status,'completed',JSON.stringify(m));
