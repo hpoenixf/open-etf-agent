@@ -68,8 +68,8 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 
 **近期更新的阅读素材**
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@6c08c352c68c35ee88cffeb59d438adac567f2b4 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[Open ETF Agent v0.1：从第一份可回读报告开始](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/articles/open-etf-agent-v01-first-readable-report.md) · [让 Agent 的错误能够被纠正：从批判性思维到 Harness Engineering](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/articles/agent-critical-thinking-harness-correction.md) · [Code Mode 是什么：让 Agent 用代码串起工具调用](https://github.com/hpoenixf/eff-agent-article/blob/6c08c352c68c35ee88cffeb59d438adac567f2b4/articles/agent-code-mode-read-only-tool-orchestration.md)
+<!-- Recent reading source: hpoenixf/eff-agent-article@d96ce356309dcc49cebbea2bb9db4f3da7667981 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[两种 Harness：开发软件的工程环境，运行 Agent 的任务底座](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/articles/development-harness-vs-agent-harness.md) · [日报生成了，为什么不能直接再发一次？](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/articles/open-etf-agent-daily-mail-unknown.md) · [网页打不开，Agent 的日报还怎么写？](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/articles/open-etf-agent-daily-report-missing-source.md)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
@@ -102,11 +102,11 @@ npm run demo -- --case document-compare
 <a id="最近三个模块"></a>
 ## 最近版本与开发状态
 
-**v1.0.13 候选 · ETF 快照计算和离线报告。** 从已校验的 JSON/CSV 输入生成可复算的独立 HTML；JSON 默认输出不变。会话读取复用同一请求的历史结果。[范围与验证](docs/verification/v113-release-candidate.md)
+**[v1.0.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.13) · ETF 快照计算和离线报告。** 从已校验的 JSON/CSV 输入生成可复算的独立 HTML；JSON 默认输出不变。会话读取复用同一请求的历史结果。[范围与验证](docs/verification/v113-release-candidate.md)
 
-**v1.0.12 候选 · 金融图表事件和双轴。** 时间序列图可在事件真实日期标注有证据的事件，不补造观测值；不同单位的序列可用独立纵轴。 [范围与验证](docs/verification/v112-release-candidate.md)
+**[v1.0.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.12) · 金融图表事件和双轴。** 时间序列图可在事件真实日期标注有证据的事件，不补造观测值；不同单位的序列可用独立纵轴。 [范围与验证](docs/verification/v112-release-candidate.md)
 
-**v1.0.11 · 隔离访客会话。** 默认关闭；临时会话不能读取 Owner 资料。 [部署方式](docs/guest-mode.md) · [范围与验证](docs/verification/v111-release-candidate.md)
+**[v1.0.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.11) · 隔离访客会话。** 默认关闭；临时会话不能读取 Owner 资料。 [部署方式](docs/guest-mode.md) · [范围与验证](docs/verification/v111-release-candidate.md)
 
 **[最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest)** · [各版验证范围与限制](docs/verification/README.zh-CN.md)。下方三项是固定的开发模块快照，不是最近三个 GitHub 正式发布。
 
