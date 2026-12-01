@@ -324,11 +324,12 @@ for (const status of [403,429]) test('owner Go HTTP '+status+' is visible and re
   let view;
   for (let i=0;i<120;i++) {
     view=await g.get(path).then(r=>r.json());
-    if(view.messages[0]?.status==='failed') break;
+    if(view.messages[0]?.status==='failed' && view.messages[0].working===false) break;
     await delay(25);
   }
   const [failed]=view.messages;
   assert.equal(failed.status,'failed');
+  assert.equal(failed.working,false);
   assert.equal(failed.code,'PROVIDER_HTTP_'+status);
   assert.doesNotMatch(JSON.stringify(view),/synthetic provider detail|unit-test-placeholder/);
   const readUsage=()=>inspectResearchCapacity({projectDir:f.dir,runId:failed.runId});

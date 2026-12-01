@@ -42,17 +42,17 @@ test('GUI followups use only original same-conversation completed user/answer fa
   async function send(path,messageId,question){
     const payload={messageId,question};
     const res=await post(path+'/messages',payload);
-    assert.equal(res.status,202);
+    assert.equal(res.status,202,res.status===202?undefined:await res.text());
     const {runId}=await res.json();
     for(let i=0;i<100;i++){
       const turn=(await get(path)).messages.find(m=>m.id===messageId);
-      if(turn?.status==='completed'){
+      if(turn?.status==='completed' && turn.working===false){
         assert.equal(turn.question,question);
         return {runId,payload};
       }
       await new Promise(r=>setTimeout(r,15));
     }
-    assert.fail('Mock run did not complete');
+    assert.fail('Mock run did not complete and release the worker');
   }
   const a=await newConversation(), b=await newConversation();
   const first=await send(a,'initial-id','Use synthetic silver');
