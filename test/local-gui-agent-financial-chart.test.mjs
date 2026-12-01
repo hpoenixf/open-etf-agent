@@ -261,3 +261,53 @@ test('event annotations preserve exact in-range dates with original or operator 
  const bad=await skill.execute({dataset:time,events:[{date:asOf,label:'User supplied opening'}]},{callId:call.id});
  assert.equal(bad.status,'saved');assert.equal(bad.view.events,undefined);
 });
+
+for (const variant of ['empty-with-evidence','empty-without-evidence','malformed-with-evidence']) {
+ test('protected owner final '+variant+' never redispatches research and only publishes paired originals',async t=>{
+  await mkdir('test-output',{recursive:true});
+  const projectDir=await mkdtemp(resolve('test-output/empty-protected-final-'));
+  mockWebNetwork(t,{passthroughLoopback:true,routes:{'https://example.com/robots.txt':{body:'User-agent: *\nAllow: /\n'},[url]:{body:quotes.join('\n')+'\n[ignored](https://example.com/fake)'}}});
+  let gui, requests=0;
+  const hasEvidence=variant!=='empty-without-evidence';
+  t.after(async()=>{await gui?.close();await rm(projectDir,{recursive:true,force:true});});
+  const opts={projectDir,env:{ETF_GUI_PROVIDER_KEY:'synthetic-test-key',ETF_GUI_AGENT_FINANCIAL_CHART:'1'},
+   liveConfig:{gateway:{provider:'opencode-go-owner',endpoint:'https://opencode.ai/inference/go/openai/v1/chat/completions',model:GO_DEEPSEEK_MODEL,apiKeyEnv:'ETF_GUI_PROVIDER_KEY'},limits:{model:hasEvidence?3:1},connectivity:{web:true}},
+   async fetchImpl(_url,{body}){
+    const rq=JSON.parse(body);requests++;
+    if(hasEvidence&&requests===1)return proposal('recovery-original','public_web_read',{url});
+    if(hasEvidence&&requests===2){
+     const source=JSON.parse(rq.messages.find(x=>x.role==='tool').content).value;
+     const ref='WEB:'+source.manifestSha256+':'+source.page;
+     return proposal('recovery-saved-chart','render_financial_chart',{dataset,evidence:quotes.map((quote,key)=>({quote,key,ref,series:0}))});
+    }
+    assert.equal(requests,hasEvidence?3:1);assert.equal(Object.hasOwn(rq,'tools'),false);
+    if(variant==='malformed-with-evidence')return Response.json({choices:[]});
+    return Response.json({choices:[{message:{role:'assistant',content:null},finish_reason:'stop'}]});
+   }};
+  gui=await startLocalGui(opts);
+  const get=p=>fetch(gui.origin+p).then(r=>r.json());
+  const post=(p,v)=>fetch(gui.origin+p,{method:'POST',headers:{origin:gui.origin,'content-type':'application/json'},body:JSON.stringify(v)});
+  const conv='/api/conversations/'+(await post('/api/conversations',{}).then(r=>r.json())).id;
+  const accepted=await post(conv+'/messages',{messageId:'empty-final',question:'根据刚读到的公开原文，做一份有图表的早报，我要汇报用。',skillId:'auto',researchDepth:'auto'});
+  assert.equal(accepted.status,202,await accepted.text());
+  let m;for(let i=0;i<100;i++){m=(await get(conv)).messages[0];if(m&&!m.working&&['completed','failed'].includes(m.status))break;await delay(30);}
+  if(variant!=='empty-with-evidence'){
+   assert.equal(m?.status,'failed',JSON.stringify(m));
+   assert.equal(m.code,'PROVIDER_PROTOCOL_INVALID');
+   assert.equal(m.output,null);
+  }else{
+   assert.equal(m?.status,'completed',JSON.stringify(m));
+   assert.match(m.output.answer,/部分交付|Partial answer/);
+   assert.match(m.output.answer,/Revenue 2025Q2 CNY million 18,450/);
+   assert.match(m.output.answer,/\[\[WEB:[a-f0-9]{64}:1\]\]/);
+   assert.match(m.output.answer,/\\\[ignored\\\]/);
+   assert.equal(m.chartViews.length,1);
+   assert.deepEqual(m.chartViews[0].series[0].values,[18450,19287]);
+   await gui.close();gui=await startLocalGui(opts);
+   const cold=(await get(conv)).messages[0];
+   assert.equal(cold.output.answer,m.output.answer);
+   assert.deepEqual(cold.chartViews,m.chartViews);
+  }
+  assert.equal(requests,hasEvidence?3:1);
+ });
+}

@@ -1,5 +1,6 @@
 import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence} from './research-control-policy.mjs';
 import {finalizeFilingAnswer} from './filing-answer-finalizer.mjs';
+import {finalizeFromOriginals} from './protected-final-originals.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
 import {INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {readResearchNeeds,researchNeedsInstruction,RESEARCH_NEEDS_TOOL} from './research-needs.mjs';
@@ -25,7 +26,7 @@ import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, document
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
 import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
 import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
-import { isSettledFinalRejection, isKnownAdmissionNonDispatch } from './admission.mjs';
+import { isSettledFinalRejection, isSettledEmptyFinalStop, isKnownAdmissionNonDispatch } from './admission.mjs';
 
 const failure = code => Object.assign(new Error(code), { code });
 const modelReservations = new WeakSet();
@@ -611,9 +612,20 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
                 !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
                 !durable?.parentRunId&&gateway.admission==='shared-admission@1'
                 ? selected.takeModelFallback?.(error,reservation) : null;
+              const hasSpareModel=state.rounds<budget.maxRounds&&rootBudget.snapshot().model<(durable?.rootLimits?.model??budget.maxRounds);
+              if(phase==='deliver'&&isSettledEmptyFinalStop(error)&&!controller.signal.aborted&&!scheduleOperation&&
+                 !durable?.parentRunId&&!hooks&&!requireReport&&!/\n\nDaily tracking for \d{4}-\d{2}-\d{2} \(Asia\/Shanghai\)\./.test(question)&&
+                 !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&(!fallback||!hasSpareModel)){
+                const recovered=finalizeFromOriginals(currentOwnerRequest(question),state.messages);
+                if(recovered){
+                  proposal={kind:'final',text:recovered.text};
+                  await record('protected_final_degraded',{reason:'empty-provider-final',excerptCount:recovered.excerptCount});
+                  break;
+                }
+              }
               if(fallback){
                 gatewayUnsettled=false;state.gatewayOutcome='settled';
-                if(state.rounds>=budget.maxRounds||rootBudget.snapshot().model>=(durable?.rootLimits?.model??budget.maxRounds)){if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
+                if(!hasSpareModel){if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
                 await record('model_failover',{originalModelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,reason:fallback.fallbackReason??'exact-model-not-found',target:fallback.directResponses?'gpt-6.1-terra':'mimo-v2.6-flash'});
                 selected=fallback;continue;
               }

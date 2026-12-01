@@ -13,8 +13,9 @@ const APP_ID = 0x4f454144;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
-const knownPredispatch=new WeakSet(), settledFinalRejections=new WeakSet(), directOwners=new WeakSet();
+const knownPredispatch=new WeakSet(), settledFinalRejections=new WeakSet(), settledEmptyFinalStops=new WeakSet(), directOwners=new WeakSet();
 export const isSettledFinalRejection=error=>settledFinalRejections.has(error);
+export const isSettledEmptyFinalStop=error=>settledEmptyFinalStops.has(error);
 const finalOnlyFallback=reason=>reason==='empty-final-stop'||reason==='tool-calls-on-final';
 export const isKnownAdmissionNonDispatch=error=>knownPredispatch.has(error);
 const active = "('admitted','dispatched','unknown')";
@@ -368,9 +369,15 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
             const exactEmptyGlmFinal=glmFinalAlternate&&!alternate&&selectedRunId===runId&&input.finalOnly===true&&denial?.model===GO_GLM_MODEL&&denial.reason==='empty-final-stop';
             const originalGoDenial=denial&&(!denial.reason?sameGroupFallback:finalOnlyFallback(denial.reason)&&!alternate&&input.finalOnly===true&&(sameGroupFallback||denial.reason==='tool-calls-on-final'))&&denial.model===(alternate?GO_MIMO_MODEL:GO_DEEPSEEK_MODEL);
             const recognizedDenial=denial&&(originalGoDenial||exactEmptyGlmFinal)&&denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&denial.inputHash===reservation.inputHash;
-            let terminal = recognizedDenial || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
+            const emptyFinalProof = !alternate&&selectedRunId===runId&&reservation.rootId===runId&&
+              input.finalOnly===true&&denial?.reason==='empty-final-stop'&&
+              [GO_GLM_MODEL,GO_DEEPSEEK_MODEL].includes(denial.model)&&
+              denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&
+              denial.inputHash===reservation.inputHash&&diagnostic?.hashScope==='complete-body';
+            let terminal = recognizedDenial || emptyFinalProof || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
             try { currentFence(); } catch { terminal = false; }
             transition(requestId, reservation, 'dispatched', terminal ? (diagnostic?.finishKind === 'aborted' ? 'cancelled' : 'completed') : 'unknown');
+            if(terminal&&emptyFinalProof){settledFinalRejections.add(error);settledEmptyFinalStops.add(error);}
             if(terminal&&recognizedDenial){
               settledDenials.set(error,denial);
               if(denial.reason==='tool-calls-on-final'||exactEmptyGlmFinal)settledFinalRejections.add(error);
