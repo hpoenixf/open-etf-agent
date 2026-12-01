@@ -36,9 +36,9 @@ async function completedWorker(worker) {
   assert.equal(result.code, 0, worker.describe());
   assert.equal(result.message?.result?.status, 'completed', worker.describe());
 }
-async function fixture(handler, { leaseMs = fixtureLeaseMs } = {}) {
+async function fixture(handler, { leaseMs = fixtureLeaseMs, clock } = {}) {
   await mkdir('test-output', { recursive: true }); const directory = await mkdtemp(resolve('test-output/admission-'));
-  const session = await openSession({ directory: join(directory, 'session'), leaseMs });
+  const session = await openSession({ directory: join(directory, 'session'), leaseMs, clock });
   const admission = await createSharedAdmission({ directory: join(directory, 'capacity'), routeId: 'offline-fixed-route', queueTimeoutMs: 2000, pollMs: 10 });
   const requests = []; const children = []; let active = 0; let maximum = 0;
   const server = createServer(async (req, res) => {
@@ -213,7 +213,8 @@ test('ordinary local tool extensions remain usable through the managed Gateway',
 // Preserve refusal on an expired owner; isolate that boundary from the normal fixture.
 test('fixture lease isolates scheduling delay without weakening expired-writer refusal', { timeout: 10000 }, async () => {
   for (const leaseMs of [300, fixtureLeaseMs]) {
-    const f = await fixture(({ res }) => complete(res), { leaseMs });
+    let now = Date.now();
+    const f = await fixture(({ res }) => complete(res), { leaseMs, clock: () => now });
     try {
       const original = createChatGateway({ endpoint: 'https://offline-fixture.invalid/chat/completions', model: 'synthetic', apiKey: 'synthetic', authorization: { providerApproved: true, syntheticDataApproved: true, costApproved: true }, fetchImpl: (_url, options) => fetch(f.endpoint, options) });
       let managed;
@@ -221,7 +222,9 @@ test('fixture lease isolates scheduling delay without weakening expired-writer r
         gateway: { mode: original.mode, admission: 'shared-admission@1', next: input => managed.next(input) },
         durable: { store: f.session, grantId: 'offline-grant', bindings, onClaim({ runId }) {
           managed = f.admission.wrap(original, { session: f.session, runId });
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+          // Advance only the test Session's clock after the initial claim read.
+          // Real CI scheduling cannot expire this lease before the simulated pause.
+          now += 600;
         } } });
       if (leaseMs === 300) { const result = await execution; assert.equal(result.status, 'failed'); assert.equal(result.code, 'STALE_WRITER'); assert.equal(f.requests.length, 0); assert.equal(f.admission.snapshot().requests.length, 0); }
       else { const result = await execution; assert.equal(result.status, 'completed', result.code); assert.equal(f.requests.length, 1); assert.deepEqual(f.admission.snapshot().requests.map(t => t.state), ['completed']); }

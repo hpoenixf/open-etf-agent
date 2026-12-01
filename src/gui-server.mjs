@@ -13,7 +13,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationCharts, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
+  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -134,7 +134,7 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork } = {}) {
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig,env);
   const mode = live?'live-research':'offline-demo';
   const goHealth=live?.openAIKey||live?.geminiFreeKey?createGoHealth({fetchImpl}):undefined;
@@ -244,39 +244,28 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       .map(({id,title})=>({id,title}));
   }
   async function detail(conversationId) {
-    const c = await inspectConversation({ projectDir, conversationId, chronological:true });
     const messages = [];
-    for (const m of c.messages) {
-      const key = workKey(conversationId, m.messageId);
-      const workerWasRunning = working.has(key);
-      let run, output = null, error = null;
-      const input = await readConversationInput({ projectDir, conversationId, messageId: m.messageId });
-      if (m.status !== 'admission-pending') {
-        ({ run } = await inspectResearchTask({ projectDir, runId: m.runId }));
-        try {
-          const view = await readConversationMessage({ projectDir, conversationId, messageId: m.messageId });
-          output = projectedOutput(view.output);
-        } catch (e) {
-          if (e.code !== 'PROJECT_REPORT_NOT_READY') error = 'OUTPUT_READ_FAILED';
-        }
+    const isWorking=messageId=>working.has(workKey(conversationId,messageId));
+    for await (const m of readConversationDisplayTurns({projectDir,conversationId,isWorking})){
+      const {input,run,chartViews,workerWasRunning}=m;
+      let output=null,error=m.outputError;
+      if(m.output){
+        try{output=projectedOutput(m.output);}
+        catch{error='OUTPUT_READ_FAILED';}
       }
-      const status = run?.status ?? m.status;
-      let chartViews=[];
-      if(input.chartSkill&&status==='completed'){
-        try{chartViews=await readConversationCharts({projectDir,conversationId,messageId:m.messageId});}
-        catch{/* Invalid or missing committed chart data is never shown. */}
-      }
+      const status=run?.status??'admission-pending';
       const effectiveResearchIntent=observedResearchRoute(input,run);
       const deepProgress=readDeepResearchProgress(run?.definition?.config?.researchProfile,run?.snapshot,{deliveryReadback:status==='completed'&&readableDelivery(output)});
       const effort=await readGuiReasoningEffort(projectDir,run,input.reasoningEffort);
       messages.push({
         id: m.messageId, runId: m.runId, status, phase: run?.snapshot?.phase ?? null,
-        // A worker can finish during these reads. Keep polling an active snapshot.
-        code: run?.snapshot?.code ?? null, working: status === 'active' && (workerWasRunning || working.has(key)),
+        // Durable output may already be readable while the worker still owns
+        // this conversation's submission slot. Keep the composer waiting for that slot.
+        code: run?.snapshot?.code ?? null, working: isWorking(m.messageId) || (status === 'active' && workerWasRunning),
         question: input.text, sourceId: input.sourceManifestSha256, ...(effort?{reasoningEffort:effort}:{}), ...(chartViews.length?{chartViews}:{}), ...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}), ...(effectiveResearchIntent?{effectiveResearchIntent}:{}), ...(deepProgress?{deepProgress}:{}), ...(['research','deep'].includes(effectiveResearchIntent)&&output?{evidenceAssessment:'unreviewed'}:{}), ...(freeform&&input.sourceManifestSha256?{attachment:await pdfAttachment(conversationId,input.sourceManifestSha256)}:{}), output, error,
       });
     }
-    return { id: c.conversationId, title: titleForConversationInput(messages[0]?.question), messages };
+    return { id: conversationId, title: titleForConversationInput(messages[0]?.question), messages };
   }
   let uploading=false;
   const pdfDirectory=conversationId=>join(projectDir,'conversations',conversationId,'pdf-uploads');
@@ -295,10 +284,13 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const source = sourceFor(sourceId);
     if (!freeform&&!source) reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace=telemetry?.start();
-    const p = Promise.resolve().then(() =>
+    const perform = () =>
       workConversationMessage({ projectDir, conversationId, messageId,
-        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source)}), hostSignal: hostSignal.signal })
-    ).catch(() => { /* Lifecycle and original execution evidence remain in Project. */ });
+        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source)}), hostSignal: hostSignal.signal });
+    const start = Promise.resolve().then(perform);
+    // Trusted in-process fixture hook; normal workers take the original path.
+    const p = (afterConversationWork ? start.then(() => afterConversationWork({conversationId,messageId})) : start)
+      .catch(() => { /* Lifecycle and original execution evidence remain in Project. */ });
     if(trace)void p.then(async()=>{
       const turn=await inspectConversationMessage({projectDir,conversationId,messageId});
       if(!turn?.runId)return;

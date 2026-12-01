@@ -47,17 +47,39 @@ async function messageFiles(loc,{chronological=false}={}){
  }
  return rows.sort((a,b)=>a.written<b.written?-1:a.written>b.written?1:a.name<b.name?-1:a.name>b.name?1:0);
 }
+async function findAdmittedTask(loc,record){
+ try{return await checkedTask(loc,record);}
+ catch(e){if(!['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))throw e;return null;}
+}
 export async function inspectConversation({projectDir,conversationId,chronological=false}){
  const loc=await location(projectDir,conversationId);
  const messages=[];
  for(const {name} of await messageFiles(loc,{chronological})){
   const record=await intent(loc,name.slice(0,-5));
-  let task;
-  try{task=await checkedTask(loc,record);}
-  catch(e){if(!['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))throw e;}
+  const task=await findAdmittedTask(loc,record);
   messages.push({messageId:record.messageId,parentMessageId:record.input.parent?.messageId??null,runId:record.runId,status:task?.run?.status??'admission-pending',digest:record.digest});
  }
  return {...loc.meta,messages};
+}
+// Share the already verified conversation, intent and Run within this one GET.
+// Never cache validation or reuse a snapshot across reads, owners or requests.
+export async function* readConversationDisplayTurns({projectDir,conversationId,isWorking=()=>false}){
+ const loc=await location(projectDir,conversationId);
+ for(const {name} of await messageFiles(loc,{chronological:true})){
+  const messageId=name.slice(0,-5),workerWasRunning=isWorking(messageId);
+  const record=await intent(loc,messageId);
+  const task=await findAdmittedTask(loc,record),run=task?.run;
+  let output=null,outputError=null,chartViews=[];
+  if(run){
+   try{output=await readResearchOutput({projectDir:loc.projectDir,runId:record.runId});}
+   catch(e){if(e.code!=='PROJECT_REPORT_NOT_READY')outputError='OUTPUT_READ_FAILED';}
+   if(record.input.chartSkill&&run.status==='completed'){
+    try{chartViews=ownerChartChoice(record.input.chartSkill)?await readOwnerChartViews(run,{operatorText:record.input.text,chartSkill:record.input.chartSkill}):[];}
+    catch{/* Invalid or missing committed chart data is never shown. */}
+   }
+  }
+  yield {messageId,runId:record.runId,workerWasRunning,input:record.input,run,output,outputError,chartViews};
+ }
 }
 // User-visible history is not an execution lineage. Only clean, published
 // freeform turns in this exact conversation and authority profile can become
@@ -225,7 +247,7 @@ export async function inspectConversationMessage({projectDir,conversationId,mess
 export async function readConversationCharts({projectDir,conversationId,messageId}){
  const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
  const {run}=await checkedTask(loc,record);
- return ownerChartChoice(record.input.chartSkill)?readOwnerChartViews(run,{operatorText:record.input.text,chartSkill:record.input.chartSkill}):[];
+ return ownerChartChoice(record.input.chartSkill)?await readOwnerChartViews(run,{operatorText:record.input.text,chartSkill:record.input.chartSkill}):[];
 }
 export async function readConversationInput({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);return {text:record.input.text,...(record.input.skillId===undefined?{}:{skillId:record.input.skillId}),...(record.input.ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision}),sourceManifestSha256:record.input.sourceManifestSha256,...(record.input.chartSkill?{chartSkill:record.input.chartSkill}:{}),...(record.input.researchDepth===undefined?{}:{researchDepth:record.input.researchDepth}),...(record.input.reasoningEffort===undefined?{}:{reasoningEffort:record.input.reasoningEffort})};}
 export async function readConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record);const output=await readResearchOutput({projectDir:loc.projectDir,runId:record.runId});return {conversationId,messageId,input:record.input,digest:record.digest,output};}
