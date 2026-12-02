@@ -2,6 +2,14 @@
 
 分支：`wip/main-agent-v125-financial-report`。验收先冻结于 `v125-acceptance.md`。功能与隔离验收完成；不是已上线版本。最终远端 SHA 由主 Agent 推送回执给出；本文件不自称是 main 或 Release。
 
+## 2026-12-03 继续验收
+
+已将稳定 main `4f4b479279faed343520117fd4adef85d4c8119d` 的 `.16–.18` 依赖变化应用到本 WIP，解决了唯一 `research-cli` 冲突，同时保留 action draft 与 `.20/.21` 入口。财报产品模块、transport 和 parser 字节未改。
+
+此前没有执行过的 `acquire` 成功路径现有独立两项真实 CLI 进程验收，复用既有合成网络接缝及原 transport/parser；direct 与 platform 两个 profile、报告/图同数据、离线复算、零请求重复读取和三类拒绝均通过，14 个报告包成员逐字节一致。构建与 packaged help 也通过。命令：`node --test --test-reporter=tap --test-concurrency=1 test/financial-report-acquire.test.mjs`。固定范围、原生失败与新回执见 `v125-20261203-acquisition.md`、`.json`、`.tap`。
+
+本轮固定 Apple 原件的两条原生网络路径各尝试一次仍受 DNS 相关校验阻塞，没有重新取得四份官方原件。以下 2026-12-02 的正式披露和 14 例结果保留为历史证据，不累计为本轮新验收；合成网络通过不等于公开原生下载成功。
+
 ## 已交付
 
 - 14 个 CLI 命令覆盖公告选择、三种显式原件接入、检索、物理页读取、指标锁定、报告、验证、离线复算及递归追溯。模块均为独立新增，既有 `.20/.21` 依赖按原提交锁定复用。

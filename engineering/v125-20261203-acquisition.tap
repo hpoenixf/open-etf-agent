@@ -1,0 +1,23 @@
+TAP version 13
+# Subtest: approved acquire CLI carries direct and platform-pinned PDF bytes into one offline report
+ok 1 - approved acquire CLI carries direct and platform-pinned PDF bytes into one offline report
+  ---
+  duration_ms: 2776.738437
+  type: 'test'
+  ...
+# {"scope":"synthetic network; real approved transport/parser/CLI","profiles":["system-direct@1","platform-doh-pinned@1"],"sourcePins":{"orion-fy2024":"0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d","orion-fy2025":"03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0"},"datasetSha256":"c3ccd8b75b79de37ca6bdac8e7fb80b52db8a081ec19aa0c6cf388a6f6190a5d","manifestSha256":"a219b7ed6a4a41d1289c17f71d642f63bf5e714f7398265fff650f9956abb772","membersIdentical":14,"chartReceiptId":"chart-evidence:sha256:199039d814ca5d93e9292474eb3fa2f2e817c31b989bcdaa1fee1110d79d72ce"}
+# Subtest: acquire CLI refuses policy denial, unapproved redirect and interrupted bytes without sealing evidence
+ok 2 - acquire CLI refuses policy denial, unapproved redirect and interrupted bytes without sealing evidence
+  ---
+  duration_ms: 1545.781818
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4556.062387

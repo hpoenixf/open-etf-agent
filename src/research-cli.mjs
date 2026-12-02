@@ -11,6 +11,8 @@ import {queryImportedKnowledge} from './local-knowledge.mjs';
 import {queryCurrentKnowledge,rebuildCurrentKnowledge,readCurrentKnowledgePage} from './current-knowledge.mjs';
 import {inspectResearchCapacity} from './research-project.mjs';
 import {actionReminder} from './action-reminders.mjs';
+import {createActionConfirmations} from './action-confirmation.mjs';
+import {reminderConfirmationAdapter} from './reminder-confirmation.mjs';
 import {openMemoryLibrary} from './memory.mjs';
 import {startReader} from './reader.mjs';
 import {acquireProjectWebSources,inspectWebAcquisition} from './web-acquisition.mjs';
@@ -64,6 +66,9 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   interaction list --project DIR [--run ID] [--limit NUMBER] [--after CURSOR]
   interaction inspect --project DIR --run ID --question-id ID
   run respond --project DIR --run ID --question-id ID --response-id ID --text TEXT_FILE
+  action draft --store DIR --conversation ID --id ID [--ttl-seconds SECONDS] -- reminder <write command and options; omit --store>
+  action inspect --store DIR --conversation ID --id ID
+  action confirm|cancel --store DIR --conversation ID --id ID --revision CARD_SHA256
   reminder add --store DIR --text TEXT --due ISO_INSTANT [--reference TEXT]
   reminder list|due --store DIR
   reminder mark-shown|acknowledge --store DIR --id ID --occurrence NUMBER
@@ -112,6 +117,9 @@ for submit --memory-intents. Memory mutations require an explicit one-time inten
 All options are single-use. Unknown options and positional arguments are rejected.
 `;
 const specifications={
+ 'action draft':['store','conversation','id','ttl-seconds?'],
+ 'action inspect':['store','conversation','id'],
+ 'action confirm':['store','conversation','id','revision'], 'action cancel':['store','conversation','id','revision'],
  'reminder add':['store','text','due','reference?'],
  'reminder list':['store'], 'reminder due':['store'],
  'reminder mark-shown':['store','id','occurrence'],
@@ -158,11 +166,21 @@ const specifications={
 const flags=new Set(['status','preserve-unknown','no-replay','no-refund','approve-provider','approve-data','approve-cost','approve-intent','confirm-once','approve-public-fetch']);
 export function parseResearchArguments(args){
  if(args.length===0||(args.length===1&&['help','--help','-h'].includes(args[0])))return{help:true};
- const command=args.slice(0,2).join(' '),spec=specifications[command];if(!spec)fail('CLI_UNKNOWN_COMMAND');
+ const command = args.slice(0, 2).join(' ');
+ const separator = command === 'action draft' ? args.indexOf('--', 2) : -1;
+ const proposed = separator < 0 ? [] : args.slice(separator + 1);
+ if (separator >= 0) args = args.slice(0, separator);
+ const spec=specifications[command];if(!spec)fail('CLI_UNKNOWN_COMMAND');
  const allowed=new Set(spec.map(v=>v.replace(/\?$/,''))),options={};
  for(let i=2;i<args.length;i++){const token=args[i];if(!token.startsWith('--'))fail('CLI_UNEXPECTED_ARGUMENT');const name=token.slice(2);if(!allowed.has(name))fail('CLI_UNKNOWN_OPTION');if(Object.hasOwn(options,name))fail('CLI_REPEATED_OPTION');if(flags.has(name))options[name]=true;else{const value=args[++i];if(!value||value.startsWith('--')||value.includes('\0'))fail('CLI_OPTION_VALUE_REQUIRED');options[name]=value;}}
  for(const name of spec.filter(v=>!v.endsWith('?')))if(!Object.hasOwn(options,name))fail('CLI_REQUIRED_OPTION');
  if(command==='run submit'&&Boolean(options.manifest)===Boolean(options['approve-public-fetch']))fail(options.manifest?'CLI_SOURCE_SCOPE_CONFLICT':'CLI_REQUIRED_OPTION');
+ if (command === 'action draft') {
+   if (proposed[0] !== 'reminder' || !['add', 'defer', 'acknowledge', 'mark-shown'].includes(proposed[1])) fail('ACTION_INTENT_UNSUPPORTED');
+   const parsed = parseResearchArguments([...proposed, '--store', options.store]);
+   const {store, ...parameters} = parsed.options;
+   return {command, options, intent: {command: proposed[1], options: parameters}};
+ }
  return {command,options};
 }
 async function textFile(path,limit){await safeDirectory(dirname(resolve(path)));const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const s=await file.stat();if(!s.isFile()||s.size>limit)fail('CLI_UNSAFE_TEXT_FILE');const bytes=Buffer.alloc(limit+1);let count=0;while(count<bytes.length){const{bytesRead}=await file.read(bytes,count,bytes.length-count);if(!bytesRead)break;count+=bytesRead;}if(count>limit)fail('CLI_UNSAFE_TEXT_FILE');let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,count));}catch{fail('CLI_INVALID_UTF8');}if(!text.trim()||text.includes('\0'))fail('CLI_EMPTY_OR_BINARY_TEXT');return text;}finally{await file.close();}}
@@ -183,6 +201,19 @@ export async function runResearchCli(args,{stdout=process.stdout,stderr=process.
  try{
   const parsed=parseResearchArguments(args);if(parsed.help){stdout.write(RESEARCH_HELP);return 0;}
   const {command,options:o}=parsed;
+  if (command.startsWith('action ')) {
+    const actions = createActionConfirmations({directory: o.store, workspaceId: 'local-cli',
+      conversationId: o.conversation, adapter: reminderConfirmationAdapter(o.store)});
+    if (command === 'action draft') {
+      const ttlMs = o['ttl-seconds'] === undefined ? undefined : integer(o['ttl-seconds'], 1, Math.floor(Number.MAX_SAFE_INTEGER / 1000)) * 1000;
+      emit(await actions.propose({id: o.id, intent: parsed.intent, ttlMs}));
+    } else if (command === 'action inspect') {
+      emit(await actions.inspect(o.id));
+    } else {
+      emit(await actions.decide({id: o.id, revision: o.revision, choice: command.slice(7)}));
+    }
+    return 0;
+  }
   if(command.startsWith('reminder ')){
    emit(await actionReminder({store:o.store,command:command.slice(9),options:o}));return 0;
   }

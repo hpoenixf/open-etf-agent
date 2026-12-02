@@ -160,3 +160,11 @@ node --test test/financial-report-cli.test.mjs
 **合并时必须验证的一件事：** 在最终组合后的 `.20/.21` 共享接口上，执行一次“冷导入 → 指定物理页 → 锁定报告 → guarded offline verify/recompute”，确认材料页 identity、original-read outcome、chart receipt 仍绑定同一份原字节。由主 Agent 对组合接口统一执行，避免五条线重复跑同一底座。
 
 未验证项：此环境原生受控下载成功路径；真实扫描件 OCR（功能未提供）；模型自主会计解读或人工审计认证；生产/private GUI 接入。没有上线、部署、发版或真实账户材料。
+
+### 2026-12-03：与稳定 1.0.18 的接线及下载边界复验
+
+候选已纳入固定稳定 main `4f4b479279faed343520117fd4adef85d4c8119d` 的依赖变化。`research-cli` 同时保留 `.16` 的 action draft 解析与 `.20/.21` 的知识查询及原文读取入口；本财报模块及 transport/parser owner 的字节没有改变。
+
+新增针对 `acquire` 的两个验收流程，命令为 `node --test --test-reporter=tap --test-concurrency=1 test/financial-report-acquire.test.mjs`。测试通过既有网络插桩，运行真实 CLI、受控 transport 与 PDF parser，覆盖 direct/platform 两种路径、同一数据集的报告与图、重复读取零请求，以及 robots、未授权跳转和截断响应的拒绝。14 个报告包成员在禁网新进程中复算后字节一致。这是受控合成网络验收。
+
+实际 Apple 固定 URL 的两个原生 profile 各尝试一次，仍分别返回 `WEB_DNS_UNAVAILABLE` 与 `WEB_PLATFORM_DNS_INVALID`，没有形成披露记录。原生公开下载成功仍未验证，没有放宽网络规则。原始失败和最终增量回执见 `engineering/v125-20261203-acquisition.json`；旧 14 例及正式披露结果保留，不重新累计。

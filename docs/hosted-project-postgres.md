@@ -1,0 +1,31 @@
+# Hosted research project PostgreSQL cutover
+
+This candidate moves the Session and Admission owners selected by the research project. Session owns run checkpoints, writer fences, root debits and Publication revisions. Admission owns original provider tickets, capacity and local release. The project directory still owns task manifests, configuration and referenced artifacts. Recover both the database **and** that directory at one consistent checkpoint. Restore the project at the original canonical path or mount point because run records bind their artifact directories by absolute path.
+
+## Prepare a new project
+
+1. Pin the reviewed source commit and toolchain. Keep the current launcher, its artifact digest and the workspace checkpoint available for the publisher. Use separate disposable databases and projects for qualification.
+2. Have the database administrator create a **new** PostgreSQL database and a dedicated runtime login. Use separate migration and runtime roles. The login needs no superuser, bypass-RLS, schema creation or role-management privileges. Keep all credentials and connection options in the deployment secret store.
+3. Apply the versioned schema once in the new database, with an administrator connection already selected through libpq. Supply only the low-privilege role name at the command line.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -v runtime_role="$OPEN_ETF_RUNTIME_ROLE" \
+     -f scripts/deploy/postgres-runtime.sql
+   ```
+
+   A built release carries the exact same file at `dist/scripts/deploy/postgres-runtime.sql`. Run that path when deploying from the archive. The migration commits atomically. A second invocation refuses to replace an existing schema. For a failed invocation, inspect the original error and verify the transaction outcome before deciding whether to run it again. The application never installs its own schema. Its login can append immutable Publication revisions, stop records and releases, and can update the state tables named in the migration. The original receipt rows remain protected by PostgreSQL privileges.
+
+4. Configure the candidate with `OPEN_ETF_AGENT_RUNTIME_STORE=postgres` and provision `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL` for the runtime login. Initialize a fresh project through the normal research project entry point. Only the persistence marker and project identity belong in its metadata. Each Session or Admission operation derives a stable database scope from that project identity, owner kind and task or route identity.
+5. Run the candidate's guarded PostgreSQL cases against a disposable clone using `OPEN_ETF_TEST_POSTGRES_URL`. The cases exercise independent process contention, cold readback and publication identity. See the handoff for executed commands and outcomes. Readiness requires the schema revision, scoped tables and runtime role. A missing database, missing role permissions or missing owner fails the selected operation.
+
+## Switch writers
+
+The release owner coordinates the live switch. Quiesce old intake and scheduler writers, and inventory every active, dispatched or unknown provider attempt before enabling new intake. Bind its original identity, debit and known outcome in the reconciliation record. A local capacity release carries no refund or remote completion. An unresolved attempt that could be dispatched again blocks that traffic lane. Preserve the old workspace and consistent database checkpoint without importing them into the new project.
+
+Start the reviewed candidate with its new, persistent workspace and configuration. Verify startup and a synthetic local submit, inspect, capacity read, answer readback and restart under the dedicated role. Confirm original revision/content and unchanged accounting after restart. Check the clean workspace for Session or Admission SQLite files after operations. Scheduling and digest delivery already have separate owners and qualification. Their traffic change is the publisher's step.
+
+## Roll back
+
+Before accepting any new work, stop the candidate and restore the previous pinned launcher and routing. After a new Run or ticket exists, freeze intake and retain the candidate's database and project files together. Read back each immutable publication, active ticket and unknown attempt. Reconcile these receipts before restoring intake. A prior PostgreSQL-capable launcher must explicitly support the installed schema and persisted project marker. Keep this project's original scope and database for readback. If the old launcher uses the local backend, use its previous separately retained project only after accounting reconciliation. Never point it at a PostgreSQL-marked project.
+
+Restore the paired snapshot to a fresh database and verify both recorded checksums before restarting the pinned candidate. Resolve provider uncertainty against the original ticket before taking operator action. Restoring old task timers or mail deliveries is outside this cutover. If the publisher cannot establish a coherent checkpoint or resolve the source of an attempt, keep the affected lane held and preserve the evidence.
