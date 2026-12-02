@@ -28,7 +28,7 @@ export function roundRatio(numerator,denominator) {
   const number=Number(result);if(!Number.isSafeInteger(number))fail('PORTFOLIO_AMOUNT_OVERFLOW');return number;
 }
 const valueFrom=(units,nav)=>roundRatio(decimal(units)*decimal(nav)*100n,SCALE*SCALE);
-const sum=values=>values.reduce((a,b)=>a+b,0);
+const sum=values=>roundRatio(values.reduce((a,b)=>a+BigInt(b),0n),1n);
 const sort=(a,b)=>a<b?-1:a>b?1:0;
 
 // Legacy v1.0.14 statements are still validated by their original owner. The
@@ -162,7 +162,7 @@ export function portfolioDiff(before,after) {
     if(comparable){
       shareChangeCents=roundRatio((decimal(q1)-decimal(q0))*decimal(p0)*100n,SCALE*SCALE);
       valuationChangeCents=roundRatio(decimal(q1)*(decimal(p1)-decimal(p0))*100n,SCALE*SCALE);
-      residualChangeCents=totalDeltaCents-shareChangeCents-valuationChangeCents;
+      residualChangeCents=roundRatio(BigInt(totalDeltaCents)-BigInt(shareChangeCents)-BigInt(valuationChangeCents),1n);
     }
     return {rowId:id,totalDeltaCents,shareDelta,shareChangeCents,valuationChangeCents,residualChangeCents,
       attribution:comparable?'reconciled':'unavailable',cashFlow:'not-established-by-snapshots',
@@ -170,11 +170,14 @@ export function portfolioDiff(before,after) {
       before:from?.citation??{versionId:before.versionId,absence:knownAbsentBefore?'known-zero':'unknown'},
       after:to?.citation??{versionId:after.versionId,absence:knownAbsentAfter?'known-zero':'unknown'}};
   });
-  const fullyAttributed=changes.every(r=>r.attribution==='reconciled'),knownDeltas=changes.filter(r=>r.totalDeltaCents!==null);
+  const completeScope=[before.input,after.input].every(input=>input.complete&&input.accounts.every(account=>account.complete));
+  const knownAttributionComplete=changes.every(r=>r.attribution==='reconciled');
+  const fullyAttributed=completeScope&&knownAttributionComplete,knownDeltas=changes.filter(r=>r.totalDeltaCents!==null);
   return {schemaVersion:'portfolio-ledger-diff@1',beforeVersionId:before.versionId,afterVersionId:after.versionId,
     beforeAsOf:before.input.asOf,afterAsOf:after.input.asOf,convention:'share-change-at-opening-nav; price-change-on-closing-shares; residual-explicit',
-    totalDeltaCents:knownDeltas.length===changes.length?sum(knownDeltas.map(r=>r.totalDeltaCents)):null,
-    knownDeltaCents:sum(knownDeltas.map(r=>r.totalDeltaCents)),fullyAttributed,
+    scope:completeScope?'complete-portfolio':'known-positions-only',
+    totalDeltaCents:completeScope&&knownDeltas.length===changes.length?sum(knownDeltas.map(r=>r.totalDeltaCents)):null,
+    knownDeltaCents:sum(knownDeltas.map(r=>r.totalDeltaCents)),fullyAttributed,knownAttributionComplete,
     shareChangeCents:fullyAttributed?sum(changes.map(r=>r.shareChangeCents)):null,
     valuationChangeCents:fullyAttributed?sum(changes.map(r=>r.valuationChangeCents)):null,
     residualChangeCents:fullyAttributed?sum(changes.map(r=>r.residualChangeCents)):null,changes};

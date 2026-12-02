@@ -34,3 +34,7 @@ Contract frozen; implementation and candidate acceptance not yet run. Main engin
 ## Verified checkpoint — 2026-12-02
 
 Node v26.11.1: `node --test test/portfolio-ledger-*.test.mjs` passed 16/16, zero failed, zero skipped. The run includes new OS processes and eight competing import confirmations against a real local SQLite store, plus cold reads, date disorder, source-preserving revisions, missing NAV/value, original look-through composition and authorization before I/O. Source file hashes and output digest are in `engineering/v126-receipt.safe.json`. Synthetic inputs only; no model or real account calls. Combined package/host integration remains an independent gate.
+
+## Independent review and final focused acceptance
+
+The initial 16-check checkpoint is preserved above and in its original commit. Independent review found two additional valid counterexamples: incomplete scopes with identical known row sets could imply a complete total, and extreme acknowledged NAV residuals could overflow aggregate safe integers. Both are now rejected or kept explicitly partial. A fresh cold-start concurrency rerun also exposed SQLite journal-mode `database is locked` (one failure before business logic); an eight-process probe reproduced it. Initialization now retries only idempotent local schema/journal setup for a bounded five seconds; confirmation/external effects are not replayed. The expanded single run passed **18/18, zero failures/skips**, including eight simultaneous first opens and their independent reviewed drafts.

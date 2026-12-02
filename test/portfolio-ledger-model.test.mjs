@@ -36,3 +36,20 @@ test('legacy v1.0.14 statement remains importable with shares and NAV explicitly
   assert.deepEqual(out.anomalies.map(a=>a.code),['MISSING_NAV','MISSING_UNITS']);
   assert.equal(out.input.accounts[0].positions[0].units,null);
 });
+test('two incomplete snapshots with identical known rows cannot imply a complete portfolio delta',async()=>{
+  const a=await fixture('january'),b=await fixture('february');a.complete=false;b.complete=false;
+  const diff=portfolioDiff({versionId:'a',input:a},{versionId:'b',input:b});
+  assert.equal(diff.knownDeltaCents,31000);assert.equal(diff.knownAttributionComplete,true);
+  assert.equal(diff.scope,'known-positions-only');assert.equal(diff.totalDeltaCents,null);assert.equal(diff.fullyAttributed,false);
+  assert.equal(diff.shareChangeCents,null);assert.equal(diff.valuationChangeCents,null);
+  a.complete=true;b.complete=true;a.accounts[0].complete=false;
+  const partialAccount=portfolioDiff({versionId:'a',input:a},{versionId:'b',input:b});
+  assert.equal(partialAccount.totalDeltaCents,null);assert.equal(partialAccount.fullyAttributed,false);
+});
+test('extreme acknowledged valuation residual cannot overflow aggregate cents silently',()=>{
+  const input=units=>({schemaVersion:'portfolio-import@1',asOf:'2030-01-01',currency:'CNY',complete:true,accounts:[{
+    accountId:'synthetic',complete:true,declaredTotalCents:300,positions:['000001','000002','000003'].map(fundCode=>({
+      fundCode,bucket:'equity',units,nav:'1000',navDate:'2030-01-01',valueCents:100}))}]});
+  const a=inspectPortfolioInput(input('0')).input,b=inspectPortfolioInput(input('90000000000.00001')).input;
+  assert.throws(()=>portfolioDiff({versionId:'a',input:a},{versionId:'b',input:b}),/PORTFOLIO_AMOUNT_OVERFLOW/);
+});

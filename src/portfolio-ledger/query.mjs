@@ -21,7 +21,7 @@ export function createPortfolioConversationTool({ledger,readCompositions}) {
         result=await ledger.compare(context,{before:{asOf:dates[0]},after:{asOf:dates[1]}});
         if(result.status==='available')answer=result.fullyAttributed
           ?`从 ${result.beforeAsOf} 到 ${result.afterAsOf}，金额变动 ${money(result.totalDeltaCents)} 元；份额变动贡献 ${money(result.shareChangeCents)} 元，净值变动贡献 ${money(result.valuationChangeCents)} 元，剩余差额 ${money(result.residualChangeCents)} 元。份额变化不能单独证明交易或现金流。`
-          :`从 ${result.beforeAsOf} 到 ${result.afterAsOf}，可核对金额变动 ${result.totalDeltaCents===null?'尚不完整':money(result.totalDeltaCents)+' 元'}；部分份额或净值缺失，归因保留未知。`;
+          :`从 ${result.beforeAsOf} 到 ${result.afterAsOf}，可核对的已知行金额变动 ${money(result.knownDeltaCents)} 元；${result.scope==='known-positions-only'?'快照覆盖范围不完整，整个组合的金额变动与归因保留未知':'部分份额或净值缺失，整体归因保留未知'}。`;
       }else if(/穿透|行业|成分|exposure|industry|look.?through/i.test(question)){
         const dimension=/行业|industry/i.test(question)?'industry':'asset';
         result=await ledger.lookThrough(context,selector,readCompositions,dimension);

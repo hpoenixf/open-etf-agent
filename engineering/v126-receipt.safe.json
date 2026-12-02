@@ -4,12 +4,12 @@
   "baseCommit": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
   "runtime": "Node v26.11.1",
   "command": "node --test test/portfolio-ledger-*.test.mjs",
-  "passed": 16,
+  "passed": 18,
   "failed": 0,
   "skipped": 0,
   "modelCalls": 0,
   "data": "synthetic only",
-  "outputSha256": "0a0f9e08c678131df968c29ab13e6019eb1d6d2d3897b58647248c7604027379",
+  "outputSha256": "3a77ddf6a4ad9e4917a7e621b173d0243e2f7bc12739345f73be5e5c8951490d",
   "files": [
     {
       "path": "src/portfolio-ledger/cli.mjs",
@@ -17,19 +17,19 @@
     },
     {
       "path": "src/portfolio-ledger/model.mjs",
-      "sha256": "e64e0a4d579868ac3aff7a3d738cf55a0153a4eb03694f685e65ac55e931f579"
+      "sha256": "3d27ca7aee7f8343883192d7b1526d3791d51b990c4581fedf7505a7b917a916"
     },
     {
       "path": "src/portfolio-ledger/query.mjs",
-      "sha256": "ded4ba28b293522e11ecf97af3a4fe34db6bf7d1f5d7ba90f1b1ed6fba18c704"
+      "sha256": "638d0fa10ad065d3fc78fa8e8acbfa86f1d68712c378a1579efc9b930086587a"
     },
     {
       "path": "src/portfolio-ledger/store.mjs",
-      "sha256": "1b8982911b575b017d9a789d6f4b76304aaa4dc0215b86e40a33cc60c0b833e7"
+      "sha256": "175b43fe8a226f36420146718390fdfbcf0f37a278dcd70e76e9f0c165558f8c"
     },
     {
       "path": "test/portfolio-ledger-cli.test.mjs",
-      "sha256": "dabe4026e993d899bb97131ee947a535f1ce78da6ad30ebc37d1cbb02f725cb6"
+      "sha256": "1d0a926974e5a90a54f5691094d44a5b56946834be80d9c428090c6e4341be83"
     },
     {
       "path": "test/portfolio-ledger-lifecycle.test.mjs",
@@ -37,12 +37,17 @@
     },
     {
       "path": "test/portfolio-ledger-model.test.mjs",
-      "sha256": "13c76a53ebdd8c2c1b1d4f13c47873541ebe0c5565a9b98b2683d3d1f97f10fe"
+      "sha256": "fe23a3d96f3364b7a68a6ea05439ee5835fc2ce65da0144e8e44a28766763128"
     }
   ],
   "unverified": [
     "private hosted authentication binding",
     "real account/statement import",
     "combined candidate package verification"
+  ],
+  "reviewFixes": [
+    "incomplete snapshots never imply a complete portfolio delta",
+    "aggregate cents and residual use exact integer checks",
+    "bounded idempotent initialization handles SQLite journal-mode BUSY on concurrent first opens"
   ]
 }

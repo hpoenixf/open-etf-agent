@@ -2,6 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {lstat,open} from 'node:fs/promises';
 import {isAbsolute,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {ensureSafeDirectory} from '../storage-files.mjs';
 import {readPrivatePortfolioJson} from '../owner-portfolio-snapshot.mjs';
 import {canonical,digest,isDay,inspectPortfolioInput,portfolioOverview,portfolioDiff,portfolioLookThrough} from './model.mjs';
@@ -46,9 +47,23 @@ export function createPortfolioLedger({directory,ownerId,workspaceId,authorize,n
     if(!fileStat.isFile()||fileStat.isSymbolicLink()||fileStat.uid!==process.getuid()||(fileStat.mode&0o077)!==0)fail('UNSAFE_PORTFOLIO_DATABASE');
     const db=new DatabaseSync(path);
     try{
-      db.exec('PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
-      db.exec(SQL);
-      db.prepare('INSERT OR IGNORE INTO portfolio_meta VALUES(1,?,?,1)').run(ownerId,workspaceId);
+      db.exec('PRAGMA busy_timeout=1000;');
+      // Concurrent first opens may race while changing the journal mode before
+      // a schema exists. SQLite can return BUSY without honoring busy_timeout
+      // for that PRAGMA. Retry only this idempotent local initialization, never
+      // an external effect, import transaction or an unknown confirmation.
+      const until=Date.now()+5000;
+      for(;;){
+        try{
+          db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
+          db.exec(SQL);
+          db.prepare('INSERT OR IGNORE INTO portfolio_meta VALUES(1,?,?,1)').run(ownerId,workspaceId);break;
+        }catch(error){
+          if(![5,6].includes(error.errcode))throw error;
+          if(Date.now()>=until)fail('PORTFOLIO_STORE_BUSY');await delay(10);
+        }
+      }
+      db.exec('PRAGMA busy_timeout=10000;');
       const binding=db.prepare('SELECT * FROM portfolio_meta WHERE id=1').get();
       if(binding.owner_id!==ownerId||binding.workspace_id!==workspaceId||binding.schema_version!==1)fail('PORTFOLIO_SCOPE_MISMATCH');
       return db;

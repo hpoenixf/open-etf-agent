@@ -29,13 +29,13 @@ test('fresh CLI preflight → explicit review → eight competing confirms → d
   const q=await invoke('query','--question','2030-01-31 持仓总额');assert.equal(q.reconciliation.knownTotalCents,220000);assert.match(q.answer,/2200.00/);
   assert.equal((await invoke('audit')).events.filter(e=>e.kind==='confirm').length,1);
 });
-test('two different drafts racing to import the same reviewed content create one immutable version',async t=>{
+test('eight cold preflights and different drafts racing to import reviewed content create one immutable version',async t=>{
   const {root,invoke}=await setup(t);const file=join(root,'input.json'),ack=join(root,'ack.json');
   await writeFile(file,await fixture('january'),{mode:0o600});await writeFile(ack,'{"acknowledge":[]}',{mode:0o600});
-  const drafts=await Promise.all([invoke('preflight','--input',file),invoke('preflight','--input',file)]);
+  const drafts=await Promise.all(Array.from({length:8},()=>invoke('preflight','--input',file)));
   const reviewed=await Promise.all(drafts.map(d=>invoke('review','--draft',d.draftId,'--hash',d.inputSha256,'--ack',ack)));
   const results=await Promise.all(reviewed.map(d=>invoke('confirm','--draft',d.draftId,'--hash',d.inputSha256,'--review',d.reviewSha256)));
-  assert.equal(results.filter(x=>x.duplicate).length,1);assert.equal((await invoke('history')).versions.length,1);
+  assert.equal(results.filter(x=>x.duplicate).length,7);assert.equal((await invoke('history')).versions.length,1);
 });
 test('CLI preserves incomplete NAV and private input failures; no user-supplied role can grant access',async t=>{
   const {root,invoke,store}=await setup(t);const file=join(root,'input.json');
