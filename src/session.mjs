@@ -1,3 +1,4 @@
+import { RESEARCH_DELIVERY_SCHEMA, hasResearchDeliveryTable, readResearchDeliveryParts, appendResearchDeliveryPart, validateResearchDeliveryDatabase } from './research-delivery-parts.mjs';
 import {RESEARCH_CONTROL,omitsToolDebit} from './research-control-policy.mjs';
 import {INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {isReasoningEffort} from './gateway.mjs';
@@ -313,8 +314,9 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
  function validateSchema(connection) {
   const version = connection.prepare('PRAGMA user_version').get().user_version; const app = connection.prepare('PRAGMA application_id').get().application_id;
   const actual = connection.prepare("SELECT sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.sql);
-  if (!(scheduled ? version===5 : protectedProfile ? version===4 : dynamicKnowledge ? version===7 : [2,3,6,7].includes(version)) || (profile === RESPONSE_PROFILE && version !== 3) || (profile === INTERACTION_PROFILE && version !== 6) || app !== APP_ID || JSON.stringify(actual) !== JSON.stringify([...(hasKnowledgeQueryTables(connection)?knowledgeQuerySchemas:[]),...(hasControlTable(connection)?[controlSchema]:[]),...(hasChildOperationTable(connection)?[childOperationSchema]:[]),...(version===5?[...schemas,...scheduleSchemas]:version===4?[...schemas,...protectedSchemas]:version === 6 ? [...schemas,interactionSchema] : version === 3 ? [...schemas,responseSchema] : schemas)].sort())) fail('UNSUPPORTED_SESSION_SCHEMA');
+  if (!(scheduled ? version===5 : protectedProfile ? version===4 : dynamicKnowledge ? version===7 : [2,3,6,7].includes(version)) || (profile === RESPONSE_PROFILE && version !== 3) || (profile === INTERACTION_PROFILE && version !== 6) || app !== APP_ID || JSON.stringify(actual) !== JSON.stringify([...(hasResearchDeliveryTable(connection)?[RESEARCH_DELIVERY_SCHEMA]:[]),...(hasKnowledgeQueryTables(connection)?knowledgeQuerySchemas:[]),...(hasControlTable(connection)?[controlSchema]:[]),...(hasChildOperationTable(connection)?[childOperationSchema]:[]),...(version===5?[...schemas,...scheduleSchemas]:version===4?[...schemas,...protectedSchemas]:version === 6 ? [...schemas,interactionSchema] : version === 3 ? [...schemas,responseSchema] : schemas)].sort())) fail('UNSUPPORTED_SESSION_SCHEMA');
   validateKnowledgeQueryDatabase(connection);
+  validateResearchDeliveryDatabase(connection);
   if(hasControlTable(connection))for(const row of connection.prepare('SELECT run_id FROM session_control_facts').iterate())controlFactFrom(connection,row.run_id);
   if(hasChildOperationTable(connection))for(const row of connection.prepare('SELECT parent_run_id,call_id FROM child_operation_receipts').iterate())childOperationFactFrom(connection,row.parent_run_id,row.call_id);
   dynamicKnowledge=version===7;interaction = version === 6; ordinary = version === 3 || interaction;
@@ -621,6 +623,14 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   directory, leaseMs, schemaVersion: scheduled ? 5 : protectedProfile ? 4 : interaction ? 6 : ordinary ? 3 : dynamicKnowledge ? 7 : 2,
   create(input) { if(scheduled)fail('SCHEDULE_MATERIALIZATION_REQUIRED'); return transaction(() => insertRun(input)); },
   inspect(runId) { return transaction(() => view(getRun(runId))); },
+  researchDeliveryParts(runId) { return transaction(() => readResearchDeliveryParts(db, getRun(runId))); },
+  commitResearchDeliveryPart(token, call) {
+   return transaction(() => {
+    if (!object(token) || !identifier(token.runId) || !identifier(token.owner) || !Number.isSafeInteger(token.fence) || token.fence < 1) fail('INVALID_CLAIM');
+    const row = writer(token.runId, token.owner, token.fence);
+    return appendResearchDeliveryPart(db, row, call);
+   });
+  },
   readClaim(token) { return transaction(() => { if(!object(token)||!identifier(token.runId)||!identifier(token.owner)||!Number.isSafeInteger(token.fence)||token.fence<1)fail('INVALID_CLAIM'); return view(writer(token.runId,token.owner,token.fence)); }); },
   response(runId, questionId) {
    responseId(questionId);
@@ -933,7 +943,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   },
   close() { if (!closed) { db.close(); closed = true; } }
  };
- if(readOnly)return Object.freeze({directory,schemaVersion:scheduled?5:protectedProfile?4:interaction?6:ordinary?3:dynamicKnowledge?7:2,readOnly:true,knowledgeQueryEffect:store.knowledgeQueryEffect,knowledgeQueryBudget:store.knowledgeQueryBudget,childOperation:store.childOperation,controlFact:store.controlFact,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,confirmPublication:store.confirmPublication,inspect:store.inspect,findChild:store.findChild,listChildren:store.listChildren,...(ordinary?{response:store.response,responseStatus:store.responseStatus,responseHistory:store.responseHistory}:{}),...(scheduled?{inspectSchedule:store.inspectSchedule,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent}:{}),...(protectedProfile?{publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,verifyProtectedQueryResult:store.verifyProtectedQueryResult,protectedOutput:store.protectedOutput,consumeProtectedSource:store.consumeProtectedSource,protectedDependencies:store.protectedDependencies,readProtectedOutput:store.readProtectedOutput,listProtectedOutputs:store.listProtectedOutputs}:{}),close:store.close});
+ if(readOnly)return Object.freeze({directory,schemaVersion:scheduled?5:protectedProfile?4:interaction?6:ordinary?3:dynamicKnowledge?7:2,readOnly:true,researchDeliveryParts:store.researchDeliveryParts,knowledgeQueryEffect:store.knowledgeQueryEffect,knowledgeQueryBudget:store.knowledgeQueryBudget,childOperation:store.childOperation,controlFact:store.controlFact,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,confirmPublication:store.confirmPublication,inspect:store.inspect,findChild:store.findChild,listChildren:store.listChildren,...(ordinary?{response:store.response,responseStatus:store.responseStatus,responseHistory:store.responseHistory}:{}),...(scheduled?{inspectSchedule:store.inspectSchedule,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent}:{}),...(protectedProfile?{publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,verifyProtectedQueryResult:store.verifyProtectedQueryResult,protectedOutput:store.protectedOutput,consumeProtectedSource:store.consumeProtectedSource,protectedDependencies:store.protectedDependencies,readProtectedOutput:store.readProtectedOutput,listProtectedOutputs:store.listProtectedOutputs}:{}),close:store.close});
  activeAdmissionOwners.set(store,(ticket,persistStop,expired=false)=>transaction(()=>{
   const current=view(getRun(ticket.runId));
   if(ticket.runId!==ticket.rootId||current.parentRunId!==null||current.snapshot.purpose!==undefined)fail('ADMISSION_RELEASE_SCOPE_UNSUPPORTED');

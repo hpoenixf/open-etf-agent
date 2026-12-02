@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: real SIGKILL after the first committed part resumes its receipt in a new worker, preserving exact text, PDF citations and chart
+ok 1 - real SIGKILL after the first committed part resumes its receipt in a new worker, preserving exact text, PDF citations and chart
+  ---
+  duration_ms: 2480.989436
+  type: 'test'
+  ...
+# Subtest: real SIGKILL after a result-consumed checkpoint continues later work without a duplicate prior debit
+ok 2 - real SIGKILL after a result-consumed checkpoint continues later work without a duplicate prior debit
+  ---
+  duration_ms: 2222.959978
+  type: 'test'
+  ...
+# Subtest: a successful external tool whose result was not committed is unknown after SIGKILL, never resent and never refunded
+ok 3 - a successful external tool whose result was not committed is unknown after SIGKILL, never resent and never refunded
+  ---
+  duration_ms: 2318.591399
+  type: 'test'
+  ...
+# Subtest: a truncated provider stream retains prior delivery, original unknown ticket and debit across two fresh processes
+ok 4 - a truncated provider stream retains prior delivery, original unknown ticket and debit across two fresh processes
+  ---
+  duration_ms: 1287.999229
+  type: 'test'
+  ...
+# Subtest: SIGKILL during an in-flight model call shows unknown without reissuing any model POST
+ok 5 - SIGKILL during an in-flight model call shows unknown without reissuing any model POST
+  ---
+  duration_ms: 2329.259188
+  type: 'test'
+  ...
+# Subtest: user cancellation after a committed part preserves every byte and makes repeated resume read-only
+ok 6 - user cancellation after a committed part preserves every byte and makes repeated resume read-only
+  ---
+  duration_ms: 2253.950586
+  type: 'test'
+  ...
+# Subtest: a crash after final Publication commits finishes with identical parts and final bytes, without another model request
+ok 7 - a crash after final Publication commits finishes with identical parts and final bytes, without another model request
+  ---
+  duration_ms: 2210.400841
+  type: 'test'
+  ...
+# Subtest: two cold workers recovering the same delivered part cannot double execute remaining model attempts
+ok 8 - two cold workers recovering the same delivered part cannot double execute remaining model attempts
+  ---
+  duration_ms: 2143.440374
+  type: 'test'
+  ...
+# Subtest: a second tool call cannot overwrite a committed partId even with later valid source references
+ok 9 - a second tool call cannot overwrite a committed partId even with later valid source references
+  ---
+  duration_ms: 586.389099
+  type: 'test'
+  ...
+# Subtest: damaged delivery storage fails closed on cold read and is not replaced with an empty ledger
+ok 10 - damaged delivery storage fails closed on cold read and is not replaced with an empty ledger
+  ---
+  duration_ms: 671.245903
+  type: 'test'
+  ...
+# Subtest: public CLI cold start searches mixed text/PDF sources, preserves a stopped part and finishes with the same Admission history
+ok 11 - public CLI cold start searches mixed text/PDF sources, preserves a stopped part and finishes with the same Admission history
+  ---
+  duration_ms: 2426.159411
+  type: 'test'
+  ...
+# Subtest: public CLI cancel retains delivered content and permits key-free readback without a new model request
+ok 12 - public CLI cancel retains delivered content and permits key-free readback without a new model request
+  ---
+  duration_ms: 2796.267234
+  type: 'test'
+  ...
+# Subtest: Deep Project follows the real search/read-PDF/chart/part/final path and preserves its committed content across assembly restart
+ok 13 - Deep Project follows the real search/read-PDF/chart/part/final path and preserves its committed content across assembly restart
+  ---
+  duration_ms: 1081.617157
+  type: 'test'
+  ...
+# Subtest: delivery configuration rejects unimplemented protected or child/scheduled lifecycle combinations
+ok 14 - delivery configuration rejects unimplemented protected or child/scheduled lifecycle combinations
+  ---
+  duration_ms: 0.848531
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25209.825257

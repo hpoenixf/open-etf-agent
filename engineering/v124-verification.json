@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "candidate-verification@1",
+  "candidate": "1.0.24",
+  "branch": "wip/main-agent-v124-research-recovery",
+  "base": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+  "verifiedAt": "2026-12-02T22:11:56.668213+08:00",
+  "node": "v26.11.1",
+  "nodeQualification": "supported >=26.8.1 <27",
+  "sourceDigest": "ea39bc8eefa2d90294993ee492198080d1a2ad9d966677b43f391d435399d08c",
+  "sourceDigestAlgorithm": "sha256 of UTF-8 compact sorted-key JSON of path-sorted sourceManifest",
+  "sourceManifest": [
+    {
+      "path": "docs/research-recovery.md",
+      "sha256": "e30f62525fde6cfec3986242b364faec71fa10338227140138bc5a13ae5cdc68"
+    },
+    {
+      "path": "engineering/v124-acceptance.md",
+      "sha256": "29e99fdfe5f38a41a97649ab9f2019f11ff5cd4df4bd3e8baa74e999b0082eeb"
+    },
+    {
+      "path": "src/research-control-policy.mjs",
+      "sha256": "2589f6b047ad503c27be1f98a15d861bfce2065af112954212304b7968f3cef5"
+    },
+    {
+      "path": "src/research-delivery-parts.mjs",
+      "sha256": "c8e031369eca3fe5f3e6310c1d204c6d94ec706f744e8859136135c69bb45ac7"
+    },
+    {
+      "path": "src/research-project.mjs",
+      "sha256": "c33f7f36ed144ccd816b28c01daaba4128a3292e66dc1548326394047efeab34"
+    },
+    {
+      "path": "src/research-recovery-cli.mjs",
+      "sha256": "5293d4e7d9453dd2335ac6ded2c002812ea31356ba22ca5f1fdee3c380f5678d"
+    },
+    {
+      "path": "src/research-recovery-demo.mjs",
+      "sha256": "d6aef952f7334d141c840493365ebbaf6659e133cdde7f240f65ba19f29a8c9e"
+    },
+    {
+      "path": "src/research-recovery.mjs",
+      "sha256": "c163197ed98fbd8a7cf8e089c8053b5179956c8963c0a844346ad83376a687ad"
+    },
+    {
+      "path": "src/session.mjs",
+      "sha256": "1193e2f8ac8b00550fdcd8970d0a2a61ddacde20e88d2895e0129599cc32be7a"
+    },
+    {
+      "path": "test/fixtures/research-recovery-worker.mjs",
+      "sha256": "069ba86d463bec0babadc80d5916735bf28f43bf128db05e1bd2203e6a69cb62"
+    },
+    {
+      "path": "test/research-recovery-process.test.mjs",
+      "sha256": "2103fce63c6dabeb9085606d036af3beb5ce87d8390f583bcd3c98611af3cfa0"
+    },
+    {
+      "path": "test/research-recovery-project.test.mjs",
+      "sha256": "7aecacb3b792129199e2ac498064f0b96ad2d0741920f4f9e6f05c7a1d0c2896"
+    }
+  ],
+  "checks": [
+    {
+      "command": "node --test --test-reporter=tap --test-concurrency=1 test/research-recovery-process.test.mjs test/research-recovery-project.test.mjs",
+      "exitCode": 0,
+      "tests": 14,
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 25209.825257,
+      "receipt": "engineering/v124-qualification.tap",
+      "receiptSha256": "80ad430cbf37c566e3f2cb15457633a334e21a818ed5eedac09c07a253e709e5"
+    },
+    {
+      "command": "node scripts/build.mjs",
+      "exitCode": 0,
+      "result": "syntax-checked native ESM copy",
+      "directory": "dist"
+    },
+    {
+      "commands": [
+        "node dist/src/research-recovery-cli.mjs demo init --project ISOLATED_NEW_DIRECTORY",
+        "node dist/src/research-recovery-cli.mjs demo work --project ISOLATED_NEW_DIRECTORY"
+      ],
+      "exitCodes": [
+        0,
+        0
+      ],
+      "workerStatus": "settled",
+      "status": "completed",
+      "usage": {
+        "model": 7,
+        "tool": 6
+      }
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0
+    }
+  ],
+  "isolation": {
+    "sources": "synthetic only",
+    "liveModelRequests": 0,
+    "realRecipients": 0,
+    "productionMutation": false,
+    "providerTransport": "injected synthetic responses; native Runtime/Session/Admission/PDF/chart implementations"
+  },
+  "failedDevelopmentRuns": "engineering/v124-investigation.md",
+  "unverified": [
+    "Live provider transport and model behavior",
+    "Real financial semantics",
+    "PostgreSQL v1.0.18 combined storage",
+    "Safe fallback v1.0.23 combined behavior",
+    "Private GUI/browser",
+    "Production deployment"
+  ],
+  "mergeGate": "Real worker stop/new process on combined storage/fallback, preserving first delivered part bytes and original usage/tickets; unknown external calls never replay."
+}

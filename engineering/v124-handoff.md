@@ -1,0 +1,45 @@
+# v1.0.24 candidate handoff
+
+Branch: `wip/main-agent-v124-research-recovery`.
+
+Base: `7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57` (published package 1.0.15). Candidate numbering follows the coordinator's current plan; package metadata is not relabelled as a release.
+
+## Delivered
+
+- Opt-in `ordered-research-delivery@1` in the original Project assembly. Original Session fence and transaction persist ordered immutable text, consumed PDF/web citations, and generated chart views before notification.
+- Original Runtime, Admission and final Publication remain the execution, debit and completion authorities. Recovery is an observation plus delegation to the existing Worker.
+- Unknown external outcomes are read-only. A committed delivery receipt can reconcile after a crash without reinserting content or repeating a debit. Cancellation, failure and repeated recovery retain prior parts.
+- Public CLI: `node src/research-recovery-cli.mjs`; packaged CLI: `node dist/src/research-recovery-cli.mjs`. Commands cover submit, first work via resume, status, output, cancellation and the offline synthetic demo.
+- Working cold-start demo uses the existing knowledge and PDF import/read protocols; Deep integration additionally executes existing search, real PDF pages, native Financial Chart Skill, sections and final Publication through injected synthetic transports.
+- Three thin shared changes: optional Session delivery fact API/schema, Project config/assembly/readback with the mixed text/PDF knowledge-index fix, and the existing research-control delivery category. Runtime and Admission source files are unchanged.
+
+## Reproduce
+
+Use Node >=26.8.1 and <27. Qualification used Node 26.11.1.
+
+```sh
+node --test --test-concurrency=1 test/research-recovery-process.test.mjs test/research-recovery-project.test.mjs
+node scripts/build.mjs
+node dist/src/research-recovery-cli.mjs demo init --project /tmp/etf-v124-demo
+node dist/src/research-recovery-cli.mjs demo work --project /tmp/etf-v124-demo --stop-after-part 1
+node dist/src/research-recovery-cli.mjs demo resume --project /tmp/etf-v124-demo
+node dist/src/research-recovery-cli.mjs output --project /tmp/etf-v124-demo --run synthetic-long-research
+```
+
+Combined qualification: **14 passed / 0 failed / 0 skipped**. The subprocess suite includes real `SIGKILL` and fresh PID recovery; the source CLI suite checks mixed-source cold start, explicit cancellation and no duplicate ticket; the Deep integration checks original-page-backed chart snapshots and original evidence-only debit. Build and a packaged CLI full demo both exit 0. The demo completes with 7 model/6 tool debits; the Deep test completes with 8 model/4 evidence-tool debits; the unprofiled process path completes with 8 model/7 tool debits.
+
+Receipts: `v124-qualification.tap`, `v124-verification.json`, `v124-investigation.md`. Verification distinguishes earlier fixture failures from the single final complete passing run.
+
+## Unverified / limits
+
+- No live provider, real issuer research, semantic investment judgment or production deployment was exercised.
+- No combined PostgreSQL adapter verification with v1.0.18 and no combined safe-model fallback qualification with v1.0.23. This candidate's original SQLite path is qualified.
+- Private GUI integration remains the documented consumer contract; no browser or private product validation is claimed.
+- Dynamic protected knowledge, child and scheduled lifecycle combinations are explicitly unsupported for this profile. Original task deadline and budgets remain fixed.
+- Interrupted arbitrary model fragments cannot be restored as delivered content. Only complete, committed sections are delivery.
+
+## Required merge verification
+
+On the combined v1.0.18 storage and v1.0.23 fallback implementation, perform one real stop/new-process exercise covering a committed first section and an unknown dispatched model request. Reopen the same Session/Admission identity and verify identical old text/citation/chart bytes, contiguous ordinals, unchanged settled debits, retained unknown tickets and zero implicit external resends. Review the `send_answer_part` delivery classification and the Project mixed text/PDF scope at that interface boundary.
+
+Only this WIP may be backed up with a normal non-force ref update. No main, merge, tag, Release or deployment is authorized by this handoff.
