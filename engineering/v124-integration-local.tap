@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: real SIGKILL after the first committed part resumes its receipt in a new worker, preserving exact text, PDF citations and chart
+ok 1 - real SIGKILL after the first committed part resumes its receipt in a new worker, preserving exact text, PDF citations and chart
+  ---
+  duration_ms: 2523.033056
+  type: 'test'
+  ...
+# Subtest: damaged delivery storage fails closed on cold read and is not replaced with an empty ledger
+ok 2 - damaged delivery storage fails closed on cold read and is not replaced with an empty ledger
+  ---
+  duration_ms: 780.000971
+  type: 'test'
+  ...
+# Subtest: Source-shaped ordinary plugin output cannot become an original citation without the existing Host registration
+ok 3 - Source-shaped ordinary plugin output cannot become an original citation without the existing Host registration
+  ---
+  duration_ms: 936.542898
+  type: 'test'
+  ...
+# Subtest: public CLI cold start searches mixed text/PDF sources, preserves a stopped part and finishes with the same Admission history
+ok 4 - public CLI cold start searches mixed text/PDF sources, preserves a stopped part and finishes with the same Admission history
+  ---
+  duration_ms: 2218.672935
+  type: 'test'
+  ...
+# Subtest: Deep Project follows the real search/read-PDF/chart/part/final path and preserves its committed content across assembly restart
+ok 5 - Deep Project follows the real search/read-PDF/chart/part/final path and preserves its committed content across assembly restart
+  ---
+  duration_ms: 905.806732
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7740.887134

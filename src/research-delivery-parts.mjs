@@ -22,7 +22,7 @@ const exact = (value, names) => object(value) && Object.keys(value).sort().join(
 const same = (a, b) => deliveryCanonical(a) === deliveryCanonical(b);
 
 export function hasResearchDeliveryTable(db) {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_delivery_parts'").get());
+  return db.hasTable('research_delivery_parts');
 }
 
 export function hasResearchDelivery(definition) {
@@ -145,7 +145,7 @@ function identityFor(fact) {
 
 export function readResearchDeliveryParts(db, row) {
   if (!hasResearchDeliveryTable(db)) return [];
-  const records = db.prepare('SELECT * FROM research_delivery_parts WHERE run_id=? ORDER BY ordinal').all(row.run_id);
+  const records = db.rows('SELECT * FROM research_delivery_parts WHERE run_id=$1 ORDER BY ordinal', row.run_id);
   if (records.length > RESEARCH_DELIVERY_LIMITS.parts) fail('DELIVERY_PART_BOUND');
   const run = runFrom(row); let previousHash = null, totalBytes = 0;
   return records.map((record, index) => {
@@ -171,7 +171,10 @@ export function appendResearchDeliveryPart(db, row, call) {
   if (state.phase !== 'tool-dispatched' || state.inFlight?.callId !== call.id || state.inFlight?.name !== RESEARCH_DELIVERY_TOOL ||
       !same(state.inFlight.effective, call) || !same(state.proposal?.calls?.[state.cursor], call)) fail('DELIVERY_DISPATCH_REQUIRED');
   const prepared = prepareDeliveryPart(run, call);
-  if (!hasResearchDeliveryTable(db)) db.exec(RESEARCH_DELIVERY_SCHEMA);
+  if (!hasResearchDeliveryTable(db)) {
+    if (db.dialect !== 'local') fail('DELIVERY_SCHEMA_NOT_INSTALLED');
+    db.exec(RESEARCH_DELIVERY_SCHEMA);
+  }
   const parts = readResearchDeliveryParts(db, row);
   const existing = parts.find(part => part.receipt.callId === call.id || part.receipt.partId === prepared.partId);
   if (existing) {
@@ -183,14 +186,19 @@ export function appendResearchDeliveryPart(db, row, call) {
     call: prepared.call, callHash: deliverySha256(deliveryCanonical(call)), definitionHash: deliverySha256(row.definition), content: prepared.content,
     payloadHash: prepared.payloadHash, textHash: prepared.textHash, previousHash: parts.at(-1)?.receipt.chainHash ?? null };
   fact.chainHash = deliverySha256(deliveryCanonical(identityFor(fact)));
-  db.prepare('INSERT INTO research_delivery_parts(run_id,ordinal,part_id,call_id,fact) VALUES(?,?,?,?,?)').run(run.runId, fact.ordinal, fact.partId, call.id, deliveryCanonical(fact));
+  db.change('INSERT INTO research_delivery_parts(run_id,ordinal,part_id,call_id,fact) VALUES($1,$2,$3,$4,$5)', run.runId, fact.ordinal, fact.partId, call.id, deliveryCanonical(fact));
   return { ...receiptFor(fact), idempotent: false };
 }
 
 export function validateResearchDeliveryDatabase(db) {
-  if (!hasResearchDeliveryTable(db)) return;
-  if (db.prepare('SELECT 1 FROM research_delivery_parts p LEFT JOIN runs r ON r.run_id=p.run_id WHERE r.run_id IS NULL').get()) fail('DELIVERY_INTEGRITY_FAILED');
-  for (const row of db.prepare('SELECT * FROM runs WHERE run_id IN (SELECT DISTINCT run_id FROM research_delivery_parts)').iterate()) readResearchDeliveryParts(db, row);
+  if (!hasResearchDeliveryTable(db)) {
+    if (db.dialect === 'postgres') for (const row of db.scan('SELECT definition FROM runs')) {
+      if (hasResearchDelivery(JSON.parse(row.definition))) fail('DELIVERY_SCHEMA_NOT_INSTALLED');
+    }
+    return;
+  }
+  if (db.row('SELECT 1 FROM research_delivery_parts p LEFT JOIN runs r ON r.run_id=p.run_id WHERE r.run_id IS NULL')) fail('DELIVERY_INTEGRITY_FAILED');
+  for (const row of db.scan('SELECT * FROM runs WHERE run_id IN (SELECT DISTINCT run_id FROM research_delivery_parts)')) readResearchDeliveryParts(db, row);
 }
 
 export function createResearchDeliveryTool({ store, runId, getClaim, onDelivery }) {

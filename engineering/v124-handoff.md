@@ -45,3 +45,7 @@ Receipts: `v124-qualification.tap`, `v124-verification.json`, `v124-investigatio
 On the combined v1.0.18 storage and v1.0.23 fallback implementation, perform one real stop/new-process exercise covering a committed first section and an unknown dispatched model request. Reopen the same Session/Admission identity and verify identical old text/citation/chart bytes, contiguous ordinals, unchanged settled debits, retained unknown tickets and zero implicit external resends. Review the `send_answer_part` delivery classification and the Project mixed text/PDF scope at that interface boundary.
 
 Only this WIP may be backed up with a normal non-force ref update. No main, merge, tag, Release or deployment is authorized by this handoff.
+
+## 2026-12-03 integration follow-up
+
+The candidate now incorporates the published main dependency `4f4b479279faed343520117fd4adef85d4c8119d` (1.0.18). The dated `v124-integration-20261203.md` amendment records the rows-protocol and Project binding fixes, additive PostgreSQL delivery capability, explicit migration and targeted evidence. Its qualified paths supersede only the earlier PostgreSQL-unverified item; the historical SQLite receipt and other limitations remain intact. Runtime/Admission remain the execution and accounting owners.

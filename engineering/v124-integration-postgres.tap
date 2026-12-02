@@ -1,0 +1,38 @@
+waiting for server to start.... done
+server started
+v26.11.1
+postgres (PostgreSQL) 17.12
+TAP version 13
+# Subtest: ordinary schema v1 remains usable; additive migration preserves the original Run, Publication and Admission history
+ok 1 - ordinary schema v1 remains usable; additive migration preserves the original Run, Publication and Admission history
+  ---
+  duration_ms: 432.652671
+  type: 'test'
+  ...
+# Subtest: PostgreSQL SIGKILL after committed section reconciles in a new PID with exact PDF/chart bytes and no prior debit replay
+ok 2 - PostgreSQL SIGKILL after committed section reconciles in a new PID with exact PDF/chart bytes and no prior debit replay
+  ---
+  duration_ms: 3937.397548
+  type: 'test'
+  ...
+# Subtest: PostgreSQL killed in-flight model keeps its ticket, debit and first section through repeated cold recovery with zero resend
+ok 3 - PostgreSQL killed in-flight model keeps its ticket, debit and first section through repeated cold recovery with zero resend
+  ---
+  duration_ms: 2881.195049
+  type: 'test'
+  ...
+# Subtest: public Project CLI reads and resumes ordered delivery through the selected PostgreSQL scope without local fallback
+ok 4 - public Project CLI reads and resumes ordered delivery through the selected PostgreSQL scope without local fallback
+  ---
+  duration_ms: 8379.827404
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15782.486441

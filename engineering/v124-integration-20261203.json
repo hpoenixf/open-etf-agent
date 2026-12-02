@@ -1,0 +1,115 @@
+{
+  "schemaVersion": "research-recovery-integration@1",
+  "candidate": "1.0.24",
+  "recordedAt": "2026-12-03T07:42:46.708605+08:00",
+  "previousRemote": "5a6add523b31e10128aa3134f69b4058f201b160",
+  "stableDependency": "4f4b479279faed343520117fd4adef85d4c8119d",
+  "runtime": {
+    "node": "26.11.1",
+    "postgresql": "17.12",
+    "pg": "8.23.1"
+  },
+  "sourceManifest": [
+    {
+      "path": "src/research-delivery-parts.mjs",
+      "sha256": "6ca552560a3d1274768656dee1adc2e4e762f63458fad0586c7919510b5fb631"
+    },
+    {
+      "path": "src/session.mjs",
+      "sha256": "4c5d153530a2a6aaa6aa32293682cd782534271e94c0be76f23e4c7f211bcaed"
+    },
+    {
+      "path": "src/research-project.mjs",
+      "sha256": "839fe06815bccffe2ad4369225a5b4b27026e5c73cf7f846f01420c4c40bb3ea"
+    },
+    {
+      "path": "src/postgres-schema.mjs",
+      "sha256": "ba7b8e60bd30ecf796c45d8bfb3614c3cf8100e1fec83c3f98ee43c2ed0f737a"
+    },
+    {
+      "path": "src/postgres-client-worker.mjs",
+      "sha256": "8501cb78f620d848220d08450e23882ea846ba0f491f12d073c33993b5a4d5c0"
+    },
+    {
+      "path": "src/postgres-rows.mjs",
+      "sha256": "4ab18cb31598b80858738eae90b1eee9ddab9012b600183121f460057cf29875"
+    },
+    {
+      "path": "scripts/build.mjs",
+      "sha256": "99dfe9c0fdfff332a7f5ad4fe7093d532fdffa198c66d7e9c46a0e95796a8502"
+    },
+    {
+      "path": "scripts/deploy/postgres-research-delivery.sql",
+      "sha256": "f7e7a776d885c70cd892bd7df385a827839058e9cb68f64e0ca90996c9c91648"
+    },
+    {
+      "path": "scripts/acceptance/v124-postgres.sh",
+      "sha256": "5671b0760e0bebac040bdc4387805b495fafbfd5d0d51b8fd947cc7f2ea00a8a"
+    },
+    {
+      "path": "test/fixtures/research-recovery-worker.mjs",
+      "sha256": "b4869cdeeb7a8e9f9a605ffa7371f8461de692fecf5e7f26e6bbef1b95696052"
+    },
+    {
+      "path": "test/research-recovery-postgres.test.mjs",
+      "sha256": "874b5cce3005d53e2316563f5199f522cb9815a5a37eceaad45477aec9265040"
+    }
+  ],
+  "checks": [
+    {
+      "kind": "affected-local",
+      "command": "node --test --test-reporter=tap --test-concurrency=1 --test-name-pattern='first committed part|damaged delivery storage|Source-shaped|public CLI cold start|Deep Project follows' test/research-recovery-process.test.mjs test/research-recovery-project.test.mjs",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "exitCode": 0,
+      "outputSha256": "0cb27937c01c30d486fdd2b6ee132fb945f372da888ec3258a3acbad02e2df3a"
+    },
+    {
+      "kind": "postgres",
+      "command": "V124_NODE=/absolute/node26 V124_PG_BIN=/absolute/postgresql17/bin bash scripts/acceptance/v124-postgres.sh",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "exitCode": 0,
+      "outputSha256": "afe7085b9d5447bf7d7347bd6374ee9bd72b78e7b88d957bfe6f3c49fa7ad814",
+      "lowPrivilege": true,
+      "realWorkerSigkill": true,
+      "newProcessRecovery": true,
+      "productionDatabase": false
+    },
+    {
+      "kind": "build",
+      "command": "node scripts/build.mjs",
+      "exitCode": 0,
+      "migrationBytesMatch": true
+    }
+  ],
+  "priorEvidenceReused": "engineering/v124-verification.json: original 15-case SQLite qualification; only five affected cases rerun here",
+  "developmentFailure": {
+    "probe": "integration-postgres-first",
+    "reportedFailures": 4,
+    "exitCode": 130,
+    "stoppedAfterAssertions": true,
+    "cause": "Test fixture passed an explicit unsubmitted Run to run; original UNKNOWN_RUN was followed by missing-migration refusals. Corrected explicit submit and cleanup, no product retry or unknown outbound replay.",
+    "outputSha256": "3ccdc9e4b6b23bb0476c87d9f11851df572cdbccb4dbe0f1649febd0ef75f026"
+  },
+  "capabilityCompatibility": {
+    "baseSchemaUnchanged": true,
+    "ordinaryV1BeforeMigration": "completed and read back",
+    "orderedDeliveryWithoutMigration": "DELIVERY_SCHEMA_NOT_INSTALLED before model dispatch",
+    "migration": "explicit additive administrator transaction",
+    "oldRunPublicationAdmission": "byte-identical after migration",
+    "repeatMigration": "42P07, rollback, original Run retained",
+    "runtimePermissions": "no schema DDL or delivery UPDATE/DELETE/TRUNCATE",
+    "scopeIsolation": true,
+    "localSqliteFallback": false
+  },
+  "unverified": [
+    "v1.0.23 safe fallback local composition is the next targeted gate",
+    "live provider behavior",
+    "production role configuration and deployment",
+    "private GUI",
+    "dynamic protected knowledge, child and scheduled ordered-delivery combinations"
+  ]
+}

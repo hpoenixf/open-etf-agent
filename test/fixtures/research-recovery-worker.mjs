@@ -24,8 +24,9 @@ if (action === 'submit') {
   snapshot = await preparePdfSnapshot();
   await writeFile(join(directory, 'pdf-snapshot.json'), JSON.stringify(snapshot), { flag: 'wx', mode: 0o600 });
 } else snapshot = JSON.parse(await readFile(join(directory, 'pdf-snapshot.json'), 'utf8'));
-const store = await openSession({ directory: join(directory, 'session'), leaseMs: 1000 });
-const admission = await createSharedAdmission({ directory: join(directory, 'admission'), routeId: 'recovery-synthetic', pollMs: 5, queueTimeoutMs: 1000 });
+const pgOptions = namespace => process.env.V124_TEST_DATABASE_URL ? { postgres: { connectionString: process.env.V124_TEST_DATABASE_URL, workspace: 'recovery-' + sha256(directory), namespace } } : {};
+const store = await openSession({ directory: join(directory, 'session'), leaseMs: 1000, ...pgOptions('session') });
+const admission = await createSharedAdmission({ directory: join(directory, 'admission'), routeId: 'recovery-synthetic', pollMs: 5, queueTimeoutMs: 1000, ...pgOptions('admission') });
 const hostStop = new AbortController();
 const stop = () => hostStop.abort();
 process.on('SIGTERM', stop);

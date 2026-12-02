@@ -28,6 +28,7 @@ import {sha256} from './source.mjs';
 import {loadProjectSources} from './project-sources.mjs';
 import {OWNER_LINKED_PDF_REVISION,OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS,openOwnerWeb,OWNER_SEARCH_PROVIDERS,OWNER_WEB_EXCERPTS,OWNER_WEB_EXCERPTS_LOCAL_MISS,OWNER_WEB_EXCERPTS_URL_MISS} from './gui-owner-web.mjs';
 import {openSession} from './session.mjs';
+import {newProjectPersistence,projectPostgres} from './project-persistence.mjs';
 import {submitRun,confirmScheduledRun,materializeScheduledRun} from './runtime.mjs';
 import {workRun} from './worker.mjs';
 import {CHAT_REQUEST_MAX_BYTES,createChatGateway, isExactGoGlmGateway,OPENCODE_GO_CURRENT_ENDPOINT,OPENCODE_GO_OWNER_PROVIDER,GO_DEEPSEEK_MODEL,GO_MIMO_MODEL,GO_GLM_EFFORT_PREVIEW,matchesGoGlmEffortRoute,offerReasoningEffort} from './gateway.mjs';
@@ -58,11 +59,33 @@ function validateGeminiConsent({geminiPublicSha256,question,config,sourceManifes
 const openAIGroup='owner-openai-gpt-6-1-terra-1';
 const frozenDirectAuthority=d=>d.config.ownerOpenAIResponses!==undefined&&d.authorization?.openAIApproved===true&&
  d.sourceManifestSha256===null&&!d.schedule&&d.memoryMode===undefined;
-async function openExistingBackupAdmission(projectDir,routeId,readOnly=false){
- try{return await createSharedAdmission({directory:join(projectDir,'admission',routeId),routeId,readOnly,existingOnly:true});}
+async function postgresBinding(projectDir) {
+ return projectPostgres(await readProjectJson(join(projectDir,'project.json')));
+}
+
+async function openProjectAdmission(projectDir,routeId,options={},binding) {
+ const postgres=binding===undefined?await postgresBinding(projectDir):binding;
+ return createSharedAdmission({directory:join(projectDir,'admission',routeId),routeId,...options,
+  ...(postgres?{postgres:{...postgres,namespace:routeId}}:{})});
+}
+
+async function openProjectSession(projectDir,runId,options={}, {allowCreate=false,checkLocalFile=false,binding}={}) {
+ const postgres=binding===undefined?await postgresBinding(projectDir):binding;
+ const directory=paths(projectDir,runId).session;
+ if (!postgres && checkLocalFile) {
+  await safeDirectory(directory);
+  const stat=await lstat(join(directory,'session.sqlite'));
+  if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)fail('PROJECT_UNSAFE_FILE');
+ }
+ return openSession({directory,...options,
+  ...(postgres?{postgres:{...postgres,namespace:runId},existingOnly:!allowCreate}:{})});
+}
+
+async function openExistingBackupAdmission(projectDir,routeId,readOnly=false,binding){
+ try{return await openProjectAdmission(projectDir,routeId,{readOnly,existingOnly:true},binding);}
  catch(e){if(!['ENOENT','ADMISSION_OWNER_MISSING'].includes(e.code))throw e;return null;}
 }
-const openExistingDirectAdmission=(projectDir,readOnly)=>openExistingBackupAdmission(projectDir,openAIGroup,readOnly);
+const openExistingDirectAdmission=(projectDir,readOnly,binding)=>openExistingBackupAdmission(projectDir,openAIGroup,readOnly,binding);
 const frozenGeminiRoute=d=>d.geminiPublicSha256&&d.config.ownerGeminiFree?geminiGroup(d.config.ownerGeminiFree.model):null;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -108,10 +131,21 @@ function taskCapacity(definition,project){
  else if(Object.hasOwn(definition,'admission'))fail('PROJECT_CAPACITY_BINDING_CHANGED');
  return binding;
 }
-async function requireCapacityRegistration(projectDir,group){
+async function requireCapacityRegistration(projectDir,group,binding){
  if(group.policy==='gateway-config@1')return;
  let record;try{record=await readProjectJson(join(projectDir,'admission-owners',group.groupId+'.json'),2048);}catch(error){if(error.code==='ENOENT')fail('PROJECT_CAPACITY_OWNER_MISSING');throw error;}
  if(canonical(record)!==canonical(group))fail('PROJECT_CAPACITY_BINDING_CHANGED');
+ const postgres=binding===undefined?await postgresBinding(projectDir):binding;
+ if (postgres) {
+  try {
+   const owner=await openProjectAdmission(projectDir,group.groupId,{readOnly:true,existingOnly:true},postgres);
+   owner.close();
+  } catch (error) {
+   if(error.code==='ADMISSION_OWNER_MISSING')fail('PROJECT_CAPACITY_OWNER_MISSING');
+   throw error;
+  }
+  return;
+ }
  try{const directory=await safeDirectory(join(projectDir,'admission',group.groupId)),stat=await lstat(join(directory,'admission.sqlite'));if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)fail('UNSAFE_ADMISSION_FILE');}catch(error){if(error.code==='ENOENT')fail('PROJECT_CAPACITY_OWNER_MISSING');throw error;}
 }
 async function historicalCapacityGroup(projectDir,group){
@@ -120,19 +154,33 @@ async function historicalCapacityGroup(projectDir,group){
  const original=await readProjectJson(join(projectDir,'project.json'));if(capacityBinding(original.config,original.schemaVersion).groupId===group.groupId)return true;
  let entries;try{entries=await readdir(join(projectDir,'config-revisions'),{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return false;throw error;}
  if(entries.length>1024)fail('PROJECT_CAPACITY_HISTORY_LIMIT');
- for(const entry of entries){if(!entry.isFile()||entry.isSymbolicLink()||!entry.name.endsWith('.json'))fail('PROJECT_CAPACITY_HISTORY_CHANGED');const record=await readProjectJson(join(projectDir,'config-revisions',entry.name));if(record.projectId!==project.projectId||record.schemaVersion!==PROJECT_V2||record.configSha256!==hash(record.config)||entry.name!==record.configSha256+'.json')fail('PROJECT_CAPACITY_HISTORY_CHANGED');validateResearchConfig(record.config);if(capacityBinding(record.config,record.schemaVersion).groupId===group.groupId)return true;}
+ for(const entry of entries){if(!entry.isFile()||entry.isSymbolicLink()||!entry.name.endsWith('.json'))fail('PROJECT_CAPACITY_HISTORY_CHANGED');const record=await readProjectJson(join(projectDir,'config-revisions',entry.name));if(record.persistence!==project.persistence||record.projectId!==project.projectId||record.schemaVersion!==PROJECT_V2||record.configSha256!==hash(record.config)||entry.name!==record.configSha256+'.json')fail('PROJECT_CAPACITY_HISTORY_CHANGED');validateResearchConfig(record.config);if(capacityBinding(record.config,record.schemaVersion).groupId===group.groupId)return true;}
  return false;
 }
 // A one-time Project registration prevents a missing owner from becoming a new
 // empty capacity group. Registration is a locator/seal, never a second ledger.
-async function initializeProjectCapacity(projectDir,config,{newProject=false}={}){
+async function initializeProjectCapacity(projectDir,config,{newProject=false,project}={}){
+ const postgres=(project?projectPostgres(project):await postgresBinding(projectDir))??null;
  const group=capacityBinding(config,PROJECT_V2),directory=join(projectDir,'admission',group.groupId);
  let registration;try{registration=await readProjectJson(join(projectDir,'admission-owners',group.groupId+'.json'),2048);}catch(error){if(error.code!=='ENOENT')throw error;}
- if(registration!==undefined){await requireCapacityRegistration(projectDir,group);const owner=await createSharedAdmission({directory,routeId:group.groupId,existingOnly:true});owner.close();return;}
- try{await lstat(directory);fail('PROJECT_CAPACITY_OWNER_MISSING');}catch(error){if(error.code!=='ENOENT')throw error;}
+ if(registration!==undefined){
+  await requireCapacityRegistration(projectDir,group,postgres);
+  if(!postgres){const owner=await createSharedAdmission({directory,routeId:group.groupId,existingOnly:true});owner.close();}
+  return;
+ }
+ if(!postgres){try{await lstat(directory);fail('PROJECT_CAPACITY_OWNER_MISSING');}catch(error){if(error.code!=='ENOENT')throw error;}}
  if(!newProject&&await historicalCapacityGroup(projectDir,group))fail('PROJECT_CAPACITY_OWNER_MISSING');
- await ensureSafeDirectory(join(projectDir,'admission-owners'));await immutableJson(join(projectDir,'admission-owners'),group.groupId+'.json',group);
+ // Commit the hosted owner first. A retry after a lost acknowledgement uses
+ // the same project UUID and route. Existing registered owners are never recreated.
+ if(postgres){const owner=await openProjectAdmission(projectDir,group.groupId,{},postgres);owner.close();}
+ await ensureSafeDirectory(join(projectDir,'admission-owners'));
+ try{await immutableJson(join(projectDir,'admission-owners'),group.groupId+'.json',group);}
+ catch(error){
+  if(!postgres||error.code!=='EEXIST')throw error;
+  await requireCapacityRegistration(projectDir,group,postgres);
+ }
  for(const path of [join(projectDir,'admission-owners'),projectDir]){const handle=await open(path,'r');try{await handle.sync();}finally{await handle.close();}}
+ if(postgres)return;
  await ensureSafeDirectory(join(projectDir,'admission'));await mkdir(directory);
  const owner=await createSharedAdmission({directory,routeId:group.groupId});owner.close();const parent=await open(join(projectDir,'admission'),'r');try{await parent.sync();}finally{await parent.close();}
 }
@@ -201,15 +249,67 @@ function newKnowledgeProjectConfig(config){
  if(config.knowledge!==undefined)normalizeKnowledgeConfig(config.knowledge);
  return {...config,knowledge:{...config.knowledge,maxResults:config.knowledge?.maxResults??8}};
 }
-export async function createResearchProject({directory,config}){directory=await ensureSafeDirectory(directory);config=validateResearchConfig(newKnowledgeProjectConfig(newProjectConfig({...config,contextBytes:config.contextBytes===undefined?1048576:config.contextBytes})));if((await readdir(directory)).some(name=>name!=='.gitignore'))fail('PROJECT_DIRECTORY_NOT_EMPTY');for(const p of config.trustedPackages??[])p.modulePath=resolve(directory,p.modulePath);try{await publishImmutable(directory,'.gitignore',Buffer.from('*\n!.gitignore\n'));}catch(error){if(error.code!=='EEXIST')throw error;const file=await open(join(directory,'.gitignore'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const stat=await file.stat();if(!stat.isFile()||stat.size!==14)fail('PROJECT_DIRECTORY_ALREADY_INITIALIZED');const bytes=Buffer.alloc(14);const {bytesRead}=await file.read(bytes,0,14);if(bytesRead!==14||bytes.toString()!=='*\n!.gitignore\n')fail('PROJECT_DIRECTORY_ALREADY_INITIALIZED');}finally{await file.close();}}await initializeProjectCapacity(directory,config,{newProject:true});await immutableJson(directory,'project.json',{schemaVersion:PROJECT_V2,projectId:randomUUID(),config,configSha256:hash(config)});await ensureSafeDirectory(join(directory,'tasks'));return inspectResearchProject({projectDir:directory});}
-export async function inspectResearchProject({projectDir}){projectDir=await safeDirectory(projectDir);const record=await readProjectJson(join(projectDir,'project.json'));keys(record,['schemaVersion','projectId','config','configSha256']);if(![PROJECT_V1,PROJECT_V2].includes(record.schemaVersion)||hash(record.config)!==record.configSha256)fail('PROJECT_CONFIG_CHANGED');validateResearchConfig(record.config);let current;try{current=await readProjectJson(join(projectDir,'config-current.json'));}catch(error){if(error.code!=='ENOENT')throw error;}if(current!==undefined){keys(current,['schemaVersion','projectId','config','configSha256']);if(current.schemaVersion!==record.schemaVersion||current.projectId!==record.projectId||hash(current.config)!==current.configSha256)fail('PROJECT_CONFIG_CHANGED');validateResearchConfig(current.config);return current;}return record;}
+async function reserveProjectIdentity(directory,record) {
+ if(!record.persistence)return record;
+ // Retain just the UUID and config fingerprint across an interrupted first open.
+ const filename='project-init.json';
+ const seed={schemaVersion:'project-postgres-initialization@1',projectId:record.projectId,configSha256:record.configSha256};
+ try{await immutableJson(directory,filename,seed);}
+ catch(error){if(error.code!=='EEXIST')throw error;}
+ const saved=await readProjectJson(join(directory,filename),2048);
+ keys(saved,['schemaVersion','projectId','configSha256']);
+ if(saved.schemaVersion!==seed.schemaVersion||saved.configSha256!==seed.configSha256)fail('PROJECT_CONFIG_CHANGED');
+ const original={...record,projectId:saved.projectId};
+ projectPostgres(original);
+ return original;
+}
+
+export async function createResearchProject({directory,config}){
+ directory=await ensureSafeDirectory(directory);
+ config=validateResearchConfig(newKnowledgeProjectConfig(newProjectConfig({...config,
+  contextBytes:config.contextBytes===undefined?1048576:config.contextBytes})));
+ const persistence=newProjectPersistence(),entries=await readdir(directory);
+ const resuming=persistence&&entries.includes('project-init.json');
+ const allowed=resuming?['.gitignore','project-init.json','admission-owners','tasks']:['.gitignore'];
+ if(entries.some(name=>!allowed.includes(name)))fail('PROJECT_DIRECTORY_NOT_EMPTY');
+ if(resuming&&entries.includes('tasks')&&(await readdir(await safeDirectory(join(directory,'tasks')))).length)fail('PROJECT_DIRECTORY_NOT_EMPTY');
+ if(resuming&&entries.includes('admission-owners')){
+  const names=await readdir(await safeDirectory(join(directory,'admission-owners')));
+  if(names.some(name=>name!==capacityBinding(config,PROJECT_V2).groupId+'.json'))fail('PROJECT_DIRECTORY_NOT_EMPTY');
+ }
+ for(const p of config.trustedPackages??[])p.modulePath=resolve(directory,p.modulePath);
+ const proposed={schemaVersion:PROJECT_V2,projectId:randomUUID(),config,configSha256:hash(config),
+  ...(persistence?{persistence}:{})};
+ projectPostgres(proposed);
+ try{await publishImmutable(directory,'.gitignore',Buffer.from('*\n!.gitignore\n'));}
+ catch(error){
+  if(error.code!=='EEXIST')throw error;
+  const file=await open(join(directory,'.gitignore'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{const stat=await file.stat();if(!stat.isFile()||stat.size!==14)fail('PROJECT_DIRECTORY_ALREADY_INITIALIZED');
+   const bytes=Buffer.alloc(14);const {bytesRead}=await file.read(bytes,0,14);
+   if(bytesRead!==14||bytes.toString()!=='*\n!.gitignore\n')fail('PROJECT_DIRECTORY_ALREADY_INITIALIZED');
+  }finally{await file.close();}
+ }
+ const project=await reserveProjectIdentity(directory,proposed);
+ await initializeProjectCapacity(directory,config,{newProject:true,project});
+ await ensureSafeDirectory(join(directory,'tasks'));
+ await immutableJson(directory,'project.json',project);
+ return inspectResearchProject({projectDir:directory});
+}
+async function readProjectRecord(projectDir){projectDir=await safeDirectory(projectDir);const record=await readProjectJson(join(projectDir,'project.json'));keys(record,['schemaVersion','projectId','config','configSha256','persistence']);if(![PROJECT_V1,PROJECT_V2].includes(record.schemaVersion)||hash(record.config)!==record.configSha256)fail('PROJECT_CONFIG_CHANGED');validateResearchConfig(record.config);projectPostgres(record);let current;try{current=await readProjectJson(join(projectDir,'config-current.json'));}catch(error){if(error.code!=='ENOENT')throw error;}if(current!==undefined){keys(current,['schemaVersion','projectId','config','configSha256','persistence']);if(current.persistence!==record.persistence||current.schemaVersion!==record.schemaVersion||current.projectId!==record.projectId||hash(current.config)!==current.configSha256)fail('PROJECT_CONFIG_CHANGED');validateResearchConfig(current.config);return current;}return record;}
+export async function inspectResearchProject({projectDir}) {
+ const project=await readProjectRecord(projectDir);
+ const postgres=projectPostgres(project);
+ if(postgres)await requireCapacityRegistration(projectDir,capacityBinding(project.config,project.schemaVersion),postgres);
+ return project;
+}
 // A configuration revision affects future admissions only. Existing task records
 // retain their original config/grant and are never rewritten by this operation.
 export async function updateResearchProject({projectDir,config,expectedConfigSha256}){
  projectDir=await safeDirectory(projectDir);if(!hex(expectedConfigSha256))fail('PROJECT_CONFIG_EXPECTED_REQUIRED');config=validateResearchConfig(newProjectConfig(config));for(const p of config.trustedPackages??[])p.modulePath=resolve(projectDir,p.modulePath);
  const lockPath=join(projectDir,'config-update.lock');let lock;try{lock=await open(lockPath,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);}catch(error){if(error.code==='EEXIST')fail('PROJECT_CONFIG_UPDATE_BUSY');throw error;}
  const temp=join(projectDir,'.config-current-'+randomUUID());
- try{await lock.writeFile(JSON.stringify({expectedConfigSha256}));await lock.sync();const previous=await inspectResearchProject({projectDir});if(previous.configSha256!==expectedConfigSha256)fail('PROJECT_CONFIG_CONFLICT');if(previous.schemaVersion===PROJECT_V1&&hash(previous.config.gateway)!==hash(config.gateway))fail('PROJECT_LEGACY_CAPACITY_REVISION_UNSUPPORTED');const next={schemaVersion:previous.schemaVersion,projectId:previous.projectId,config,configSha256:hash(config)};if(next.configSha256===previous.configSha256)return previous;if(previous.schemaVersion===PROJECT_V2)await initializeProjectCapacity(projectDir,config);
+ try{await lock.writeFile(JSON.stringify({expectedConfigSha256}));await lock.sync();const previous=await inspectResearchProject({projectDir});if(previous.configSha256!==expectedConfigSha256)fail('PROJECT_CONFIG_CONFLICT');if(previous.schemaVersion===PROJECT_V1&&hash(previous.config.gateway)!==hash(config.gateway))fail('PROJECT_LEGACY_CAPACITY_REVISION_UNSUPPORTED');const next={schemaVersion:previous.schemaVersion,projectId:previous.projectId,config,configSha256:hash(config),...(previous.persistence?{persistence:previous.persistence}:{})};if(next.configSha256===previous.configSha256)return previous;if(previous.schemaVersion===PROJECT_V2)await initializeProjectCapacity(projectDir,config);
  const revisions=join(projectDir,'config-revisions');for(const record of[previous,next]){try{await immutableJson(revisions,record.configSha256+'.json',record);}catch(error){if(error.code!=='EEXIST')throw error;const saved=await readProjectJson(join(revisions,record.configSha256+'.json'));if(canonical(saved)!==canonical(record))fail('PROJECT_CONFIG_CHANGED');}}
  const target=join(projectDir,'config-current.json');try{const stat=await lstat(target);if(!stat.isFile()||stat.isSymbolicLink())fail('PROJECT_UNSAFE_FILE');}catch(error){if(error.code!=='ENOENT')throw error;}
  const file=await open(temp,'wx',0o600);try{await file.writeFile(canonical(next)+'\n');await file.sync();}finally{await file.close();}await rename(temp,target);const dir=await open(projectDir,'r');try{await dir.sync();}finally{await dir.close();}return next;
@@ -231,7 +331,7 @@ function validateFrozenMemory(definition){
  if(definition.memoryMode===SELECTED_MEMORY_MODE){if(validateSelectedMemory(definition.memorySelection).libraryId!==definition.memoryLibraryId)fail('PROJECT_MEMORY_CHANGED');}
  else if(definition.memorySelection!==undefined||definition.memoryMode===TEMPORARY_MEMORY_MODE&&definition.memoryLibraryId!==null)fail('PROJECT_MEMORY_CHANGED');
 }
-async function readTask(projectDir,runId){id(runId);await safeDirectory(projectDir);const record=await readProjectJson(join(projectDir,'tasks',runId+'.json'));keys(record,['definition','definitionSha256']);if(!object(record.definition)||hash(record.definition)!==record.definitionSha256||record.definition.runId!==runId)fail('PROJECT_TASK_CHANGED');taskKnowledgeVersion(record.definition);reportGuidanceFor(record.definition);reportDeliveryFor(record.definition);validateResearchConfig(record.definition.config);validateChartSkill(record.definition);if(record.definition.ownerClarification!==undefined&&(!ownerClarification(record.definition)||!validOwnerClarification(record.definition)))fail('PROJECT_RESPONSE_NOT_ENABLED');validateFinancialMethods(record.definition);validateResearchDepth(record.definition);validateOwnerWebExcerpts(record.definition);validateReasoningEffort(record.definition);validateFrozenMemory(record.definition);validateGeminiConsent(record.definition);const project=await inspectResearchProject({projectDir});if(record.definition.projectId!==project.projectId)fail('PROJECT_IDENTITY_CHANGED');taskCapacity(record.definition,project);if(record.definition.specialistSelection!==undefined)verifySpecialistSelection(record.definition.specialistSelection,record.definition.config.childExecution,project.projectId);return record.definition;}
+async function readTask(projectDir,runId){id(runId);await safeDirectory(projectDir);const record=await readProjectJson(join(projectDir,'tasks',runId+'.json'));keys(record,['definition','definitionSha256']);if(!object(record.definition)||hash(record.definition)!==record.definitionSha256||record.definition.runId!==runId)fail('PROJECT_TASK_CHANGED');taskKnowledgeVersion(record.definition);reportGuidanceFor(record.definition);reportDeliveryFor(record.definition);validateResearchConfig(record.definition.config);validateChartSkill(record.definition);if(record.definition.ownerClarification!==undefined&&(!ownerClarification(record.definition)||!validOwnerClarification(record.definition)))fail('PROJECT_RESPONSE_NOT_ENABLED');validateFinancialMethods(record.definition);validateResearchDepth(record.definition);validateOwnerWebExcerpts(record.definition);validateReasoningEffort(record.definition);validateFrozenMemory(record.definition);validateGeminiConsent(record.definition);const project=await readProjectRecord(projectDir);if(record.definition.projectId!==project.projectId)fail('PROJECT_IDENTITY_CHANGED');taskCapacity(record.definition,project);if(record.definition.specialistSelection!==undefined)verifySpecialistSelection(record.definition.specialistSelection,record.definition.config.childExecution,project.projectId);return record.definition;}
 
 // Source-less final answers are an explicit owner mode, not a weakening
 // of ordinary Project source/report requirements.
@@ -290,8 +390,9 @@ function frozenTaskQuestion(definition,sources){if(definition.sourceManifestSha2
    +(c?.wind?' Use the available Wind tool for its supported fund data only; cite its returned date and scope.':' No Wind data access is authorized.')
    +' If current facts or pricing cannot be verified, explain the limitation rather than inventing citations, quotes or events.';
  };const knowledge=definition.config.capabilities.includes('knowledge');let question=questionFor(definition.question,sources,knowledge,knowledge&&['source-faithful-report@6',LOCAL_QUERY_GUIDANCE_PROFILE].includes(definition.reportGuidance),sources.pdfSnapshot?.schemaVersion==='pdf-input-snapshot@2'&&(definition.config.allowedTools?.includes('read_pdf_cell')??true))+reportGuidanceFor(definition)+reportDeliveryFor(definition);if(knowledge&&['source-faithful-report@5','source-faithful-report@6',LOCAL_QUERY_GUIDANCE_PROFILE].includes(definition.reportGuidance))question+='\n\nOriginal user request (literal query and requested format):\n'+definition.question;if(definition.hostProjection===undefined&&Buffer.byteLength(question)>16000)fail('PROJECT_TASK_INPUT');return question;}
-async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFreeKey,goHealth,fetchImpl,hostSignal,onCheckpoint,signal,dispatch=false,embeddingBackend,localEmbedding,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,observeGuiRun,ownerAdmission=false,onDelivery}={}){
- const group=taskCapacity(definition,await inspectResearchProject({projectDir}));await requireCapacityRegistration(projectDir,group);
+async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFreeKey,goHealth,fetchImpl,hostSignal,onCheckpoint,signal,dispatch=false,embeddingBackend,localEmbedding,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,observeGuiRun,ownerAdmission=false,onDelivery}={},allowSessionCreation=false){
+ const project=await readProjectRecord(projectDir),binding=projectPostgres(project)??null;
+ const group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group,binding);
  if(typeof ownerAdmission!=='boolean'||ownerAdmission&&(!dispatch||!supportsOwnerFreeform(definition.config)||group.policy!=='project-endpoint-capacity@1'))fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
  const config=definition.config,caps=config.capabilities,p=paths(projectDir,definition.runId);
  const freeform=definition.sourceManifestSha256===null;
@@ -302,7 +403,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
  if(sources.pdfSnapshot&&caps.includes('child'))fail('PROJECT_PDF_CHILD_UNSUPPORTED');
  let documents=[...(sources.catalog?.documents.map(d=>d.id)??[]),...(sources.pdfSnapshot?['pdf:'+sources.pdfSnapshot.originalSha256]:[])];
  if(!documents.length&&!freeform)fail('PROJECT_NO_SOURCES');
- const store=await openSession({directory:p.session,...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),leaseMs:30000});let admission;const closers=[];
+ const store=await openProjectSession(projectDir,definition.runId,{...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),leaseMs:30000},{allowCreate:allowSessionCreation,binding});let admission;const closers=[];
  try{
   let selectedGateway=gateway,selectedMemory,defaultMemory;if(selectedGateway&&selectedGateway.mode!==config.gateway.mode)fail('PROJECT_GATEWAY_IDENTITY');
   if(selectedGateway&&config.gateway.mode==='live')fail('PROJECT_LIVE_GATEWAY_OVERRIDE');
@@ -310,7 +411,13 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
   const requestContext=new AsyncLocalStorage();
   if(!selectedGateway){if(!dispatch)selectedGateway={mode:config.gateway.mode,next(){fail('PROJECT_SUBMIT_MUST_NOT_DISPATCH');}};else{if(config.gateway.mode!=='live')fail('PROJECT_FIXTURE_GATEWAY_REQUIRED');selectedGateway=createChatGateway({observeTransport:goHealth?fact=>{goHealth.observe(fact);observeGuiRun?.(fact);}:observeGuiRun,ownerIdleTimeout:ownerAdmission,provider:config.gateway.provider,endpoint:config.gateway.endpoint,model:config.gateway.model,apiKey,authorization:definition.authorization,researchProfile:effectiveProfile(definition),allowMidrunIntent:midrunIntentEnabled(definition),reasoningEffort:definition.reasoningEffort,reasoningEffortProfile:config.ownerReasoningEffort,stream:config.gateway.stream??false,fetchImpl:fetchImpl?((url,options)=>fetchImpl(url,options,requestContext.getStore())):undefined});}}
   const originalGateway=selectedGateway;selectedGateway={mode:originalGateway.mode,...(originalGateway.inputBudget?{inputBudget:originalGateway.inputBudget}:{}),next(input){const r=input.reservation;const context=r?Object.freeze({role:r.purpose==='compaction'?'summary':r.runId===r.rootId?'main':'child',rootId:r.rootId,runId:r.runId,modelOrdinal:r.modelOrdinal,purpose:r.purpose??'main',inputHash:r.inputHash}):null;return requestContext.run(context,async()=>{try{const result=await originalGateway.next(input);if(config.gateway.mode==='live'&&typeof apiKey==='string'&&apiKey&&containsSecret(result,apiKey))fail('PROJECT_CREDENTIAL_ECHO');return result;}catch(error){if(config.gateway.mode==='live'&&typeof apiKey==='string'&&apiKey&&(String(error?.message).includes(apiKey)||String(error?.code).includes(apiKey)))fail('PROJECT_CREDENTIAL_ECHO');throw error;}});}};
-  admission=await createSharedAdmission({directory:join(projectDir,'admission',group.groupId),routeId:group.groupId,existingOnly:group.policy==='project-endpoint-capacity@1',queueTimeoutMs:Math.min(config.limits.timeoutMs,config.childExecution?.schemaVersion==='child-execution@2'?300000:30000),pollMs:10,capacity:ownerAdmission?5:1});
+  // Submission opens the owner without admitting work. The dispatching worker
+  // supplies its actual policy; a later worker cannot silently change that limit.
+  admission=await openProjectAdmission(projectDir,group.groupId,{
+   existingOnly:group.policy==='project-endpoint-capacity@1',
+   queueTimeoutMs:Math.min(config.limits.timeoutMs,config.childExecution?.schemaVersion==='child-execution@2'?300000:30000),
+   pollMs:10,...(dispatch?{capacity:ownerAdmission?5:1}:{})
+  },binding);
   const runId=definition.schedule?scheduleRunId(definition.schedule):definition.runId;const memoryUseDirectory=join(projectDir,'memory-uses',definition.runId);
   const memoryGate=async(input,ticket)=>{
    const entries=memoryEntryIdentities(input.messages);
@@ -337,14 +444,14 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
     const spec=config.ownerOpenAIResponses;
     const direct=createOpenAIResponsesGateway({apiKey:openAIKey,authorization:definition.authorization,
       maxOutputTokens:spec.maxOutputTokens,maxInputBytes:OPENAI_OWNER_REQUEST_BYTES,ownerIdleTimeout:ownerAdmission,observeTransport:observeGuiRun,fetchImpl});
-    const owner=await createSharedAdmission({directory:join(projectDir,'admission',openAIGroup),routeId:openAIGroup,queueTimeoutMs:30000,maxAttempts:spec.maxAttempts});
+    const owner=await openProjectAdmission(projectDir,openAIGroup,{queueTimeoutMs:30000,maxAttempts:spec.maxAttempts},binding);
     terraOwner=owner;closers.push(()=>owner.close());
     independentFallback=owner.wrap(direct,{session:store,runId,modelRoute:OPENAI_RESPONSES_MODEL});
   }
   let wrapped=admission.wrap(selectedGateway,{session:store,runId,sameGroupFallback,independentFallback,protectedGlmAlternate:isExactGoGlmGateway(originalGateway),...(independentFallback&&goHealth?{shouldUseDirect:signal=>goHealth.outage(signal)}:{}),...(definition.memoryMode===SELECTED_MEMORY_MODE||projectMemoryEnabled(definition)?{beforeDispatch:memoryGate}:{})});
   if(dispatch&&definition.geminiPublicSha256&&geminiFreeKey&&goHealth){
-   const spec=config.ownerGeminiFree,routeId=geminiGroup(spec.model),owner=await createSharedAdmission({
-    directory:join(projectDir,'admission',routeId),routeId,queueTimeoutMs:30000,maxAttempts:spec.maxAttempts});
+   const spec=config.ownerGeminiFree,routeId=geminiGroup(spec.model),owner=await openProjectAdmission(projectDir,routeId,{
+    queueTimeoutMs:30000,maxAttempts:spec.maxAttempts},binding);
    closers.push(()=>owner.close());
    const native=createGeminiFreeGateway({apiKey:geminiFreeKey,model:spec.model,publicPrompt:definition.question,
      authorization:{approvedPublicOnly:true,freeProjectVerified:true},maxOutputTokens:spec.maxOutputTokens,ownerIdleTimeout:ownerAdmission,observeTransport:observeGuiRun,fetchImpl});
@@ -513,7 +620,7 @@ export async function submitResearchTask({projectDir,runId,question,sourceManife
  const researchControl=prior?prior.researchControl:agentChartChoice(chartSkill)?RESEARCH_CONTROL:undefined;
  const definition={...(enableOwnerClarification===true?{ownerClarification:OWNER_CLARIFICATION}:{}),...(researchControl?{researchControl}:{}),...(geminiPublicSha256===undefined?{}:{geminiPublicSha256}),...(chartPromptRevision===undefined?{}:{chartPromptRevision}),...(financialMethodsRevision===undefined?{}:{financialMethodsRevision}),...(skillId===undefined?{}:{skillId}),...(ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision}),...(ownerWebExcerptRevision===undefined?{}:{ownerWebExcerptRevision}),...(researchProfileRevision===undefined?{}:{researchProfileRevision}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchDepth===undefined?{}:{researchDepth}),...(chartSkill===undefined?{}:{chartSkill}),...(knowledgeVectorEvidence===undefined?{}:{knowledgeVectorEvidence}),...(prior?(Object.hasOwn(prior,'knowledgeVersion')?{knowledgeVersion:prior.knowledgeVersion}:{}):config.capabilities.includes('knowledge')?{knowledgeVersion:config.knowledge?.algorithm==='hybrid'?HYBRID_KNOWLEDGE_VERSION:config.knowledge?.algorithm==='bm25'?BM25_HEALTH_KNOWLEDGE_VERSION:KNOWLEDGE_VERSION}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(prior?(Object.hasOwn(prior,'hostProjection')?{hostProjection:prior.hostProjection}:{}):{hostProjection:'host-results@3'}),...(prior?(Object.hasOwn(prior,'childInputProjection')?{childInputProjection:prior.childInputProjection}:{}):config.childExecution?{childInputProjection:'host-context@1'}:{}),...(prior?(Object.hasOwn(prior,'reportGuidance')?{reportGuidance:prior.reportGuidance}:{}):{reportGuidance:config.knowledgeQuery?LOCAL_QUERY_GUIDANCE_PROFILE:REPORT_GUIDANCE_PROFILE}),schemaVersion:projectTaskSchema(project.schemaVersion,memoryMode),...(project.schemaVersion===PROJECT_V2?{admission:capacityBinding(config,project.schemaVersion)}:{}),runId,projectId:project.projectId,config,question,sourceManifestSha256,...(selectionMetadata?{specialistSelection:selectionMetadata}:{}),grantId:prior?.grantId??('project-'+randomUUID()),authorization:config.gateway.mode==='live'?{providerApproved:true,dataApproved:true,costApproved:true,...(config.ownerOpenAIResponses&&authorization.openAIApproved===true?{openAIApproved:true}:{})}:null,...(memoryMode===undefined?{}:{memoryMode}),...(memorySelection===undefined?{}:{memorySelection}),memoryLibraryId,memoryIntents:structuredClone(memoryIntents),...(config.capabilities.includes('task-time')?{taskTime:schedule?createTaskTime({anchorInstant:schedule.scheduledInstant,timeZone:schedule.timeZone}):taskTime?createTaskTime({...taskTime,...(prior?.taskTime&&taskTime.anchorInstant===undefined?{anchorInstant:prior.taskTime.anchorInstant}:{})}):(prior?.taskTime??createTaskTime({timeZone:config.timeZone??'UTC'}))}:{}),...(schedule?{schedule:structuredClone(schedule)}:{})};
  if(prior&&hash(prior)!==hash(definition))fail('PROJECT_TASK_ALREADY_DEFINED');
- const opened=await assemble(projectDir,definition);try{if(!prior){try{await immutableJson(join(projectDir,'tasks'),runId+'.json',{definition,definitionSha256:hash(definition)});}catch(error){if(error.code!=='EEXIST')throw error;return submitResearchTask({projectDir,runId,question,sourceManifestSha256,authorization,memoryMode,memoryEntryIds,memoryIntents,taskTime,schedule,specialistSelection,reportDelivery,expectedConfigSha256,knowledgeVectorEvidence,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,geminiPublicSha256,enableOwnerClarification});}}if(schedule){const confirmed=await confirmScheduledRun(opened.options,schedule);try{await immutableJson(join(projectDir,'tasks'),runId+'.schedule.json',confirmed.reference);}catch(error){if(error.code!=='EEXIST')throw error;const saved=await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json'));if(hash(saved)!==hash(confirmed.reference))fail('PROJECT_SCHEDULE_CHANGED');}return confirmed;}return await submitRun(opened.options);}finally{await opened.close();}
+ const opened=await assemble(projectDir,definition,{},!prior);try{if(!prior){try{await immutableJson(join(projectDir,'tasks'),runId+'.json',{definition,definitionSha256:hash(definition)});}catch(error){if(error.code!=='EEXIST')throw error;return submitResearchTask({projectDir,runId,question,sourceManifestSha256,authorization,memoryMode,memoryEntryIds,memoryIntents,taskTime,schedule,specialistSelection,reportDelivery,expectedConfigSha256,knowledgeVectorEvidence,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,geminiPublicSha256,enableOwnerClarification});}}if(schedule){const confirmed=await confirmScheduledRun(opened.options,schedule);try{await immutableJson(join(projectDir,'tasks'),runId+'.schedule.json',confirmed.reference);}catch(error){if(error.code!=='EEXIST')throw error;const saved=await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json'));if(hash(saved)!==hash(confirmed.reference))fail('PROJECT_SCHEDULE_CHANGED');}return confirmed;}return await submitRun(opened.options);}finally{await opened.close();}
 }
 // Bounded enumeration of original immutable task records, not a second job queue.
 export async function listResearchScheduledTasks({projectDir}){
@@ -528,7 +635,7 @@ export async function listResearchScheduledTasks({projectDir}){
 }
 export async function inspectResearchScheduledTask({projectDir,runId}){
  const definition=await readTask(projectDir,runId);if(!definition.schedule)fail('PROJECT_SCHEDULE_REQUIRED');
- const store=await openSession({directory:paths(projectDir,runId).session,profile:taskProfile(definition),readOnly:true});
+ const store=await openProjectSession(projectDir,runId,{profile:taskProfile(definition),readOnly:true});
  try{const schedule=store.inspectSchedule(await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json')));return{definition,schedule,run:schedule.run};}finally{store.close();}
 }
 // Original Runtime alone decides missed/materialized. This path never creates a live gateway.
@@ -538,7 +645,7 @@ export async function materializeResearchScheduledTask({projectDir,runId}){
  try{return await materializeScheduledRun(opened.options,await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json')));}finally{await opened.close();}
 }
 export async function workResearchTask({projectDir,runId,requireFreshSchedule=false,...controls}){if(typeof requireFreshSchedule!=='boolean')fail('INVALID_SCHEDULE_OBSERVATION');projectDir=await safeDirectory(projectDir);const definition=await readTask(projectDir,runId);await maintainProjectRouteBeforeWork(projectDir,definition,controls.ownerAdmission===true);const opened=await assemble(projectDir,definition,{...controls,dispatch:true});try{if(definition.schedule){const reference=await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json'));const occurrence=await materializeScheduledRun(opened.options,reference,{reportFresh:requireFreshSchedule});if(!occurrence.runId||requireFreshSchedule&&occurrence.materializedNow!==true)return occurrence;}return await workRun(opened.options);}finally{try{await opened.close();}finally{await maintainProjectRouteBeforeWork(projectDir,definition,controls.ownerAdmission===true);}}}
-export async function inspectResearchTask({projectDir,runId}){const d=await readTask(projectDir,runId),p=paths(projectDir,runId);const store=await openSession({directory:p.session,...(taskProfile(d)?{profile:taskProfile(d)}:{}),readOnly:true});try{const actual=d.schedule?scheduleRunId(d.schedule):runId;if(d.schedule){const scheduled=store.inspectSchedule(await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json')));if(!scheduled.runId)return {definition:d,schedule:scheduled,run:null};}const state=store.inspect(actual);return{definition:d,run:state};}finally{store.close();}}
+export async function inspectResearchTask({projectDir,runId}){const d=await readTask(projectDir,runId);const store=await openProjectSession(projectDir,runId,{...(taskProfile(d)?{profile:taskProfile(d)}:{}),readOnly:true});try{const actual=d.schedule?scheduleRunId(d.schedule):runId;if(d.schedule){const scheduled=store.inspectSchedule(await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json')));if(!scheduled.runId)return {definition:d,schedule:scheduled,run:null};}const state=store.inspect(actual);return{definition:d,run:state};}finally{store.close();}}
 export async function inspectResearchMemory({projectDir,runId}){
  const {definition,run}=await inspectResearchTask({projectDir,runId}),uses=[];
  const observed=memoryEntryIdentities(run?.snapshot?.messages??[]);
@@ -554,8 +661,8 @@ export async function inspectResearchMemory({projectDir,runId}){
  }
  return {runId,mode:definition.memoryMode??(definition.memoryLibraryId?'project-default':'disabled'),selection:definition.memorySelection??null,observed,observationScope:'persisted-runtime-tool-results-not-provider-delivery',uses,useScope:'selected-typed-input-with-matching-completed-admission-ticket'};
 }
-export async function cancelResearchTask({projectDir,runId}){const d=await readTask(projectDir,runId),store=await openSession({directory:paths(projectDir,runId).session,...(taskProfile(d)?{profile:taskProfile(d)}:{})});try{if(d.schedule)return store.cancelSchedule(await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json')));return store.cancel(runId);}finally{store.close();}}
-export async function respondResearchTask({projectDir,runId,questionId,responseId,text}){const d=await readTask(projectDir,runId);if(!hasResponse(d))fail('PROJECT_RESPONSE_NOT_ENABLED');const store=await openSession({directory:paths(projectDir,runId).session,profile:taskProfile(d)});try{return store.receiveResponse({runId,questionId,responseId,text});}finally{store.close();}}
+export async function cancelResearchTask({projectDir,runId}){const d=await readTask(projectDir,runId),store=await openProjectSession(projectDir,runId,{...(taskProfile(d)?{profile:taskProfile(d)}:{})});try{if(d.schedule)return store.cancelSchedule(await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json')));return store.cancel(runId);}finally{store.close();}}
+export async function respondResearchTask({projectDir,runId,questionId,responseId,text}){const d=await readTask(projectDir,runId);if(!hasResponse(d))fail('PROJECT_RESPONSE_NOT_ENABLED');const store=await openProjectSession(projectDir,runId,{profile:taskProfile(d)});try{return store.receiveResponse({runId,questionId,responseId,text});}finally{store.close();}}
 export async function readResearchReport({projectDir,runId}){
  const {definition,run}=await inspectResearchTask({projectDir,runId});
  const receipt=run?.snapshot?.publication?.receipt??run?.snapshot?.host?.receipt;
@@ -580,15 +687,16 @@ export async function approveProjectMemoryIntent({projectDir,operation,text,entr
 
 // Read original owner records; context supplied by callers is never a reservation proof.
 export async function inspectResearchRequests({projectDir,runId,reservations}){
- const definition=await readTask(projectDir,runId),group=taskCapacity(definition,await inspectResearchProject({projectDir}));await requireCapacityRegistration(projectDir,group);if(!Array.isArray(reservations)||reservations.length>100||reservations.some(r=>!object(r)||Object.keys(r).some(k=>!['rootId','modelOrdinal'].includes(k))||typeof r.rootId!=='string'||!integer(r.modelOrdinal,1,100)))fail('PROJECT_REQUEST_IDENTITIES');
- const actual=definition.schedule?scheduleRunId(definition.schedule):runId;const session=await openSession({directory:paths(projectDir,runId).session,...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),readOnly:true});let admission,directAdmission,geminiAdmission;
+ const definition=await readTask(projectDir,runId),project=await readProjectRecord(projectDir),binding=projectPostgres(project)??null;
+ const group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group,binding);if(!Array.isArray(reservations)||reservations.length>100||reservations.some(r=>!object(r)||Object.keys(r).some(k=>!['rootId','modelOrdinal'].includes(k))||typeof r.rootId!=='string'||!integer(r.modelOrdinal,1,100)))fail('PROJECT_REQUEST_IDENTITIES');
+ const actual=definition.schedule?scheduleRunId(definition.schedule):runId;const session=await openProjectSession(projectDir,runId,{...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),readOnly:true},{binding});let admission,directAdmission,geminiAdmission;
  try{
   const root=session.inspect(actual);if(root.rootId!==actual||root.parentRunId!==null)fail('PROJECT_REQUEST_ROOT');
-  admission=await createSharedAdmission({directory:join(projectDir,'admission',group.groupId),routeId:group.groupId,readOnly:true});
-  if(frozenDirectAuthority(definition))directAdmission=await openExistingDirectAdmission(projectDir,true);
+  admission=await openProjectAdmission(projectDir,group.groupId,{readOnly:true},binding);
+  if(frozenDirectAuthority(definition))directAdmission=await openExistingDirectAdmission(projectDir,true,binding);
   if(definition.geminiPublicSha256){
     const routeId=geminiGroup(definition.config.ownerGeminiFree.model);
-    try{geminiAdmission=await createSharedAdmission({directory:join(projectDir,'admission',routeId),routeId,readOnly:true,existingOnly:true});}
+    try{geminiAdmission=await openProjectAdmission(projectDir,routeId,{readOnly:true,existingOnly:true},binding);}
     catch(error){if(!['ENOENT','ADMISSION_OWNER_MISSING'].includes(error.code))throw error;}
   }
   const seen=new Set();return reservations.map(identity=>{
@@ -606,7 +714,7 @@ export async function inspectResearchCapacity({projectDir,runId}){
  const {definition,run}=await inspectResearchTask({projectDir,runId}),project=await inspectResearchProject({projectDir});
  const group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group);let requests;
  if(run){if(!integer(run.rootUsage.model,0,100))fail('PROJECT_REQUEST_IDENTITIES');requests=await inspectResearchRequests({projectDir,runId,reservations:Array.from({length:run.rootUsage.model},(_,i)=>({rootId:run.rootId,modelOrdinal:i+1}))});}
- else{const owner=await createSharedAdmission({directory:join(projectDir,'admission',group.groupId),routeId:group.groupId,readOnly:true});owner.close();requests=[];}
+ else{const owner=await openProjectAdmission(projectDir,group.groupId,{readOnly:true});owner.close();requests=[];}
  return {runId,projectId:project.projectId,...group,scope:'one-project',capacity:1,requests};
 }
 
@@ -616,22 +724,22 @@ export async function listResearchInteractions({projectDir,runId,limit=50,after}
  await inspectResearchProject({projectDir});let ids;
  if(runId!==undefined){id(runId);ids=[runId];}else{const entries=await readdir(join(projectDir,'tasks'),{withFileTypes:true});const files=entries.filter(e=>e.name.endsWith('.json')&&!e.name.endsWith('.schedule.json'));if(files.length>256)fail('PROJECT_INTERACTION_SCAN_LIMIT');ids=files.map(e=>{if(!e.isFile()||e.isSymbolicLink())fail('PROJECT_UNSAFE_FILE');return id(e.name.slice(0,-5));}).sort();}
  const rows=[],warnings=[];
- for(const taskId of ids){const d=await readTask(projectDir,taskId);if(!hasResponse(d))continue;const store=await openSession({directory:paths(projectDir,taskId).session,profile:taskProfile(d),readOnly:true});try{let history;try{history=store.responseHistory(taskId);}catch(error){if(error.code!=='UNKNOWN_RUN')throw error;warnings.push({runId:taskId,code:'INTERACTION_RUN_NOT_MATERIALIZED'});continue;}for(const f of history){rows.push({key:taskId+'/'+String(f.ordinal??1).padStart(2,'0')+'/'+f.questionId,runId:taskId,rootId:f.rootId,questionId:f.questionId,ordinal:f.ordinal??1,question:f.call.arguments.question,questionHash:f.questionHash,createdAt:f.createdAt,deadlineAt:f.deadlineAt,state:f.state,responseId:f.receipt?.responseId??null,responseHash:f.receipt?.responseHash??null,receivedAt:f.receipt?.receivedAt??null,adoptedAt:f.adoption?.adoptedAt??null});}}finally{store.close();}}
+ for(const taskId of ids){const d=await readTask(projectDir,taskId);if(!hasResponse(d))continue;const store=await openProjectSession(projectDir,taskId,{profile:taskProfile(d),readOnly:true});try{let history;try{history=store.responseHistory(taskId);}catch(error){if(error.code!=='UNKNOWN_RUN')throw error;warnings.push({runId:taskId,code:'INTERACTION_RUN_NOT_MATERIALIZED'});continue;}for(const f of history){rows.push({key:taskId+'/'+String(f.ordinal??1).padStart(2,'0')+'/'+f.questionId,runId:taskId,rootId:f.rootId,questionId:f.questionId,ordinal:f.ordinal??1,question:f.call.arguments.question,questionHash:f.questionHash,createdAt:f.createdAt,deadlineAt:f.deadlineAt,state:f.state,responseId:f.receipt?.responseId??null,responseHash:f.receipt?.responseHash??null,receivedAt:f.receipt?.receivedAt??null,adoptedAt:f.adoption?.adoptedAt??null});}}finally{store.close();}}
  rows.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);const selected=rows.filter(r=>after===undefined||r.key>after);return {items:selected.slice(0,limit),nextAfter:selected.length>limit?selected[limit-1].key:null,warnings};
 }
-export async function inspectResearchInteraction({projectDir,runId,questionId}){const d=await readTask(projectDir,runId);if(!hasResponse(d))fail('PROJECT_RESPONSE_NOT_ENABLED');const store=await openSession({directory:paths(projectDir,runId).session,profile:taskProfile(d),readOnly:true});try{const history=store.responseHistory(runId),fact=history.find(f=>f.questionId===questionId);if(!fact)fail('UNKNOWN_QUESTION');return fact;}finally{store.close();}}
+export async function inspectResearchInteraction({projectDir,runId,questionId}){const d=await readTask(projectDir,runId);if(!hasResponse(d))fail('PROJECT_RESPONSE_NOT_ENABLED');const store=await openProjectSession(projectDir,runId,{profile:taskProfile(d),readOnly:true});try{const history=store.responseHistory(runId),fact=history.find(f=>f.questionId===questionId);if(!fact)fail('UNKNOWN_QUESTION');return fact;}finally{store.close();}}
 
 // Selected original task only: bounded Session rows, no scanning or model calls.
 export async function inspectResearchChildren({projectDir,runId}){
  const d=await readTask(projectDir,runId);if(!d.config.childExecution)fail('PROJECT_CHILD_EXECUTION_REQUIRED');
- const sources=await loadProjectSources({projectDir,manifestSha256:d.sourceManifestSha256}),store=await openSession({directory:paths(projectDir,runId).session,readOnly:true});
+ const sources=await loadProjectSources({projectDir,manifestSha256:d.sourceManifestSha256}),store=await openProjectSession(projectDir,runId,{readOnly:true});
  try{return await inspectChildExecutions({store,parentRunId:runId,question:frozenTaskQuestion(d,sources),documents:sources.catalog.documents.map(doc=>doc.id),documentCatalog:sources.catalog,execution:d.config.childExecution,...(d.childInputProjection===undefined?{}:{projection:d.childInputProjection})});}finally{store.close();}
 }
 
 // User-selected direct Child only; never inherit today's project authority.
 export async function cancelResearchChild({projectDir,runId,childRunId}){
  const d=await readTask(projectDir,runId);if(!d.config.childExecution)fail('PROJECT_CHILD_EXECUTION_REQUIRED');
- const store=await openSession({directory:paths(projectDir,runId).session});
+ const store=await openProjectSession(projectDir,runId);
  try{store.cancelChild(runId,childRunId);}finally{store.close();}
  return inspectResearchChildren({projectDir,runId});
 }
@@ -643,7 +751,7 @@ export async function inspectResearchKnowledge({projectDir,runId}){
  const sources=await loadProjectSources({projectDir,manifestSha256:d.sourceManifestSha256});if(!sources.catalog)fail('PROJECT_KNOWLEDGE_TEXT_REQUIRED');
  const index=createKnowledgeIndex({catalog:sources.catalog,allowedDocuments:sources.catalog.documents.map(doc=>doc.id),config:d.config.knowledge,version:taskKnowledgeVersion(d),vectorEvidence:d.knowledgeVectorEvidence});
  const output={runId:d.runId,sourceManifestSha256:d.sourceManifestSha256,binding:knowledgeBinding(index),index:structuredClone(index),authorization:'admitted-run-snapshot',pdfIndexed:false};
- if(d.config.knowledgeQuery){const store=await openSession({directory:paths(projectDir,runId).session,profile:taskProfile(d),readOnly:true});try{const admitted=store.inspect(runId);output.binding=admitted.definition.bindings.adapters.find(b=>b.id==='knowledge-query-effect');output.dynamicQueries={profile:d.config.knowledgeQuery.schemaVersion,baseIndexOnly:true,budget:store.knowledgeQueryBudget(runId)};}finally{store.close();}}return output;
+ if(d.config.knowledgeQuery){const store=await openProjectSession(projectDir,runId,{profile:taskProfile(d),readOnly:true});try{const admitted=store.inspect(runId);output.binding=admitted.definition.bindings.adapters.find(b=>b.id==='knowledge-query-effect');output.dynamicQueries={profile:d.config.knowledgeQuery.schemaVersion,baseIndexOnly:true,budget:store.knowledgeQueryBudget(runId)};}finally{store.close();}}return output;
 }
 
 // Readback warnings describe execution separately from the persisted content.
@@ -656,7 +764,7 @@ function visibleResearchOutput(view,run){
 }
 // Publication owns delivered answer bytes. No failed proposal is a delivery.
 async function readVerifiedPublication(projectDir,runId,definition,run){
-  const store=await openSession({directory:paths(projectDir,runId).session,...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),readOnly:true});
+  const store=await openProjectSession(projectDir,runId,{...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),readOnly:true});
   try{const publication=store.publication(run.runId);if(publication)store.confirmPublication(publication.receipt);return publication;}
   finally{store.close();}
 }
@@ -669,7 +777,7 @@ export async function readResearchPublication({projectDir,runId}){
 export async function readResearchDelivery({projectDir,runId}){
  const {definition,run}=await inspectResearchTask({projectDir,runId});
  if(!run)return {schemaVersion:'research-delivery@1',runId,parts:[],status:'not-materialized',final:null};
- const store=await openSession({directory:paths(projectDir,runId).session,...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),readOnly:true});
+ const store=await openProjectSession(projectDir,runId,{...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),readOnly:true});
  try{return {schemaVersion:'research-delivery@1',runId:run.runId,status:run.status,code:run.snapshot.code??null,parts:store.researchDeliveryParts(run.runId),final:store.publication(run.runId)};}
  finally{store.close();}
 }
@@ -697,29 +805,29 @@ async function readResearchFinalOutput({projectDir,runId}){
 
 // Operator-only local capacity policy. Does not settle remote work or replay a Run.
 export async function releaseResearchUnknownCapacity({projectDir,runId,...intent}){
- projectDir=await safeDirectory(projectDir);const definition=await readTask(projectDir,runId),project=await inspectResearchProject({projectDir});const group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group);
+ projectDir=await safeDirectory(projectDir);const definition=await readTask(projectDir,runId),project=await readProjectRecord(projectDir),binding=projectPostgres(project)??null;
+ const group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group,binding);
  const actual=definition.schedule?scheduleRunId(definition.schedule):runId;
  const requested=intent.identity?.routeId, google=frozenGeminiRoute(definition),backup=(requested===openAIGroup&&frozenDirectAuthority(definition))||(google!==null&&google===requested);
  if(!(backup||intent.identity?.routeId===group.groupId)||intent.identity?.rootId!==actual)fail('PROJECT_REQUEST_ROOT');
- const directory=await safeDirectory(paths(projectDir,runId).session),stat=await lstat(join(directory,'session.sqlite'));if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)fail('PROJECT_UNSAFE_FILE');
- const session=await openSession({directory,...(taskProfile(definition)?{profile:taskProfile(definition)}:{})});let admission;
- try{const root=session.inspect(actual);if(root.parentRunId!==null||root.rootId!==actual)fail('PROJECT_REQUEST_ROOT');admission=backup?await openExistingBackupAdmission(projectDir,requested):await createSharedAdmission({directory:join(projectDir,'admission',group.groupId),routeId:group.groupId,existingOnly:true});if(!admission)fail('PROJECT_REQUEST_ROOT');return admission.releaseUnknown({...intent,session});}
+ const session=await openProjectSession(projectDir,runId,{...(taskProfile(definition)?{profile:taskProfile(definition)}:{})},{checkLocalFile:true,binding});let admission;
+ try{const root=session.inspect(actual);if(root.parentRunId!==null||root.rootId!==actual)fail('PROJECT_REQUEST_ROOT');admission=backup?await openExistingBackupAdmission(projectDir,requested,false,binding):await openProjectAdmission(projectDir,group.groupId,{existingOnly:true},binding);if(!admission)fail('PROJECT_REQUEST_ROOT');return admission.releaseUnknown({...intent,session});}
  finally{admission?.close();session.close();}
 }
 
 // Explicit/lazy maintenance for one frozen original task; no model dispatch.
 export async function maintainResearchUnknownCapacity({projectDir,runId,shortUnknown=false}){
- projectDir=await safeDirectory(projectDir);const definition=await readTask(projectDir,runId),project=await inspectResearchProject({projectDir}),group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group);const actual=definition.schedule?scheduleRunId(definition.schedule):runId;
- const directory=await safeDirectory(paths(projectDir,runId).session),stat=await lstat(join(directory,'session.sqlite'));if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)fail('PROJECT_UNSAFE_FILE');
- const session=await openSession({directory,...(taskProfile(definition)?{profile:taskProfile(definition)}:{})});let admission,directAdmission,geminiAdmission;
+ projectDir=await safeDirectory(projectDir);const definition=await readTask(projectDir,runId),project=await readProjectRecord(projectDir),binding=projectPostgres(project)??null;
+ const group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group,binding);const actual=definition.schedule?scheduleRunId(definition.schedule):runId;
+ const session=await openProjectSession(projectDir,runId,{...(taskProfile(definition)?{profile:taskProfile(definition)}:{})},{checkLocalFile:true,binding});let admission,directAdmission,geminiAdmission;
  try{const root=session.inspect(actual);if(root.parentRunId!==null||root.rootId!==actual)fail('PROJECT_REQUEST_ROOT');
   if(shortUnknown&&!supportsOwnerFreeform(definition.config))fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
-  admission=await createSharedAdmission({directory:join(projectDir,'admission',group.groupId),routeId:group.groupId,existingOnly:true});
+  admission=await openProjectAdmission(projectDir,group.groupId,{existingOnly:true},binding);
   const primary=admission.maintainUnknown({session,rootId:actual,shortUnknown});
-  if(frozenDirectAuthority(definition))directAdmission=await openExistingDirectAdmission(projectDir);
+  if(frozenDirectAuthority(definition))directAdmission=await openExistingDirectAdmission(projectDir,false,binding);
   const direct=directAdmission?.maintainUnknown({session,rootId:actual,shortUnknown});
   const google=frozenGeminiRoute(definition);
-  if(google)geminiAdmission=await openExistingBackupAdmission(projectDir,google);
+  if(google)geminiAdmission=await openExistingBackupAdmission(projectDir,google,false,binding);
   const gemini=geminiAdmission?.maintainUnknown({session,rootId:actual,shortUnknown});
   return direct||gemini?{...primary,items:[...primary.items,...(direct?.items??[]),...(gemini?.items??[])]}:primary;
  }finally{geminiAdmission?.close();directAdmission?.close();admission?.close();session.close();}
@@ -739,11 +847,12 @@ export async function maintainOwnerGuiAdmission({projectDir}){
 }
 
 async function maintainProjectAdmissionGroup(projectDir,project,group,shortUnknown,unknownOnly=false){
- await requireCapacityRegistration(projectDir,group);
- const admission=await createSharedAdmission({directory:join(projectDir,'admission',group.groupId),routeId:group.groupId,readOnly:true});let tickets;const backups=[];
+ const binding=projectPostgres(project)??null;
+ await requireCapacityRegistration(projectDir,group,binding);
+ const admission=await openProjectAdmission(projectDir,group.groupId,{readOnly:true},binding);let tickets;const backups=[];
  try{
   for(const routeId of [openAIGroup,geminiGroup(GEMINI_FREE_MODEL),geminiGroup(GEMINI_FREE_MODEL_ALTERNATE)]){
-   const backup=await openExistingBackupAdmission(projectDir,routeId,true);if(backup)backups.push(backup);
+   const backup=await openExistingBackupAdmission(projectDir,routeId,true,binding);if(backup)backups.push(backup);
   }
   tickets=[...admission.snapshot().requests,...backups.flatMap(owner=>owner.snapshot().requests)].filter(t=>(t.state==='unknown'||!unknownOnly&&t.state==='dispatched')&&!t.localRelease&&t.runId===t.rootId);
  }finally{for(const backup of backups)backup.close();admission.close();}
@@ -772,13 +881,13 @@ export async function resumeResearchTaskAdmission({projectDir,runId,question,sou
 }
 
 export async function inspectResearchControl({projectDir,runId}){
- const d=await readTask(projectDir,runId),store=await openSession({directory:paths(projectDir,runId).session,profile:taskProfile(d),readOnly:true});
+ const d=await readTask(projectDir,runId),store=await openProjectSession(projectDir,runId,{profile:taskProfile(d),readOnly:true});
  try{return store.controlFact(runId);}finally{store.close();}
 }
 export async function controlResearchTask({projectDir,runId,kind,controlId,targetRunId}){
  const d=await readTask(projectDir,runId);
  if(d.schedule)fail('PROJECT_CONTROL_SCHEDULE_UNSUPPORTED');
- const store=await openSession({directory:paths(projectDir,runId).session,profile:taskProfile(d)});
+ const store=await openProjectSession(projectDir,runId,{profile:taskProfile(d)});
  try{
   const prior=store.controlFact(runId),state=store.inspect(runId);
   const options={controlId,expectedDefinitionHash:hash(state.definition),expectedCheckpointHash:prior?.controlId===controlId?prior.sourceCheckpointHash:hash(state.snapshot)};

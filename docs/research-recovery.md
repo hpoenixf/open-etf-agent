@@ -2,7 +2,7 @@
 
 候选 `1.0.24` 在既有 Project → Session → Admission → Worker → Publication 路径中增加可选分段交付。正文段落、已读取的原始证据和已生成的图表一起提交，之后才允许消费者显示。新进程保留同一个 Run、原始截止时间、已结算预算和 Admission 记录。
 
-这是独立 WIP 候选。包版本仍是共同基线的 `1.0.15`，没有发布、上线或生产环境验收。
+这是独立 WIP 候选。初次验收基线为 `1.0.15`；2026-12-03 增量验证采用已发布 `1.0.18` 的依赖与包元数据。候选编号仍为 `1.0.24`，没有发布、上线或生产环境验收。
 
 ## 无凭据的完整演练
 
@@ -131,3 +131,27 @@ node scripts/build.mjs
 进程套件通过 `SIGSTOP` 锁定真实故障窗口，再 `SIGKILL`，让原 lease 过期后启动不同 PID。覆盖首段提交未 checkpoint、首段消费后、工具成功未落库、模型断流、进行中模型、取消、最终 Publication 后、两个恢复进程、重复 partId 和损坏数据库。断流用真实流解析器读取被截断的合成 SSE；外调计数与 Admission ticket 都从隔离目录回读。
 
 所有 PDF/网络响应/账本均为合成测试材料。支持的 Node 版本、完整测试输出、首轮失败修复记录和精确验证命令见 `engineering/v124-verification.json` 及对应 TAP 回执。它们证明隔离故障恢复路径，不证明实网 provider、生产存储或真实投资研究已经运行。
+## PostgreSQL integration amendment (2026-12-03)
+
+The candidate now composes with the published v1.0.18 Session/Admission persistence protocol. Ordered sections use that owner's existing row adapter, writer fence and synchronous transaction; Project output uses the same persisted PostgreSQL binding as work and inspection. There is no alternate queue or local SQLite fallback for a PostgreSQL-marked project.
+
+The original PostgreSQL schema v1 remains usable for ordinary projects without the optional table. Ordered delivery requires a separately installed capability. Apply the original `postgres-runtime.sql` first for a new database; for an existing v1 database, preserve it and apply only the additive migration as its migration owner:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v runtime_role="$OPEN_ETF_RUNTIME_ROLE" \
+  -f scripts/deploy/postgres-research-delivery.sql
+```
+
+The build also ships this file at `dist/scripts/deploy/postgres-research-delivery.sql`. The migration adds only an RLS-scoped, append-only delivery table. It does not replace a schema, reset owners, clear old Runs/tickets, or change settled usage. The application role cannot create or update/delete/truncate this table. Repeating the migration refuses the existing table and rolls back; inspect its original outcome before further operator action. Close existing owner handles and reopen the project after migration so capability checks observe the installed table.
+
+Before that explicit migration, a Run declaring ordered delivery fails with `DELIVERY_SCHEMA_NOT_INSTALLED` before any model dispatch. Existing ordinary v1 Runs remain readable and runnable. A missing capability for an already declared delivery Run fails closed instead of returning an empty delivery ledger.
+
+The isolated qualification uses a disposable PostgreSQL 17 cluster and a non-superuser runtime role. It retains an original completed Run, Publication and Admission history across migration; performs actual SIGKILL and new-PID recovery after a committed section and during a later model request; and exercises the public Project CLI through cold output/resume. No local database files are created by those PostgreSQL paths. Run:
+
+```sh
+V124_NODE=/absolute/node26 \
+V124_PG_BIN=/absolute/postgresql17/bin \
+bash scripts/acceptance/v124-postgres.sh
+```
+
+The script creates its own loopback database and accepts no hosted database URL. `engineering/v124-integration-20261203.md` and its receipt distinguish this qualification from the earlier SQLite-only result and from .23 fallback composition or production deployment.
