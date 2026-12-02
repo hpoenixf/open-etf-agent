@@ -174,6 +174,7 @@ test('daily brief Skill is selected only at the scheduler boundary and preserves
  assert.doesNotMatch(prompts[0],/News window \(Asia\/Shanghai\):/);
  const manual=(await post('/api/conversations',{}).then(r=>r.json())).id;
  assert.equal((await post('/api/conversations/'+manual+'/messages',{question:'Manual news question',messageId:'manual'})).status,202);
+ assert.match(prompts[0],/state that this is a new baseline/);
  const manualPrompt=await manualSeen;
  assert.equal(prompts.length,2);
  assert.doesNotMatch(manualPrompt,/Daily Watch Skill|Authoritative report calendar|try both Skills/);
@@ -212,8 +213,7 @@ test('labeled morning and evening watches use distinct Shanghai windows; an exis
  assert.ok(prompts[2].includes('News window (Asia/Shanghai): [2027-01-01T00:00:00+08:00, 2027-01-01T20:00:00+08:00]'));
  assert.ok(prompts[2].includes('Run as of: 2027-01-01T12:07:00.000Z'));
  assert.ok([prompts[0],prompts[2]].every(p=>p.includes('Authoritative report calendar (Asia/Shanghai): 2027-01-01 周五')));
- assert.ok(prompts[2].includes('Prior baseline: none.'));
- assert.doesNotMatch(prompts[2],/Prior report:/);
+ assert.doesNotMatch(prompts[2],/Prior baseline: none|Prior report:/);
  assert.equal((await get(api)).items.filter(x=>x.history[0]?.status==='completed').length,3);
 });
 
@@ -256,11 +256,17 @@ test('evening Skill freezes Shanghai Tuesday and excludes stale or unknown publi
  assert.ok(Date.parse(beforeRead)<=end&&Date.parse(afterRead)>end);
  assert.match(prompt,/Date-only official notices need a known publisher zone and a local day beginning at\/after the window start/);
  assert.match(prompt,/Accept if the whole local day fits, or if a recorded read of that original occurred by the cutoff/);
- assert.match(prompt,/A read only bounds publication; it is not a publication timestamp/);
+ assert.match(prompt,/Read time is not publication time/);
  assert.match(prompt,/exact zoned timestamp or the bounded publication date \(hour unavailable\)/);
  assert.match(prompt,/An out-of-window original is background only, unless a separate opened source proves a distinct in-window update/);
  assert.match(prompt,/If the first confirmed read is after cutoff and the day does not fit, or date\/zone is unknown, mark unverified and do not select/);
- assert.match(prompt,/Start with the news, not a date\/weekday title/);
+ assert.match(prompt,/Start with the news, not a date title/);
+ assert.match(prompt,/Verify event dates and weekdays on official calendars/);
+ assert.match(prompt,/Compare with prior history only when supplied/);
+ assert.doesNotMatch(prompt,/state that this is a new baseline|what could not be verified|Prior baseline: none/);
+ assert.match(prompt,/Reuse old facts only as context; never count them as news/);
+ assert.match(prompt,/Later pickup or effective date alone is not new news/);
+ assert.match(prompt,/Attribute reported estimates and deal targets inline, not as settled facts/);
  const settled=(await get(api)).items[0].history[0];
  assert.equal(settled.status,'completed');
  const readback=await get('/api/conversations/'+settled.conversationId+'/messages/'+settled.messageId+'/body');
