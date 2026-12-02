@@ -9,7 +9,7 @@ const reportHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(v
 const artifactId = value => typeof value === 'string' && /^artifact:sha256:[0-9a-f]{64}$/.test(value) ? value : null;
 const revisionId = value => typeof value === 'string' && /^revision:sha256:[0-9a-f]{64}$/.test(value) ? value : null;
 
-async function summarize(run, reader) {
+export async function readEvalTimeline(run, reader = readTimeline) {
   if (run?.status === 'not-run') return {status: 'not-run'};
   if (!run || !isIdentity(run.runId) || !isIdentity(run.rootId) || typeof run.directory !== 'string') {
     return {status: 'unavailable', code: 'RUN_IDENTITY_UNAVAILABLE'};
@@ -23,7 +23,6 @@ async function summarize(run, reader) {
     return {status: 'mismatch', code: 'TIMELINE_RUN_MISMATCH'};
   }
   const end = events.at(-1);
-  const toolResults = events.filter(event => event.type === 'tool_result');
   const complete = events[0]?.type === 'run_started' && end?.type === 'run_finished'
     && end.settlementPhase === 'pre-settlement' && end.terminalAuthority === 'Runtime.return'
     && events.every((event, index) => event.sequence === index + 1)
@@ -32,9 +31,15 @@ async function summarize(run, reader) {
                    || end.toolsDispatched !== run.toolsDispatched)) {
     return {status: 'mismatch', code: 'TIMELINE_OUTCOME_MISMATCH'};
   }
+  return complete ? {status: 'available', events} : {status: 'incomplete', code: 'TIMELINE_INCOMPLETE', events};
+}
+
+async function summarize(run, reader) {
+  const {events, ...result} = await readEvalTimeline(run, reader);
+  if (!events) return result;
+  const toolResults = events.filter(event => event.type === 'tool_result');
   return {
-    status: complete ? 'available' : 'incomplete',
-    ...(!complete ? {code: 'TIMELINE_INCOMPLETE'} : {}),
+    ...result,
     fixtureModelProposals: events.filter(event => event.type === 'model_proposal').length,
     toolResults: {
       total: toolResults.length,
@@ -46,7 +51,7 @@ async function summarize(run, reader) {
     },
     // This is the runtime's last observation before settlement, not a second
     // owner of the final outcome. The runtime return is carried separately.
-    preSettlementSeen: complete,
+    preSettlementSeen: result.status === 'available',
   };
 }
 
