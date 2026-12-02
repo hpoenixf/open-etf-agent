@@ -1,6 +1,6 @@
 # v1.0.25 candidate: reproducible financial reports
 
-Status: acceptance frozen before implementation; no release or deployment.
+Status: acceptance frozen before implementation; functional acceptance complete with the native-download environment limit recorded below. Independent WIP only; no release or deployment.
 
 ## Baseline and ownership
 
@@ -43,3 +43,13 @@ No new downloader or PDF parser. Reuse `project-sources`, `research-materials`/v
 5. Candidate handoff and merge-boundary review: 1–3 h.
 
 Actual completion depends on evidence, not elapsed time; no time padding.
+
+## Acceptance outcome
+
+- Full CLI cold path: 14/14 tests pass on Node 26.11.1. Covers real PDF parsing, original-page reads, extraction, explicit adjustments, ordered charts, supporting-operand links, receipt tampering and new-process offline replay.
+- Four formal issuer disclosures actually obtained and admitted: Apple FY2024/FY2025 (4 physical pages each), NVIDIA FY2024/FY2025 (10 physical pages each). These are issuer earnings disclosures containing annual financial results, not a claim of audited annual-report verification.
+- Actual report: 11 metrics, 6 comparisons, 4 charts; the original-source hashes, exact physical-page selections and artifact receipts are in `v125-verification.json`. All 23 bundle members including the manifest reproduced byte for byte in a new process with network/parser/worker calls blocked.
+- Synthetic report: two fictional companies × two periods and an image-only scan, covering cross-page headers, missing values, unit changes, explicitly reconciled accounting bases and incompatible comparisons. All original synthetic fixtures are MIT-distributable.
+- The existing parser returns some NVIDIA pages as one glyph per text item. A bounded, explicit numeric glyph-span selector now preserves the original items, rejects truncated numeric spans, and leaves the locked page unchanged. No parser fork was introduced.
+- Environment limit: existing controlled native acquisition returned `WEB_DNS_UNAVAILABLE` / `WEB_PLATFORM_DNS_INVALID`. Formal originals were retained through the configured host transport and explicitly admitted with `retained-public-pdf@1` receipts. Native successful acquisition remains unverified here.
+- Not supplied: OCR, semantic accounting certification, private GUI, production integration or deployment. Missing scan values remain null.

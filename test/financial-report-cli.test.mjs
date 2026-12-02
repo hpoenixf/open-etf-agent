@@ -1,20 +1,21 @@
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtemp,mkdir,readFile,writeFile,cp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,cp,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {syntheticCatalog,makeSyntheticPlan} from '../scripts/financial-report-demo.mjs';
-import {canonical,digest,jsonBytes,readJson,loadFinancialDisclosure,readFinancialPage} from '../src/financial-report-evidence.mjs';
+import {digest,jsonBytes,readJson,loadFinancialDisclosure,readFinancialPage} from '../src/financial-report-evidence.mjs';
 import {compileFinancialDataset,parseFinancialNumber} from '../src/financial-report-metrics.mjs';
 import {verifyFinancialReport} from '../src/financial-report-report.mjs';
 import {pdf} from './fixtures/native-table-pdf.mjs';
 
 const cli=fileURLToPath(new URL('../src/financial-report-cli.mjs',import.meta.url));
 const fixture=fileURLToPath(new URL('../fixtures/financial-report/',import.meta.url));
-let root,workspace,catalogPath,planPath,plan,lock,report,dataset,charts,preload;
+const preload=fileURLToPath(new URL('../scripts/financial-report-offline-guard.mjs',import.meta.url));
+let root,workspace,catalogPath,planPath,plan,lock,report,dataset,charts;
 const execute=(args,{expected=0,offline=false}={})=>{
   const result=spawnSync(process.execPath,[...(offline?['--import',preload]:[]),cli,...args],{encoding:'utf8',timeout:30000,
     env:{...process.env,NODE_OPTIONS:'',TZ:'UTC'}});
@@ -32,10 +33,6 @@ before(async()=>{
   lock=execute(['lock','--workspace',workspace,'--plan',planPath]);
   report=execute(['report','--workspace',workspace,'--lock',lock.lockSha256,'--out',join(root,'report')]);
   dataset=await readJson(join(report.directory,'dataset.json'));charts=await readJson(join(report.directory,'charts.json'));
-  preload=join(root,'offline-guard.mjs');
-  await writeFile(preload,`import http from 'node:http'; import https from 'node:https'; import net from 'node:net'; import dns from 'node:dns'; import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module';
-const denied=()=>{throw new Error('OFFLINE_TEST_FORBIDS_NETWORK_OR_PARSER_PROCESS');};
-globalThis.fetch=denied; http.request=denied; http.get=denied; https.request=denied; https.get=denied; net.connect=denied; net.createConnection=denied; dns.lookup=denied; dns.promises.lookup=denied; cp.spawn=denied; cp.fork=denied; cp.exec=denied; cp.execFile=denied; syncBuiltinESMExports();\n`);
 });
 after(async()=>{await rm(root,{recursive:true,force:true});});
 
@@ -78,9 +75,13 @@ test('same dataset feeds report values, arithmetic and charts in prose order',as
     assert.equal(chart.receipt.data.rows.length,chart.metricIds.length);
   }
   const html=await readFile(join(report.directory,'report.html'),'utf8');
-  assert.ok(html.indexOf('id="orion-revenue"')<html.indexOf('id="orion-reconciliation"'));
-  assert.ok(html.indexOf('id="orion-reconciliation"')<html.indexOf('id="lyra-revenue"'));
+  assert.ok(html.indexOf('id="section-orion-revenue"')<html.indexOf('id="section-orion-reconciliation"'));
+  assert.ok(html.indexOf('id="section-orion-reconciliation"')<html.indexOf('id="section-lyra-revenue"'));
   assert.match(html,/\.pdf#page=2/);assert.match(html,/>1200</);
+  const anchors=[...html.matchAll(/ id="([^"]+)"/g)].map(match=>match[1]);
+  assert.equal(new Set(anchors).size,anchors.length,'every HTML anchor is unique');
+  for(const match of html.matchAll(/href="#([^"]+)"/g))assert.ok(anchors.includes(match[1]),'broken operand link: '+match[1]);
+  for(const metric of dataset.metrics)assert.ok(anchors.includes('metric-'+metric.id),'supporting operand missing: '+metric.id);
 });
 
 test('cross-page headers remain in trace; scan and missing values never acquire fabricated numbers',()=>{
@@ -119,6 +120,15 @@ test('numeric changes in a report are rejected even when the outer file checksum
   manifest.files['dataset.json']={bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
   const {checksum,...payload}=manifest;manifest.checksum=digest(payload);await writeFile(join(altered,'manifest.json'),jsonBytes(manifest));
   assert.equal(execute(['verify','--bundle',altered],{expected:1,offline:true}).code,'FINANCIAL_RECOMPUTATION_CHANGED');
+});
+
+test('untrusted bundle manifests cannot cause unbounded evidence allocation',async()=>{
+  const altered=join(root,'oversized-manifest');await cp(report.directory,altered,{recursive:true});
+  const manifest=await readJson(join(altered,'manifest.json'));
+  for(const entry of Object.values(manifest.files))entry.bytes=16*1024*1024;
+  const {checksum,...payload}=manifest;manifest.checksum=digest(payload);
+  await writeFile(join(altered,'manifest.json'),jsonBytes(manifest));
+  assert.equal(execute(['verify','--bundle',altered],{expected:1,offline:true}).code,'FINANCIAL_BUNDLE_LIMIT');
 });
 
 test('original PDF, page evidence and expected lock roots are verified before offline replay',async()=>{
@@ -184,6 +194,28 @@ test('explicit glyph spans recover a whole amount while refusing truncated digit
   assert.throws(()=>compileFinancialDataset(partial,sources),{code:'FINANCIAL_GLYPH_BOUNDARY'});
   const changed=structuredClone(selected);changed.sourcePins[id]='0'.repeat(64);
   assert.throws(()=>compileFinancialDataset(changed,sources),{code:'FINANCIAL_SOURCE_PIN_CHANGED'});
+});
+
+test('retained originals bind their explicit transport receipt and never substitute a changed source',async()=>{
+  const id='retained-fixture',path=join(fixture,'orion-fy2024.pdf'),original=await readFile(path);
+  const descriptor={...syntheticCatalog.disclosures[0],id,license:'official-reference-only',
+    announcementUrl:'https://example.com/fixture-disclosure',pdfUrl:'https://example.com/fixture.pdf'};
+  const retainedCatalog=join(root,'retained-catalog.json'),receiptPath=join(root,'transport-receipt.json');
+  await writeFile(retainedCatalog,JSON.stringify({schemaVersion:'financial-disclosure-catalog@1',disclosures:[descriptor]}));
+  const receipt={schemaVersion:'retained-public-pdf@1',requestedUrl:descriptor.pdfUrl,finalUrl:descriptor.pdfUrl,
+    retrievedAt:'2026-01-01T00:00:00Z',originalSha256:createHash('sha256').update(original).digest('hex'),
+    originalBytes:original.length,transport:'Synthetic retained-original fixture; no network or real disclosure'};
+  await writeFile(receiptPath,JSON.stringify({...receipt,originalSha256:'0'.repeat(64)}));
+  const args=['import-retained','--workspace',workspace,'--catalog',retainedCatalog,'--id',id,'--pdf',path,'--receipt',receiptPath];
+  assert.equal(execute(args,{expected:1}).code,'FINANCIAL_ORIGINAL_CHANGED');
+  await writeFile(receiptPath,JSON.stringify({...receipt,finalUrl:'https://example.com/another.pdf'}));
+  assert.equal(execute(args,{expected:1}).code,'FINANCIAL_RETAINED_RECEIPT');
+  await writeFile(receiptPath,JSON.stringify(receipt));
+  const first=execute(args);assert.equal(first.originalSha256,receipt.originalSha256);
+  assert.equal(execute(args).reused,true);
+  const source=await loadFinancialDisclosure({directory:workspace,id});
+  assert.equal(source.record.origin.kind,'operator-retained-public-pdf');
+  assert.deepEqual(source.record.origin.receipt,receipt);
 });
 
 test('CLI rejects unknown options and evidence lookup does not silently select another page',()=>{

@@ -1,5 +1,4 @@
-import {readFile,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readFinancialPage,loadFinancialDisclosure,fail} from '../src/financial-report-evidence.mjs';
 import {lockFinancialReport,generateFinancialReport,verifyFinancialReport} from '../src/financial-report-report.mjs';

@@ -1,5 +1,5 @@
 import {mkdir,writeFile} from 'node:fs/promises';
-import {dirname,join,resolve} from 'node:path';
+import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {initializeFinancialWorkspace,importFinancialDisclosure,readFinancialPage,fail} from '../src/financial-report-evidence.mjs';
 import {lockFinancialReport,generateFinancialReport,verifyFinancialReport} from '../src/financial-report-report.mjs';

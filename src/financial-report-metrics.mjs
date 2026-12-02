@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {calculateChange} from './calculation.mjs';
 import {sha256} from './source.mjs';
-import {canonical, digest, fail, keys, label, plain, validId, validHash, period} from './financial-report-evidence.mjs';
+import {digest, fail, keys, label, plain, validId, validHash, period} from './financial-report-evidence.mjs';
 
 export const FINANCIAL_ARITHMETIC='IEEE-754 binary64; no rounding applied; display rounding never feeds computation';
 const scale=new Map([
@@ -50,6 +50,7 @@ export function evidenceContext(disclosures, input) {
   if (!Number.isSafeInteger(input.fromLine)||!Number.isSafeInteger(input.toLine)||input.fromLine<1
     || input.toLine<input.fromLine||input.toLine>lines.length||input.toLine-input.fromLine>100) fail('FINANCIAL_CONTEXT_RANGE');
   const text=lines.slice(input.fromLine-1,input.toLine).join('\n');
+  if (Buffer.byteLength(text)>8192) fail('FINANCIAL_CONTEXT_RANGE');
   if (!text.trim()) fail('FINANCIAL_CONTEXT_NO_TEXT');
   return {disclosureId:input.disclosureId,originalSha256:source.record.originalSha256,
     page:input.page,fromLine:input.fromLine,toLine:input.toLine,sourceRef:page.sourceRef,

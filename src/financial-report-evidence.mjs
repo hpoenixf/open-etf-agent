@@ -1,5 +1,5 @@
 import {constants} from 'node:fs';
-import {open, mkdir, readdir, readFile, realpath} from 'node:fs/promises';
+import {open, readdir} from 'node:fs/promises';
 import {basename, dirname, join, resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {sha256,normalizeDocumentCatalog} from './source.mjs';
@@ -298,9 +298,9 @@ export async function findFinancialEvidence({directory,id,query}) {
   }
   if(!documents.length)return {schemaVersion:'financial-evidence-query@1',id,query,status:'no-evidence',sources:[],algorithm:'bm25'};
   const catalog=normalizeDocumentCatalog({schemaVersion:'document-catalog@1',id:'financial-'+source.record.originalSha256,documents});
-  const index=createKnowledgeIndex({catalog,allowedDocuments:documents.map(document=>document.id),config:{algorithm:'bm25'}});
+  const index=createKnowledgeIndex({catalog,allowedDocuments:documents.map(document=>document.id),config:{algorithm:'bm25',maxResults:8}});
   const result=queryKnowledge(index,{query});
-  return {schemaVersion:'financial-evidence-query@1',id,query,status:result.status,algorithm:'bm25',indexSha256:index.indexSha256,
+  return {schemaVersion:'financial-evidence-query@1',id,query,status:result.status,algorithm:'bm25',indexSha256:index.indexSha256,coverage:result.coverage,
     sources:result.sources.map(hit=>{const page=mapping.get(hit.documentId)[hit.page-1];return {
       disclosureId:id,recordSha256:source.recordSha256,originalSha256:source.record.originalSha256,page:page.number,
       pageSha256:page.sha256,sourceRef:page.sourceRef,readOutcome:page.readOutcome,
