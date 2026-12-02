@@ -32,7 +32,7 @@ export async function fixture(t,{realClock=false}={}){
   const f={pool,namespace,directory,store,workspaceId,session,generator,destination,generated,mail,clock,proofs,
     setTime:value=>{time=value;},advance:amount=>{time+=amount;},service:overrides=>createScheduledDelivery({...defaults,...overrides}),
     defaults,Pool};
-  t.after(async()=>{try{await pool.query('DROP SCHEMA "'+namespace+'" CASCADE');}finally{await pool.end();await rm(directory,{recursive:true,force:true});}});
+  t.after(async()=>{const cleanupPool=pool.ended?new Pool({connectionString:process.env.SCHEDULE_DELIVERY_TEST_DATABASE_URL}):pool;try{await cleanupPool.query('DROP SCHEMA "'+namespace+'" CASCADE');}finally{await cleanupPool.end();await rm(directory,{recursive:true,force:true});}});
   return f;
 }
 export async function confirm(service,id,intent){

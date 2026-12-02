@@ -117,5 +117,5 @@ export function publicOccurrence(row) {
   return {occurrenceId: row.occurrence_id, taskId: row.task_id, revision: Number(row.revision), due: Number(row.due),
     runId: row.run_id, definition: row.definition, status: row.status, generationCode: row.generation_code,
     cancelRequested: row.cancel_requested, claimToken: row.claim_token, claimedAt: row.claimed_at === null ? null : Number(row.claimed_at),
-    report: row.report, delivery: delivery && {...delivery, delivered: delivery.status === 'delivered'}};
+    report: row.report, preparation: row.preparation ?? {status:'not-required'}, delivery: delivery && {...delivery, delivered: delivery.status === 'delivered'}};
 }

@@ -46,3 +46,52 @@ Still in progress: actual process interruption and database restart drills,
 complete original Research Project generation path, operational guide and
 bounded edge-case review. This checkpoint is **not** full candidate acceptance.
 No real provider, mail recipient, production scheduler, deployment or GUI ran.
+
+## Process and native execution checkpoint — 2026-12-02 Asia/Shanghai
+
+Previous remote checkpoint: `16639938e9fcfa7734add54919065db45931c63d`,
+tree `edeccbbe7491c3bb7cf15699dc095b7a4235652e` (read back equal to local).
+
+The original native Session rejects confirmation at or after the due instant.
+The first real native integration run caught `SCHEDULE_CONFIRMATION_TOO_LATE`
+with zero model calls. The adapter now prepares the next native occurrence
+when the owner confirms the task, and prepares the following occurrence after
+a recurring run. At the due instant it only wakes the previously confirmed
+original worker. A slot without a durable native confirmation fails visibly;
+it is never silently re-dated. Preparation and read-only receipt adoption are
+stored separately from the external generation attempt.
+
+Full current candidate command:
+
+```sh
+V127_NODE=/path/to/node-26 \
+V127_PG_BIN=/path/to/postgres/bin \
+V127_PG_DRIVER=/path/to/pg/lib/index.js \
+bash scripts/acceptance/v127-postgres.sh
+```
+
+**22 passed, 0 failed, 0 skipped** on Node 26.11.1, PostgreSQL 17.12,
+node-postgres 8.23.1; duration approximately 10.4 seconds. This was a new
+`initdb` cluster, loopback TCP only, removed on completion.
+
+Additional verified paths:
+
+- Original Research Project: read the imported synthetic source, save the full
+  report, finalize, copy its verified bytes to PostgreSQL, then pass the exact
+  full text/hash to fake mail. Once and recurring native execution both ran.
+  The recurring task's next occurrence was already confirmed at its original
+  future instant. Reopening and sweeping did not add a model or mail call.
+- Four separate CLI processes contended for one occurrence: one generation and
+  one mail invocation.
+- Real `SIGKILL` before the fake native receipt: a new process retained
+  generation unknown across repeated sweeps, with one generation attempt.
+- Real `SIGKILL` after the fake native receipt but before queue settlement:
+  a new process adopted byte-identical evidence without generation replay.
+- Real `SIGKILL` after fake relay acceptance: a cancelled task retained delivery
+  unknown and its full report. Fresh sweeps sent no mail. Only a matching
+  trusted callback resolved the historical attempt as delivered.
+- Actual PostgreSQL stop/start: a new CLI read identical revisions, report and
+  delivery settlement, then swept without another execution or send.
+
+No live model, real mailbox, production scheduler or private GUI was used.
+Operational documentation and final bounded review remain to finish.

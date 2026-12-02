@@ -61,8 +61,9 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
           CREATE TABLE IF NOT EXISTS ${table('occurrences')}(
             workspace_id text NOT NULL,occurrence_id text NOT NULL,task_id text NOT NULL,revision integer NOT NULL,
             due bigint NOT NULL,run_id text NOT NULL,definition jsonb NOT NULL,status text NOT NULL,
-            claim_token text,claimed_at bigint,generation_code text,report jsonb,cancel_requested boolean NOT NULL DEFAULT false,
+            claim_token text,claimed_at bigint,generation_code text,report jsonb,preparation jsonb NOT NULL DEFAULT '{"status":"not-required"}',cancel_requested boolean NOT NULL DEFAULT false,
             PRIMARY KEY(workspace_id,occurrence_id),UNIQUE(workspace_id,task_id,revision,due));
+          ALTER TABLE ${table('occurrences')} ADD COLUMN IF NOT EXISTS preparation jsonb NOT NULL DEFAULT '{"status":"not-required"}';
           CREATE INDEX IF NOT EXISTS sd_occurrence_state ON ${table('occurrences')}(workspace_id,status,due);
           CREATE TABLE IF NOT EXISTS ${table('deliveries')}(
             workspace_id text NOT NULL,occurrence_id text NOT NULL,body jsonb NOT NULL,PRIMARY KEY(workspace_id,occurrence_id),
@@ -139,7 +140,7 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
           await db.query(`UPDATE ${table('tasks')} SET revision=$3,state=$4,definition=$5,next_due=$6,updated_at=$7 WHERE workspace_id=$1 AND task_id=$2`, [workspace,task.taskId,task.revision,task.state,task.definition,task.nextDue,time]);
           // A new revision never rewrites an old run or report. Pending work is
           // suppressed; an external attempt remains visible with cancellation.
-          await db.query(`UPDATE ${table('occurrences')} SET cancel_requested=true,status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END WHERE workspace_id=$1 AND task_id=$2 AND status NOT IN ('missed','cancelled','generation_failed')`, [workspace,task.taskId]);
+          await db.query(`UPDATE ${table('occurrences')} SET cancel_requested=true,status=CASE WHEN status IN ('queued','scheduled') THEN 'cancelled' ELSE status END WHERE workspace_id=$1 AND task_id=$2 AND status NOT IN ('missed','cancelled','generation_failed')`, [workspace,task.taskId]);
           const pending = (await db.query(`SELECT d.occurrence_id,d.body FROM ${table('deliveries')} d JOIN ${table('occurrences')} o USING(workspace_id,occurrence_id) WHERE d.workspace_id=$1 AND o.task_id=$2 AND d.body->>'status'='pending'`, [workspace,task.taskId])).rows;
           for (const row of pending) await setDelivery(db,workspace,row.occurrence_id,{...row.body,status:'cancelled',updatedAt:time});
         }
@@ -150,7 +151,50 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
         return result;
       });
     },
-    async materialize(workspace, {limit=64}={}) {
+    async planNative(workspace,{taskId,limit=64}={}) {
+      return tx(workspace,async(db,time)=>{
+        const tasks=(await db.query(`SELECT * FROM ${table('tasks')} WHERE workspace_id=$1 AND state='active' AND next_due>$2 AND ($3::text IS NULL OR task_id=$3) ORDER BY next_due,task_id LIMIT $4`,[workspace,time,taskId??null,limit])).rows.map(publicTask);
+        const planned=[];
+        for(const task of tasks){
+          const {occurrenceId,runId}=occurrenceIdentity(task,task.nextDue);
+          const inserted=await db.query(`INSERT INTO ${table('occurrences')}(workspace_id,occurrence_id,task_id,revision,due,run_id,definition,status,preparation) VALUES($1,$2,$3,$4,$5,$6,$7,'scheduled',$8) ON CONFLICT DO NOTHING RETURNING occurrence_id`,[workspace,occurrenceId,task.taskId,task.revision,task.nextDue,runId,task.definition,{status:'pending'}]);
+          if(inserted.rowCount){
+            await db.query(`INSERT INTO ${table('deliveries')}(workspace_id,occurrence_id,body) VALUES($1,$2,$3)`,[workspace,occurrenceId,{status:task.definition.email.enabled?'pending':'off',attempt:0,dispatched:false,createdAt:time,updatedAt:time}]);
+            await audit(db,workspace,'native-schedule-planned',occurrenceId,time,{due:task.nextDue,taskId:task.taskId,revision:task.revision});
+          }
+          planned.push(occurrenceId);
+        }
+        return planned;
+      });
+    },
+    async claimPreparation(workspace,{taskId}={}) {
+      return tx(workspace,async(db,time)=>{
+        const row=(await db.query(`SELECT o.* FROM ${table('occurrences')} o JOIN ${table('tasks')} t USING(workspace_id,task_id) WHERE o.workspace_id=$1 AND o.status='scheduled' AND o.cancel_requested=false AND o.preparation->>'status'='pending' AND o.due>$2 AND t.state='active' AND t.revision=o.revision AND ($3::text IS NULL OR o.task_id=$3) ORDER BY o.due,o.occurrence_id LIMIT 1`,[workspace,time,taskId??null])).rows[0];
+        if(!row)return null;
+        const preparation={status:'preparing',token:randomUUID(),startedAt:time};
+        await db.query(`UPDATE ${table('occurrences')} SET preparation=$3 WHERE workspace_id=$1 AND occurrence_id=$2`,[workspace,row.occurrence_id,preparation]);
+        return readOccurrence(db,workspace,row.occurrence_id);
+      });
+    },
+    async unsettledPreparations(workspace) {
+      return tx(workspace,async db=>(await db.query(`SELECT o.*,d.body AS delivery FROM ${table('occurrences')} o LEFT JOIN ${table('deliveries')} d USING(workspace_id,occurrence_id) WHERE o.workspace_id=$1 AND o.preparation->>'status' IN ('preparing','unknown') ORDER BY o.due LIMIT 64`,[workspace])).rows.map(publicOccurrence));
+    },
+    async settlePreparation(workspace,occurrenceId,token,outcome) {
+      return tx(workspace,async(db,time)=>{
+        const record=await readOccurrence(db,workspace,occurrenceId),before=record?.preparation;
+        if(!before||before.token!==token)fail('SCHEDULE_DELIVERY_PREPARATION_CONFLICT');
+        if(before.status==='prepared')return record;
+        let status='unknown',receipt=null,code=null;
+        if(outcome?.status==='prepared'){
+          if(outcome.receipt?.runId!==record.runId||outcome.receipt?.scheduledAt!==new Date(record.due).toISOString())fail('SCHEDULE_DELIVERY_NATIVE_BINDING');
+          status='prepared';receipt=outcome.receipt;
+        }else if(outcome?.status==='failed'&&outcome.definite===true){status='failed';code=outcome.code??'NATIVE_SCHEDULE_REJECTED';}
+        await db.query(`UPDATE ${table('occurrences')} SET preparation=$3 WHERE workspace_id=$1 AND occurrence_id=$2`,[workspace,occurrenceId,{...before,status,receipt,code,updatedAt:time}]);
+        await audit(db,workspace,'native-schedule-'+status,occurrenceId,time,{token,code});
+        return readOccurrence(db,workspace,occurrenceId);
+      });
+    },
+    async materialize(workspace, {limit=64,requirePrepared=false}={}) {
       if (!Number.isSafeInteger(limit)||limit<1||limit>256) fail('SCHEDULE_DELIVERY_LIMIT');
       return tx(workspace, async(db,time) => {
         const tasks=(await db.query(`SELECT * FROM ${table('tasks')} WHERE workspace_id=$1 AND state='active' AND next_due<=$2 ORDER BY next_due,task_id`,[workspace,time])).rows.map(publicTask);
@@ -158,10 +202,15 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
         for(const task of tasks){
           while(task.nextDue!==null && task.nextDue<=time && items.length<limit){
             const due=task.nextDue,{occurrenceId,runId}=occurrenceIdentity(task,due);
-            const status=time>=due+task.definition.maxLatenessMs?'missed':'queued';
+            const existing=await readOccurrence(db,workspace,occurrenceId);
+            const prepared=!requirePrepared||existing?.preparation.status==='prepared';
+            const status=time>=due+task.definition.maxLatenessMs?'missed':prepared?'queued':'generation_failed';
             await db.query(`INSERT INTO ${table('occurrences')}(workspace_id,occurrence_id,task_id,revision,due,run_id,definition,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,[workspace,occurrenceId,task.taskId,task.revision,due,runId,task.definition,status]);
-            const delivery={status:status==='missed'?'cancelled':task.definition.email.enabled?'pending':'off',attempt:0,dispatched:false,createdAt:time,updatedAt:time};
+            if(existing?.status==='scheduled')await db.query(`UPDATE ${table('occurrences')} SET status=$3,generation_code=$4 WHERE workspace_id=$1 AND occurrence_id=$2`,[workspace,occurrenceId,status,status==='generation_failed'?'NATIVE_SCHEDULE_NOT_PREPARED':null]);
+            else if(status==='generation_failed')await db.query(`UPDATE ${table('occurrences')} SET generation_code='NATIVE_SCHEDULE_NOT_PREPARED' WHERE workspace_id=$1 AND occurrence_id=$2`,[workspace,occurrenceId]);
+            const delivery={status:status==='missed'||status==='generation_failed'?'cancelled':task.definition.email.enabled?'pending':'off',attempt:0,dispatched:false,createdAt:time,updatedAt:time};
             await db.query(`INSERT INTO ${table('deliveries')}(workspace_id,occurrence_id,body) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,[workspace,occurrenceId,delivery]);
+            if(existing&&['missed','generation_failed'].includes(status))await setDelivery(db,workspace,occurrenceId,{...existing.delivery,status:'cancelled',updatedAt:time});
             await audit(db,workspace,'occurrence-'+status,occurrenceId,time,{due,taskId:task.taskId,revision:task.revision});
             items.push({occurrenceId,status,due});
             task.nextDue=after(task.definition.timing,due);
@@ -222,6 +271,8 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
         const stale=(await db.query(`SELECT occurrence_id FROM ${table('occurrences')} WHERE workspace_id=$1 AND status='generating' AND claimed_at<=$2`,[workspace,time-leaseMs])).rows;
         for(const row of stale){
           await db.query(`UPDATE ${table('occurrences')} SET status='generation_unknown',generation_code='GENERATION_OUTCOME_UNKNOWN' WHERE workspace_id=$1 AND occurrence_id=$2`,[workspace,row.occurrence_id]);
+          const staleRecord=await readOccurrence(db,workspace,row.occurrence_id);
+          if(staleRecord.delivery?.status==='pending')await setDelivery(db,workspace,row.occurrence_id,{...staleRecord.delivery,status:staleRecord.cancelRequested?'cancelled':'blocked',updatedAt:time});
           await audit(db,workspace,'generation-lease-expired',row.occurrence_id,time,{});
         }
         const deliveries=(await db.query(`SELECT occurrence_id,body FROM ${table('deliveries')} WHERE workspace_id=$1 AND body->>'status'='dispatching'`,[workspace])).rows;
