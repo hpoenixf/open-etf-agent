@@ -2,7 +2,7 @@ import {constants} from 'node:fs';
 import {open, mkdir, readdir, readFile, realpath} from 'node:fs/promises';
 import {basename, dirname, join, resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {sha256} from './source.mjs';
+import {sha256,normalizeDocumentCatalog} from './source.mjs';
 import {ensureSafeDirectory, safeDirectory, publishImmutable} from './storage-files.mjs';
 import {openResearchMaterials} from './research-materials.mjs';
 import {loadProjectSources} from './project-sources.mjs';
@@ -12,6 +12,7 @@ import {acquireApprovedWebPdf} from './web-transport.mjs';
 import {ownerDocumentUrl} from './web-policy.mjs';
 import {originalReadValue} from './original-read-outcome.mjs';
 import {LINKED_PDF_LIMITS} from './pdf-parse-limits.mjs';
+import {createKnowledgeIndex,queryKnowledge} from './knowledge.mjs';
 
 export const FINANCIAL_REPORT_VERSION = 'financial-report@1';
 export const canonical = value => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
@@ -274,6 +275,36 @@ export async function readFinancialPage({directory,id,page,recordSha256}) {
 export async function searchFinancialMaterials({directory,query}) {
   directory=await inspectFinancialWorkspace(directory);
   return queryCurrentKnowledge({projectDir:join(directory,'materials-project'),projectId:'financial-report',query});
+}
+
+/** Bounded lexical discovery over one selected immutable disclosure. The
+ * existing knowledge index owns ranking; the map preserves physical PDF pages.
+ * Discovery text never replaces a page read or its evidence identity.
+ */
+export async function findFinancialEvidence({directory,id,query}) {
+  if(typeof query!=='string'||!query.trim()||Buffer.byteLength(query)>512)fail('FINANCIAL_SEARCH_QUERY');
+  const source=await loadFinancialDisclosure({directory,id});
+  const readable=source.evidence.pages.filter(page=>page.text.trim()),documents=[],mapping=new Map();
+  for(let offset=0;offset<readable.length;offset+=16) {
+    const group=readable.slice(offset,offset+16),documentId=id+'-part-'+(offset/16+1);
+    // Glyph-separated originals retain their exact pages for every read. A
+    // lexical discovery projection may join one-character parser items only.
+    const projection=page=>{
+      const items=page.text.split('\n');
+      return items.length>32&&items.filter(text=>text.length<=1).length/items.length>.95?items.join(''):page.text;
+    };
+    documents.push({id:documentId,name:source.record.disclosure.title,version:source.record.originalSha256,pages:group.map(projection)});
+    mapping.set(documentId,group);
+  }
+  if(!documents.length)return {schemaVersion:'financial-evidence-query@1',id,query,status:'no-evidence',sources:[],algorithm:'bm25'};
+  const catalog=normalizeDocumentCatalog({schemaVersion:'document-catalog@1',id:'financial-'+source.record.originalSha256,documents});
+  const index=createKnowledgeIndex({catalog,allowedDocuments:documents.map(document=>document.id),config:{algorithm:'bm25'}});
+  const result=queryKnowledge(index,{query});
+  return {schemaVersion:'financial-evidence-query@1',id,query,status:result.status,algorithm:'bm25',indexSha256:index.indexSha256,
+    sources:result.sources.map(hit=>{const page=mapping.get(hit.documentId)[hit.page-1];return {
+      disclosureId:id,recordSha256:source.recordSha256,originalSha256:source.record.originalSha256,page:page.number,
+      pageSha256:page.sha256,sourceRef:page.sourceRef,readOutcome:page.readOutcome,
+      discoveryOnly:true,readCommand:`page --id ${id} --number ${page.number}`};})};
 }
 
 export async function listFinancialDisclosures(directory) {

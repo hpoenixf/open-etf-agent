@@ -10,6 +10,7 @@ import {syntheticCatalog,makeSyntheticPlan} from '../scripts/financial-report-de
 import {canonical,digest,jsonBytes,readJson,loadFinancialDisclosure,readFinancialPage} from '../src/financial-report-evidence.mjs';
 import {compileFinancialDataset,parseFinancialNumber} from '../src/financial-report-metrics.mjs';
 import {verifyFinancialReport} from '../src/financial-report-report.mjs';
+import {pdf} from './fixtures/native-table-pdf.mjs';
 
 const cli=fileURLToPath(new URL('../src/financial-report-cli.mjs',import.meta.url));
 const fixture=fileURLToPath(new URL('../fixtures/financial-report/',import.meta.url));
@@ -44,6 +45,8 @@ test('CLI cold path selects original material, reads a page, locks, reports, tra
   const listed=execute(['list','--workspace',workspace]);assert.equal(listed.disclosures.length,5);
   const search=execute(['search','--workspace',workspace,'--query','Lyra income']);
   assert.equal(search.schemaVersion,'current-knowledge-query@1');assert.ok(search.sources.length);
+  const found=execute(['find','--workspace',workspace,'--id','lyra-fy2024','--query','Net income']);
+  assert.equal(found.schemaVersion,'financial-evidence-query@1');assert.ok(found.sources.some(source=>source.page===2));
   const page=execute(['page','--workspace',workspace,'--id','lyra-fy2024','--number','2']);
   assert.equal(page.page,2);assert.match(page.text,/Net income/);assert.equal(page.readOutcome.citation,'original-read');
   const verification=execute(['verify','--bundle',report.directory,'--expected-manifest',report.manifestSha256],{offline:true});
@@ -159,6 +162,28 @@ test('numeric parsing preserves negatives, fractions, zero and explicit missing 
   assert.equal(parseFinancialNumber('(1,234.50)'),-1234.5);assert.equal(parseFinancialNumber('0'),0);
   assert.equal(parseFinancialNumber('75.5%'),75.5);assert.equal(parseFinancialNumber('--'),null);
   for(const text of ['1,23','1.2.3','2024-09-28','Infinity','USD 12'])assert.throws(()=>parseFinancialNumber(text));
+});
+
+test('explicit glyph spans recover a whole amount while refusing truncated digit ranges',async()=>{
+  const id='glyph-amount',glyphPdf=join(root,'glyph-amount.pdf');
+  await writeFile(glyphPdf,pdf([[740,[30,'Glyph sample; USD million; FY2025; US-GAAP']],
+    [710,[30,'Revenue'],...[...'$1,234'].map((char,index)=>[250+index*9,char])],[680,[30,'End of row']]]));
+  const descriptor={...syntheticCatalog.disclosures[0],id,company:'Glyph Synthetic',period:{label:'FY2025',kind:'annual',start:'2025-01-01',end:'2025-12-31'}};
+  const glyphCatalog=join(root,'glyph-catalog.json');await writeFile(glyphCatalog,JSON.stringify({schemaVersion:'financial-disclosure-catalog@1',disclosures:[descriptor]}));
+  execute(['import','--workspace',workspace,'--catalog',glyphCatalog,'--id',id,'--pdf',glyphPdf]);
+  const source=await loadFinancialDisclosure({directory:workspace,id}),page=await readFinancialPage({directory:workspace,id,page:1});
+  const first=page.lines.find(row=>row.text==='$').line;
+  const metric={id:'glyph-revenue',label:'Revenue',concept:'revenue',disclosureId:id,
+    selector:{kind:'glyph-span',page:1,fromLine:first,toLine:first+5},interpretation:{unit:'USD million',normalizedUnit:'USD million',
+      basis:'US-GAAP',scope:'consolidated',measurementBasis:'reported',period:descriptor.period,evidence:[{disclosureId:id,page:1,fromLine:1,toLine:page.lines.length}]}};
+  const selected={schemaVersion:'financial-report-plan@1',id:'glyph',title:'Glyph amount',disclosures:[id],sourcePins:{[id]:source.record.originalSha256},
+    metrics:[metric],adjustments:[],comparisons:[],sections:[{id:'revenue',title:'Revenue',metricIds:['glyph-revenue'],comparisonIds:[],chart:true}]};
+  const sources=new Map([[id,source]]),result=compileFinancialDataset(selected,sources);
+  assert.equal(result.metrics[0].value,1234);assert.equal(result.metrics[0].selection.raw,'$1,234');
+  const partial=structuredClone(selected);partial.metrics[0].selector.toLine--;
+  assert.throws(()=>compileFinancialDataset(partial,sources),{code:'FINANCIAL_GLYPH_BOUNDARY'});
+  const changed=structuredClone(selected);changed.sourcePins[id]='0'.repeat(64);
+  assert.throws(()=>compileFinancialDataset(changed,sources),{code:'FINANCIAL_SOURCE_PIN_CHANGED'});
 });
 
 test('CLI rejects unknown options and evidence lookup does not silently select another page',()=>{

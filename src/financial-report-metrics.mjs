@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {calculateChange} from './calculation.mjs';
 import {sha256} from './source.mjs';
-import {canonical, digest, fail, keys, label, plain, validId, period} from './financial-report-evidence.mjs';
+import {canonical, digest, fail, keys, label, plain, validId, validHash, period} from './financial-report-evidence.mjs';
 
 export const FINANCIAL_ARITHMETIC='IEEE-754 binary64; no rounding applied; display rounding never feeds computation';
 const scale=new Map([
@@ -101,6 +101,21 @@ export function extractFinancialMetric(disclosures,input) {
     }
     selection={...selector,raw,lineText:lines[selector.line-1],pageSha256:page.sha256,sourceRef:page.sourceRef};
     if (!support.some(e=>e.page===selector.page&&e.fromLine<=selector.line&&e.toLine>=selector.line)) fail('FINANCIAL_VALUE_CONTEXT_REQUIRED');
+  } else if (selector?.kind==='glyph-span') {
+    keys(selector,['kind','page','fromLine','toLine']);
+    const page=pageAt(source,selector.page),lines=page.text.split('\n');
+    if(!Number.isSafeInteger(selector.fromLine)||!Number.isSafeInteger(selector.toLine)||selector.fromLine<1
+      ||selector.toLine<selector.fromLine||selector.toLine>lines.length||selector.toLine-selector.fromLine>24)fail('FINANCIAL_SELECTOR_RANGE');
+    const items=lines.slice(selector.fromLine-1,selector.toLine);
+    // Some native PDFs emit one glyph per parser item. This is an explicit
+    // selection of the whole numeric span, never a changed PDF reading order.
+    if(items.some(text=>text.length!==1||!/[0-9.,()$¥￥%+\-]/u.test(text)))fail('FINANCIAL_GLYPH_SELECTION');
+    const boundary=text=>typeof text==='string'&&text.length===1&&/[0-9.,()%+\-]/u.test(text);
+    if(boundary(lines[selector.fromLine-2])||boundary(lines[selector.toLine]))fail('FINANCIAL_GLYPH_BOUNDARY');
+    raw=items.join('');value=parseFinancialNumber(raw);missing=value===null?'not-disclosed':null;
+    selection={...selector,raw,projection:'concatenate-selected-glyph-items@1',originalItems:items,
+      pageSha256:page.sha256,sourceRef:page.sourceRef};
+    if(!support.some(e=>e.page===selector.page&&e.fromLine<=selector.fromLine&&e.toLine>=selector.toLine))fail('FINANCIAL_VALUE_CONTEXT_REQUIRED');
   } else if (selector?.kind==='table-cell') {
     keys(selector,['kind','page','table','row','column']);
     const page=pageAt(source,selector.page);
@@ -188,7 +203,7 @@ function compare(metrics,input) {
 }
 
 export function validateFinancialPlan(plan) {
-  keys(plan,['schemaVersion','id','title','disclosures','metrics','adjustments','comparisons','sections']);
+  keys(plan,['schemaVersion','id','title','disclosures','metrics','adjustments','comparisons','sections'],['sourcePins']);
   if (plan.schemaVersion!=='financial-report-plan@1'||!validId(plan.id)||!label(plan.title,300)
     || !Array.isArray(plan.disclosures)||!plan.disclosures.length||plan.disclosures.length>16
     || !plan.disclosures.every(validId)||new Set(plan.disclosures).size!==plan.disclosures.length
@@ -197,6 +212,8 @@ export function validateFinancialPlan(plan) {
     || !Array.isArray(plan.comparisons)||plan.comparisons.length>64
     || !Array.isArray(plan.sections)||!plan.sections.length||plan.sections.length>32) fail('FINANCIAL_PLAN_INVALID');
   const ids=new Set();
+  if(plan.sourcePins!==undefined&&(!plain(plan.sourcePins)||Object.keys(plan.sourcePins).length!==plan.disclosures.length
+    ||plan.disclosures.some(id=>!validHash(plan.sourcePins[id]))))fail('FINANCIAL_SOURCE_PINS');
   for (const metric of [...plan.metrics,...plan.adjustments]) {
     if (!validId(metric?.id)||ids.has(metric.id)) fail('FINANCIAL_DUPLICATE_METRIC');
     ids.add(metric.id);
@@ -223,6 +240,7 @@ export function compileFinancialDataset(plan, disclosures) {
   plan=validateFinancialPlan(plan);
   if (!(disclosures instanceof Map)||disclosures.size!==plan.disclosures.length
     || plan.disclosures.some(id=>!disclosures.has(id))) fail('FINANCIAL_DISCLOSURE_NOT_SELECTED');
+  if(plan.sourcePins&&plan.disclosures.some(id=>plan.sourcePins[id]!==disclosures.get(id).record.originalSha256))fail('FINANCIAL_SOURCE_PIN_CHANGED');
   const metrics=new Map();
   for (const input of plan.metrics) {
     const metric=extractFinancialMetric(disclosures,input);

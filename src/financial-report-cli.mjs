@@ -3,7 +3,7 @@ import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 import {fail,keys,readJson,validateDisclosure,initializeFinancialWorkspace,importFinancialDisclosure,
   acquireFinancialDisclosure,importRetainedFinancialDisclosure,listFinancialDisclosures,
-  readFinancialPage,searchFinancialMaterials} from './financial-report-evidence.mjs';
+  readFinancialPage,searchFinancialMaterials,findFinancialEvidence} from './financial-report-evidence.mjs';
 import {lockFinancialReport,generateFinancialReport,verifyFinancialReport,recomputeFinancialReport,traceFinancialValue} from './financial-report-report.mjs';
 
 const usage=`Financial report CLI — locked PDF evidence to reproducible report
@@ -15,6 +15,7 @@ node src/financial-report-cli.mjs acquire --workspace DIRECTORY --catalog FILE -
 node src/financial-report-cli.mjs import-retained --workspace DIRECTORY --catalog FILE --id ID --pdf FILE --receipt FILE
 node src/financial-report-cli.mjs list --workspace DIRECTORY
 node src/financial-report-cli.mjs search --workspace DIRECTORY --query TEXT
+node src/financial-report-cli.mjs find --workspace DIRECTORY --id ID --query TEXT
 node src/financial-report-cli.mjs page --workspace DIRECTORY --id ID --number N
 node src/financial-report-cli.mjs lock --workspace DIRECTORY --plan FILE
 node src/financial-report-cli.mjs report --workspace DIRECTORY --lock SHA256 --out DIRECTORY
@@ -69,6 +70,7 @@ export async function runFinancialReportCli(argv) {
       disclosure:await selected(flags),file:flags.pdf,receipt:await readJson(flags.receipt,8192)});
     case 'list':requireFlags(flags,['workspace']);return listFinancialDisclosures(flags.workspace);
     case 'search':requireFlags(flags,['workspace','query']);return searchFinancialMaterials({directory:flags.workspace,query:flags.query});
+    case 'find':requireFlags(flags,['workspace','id','query']);return findFinancialEvidence({directory:flags.workspace,id:flags.id,query:flags.query});
     case 'page':{
       requireFlags(flags,['workspace','id','number']);if(!/^[1-9]\d{0,2}$/.test(flags.number))fail('FINANCIAL_CLI_ARGUMENT');
       return readFinancialPage({directory:flags.workspace,id:flags.id,page:Number(flags.number)});
