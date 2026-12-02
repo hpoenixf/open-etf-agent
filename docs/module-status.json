@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.16",
-  "reviewedSource": "a03b351cedee48dcb18dbf6d8434065cf503a291",
+  "reviewedVersion": "1.0.17",
+  "reviewedSource": "c6b9f4fea7e8db8ce7306304130fa7d80c033739",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v116-action-candidate.md",
+  "evidence": "docs/verification/v117-release-rehearsal.md",
   "layers": [
     {
       "id": "L1",
@@ -1228,17 +1228,17 @@
       "id": "deploy-doctor",
       "layer": "L6",
       "group": "task",
-      "name": "Self-host Diagnostics",
+      "name": "Self-host Recovery",
       "summary": {
-        "en": "Diagnose startup locally",
-        "zh": "在本机排查启动问题"
+        "en": "Rehearse pinned release recovery",
+        "zh": "演练固定制品启动与回滚"
       },
       "boundary": {
-        "en": "Loopback HEAD, no body access",
-        "zh": "仅探测回环端口，不读取正文"
+        "en": "Isolated fixtures; no hosted promotion",
+        "zh": "仅隔离样例，不切换托管流量"
       },
-      "status": "bounded",
-      "source": "src/deploy-doctor-cli.mjs",
+      "status": "enhanced",
+      "source": "docs/deployment-recovery.md",
       "kind": "call-site",
       "article": {
         "slug": "open-etf-agent-v010-system-design",
@@ -1312,7 +1312,7 @@
         "en": "CLI reminders and one-time adapter",
         "zh": "限 CLI 提醒与一次性调度适配"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/action-confirmation.mjs",
       "kind": "module",
       "article": {
