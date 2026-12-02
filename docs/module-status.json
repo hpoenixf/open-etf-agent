@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.14",
-  "reviewedSource": "38170b1d923c73768b96b4e98369d46334760b10",
+  "reviewedVersion": "1.0.15",
+  "reviewedSource": "952ff5e7ed091c66983d6c633f6732d56e629f1a",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v114-release-candidate.md",
+  "evidence": "docs/verification/v115-release-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -205,15 +205,15 @@
       "group": "task",
       "name": "Schedule",
       "summary": {
-        "zh": "一次计划执行",
-        "en": "Finite once schedule"
+        "en": "Owner list and one-time confirmation",
+        "zh": "统一查看并确认一次性任务"
       },
       "boundary": {
-        "zh": "非周期常驻服务",
-        "en": "Not a resident scheduler"
+        "en": "Hosted console integration separate",
+        "zh": "托管控制台接入另行验证"
       },
-      "status": "bounded",
-      "source": "src/scheduled-tasks.mjs",
+      "status": "enhanced",
+      "source": "src/schedule-management-read.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-autonomous-scheduled-research",
@@ -1287,7 +1287,7 @@
         "zh": "仅本地输入；不含托管界面",
         "en": "Local input; no hosted GUI"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/owner-portfolio-snapshot.mjs",
       "kind": "module",
       "article": {
