@@ -30,3 +30,11 @@ The published .18 dependency is integrated without replacing the original delive
 The first PostgreSQL probe exposed a test-harness omission: an explicitly named legacy Run was passed to `run` before `submitRun`. It correctly failed `UNKNOWN_RUN`; dependent migration cases then refused the missing optional capability. That development probe was interrupted after its four failures because the failed test had left owner handles open. The harness now explicitly submits and closes handles in test cleanup. The subsequent complete four-case run passes; no failed task is removed from that prior probe. Source/output digests and exact commands are in the adjacent receipt.
 
 Fallback composition remains a separately frozen local check until its receipt is appended. This amendment does not claim release qualification or production cutover.
+
+## Optional capability compatibility follow-up
+
+Review of the first checkpoint found an additional compatibility boundary: installing an optional table for one role must not make another ordinary runtime role fail the entire PostgreSQL readiness check. Core tables still require every original schema, RLS and privilege check. An optional table is now advertised only when the connecting role proves its required RLS and append-only privileges. A Run that declares ordered delivery still fails closed when that capability is unavailable.
+
+The targeted PostgreSQL qualification was repeated with this implementation: four cases passed, zero failures or skips, exit 0. Its migration case now revokes the runtime role's optional INSERT privilege, reopens the existing ordinary project without changing its Run, and confirms delivery submission is refused before dispatch. It then restores the explicit administrator grant and completes the original migration/privilege assertions. The actual SIGKILL, new-process recovery, unknown-call and CLI paths pass with the same source. The exact current file hashes and retained output are in `v124-optional-role-20261203.json` and `v124-optional-role-postgres.tap`.
+
+The fixture and isolated runner also expose the separate two-case fallback composition gate. On the independent .124 candidate, absent .23 exports cause two explicit skips without import failure; this is not a claim that fallback qualified or shipped here. The final composed-source receipt will record that separate gate.

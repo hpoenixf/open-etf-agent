@@ -121,6 +121,13 @@ test('ordinary schema v1 remains usable; additive migration preserves the origin
   assert.equal(deliveryCanonical({ run: store.inspect(runId), publication: store.publication(runId), tickets: admission.snapshot().requests }), deliveryCanonical(before));
   assert.deepEqual(store.researchDeliveryParts(runId), []);
   admission.close(); store.close();
+  await admin.query('REVOKE INSERT ON open_etf_runtime.research_delivery_parts FROM v124_runtime_fixture');
+  store = await openSession({ directory: join(directory, 'session'), postgres: binding(directory) });
+  try {
+    assert.equal(deliveryCanonical(store.inspect(runId)), deliveryCanonical(before.run));
+    await assert.rejects(submitRun({ ...blocked, durable: { ...blocked.durable, store } }), { code: 'DELIVERY_SCHEMA_NOT_INSTALLED' });
+  } finally { store.close(); }
+  await admin.query('GRANT INSERT ON open_etf_runtime.research_delivery_parts TO v124_runtime_fixture');
   await assert.rejects(admin.query(await sql('../scripts/deploy/postgres-research-delivery.sql')), { code: '42P07' });
   await admin.query('ROLLBACK');
   const runtime = new pg.Client({ connectionString: process.env.V124_TEST_DATABASE_URL }); await runtime.connect();

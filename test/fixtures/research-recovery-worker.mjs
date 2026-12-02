@@ -13,6 +13,7 @@ import { openAgentChart } from '../../src/financial-chart-agent.mjs';
 import { createResearchDeliveryTool, RESEARCH_DELIVERY_BINDING } from '../../src/research-delivery-parts.mjs';
 import { classifyResearchRecovery } from '../../src/research-recovery.mjs';
 import { readChatStream } from '../../src/stream.mjs';
+import { createChatGateway, GO_DEEPSEEK_MODEL, GO_MIMO_MODEL, OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../../src/gateway.mjs';
 
 const [directory, action, scenario = 'normal', pause = ''] = process.argv.slice(2);
 const runId = 'research-' + scenario;
@@ -57,6 +58,8 @@ const rawGateway = { mode: 'fixture', async next({ reservation }) {
     keys: ['Edition A', 'Edition B'], series: [{ label: 'Synthetic exported rows', values: [120, 180] }] } });
   const refs = [get('pdf-first').sourceId, get('pdf-third').sourceId];
   if (!get('part-first')) return tool('part-first', 'send_answer_part', { partId: 'findings', text: '第一段：合成资料 A 与 B 的差异。\n\n原页和图已保存。📊\n', sourceRefs: refs, chartCallIds: ['chart'] });
+  if (scenario === 'fallback-rejected') return { kind: 'fixture-rejected' };
+  if (scenario === 'fallback-stream') return { kind: 'fixture-unsealed' };
   if (scenario === 'stream' || scenario === 'pending') {
     if (scenario === 'pending') barrier('barrier', { phase: 'model-dispatched' });
     const body = new ReadableStream({ start(controller) {
@@ -73,7 +76,25 @@ const rawGateway = { mode: 'fixture', async next({ reservation }) {
   if (!get('report')) return tool('report', 'save_report', { text: '# Synthetic long research\nBoth original physical pages and the delivered sections remain available.', sourceIds: refs });
   return { kind: 'final', text: '研究完成；已交付的两段、原始引用和图表保持原样。', usage: null };
 } };
-const gateway = admission.wrap(rawGateway, { session: store, runId });
+const wireFallback = scenario.startsWith('fallback-');
+function responseFor(proposal) {
+  if (proposal.kind === 'fixture-rejected') return Response.json({ error: { code: 'model_not_found', message: 'Synthetic proved rejection' } }, { status: 404 });
+  if (proposal.kind === 'fixture-unsealed') return new Response('data: {"choices":[{"index":0,"delta":{"content":"Unsealed bytes must not replace the section."}}]}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  const calls = proposal.calls?.map((call,index) => ({ index, id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) } }));
+  const message = calls ? { role: 'assistant', tool_calls: calls } : { role: 'assistant', content: proposal.text };
+  const finish_reason = calls ? 'tool_calls' : 'stop';
+  if (scenario !== 'fallback-stream') return Response.json({ choices: [{ message, finish_reason }] });
+  return new Response('data: ' + JSON.stringify({ choices: [{ index: 0, delta: message, finish_reason }] }) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+}
+const makeWire = model => createChatGateway({ model, provider: OPENCODE_GO_OWNER_PROVIDER,
+  endpoint: OPENCODE_GO_CURRENT_ENDPOINT, apiKey: 'synthetic-isolated-key', stream: scenario === 'fallback-stream',
+  authorization: { providerApproved: true, syntheticDataApproved: true, costApproved: true },
+  async fetchImpl(url, request, reservation) {
+    await appendFile(join(directory, 'wire-attempts.jsonl'), JSON.stringify({ model, modelOrdinal: reservation.modelOrdinal }) + '\n');
+    return model === GO_DEEPSEEK_MODEL ? responseFor(await rawGateway.next({ reservation })) : responseFor({ kind: 'final', text: 'Unexpected fallback output' });
+  } });
+const gateway = admission.wrap(wireFallback ? makeWire(GO_DEEPSEEK_MODEL) : rawGateway,
+  { session: store, runId, ...(wireFallback ? { sameGroupFallback: makeWire(GO_MIMO_MODEL) } : {}) });
 const options = { question: 'Synthetic deep research: search, read original PDF pages, publish sections, and complete.',
   outputRoot: join(directory, 'outputs'), gateway, requireReport: true, publication: true,
   pdfInput: { snapshot }, documentCatalog: catalog,
@@ -82,7 +103,7 @@ const options = { question: 'Synthetic deep research: search, read original PDF 
   allowedDocuments: [...catalog.documents.map(doc => doc.id), 'pdf:' + snapshot.originalSha256],
   contextBytes: 1048576, limits: { maxRounds: 16, maxTools: 16, timeoutMs: 60000 },
   durable: { store, runId, grantId: 'synthetic-recovery-grant',
-    bindings: { gateway: { mode: 'fixture', provider: 'synthetic', protocol: 'fixture@1', model: 'long-research', version: '1' }, plugins: [],
+    bindings: { gateway: wireFallback ? { mode: 'live', provider: OPENCODE_GO_OWNER_PROVIDER, protocol: 'chat-completions', model: GO_DEEPSEEK_MODEL, version: '1' } : { mode: 'fixture', provider: 'synthetic', protocol: 'fixture@1', model: 'long-research', version: '1' }, plugins: [],
       adapters: [PUBLICATION_BINDING, RESEARCH_DELIVERY_BINDING, knowledgeBinding(index), { id: 'synthetic-chart', version: chart.recoveryVersion }, { id: 'synthetic-external', version: '1' }] },
     onClaim(value) { claim = value; },
     onCheckpoint(value) { if (pause === 'first-consumed' && value.phase === 'result-consumed' && value.cursor === 1 && store.researchDeliveryParts(runId).length === 1) barrier('barrier', { phase: 'first-consumed' }); },

@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "research-recovery-optional-role@1",
+  "candidate": "1.0.24",
+  "recordedAt": "2026-12-03T07:57:39.748556+08:00",
+  "previousRemote": "bca5e40266d9e507fa67018fecfd39c1d5bfbb5a",
+  "stableDependency": "4f4b479279faed343520117fd4adef85d4c8119d",
+  "runtime": {
+    "node": "26.11.1",
+    "postgresql": "17.12",
+    "pg": "8.23.1"
+  },
+  "sourceManifest": [
+    {
+      "path": "src/postgres-client-worker.mjs",
+      "sha256": "7858f2bce824257cef1f8b7aee5bf87b2558109c0cd2c9001b037996435c9bf0"
+    },
+    {
+      "path": "src/postgres-schema.mjs",
+      "sha256": "ba7b8e60bd30ecf796c45d8bfb3614c3cf8100e1fec83c3f98ee43c2ed0f737a"
+    },
+    {
+      "path": "src/postgres-rows.mjs",
+      "sha256": "4ab18cb31598b80858738eae90b1eee9ddab9012b600183121f460057cf29875"
+    },
+    {
+      "path": "src/research-delivery-parts.mjs",
+      "sha256": "6ca552560a3d1274768656dee1adc2e4e762f63458fad0586c7919510b5fb631"
+    },
+    {
+      "path": "src/session.mjs",
+      "sha256": "4c5d153530a2a6aaa6aa32293682cd782534271e94c0be76f23e4c7f211bcaed"
+    },
+    {
+      "path": "src/research-project.mjs",
+      "sha256": "839fe06815bccffe2ad4369225a5b4b27026e5c73cf7f846f01420c4c40bb3ea"
+    },
+    {
+      "path": "test/research-recovery-postgres.test.mjs",
+      "sha256": "fdb8c79d45cf44e49d76f320106ba25ec4b6653bd6ce9bc2eb58864095352a75"
+    },
+    {
+      "path": "scripts/acceptance/v124-postgres.sh",
+      "sha256": "5481ace716864579c72382f719745db31ef5456ff6d28b2956a52e8e49166ac3"
+    },
+    {
+      "path": "test/fixtures/research-recovery-worker.mjs",
+      "sha256": "038814676318349a0a46d818bfe5793c6b1f7e348a119f32c11bb059c3869c3c"
+    },
+    {
+      "path": "test/research-recovery-fallback-composition.test.mjs",
+      "sha256": "c105793e0334335a0f1879f8b1b5bcae78666e0d8a4eac91301da1757a84f23c"
+    }
+  ],
+  "behavior": "Core schema remains mandatory. Optional delivery table is advertised only with required RLS and append-only privileges for the connecting role; absence denies declared delivery without breaking ordinary v1 projects.",
+  "checks": [
+    {
+      "kind": "postgres-optional-role-and-affected-recovery",
+      "command": "V124_NODE=/absolute/node26 V124_PG_BIN=/absolute/postgresql17/bin bash scripts/acceptance/v124-postgres.sh",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "exitCode": 0,
+      "output": "engineering/v124-optional-role-postgres.tap",
+      "outputSha256": "653972dae5b2df64be6bc889ff2dce03ed1f6f3e515f31c843d493a4c5355f75",
+      "actualWorkerSigkill": true,
+      "newProcessRecovery": true,
+      "ordinaryRoleWithoutAddonInsert": "original Run unchanged; delivery submit denied before dispatch"
+    },
+    {
+      "kind": "independent-candidate-import-gate",
+      "command": "node --test --test-reporter=tap test/research-recovery-fallback-composition.test.mjs",
+      "passed": 0,
+      "failed": 0,
+      "skipped": 2,
+      "exitCode": 0,
+      "reason": "Separate .23 export is absent; no import error, no qualification claimed.",
+      "output": "engineering/v124-fallback-independent-gate.tap",
+      "outputSha256": "3a746cf6f51e72eedd04b3b5d03408a8198cd8b802fa9dfb91149c9d6fd88973"
+    }
+  ],
+  "previousEvidence": "engineering/v124-integration-20261203.json remains the receipt for its earlier source hashes and five affected SQLite cases; this receipt supersedes changed PG/fixture/runner hashes only.",
+  "nextGate": "Re-run the two local-only .23 composition cases with this final PostgreSQL capability implementation.",
+  "unverified": [
+    "live provider behavior",
+    "production role configuration and deployment",
+    "private GUI",
+    "dynamic protected knowledge, child and scheduled ordered-delivery combinations"
+  ]
+}

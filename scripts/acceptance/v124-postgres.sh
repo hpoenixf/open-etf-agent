@@ -34,4 +34,8 @@ try {
 JS
 "$V124_NODE" --version
 "$V124_PG_BIN/postgres" --version
-"$V124_NODE" --test --test-reporter=tap --test-concurrency=1 test/research-recovery-postgres.test.mjs
+if [ "$#" -gt 0 ]; then
+  "$V124_NODE" --test --test-reporter=tap --test-concurrency=1 "$@"
+else
+  "$V124_NODE" --test --test-reporter=tap --test-concurrency=1 test/research-recovery-postgres.test.mjs
+fi
