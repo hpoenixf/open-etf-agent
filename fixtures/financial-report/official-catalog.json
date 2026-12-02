@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "financial-disclosure-catalog@1",
+  "disclosures": [
+    {
+      "id": "apple-fy2024",
+      "company": "Apple",
+      "title": "Apple FY2024 Q4 consolidated financial statements",
+      "announcementUrl": "https://www.apple.com/newsroom/2024/10/apple-reports-fourth-quarter-results/",
+      "pdfUrl": "https://www.apple.com/newsroom/pdfs/fy2024-q4/FY24_Q4_Consolidated_Financial_Statements.pdf",
+      "period": {
+        "label": "FY2024",
+        "kind": "annual",
+        "start": "2023-10-01",
+        "end": "2024-09-28"
+      },
+      "basis": "US-GAAP",
+      "scope": "consolidated",
+      "license": "official-reference-only"
+    },
+    {
+      "id": "apple-fy2025",
+      "company": "Apple",
+      "title": "Apple FY2025 Q4 consolidated financial statements",
+      "announcementUrl": "https://www.apple.com/newsroom/2025/10/apple-reports-fourth-quarter-results/",
+      "pdfUrl": "https://www.apple.com/newsroom/pdfs/fy2025-q4/FY25_Q4_Consolidated_Financial_Statements.pdf",
+      "period": {
+        "label": "FY2025",
+        "kind": "annual",
+        "start": "2024-09-29",
+        "end": "2025-09-27"
+      },
+      "basis": "US-GAAP",
+      "scope": "consolidated",
+      "license": "official-reference-only"
+    },
+    {
+      "id": "nvidia-fy2024",
+      "company": "NVIDIA",
+      "title": "NVIDIA fourth quarter and fiscal 2024 results",
+      "announcementUrl": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-fourth-quarter-and-fiscal-2024/",
+      "pdfUrl": "https://nvidianews.nvidia.com/_gallery/download_pdf/65d669a33d63329bbf62672a/",
+      "period": {
+        "label": "FY2024",
+        "kind": "annual",
+        "start": "2023-01-30",
+        "end": "2024-01-28"
+      },
+      "basis": "US-GAAP",
+      "scope": "consolidated",
+      "license": "official-reference-only"
+    },
+    {
+      "id": "nvidia-fy2025",
+      "company": "NVIDIA",
+      "title": "NVIDIA fourth quarter and fiscal 2025 results",
+      "announcementUrl": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-fourth-quarter-and-fiscal-2025/",
+      "pdfUrl": "https://nvidianews.nvidia.com/_gallery/download_pdf/67bf85d73d633281c6875f57/",
+      "period": {
+        "label": "FY2025",
+        "kind": "annual",
+        "start": "2024-01-29",
+        "end": "2025-01-26"
+      },
+      "basis": "US-GAAP",
+      "scope": "consolidated",
+      "license": "official-reference-only"
+    }
+  ]
+}

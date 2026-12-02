@@ -5,8 +5,8 @@ const exact=(v,keys)=>object(v)&&Object.keys(v).sort().join(',')===[...keys].sor
 const label=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(v);
 // Provider results are admitted data, not a provider authenticity attestation.
 // This module has no transport or callback: recovery cannot invoke a provider.
-export function freezeVectorEvidence(value,{catalog,allowedDocuments}){
- if(!exact(value,['schemaVersion','provider','dimensions','pages','queries'])||value.schemaVersion!=='knowledge-vector-evidence@1'||!exact(value.provider,['id','model','revision'])||!Object.values(value.provider).every(label)||!Number.isSafeInteger(value.dimensions)||value.dimensions<1||value.dimensions>1024||!Array.isArray(value.pages)||value.pages.length>1024||!Array.isArray(value.queries)||!value.queries.length||value.queries.length>16)fail();
+export function freezeVectorEvidence(value,{catalog,allowedDocuments,pageIndexOnly=false}){
+ if(!exact(value,['schemaVersion','provider','dimensions','pages','queries'])||value.schemaVersion!=='knowledge-vector-evidence@1'||!exact(value.provider,['id','model','revision'])||!Object.values(value.provider).every(label)||!Number.isSafeInteger(value.dimensions)||value.dimensions<1||value.dimensions>1024||!Array.isArray(value.pages)||value.pages.length>1024||!Array.isArray(value.queries)||(pageIndexOnly?value.queries.length!==0:value.queries.length<1||value.queries.length>16))fail();
  if(Buffer.byteLength(JSON.stringify(value))>1048576)fail();
  catalog=normalizeDocumentCatalog(catalog);
  const originals=catalog.documents.filter(d=>allowedDocuments.includes(d.id)).flatMap(d=>d.pages.map((text,i)=>({sourceId:`${d.id}@${d.version}:p${i+1}`,sha256:sha256(text)})));

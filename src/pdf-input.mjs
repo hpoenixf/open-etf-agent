@@ -15,7 +15,7 @@ const parser='pdf2json@4.1.0';
 const failures=new Set(['PDF_LIMIT_PAGES','PDF_LIMIT_TEXT','PDF_PARSE_FAILED']);
 // Process options are a host-only testing seam, never model arguments.
 export function parsePdfBytes(bytes,options) {return parseBoundedPdfBytes(bytes,options);}
-async function parseBoundedPdfBytes(bytes,{signal,timeoutMs=5000,workerUrl=new URL('./pdf-parser-worker.mjs',import.meta.url),onSpawn,onReady}={},linked=false){
+async function parseBoundedPdfBytes(bytes,{signal,timeoutMs=5000,workerUrl=new URL('./pdf-parser-worker.mjs',import.meta.url),onSpawn,onReady}={},linked=false,allowPrefix=false){
   const limits=linked?LINKED_PDF_LIMITS:UPLOADED_PDF_LIMITS;
   cancelled(signal);
   if(!Buffer.isBuffer(bytes))fail('PDF_INVALID_FORMAT');
@@ -51,12 +51,13 @@ async function parseBoundedPdfBytes(bytes,{signal,timeoutMs=5000,workerUrl=new U
           let total=0;for(const text of message.pages){if(typeof text!=='string'||text.includes('\0')||Buffer.byteLength(text)>limits.pageTextBytes)throw new Error('text');total+=Buffer.byteLength(text);}
           if(total>limits.totalTextBytes)throw new Error('text');
           if(message.tables!==undefined&&!validTablePages(message.tables,message.pages.length))throw new Error('table');
-          finish(null,{parser,pages:message.pages,...(message.tables?{tables:message.tables}:{})});
+          if(message.partial!==undefined&&(!allowPrefix||message.partial!==true||!message.pages.some(text=>text.trim())))throw new Error('partial');
+          finish(null,{parser,pages:message.pages,...(message.tables?{tables:message.tables}:{}),...(message.partial?{partial:true}:{})});
         }catch{finish('PDF_PARSE_FAILED');}
       });
       onSpawn?.(child.pid);
       cancelled(signal);
-      child.send({bytes,...(linked?{profile:'linked-web-pdf@1'}:{})},sendError=>{if(sendError)finish('PDF_PARSE_FAILED');});
+      child.send({bytes,...(linked?{profile:allowPrefix?'linked-web-pdf-bounded@1':'linked-web-pdf@1'}:{})},sendError=>{if(sendError)finish('PDF_PARSE_FAILED');});
     }catch(e){finish(e.code==='PDF_CANCELLED'?'PDF_CANCELLED':'PDF_PARSE_FAILED');}
   });
 }
@@ -110,13 +111,17 @@ export async function prepareUploadedPdfSnapshot(bytes,{signal}={}) {
   return freezePdfBytes({bytes,synthetic:false},{signal});
 }
 // This path is called only by the linked source owner after URL and body validation.
-export async function prepareLinkedWebPdfSnapshot(bytes,{signal}={}) {
-  const snapshot=await freezePdfBytes({bytes,synthetic:false},{signal},true);
-  return {snapshot,binding:bindPdfSnapshot(snapshot)};
+export async function prepareLinkedWebPdfSnapshot(bytes,{signal,allowPrefix=false}={}) {
+  const original={bytes,synthetic:false},parsed=await parseBoundedPdfBytes(bytes,{signal},true,allowPrefix);
+  const snapshot=await freezeParsedPdf(original,parsed,signal,LINKED_PDF_LIMITS);
+  return {snapshot,binding:bindPdfSnapshot(snapshot),...(parsed.partial?{partial:true}:{})};
 }
-async function freezePdfBytes(original,{signal},linked=false) {
-  const parsed=await parseBoundedPdfBytes(original.bytes,{signal},linked);cancelled(signal);
-  return normalizeBoundedPdfSnapshot({schemaVersion:parsed.tables?'pdf-input-snapshot@2':'pdf-input-snapshot@1',parser:parsed.parser,parserWorkerSha256:sha256(await readFile(new URL('./pdf-parser-worker.mjs',import.meta.url))),originalBase64:original.bytes.toString('base64'),originalSha256:sha256(original.bytes),originalBytes:original.bytes.length,synthetic:original.synthetic,pages:parsed.pages,...(parsed.tables?{tables:parsed.tables}:{})},linked?LINKED_PDF_LIMITS:UPLOADED_PDF_LIMITS);
+async function freezePdfBytes(original,{signal}) {
+  return freezeParsedPdf(original,await parseBoundedPdfBytes(original.bytes,{signal}),signal,UPLOADED_PDF_LIMITS);
+}
+async function freezeParsedPdf(original,parsed,signal,limits) {
+  cancelled(signal);
+  return normalizeBoundedPdfSnapshot({schemaVersion:parsed.tables?'pdf-input-snapshot@2':'pdf-input-snapshot@1',parser:parsed.parser,parserWorkerSha256:sha256(await readFile(new URL('./pdf-parser-worker.mjs',import.meta.url))),originalBase64:original.bytes.toString('base64'),originalSha256:sha256(original.bytes),originalBytes:original.bytes.length,synthetic:original.synthetic,pages:parsed.pages,...(parsed.tables?{tables:parsed.tables}:{})},limits);
 }
 function selectPdfCell(tables,{table,row,column}){
  const t=tables?.[table-1],r=t?.rows[row-1],c=r?.cells[column-1];

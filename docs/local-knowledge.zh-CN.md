@@ -2,6 +2,7 @@
 
 [English](local-knowledge.md)
 
+要维护资料当前版本、重建索引和回查原文，可参阅[本地知识库候选用法](current-local-knowledge.md)。
 
 可选的 0.32 候选 Run 集成见[本地动态 Knowledge](dynamic-knowledge.zh-CN.md)。下文命令保留 v0.31 独立 BM25 合同。
 

@@ -1,0 +1,168 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtemp,mkdir,readFile,writeFile,cp,rm} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+import {syntheticCatalog,makeSyntheticPlan} from '../scripts/financial-report-demo.mjs';
+import {canonical,digest,jsonBytes,readJson,loadFinancialDisclosure,readFinancialPage} from '../src/financial-report-evidence.mjs';
+import {compileFinancialDataset,parseFinancialNumber} from '../src/financial-report-metrics.mjs';
+import {verifyFinancialReport} from '../src/financial-report-report.mjs';
+
+const cli=fileURLToPath(new URL('../src/financial-report-cli.mjs',import.meta.url));
+const fixture=fileURLToPath(new URL('../fixtures/financial-report/',import.meta.url));
+let root,workspace,catalogPath,planPath,plan,lock,report,dataset,charts,preload;
+const execute=(args,{expected=0,offline=false}={})=>{
+  const result=spawnSync(process.execPath,[...(offline?['--import',preload]:[]),cli,...args],{encoding:'utf8',timeout:30000,
+    env:{...process.env,NODE_OPTIONS:'',TZ:'UTC'}});
+  assert.equal(result.status,expected,result.stderr||result.error?.message||result.stdout);
+  const text=expected===0?result.stdout:result.stderr.trim().split('\n').at(-1);
+  try{return JSON.parse(text);}catch{assert.fail(text);}
+};
+before(async()=>{
+  root=await mkdtemp(join(await import('node:fs/promises').then(fs=>fs.realpath(tmpdir())),'financial-cli-'));
+  workspace=join(root,'workspace');catalogPath=join(root,'catalog.json');planPath=join(root,'plan.json');
+  await writeFile(catalogPath,JSON.stringify(syntheticCatalog));
+  execute(['init','--workspace',workspace]);
+  for(const source of syntheticCatalog.disclosures)execute(['import','--workspace',workspace,'--catalog',catalogPath,'--id',source.id,'--pdf',join(fixture,source.id+'.pdf')]);
+  plan=await makeSyntheticPlan(workspace);await writeFile(planPath,JSON.stringify(plan));
+  lock=execute(['lock','--workspace',workspace,'--plan',planPath]);
+  report=execute(['report','--workspace',workspace,'--lock',lock.lockSha256,'--out',join(root,'report')]);
+  dataset=await readJson(join(report.directory,'dataset.json'));charts=await readJson(join(report.directory,'charts.json'));
+  preload=join(root,'offline-guard.mjs');
+  await writeFile(preload,`import http from 'node:http'; import https from 'node:https'; import net from 'node:net'; import dns from 'node:dns'; import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module';
+const denied=()=>{throw new Error('OFFLINE_TEST_FORBIDS_NETWORK_OR_PARSER_PROCESS');};
+globalThis.fetch=denied; http.request=denied; http.get=denied; https.request=denied; https.get=denied; net.connect=denied; net.createConnection=denied; dns.lookup=denied; dns.promises.lookup=denied; cp.spawn=denied; cp.fork=denied; cp.exec=denied; cp.execFile=denied; syncBuiltinESMExports();\n`);
+});
+after(async()=>{await rm(root,{recursive:true,force:true});});
+
+test('CLI cold path selects original material, reads a page, locks, reports, traces and reopens offline',async()=>{
+  const selected=execute(['catalog','--catalog',catalogPath,'--company','Orion Synthetic']);
+  assert.equal(selected.disclosures.length,3);
+  const listed=execute(['list','--workspace',workspace]);assert.equal(listed.disclosures.length,5);
+  const search=execute(['search','--workspace',workspace,'--query','Lyra income']);
+  assert.equal(search.schemaVersion,'current-knowledge-query@1');assert.ok(search.sources.length);
+  const page=execute(['page','--workspace',workspace,'--id','lyra-fy2024','--number','2']);
+  assert.equal(page.page,2);assert.match(page.text,/Net income/);assert.equal(page.readOutcome.citation,'original-read');
+  const verification=execute(['verify','--bundle',report.directory,'--expected-manifest',report.manifestSha256],{offline:true});
+  assert.equal(verification.verified,true);assert.equal(verification.metrics,13);assert.equal(verification.networkRequests,0);assert.equal(verification.parserInvocations,0);
+  const replay=execute(['recompute','--bundle',report.directory,'--out',join(root,'recomputed')],{offline:true});
+  assert.equal(replay.manifestSha256,report.manifestSha256);
+  for(const file of ['dataset.json','charts.json','trace.json','report.md','report.html','manifest.json'])
+    assert.deepEqual(await readFile(join(replay.directory,file)),await readFile(join(report.directory,file)));
+  const trace=execute(['trace','--bundle',report.directory,'--id','orion-adjusted-growth'],{offline:true});
+  assert.deepEqual(trace.root.operands,['orion-adjusted-2024','orion-adjusted-2025']);
+  assert.ok(trace.metrics.some(metric=>metric.id==='orion-tax-2024'));
+  assert.ok(trace.metrics.every(metric=>metric.originalSha256&&metric.evidence.length));
+});
+
+test('same dataset feeds report values, arithmetic and charts in prose order',async()=>{
+  const metrics=new Map(dataset.metrics.map(metric=>[metric.id,metric]));
+  assert.equal(metrics.get('orion-revenue-2025').reportedValue,1.2);
+  assert.equal(metrics.get('orion-revenue-2025').value,1200);
+  assert.equal(metrics.get('orion-revenue-2025').normalization.factor,1000);
+  assert.equal(metrics.get('orion-adjusted-2024').value,120);
+  const revenue=dataset.comparisons.find(row=>row.id==='orion-revenue-growth');
+  assert.equal(revenue.calculation.inputs.current,metrics.get('orion-revenue-2025').value);
+  assert.equal(revenue.difference,200);assert.equal(revenue.growthPercent,20);
+  const allowed=charts.charts.filter(chart=>chart.status==='available');
+  assert.deepEqual(allowed.map(chart=>chart.id),['orion-revenue','orion-reconciliation','lyra-revenue','lyra-income']);
+  for(const chart of allowed) {
+    assert.equal(chart.datasetSha256,dataset.sha256);
+    assert.deepEqual(chart.spec.series[0].values,chart.metricIds.map(id=>metrics.get(id).value));
+    assert.equal(chart.receipt.data.rows.length,chart.metricIds.length);
+  }
+  const html=await readFile(join(report.directory,'report.html'),'utf8');
+  assert.ok(html.indexOf('id="orion-revenue"')<html.indexOf('id="orion-reconciliation"'));
+  assert.ok(html.indexOf('id="orion-reconciliation"')<html.indexOf('id="lyra-revenue"'));
+  assert.match(html,/\.pdf#page=2/);assert.match(html,/>1200</);
+});
+
+test('cross-page headers remain in trace; scan and missing values never acquire fabricated numbers',()=>{
+  const cross=dataset.metrics.find(metric=>metric.id==='lyra-income-2024');
+  assert.equal(cross.selection.page,2);assert.deepEqual(cross.evidence.map(ref=>ref.page),[1,2]);assert.equal(cross.value,60);
+  const scan=dataset.metrics.find(metric=>metric.id==='scan-revenue');
+  assert.equal(scan.value,null);assert.equal(scan.missing,'no-text-layer');
+  assert.equal(scan.selection.pages[0].readOutcome.citation,'link-only');
+  assert.equal(dataset.metrics.find(metric=>metric.id==='lyra-income-2025').value,null);
+  const missing=dataset.comparisons.find(row=>row.id==='lyra-income-gap');
+  assert.equal(missing.status,'not-comparable');assert.equal(missing.calculation,null);assert.equal(missing.difference,null);
+  assert.equal(charts.charts.find(chart=>chart.id==='scanned-source').status,'unavailable');
+});
+
+test('accounting basis mismatch blocks comparison while explicitly evidenced reconciliation can compare',()=>{
+  const mismatch=dataset.comparisons.find(row=>row.id==='orion-basis-mismatch');
+  assert.equal(mismatch.status,'not-comparable');assert.deepEqual(mismatch.reasons,['basis-mismatch']);assert.equal(mismatch.growthPercent,null);
+  const adjusted=dataset.comparisons.find(row=>row.id==='orion-adjusted-growth');
+  assert.equal(adjusted.status,'comparable');assert.equal(adjusted.difference,30);assert.equal(adjusted.growthPercent,25);
+});
+
+test('repeat import and repeat lock preserve original bytes; conflicting IDs and report overwrite fail',async()=>{
+  const again=execute(['import','--workspace',workspace,'--catalog',catalogPath,'--id','orion-fy2024','--pdf',join(fixture,'orion-fy2024.pdf')]);
+  assert.equal(again.reused,true);
+  const repeated=execute(['lock','--workspace',workspace,'--plan',planPath]);assert.deepEqual(repeated,lock);
+  assert.equal(execute(['import','--workspace',workspace,'--catalog',catalogPath,'--id','orion-fy2024','--pdf',join(fixture,'lyra-fy2024.pdf')],{expected:1}).code,'FINANCIAL_DISCLOSURE_ID_REUSED');
+  assert.equal(execute(['report','--workspace',workspace,'--lock',lock.lockSha256,'--out',report.directory],{expected:1}).code,'EEXIST');
+  assert.equal((await verifyFinancialReport({directory:report.directory})).manifestSha256,report.manifestSha256);
+});
+
+test('numeric changes in a report are rejected even when the outer file checksum is refreshed',async()=>{
+  const altered=join(root,'altered-report');await cp(report.directory,altered,{recursive:true});
+  const path=join(altered,'dataset.json'),changed=await readJson(path);
+  changed.metrics[0].value=999999;await writeFile(path,jsonBytes(changed));
+  const manifest=await readJson(join(altered,'manifest.json')),data=await readFile(path);
+  manifest.files['dataset.json']={bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
+  const {checksum,...payload}=manifest;manifest.checksum=digest(payload);await writeFile(join(altered,'manifest.json'),jsonBytes(manifest));
+  assert.equal(execute(['verify','--bundle',altered],{expected:1,offline:true}).code,'FINANCIAL_RECOMPUTATION_CHANGED');
+});
+
+test('original PDF, page evidence and expected lock roots are verified before offline replay',async()=>{
+  const altered=join(root,'altered-original');await cp(report.directory,altered,{recursive:true});
+  const original=dataset.disclosures[0].originalSha256;
+  await writeFile(join(altered,'evidence','objects',original+'.pdf'),Buffer.from('%PDF-tampered'));
+  assert.equal(execute(['verify','--bundle',altered],{expected:1,offline:true}).code,'FINANCIAL_BUNDLE_CHANGED');
+  assert.equal(execute(['verify','--bundle',report.directory,'--expected-manifest','0'.repeat(64)],{expected:1,offline:true}).code,'FINANCIAL_EXPECTED_MANIFEST_CHANGED');
+});
+
+test('invalid value selectors and invented numeric arguments are refused before report creation',async()=>{
+  const sources=new Map();for(const id of plan.disclosures)sources.set(id,await loadFinancialDisclosure({directory:workspace,id}));
+  const bad=structuredClone(plan);bad.metrics[0].value=123;
+  assert.throws(()=>compileFinancialDataset(bad,sources),{code:'FINANCIAL_INVALID_FIELDS'});
+  const out=structuredClone(plan);out.metrics[0].selector.line=999;
+  assert.throws(()=>compileFinancialDataset(out,sources),{code:'FINANCIAL_SELECTOR_RANGE'});
+  const foreign=structuredClone(plan);foreign.metrics[0].interpretation.normalizedUnit='CNY million';
+  assert.throws(()=>compileFinancialDataset(foreign,sources),{code:'FINANCIAL_UNIT_OR_BASIS'});
+  const noContext=structuredClone(plan);noContext.metrics[0].interpretation.evidence=[{disclosureId:'orion-fy2024',page:1,fromLine:1,toLine:2}];
+  assert.throws(()=>compileFinancialDataset(noContext,sources),{code:'FINANCIAL_VALUE_CONTEXT_REQUIRED'});
+  const fakeMissing=structuredClone(plan);fakeMissing.metrics[0].selector={kind:'missing',reason:'no-text-layer',pages:[1]};
+  assert.throws(()=>compileFinancialDataset(fakeMissing,sources),{code:'FINANCIAL_MISSING_REASON'});
+});
+
+test('zero baseline and different reporting windows preserve amounts while withholding unsupported growth',async()=>{
+  const sources=new Map();for(const id of plan.disclosures)sources.set(id,await loadFinancialDisclosure({directory:workspace,id}));
+  const different=structuredClone(plan);different.metrics[0].interpretation.period.kind='quarter';
+  const result=compileFinancialDataset(different,sources);
+  const comparison=result.comparisons.find(row=>row.id==='orion-revenue-growth');
+  assert.equal(comparison.growthPercent,null);assert.ok(comparison.reasons.includes('period-kind-mismatch'));
+  const zero=structuredClone(plan);
+  zero.adjustments.push({id:'zero-baseline',label:'Zero baseline',sourceMetricId:'orion-income-2024',adjustmentMetricIds:['orion-income-2024'],
+    operation:'subtract',targetBasis:'US-GAAP',targetMeasurementBasis:'reported',explanation:'Synthetic arithmetic zero boundary.',
+    evidence:[{disclosureId:'orion-fy2024',page:1,fromLine:1,toLine:12}]});
+  zero.comparisons.push({id:'zero-growth',label:'Zero boundary',baselineMetricId:'zero-baseline',currentMetricId:'orion-income-2025'});
+  const z=compileFinancialDataset(zero,sources).comparisons.find(row=>row.id==='zero-growth');
+  assert.equal(z.status,'comparable');assert.equal(z.difference,120);assert.equal(z.growthPercent,null);assert.deepEqual(z.warnings,['zero-baseline-growth-unavailable','reported-period-durations-differ']);
+});
+
+test('numeric parsing preserves negatives, fractions, zero and explicit missing values',()=>{
+  assert.equal(parseFinancialNumber('(1,234.50)'),-1234.5);assert.equal(parseFinancialNumber('0'),0);
+  assert.equal(parseFinancialNumber('75.5%'),75.5);assert.equal(parseFinancialNumber('--'),null);
+  for(const text of ['1,23','1.2.3','2024-09-28','Infinity','USD 12'])assert.throws(()=>parseFinancialNumber(text));
+});
+
+test('CLI rejects unknown options and evidence lookup does not silently select another page',()=>{
+  assert.equal(execute(['verify','--bundle',report.directory,'--retry','true'],{expected:1}).code,'FINANCIAL_CLI_ARGUMENT');
+  assert.equal(execute(['page','--workspace',workspace,'--id','lyra-fy2024','--number','3'],{expected:1}).code,'FINANCIAL_PAGE_NOT_FOUND');
+  assert.equal(execute(['trace','--bundle',report.directory,'--id','unknown'],{expected:1,offline:true}).code,'FINANCIAL_TRACE_NOT_FOUND');
+});

@@ -13,7 +13,7 @@ async function syncDirectory(path){const handle=await open(path,constants.O_RDON
 async function publish(path,name,value){await publishImmutable(path,name,acquisitionBytes(value));await syncDirectory(path);}
 
 /** A finite explicit acquisition. An existing operation ID is never dispatched again. */
-export async function acquireProjectWebSources({projectDir,acquisitionId,urls,allowedRedirectUrls=[],baseManifestSha256=null,approvePublicFetch=false,networkProfile='system-direct@1',recordLocalTimeoutClose=false,signal}={}){
+export async function acquireProjectWebSources({projectDir,acquisitionId,urls,allowedRedirectUrls=[],baseManifestSha256=null,approvePublicFetch=false,networkProfile='system-direct@1',recordLocalTimeoutClose=false,classifyTemporaryHttp=false,signal}={}){
  if(approvePublicFetch!==true)fail('WEB_ACQUISITION_APPROVAL_REQUIRED');
  signal?.throwIfAborted();id(acquisitionId);
  if(!Array.isArray(urls)||urls.length<1||urls.length>4||!Array.isArray(allowedRedirectUrls)||allowedRedirectUrls.length>12)fail('WEB_ACQUISITION_SELECTION_INVALID');
@@ -34,7 +34,7 @@ export async function acquireProjectWebSources({projectDir,acquisitionId,urls,al
  try{
   for(const url of selected){
    controller.signal.throwIfAborted();if(requests>=plan.limits.requests)fail('WEB_REQUEST_LIMIT');if(bytes>=plan.limits.originalBytes||(platform&&receivedBytes>=plan.limits.networkBytes))fail('WEB_ACQUISITION_TOTAL_LIMIT');active=true;
-   const observation=await acquireWebPage({url,allowedUrls:plan.allowedUrls,signal:controller.signal,networkProfile,preparedNetworkProfile,recordLocalTimeoutClose:recordLocalTimeoutClose===true&&!platform&&plan.urls.length===1&&plan.allowedUrls.length===1,limits:{requests:plan.limits.requests-requests,bodyBytes:Math.min(WEB_LIMITS.bodyBytes,plan.limits.originalBytes-bytes),totalBytes:platform?Math.min(WEB_LIMITS.totalBytes,plan.limits.networkBytes-receivedBytes):Math.min(WEB_LIMITS.totalBytes,plan.limits.originalBytes-bytes+524288)}});
+   const observation=await acquireWebPage({url,allowedUrls:plan.allowedUrls,signal:controller.signal,networkProfile,preparedNetworkProfile,classifyTemporaryHttp,recordLocalTimeoutClose:recordLocalTimeoutClose===true&&!platform&&plan.urls.length===1&&plan.allowedUrls.length===1,limits:{requests:plan.limits.requests-requests,bodyBytes:Math.min(WEB_LIMITS.bodyBytes,plan.limits.originalBytes-bytes),totalBytes:platform?Math.min(WEB_LIMITS.totalBytes,plan.limits.networkBytes-receivedBytes):Math.min(WEB_LIMITS.totalBytes,plan.limits.originalBytes-bytes+524288)}});
    active=false;requests+=observation.requestCount;receivedBytes+=observation.receivedBytes;bytes+=observation.body.length;textBytes+=Buffer.byteLength(observation.pages.join(''));
    if(bytes>ACQUISITION_LIMITS.originalBytes||textBytes>ACQUISITION_LIMITS.textBytes)fail('WEB_ACQUISITION_TOTAL_LIMIT');
    observations.push(observation);
