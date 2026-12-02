@@ -1,0 +1,281 @@
+{
+  "schemaVersion": "financial-composition-check@1",
+  "checkedAt": "2026-12-02T14:34:37.159443+00:00",
+  "runtime": "v26.11.1",
+  "cli": "composed/dist/src/financial-report-cli.mjs",
+  "fullSuiteRerun": false,
+  "commands": [
+    {
+      "name": "01-init",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs init --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "02-catalog",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs catalog --catalog /workspace/scratch/f02e7d6d035d/data/composition/financial/catalog.json --company 'Lyra Synthetic'",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "03-import-orion-fy2024",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs import --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --catalog /workspace/scratch/f02e7d6d035d/data/composition/financial/catalog.json --id orion-fy2024 --pdf /workspace/scratch/f02e7d6d035d/composed/dist/fixtures/financial-report/orion-fy2024.pdf",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "04-import-orion-fy2025",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs import --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --catalog /workspace/scratch/f02e7d6d035d/data/composition/financial/catalog.json --id orion-fy2025 --pdf /workspace/scratch/f02e7d6d035d/composed/dist/fixtures/financial-report/orion-fy2025.pdf",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "05-import-lyra-fy2024",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs import --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --catalog /workspace/scratch/f02e7d6d035d/data/composition/financial/catalog.json --id lyra-fy2024 --pdf /workspace/scratch/f02e7d6d035d/composed/dist/fixtures/financial-report/lyra-fy2024.pdf",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "06-import-lyra-fy2025",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs import --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --catalog /workspace/scratch/f02e7d6d035d/data/composition/financial/catalog.json --id lyra-fy2025 --pdf /workspace/scratch/f02e7d6d035d/composed/dist/fixtures/financial-report/lyra-fy2025.pdf",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "07-import-scan-image-only",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs import --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --catalog /workspace/scratch/f02e7d6d035d/data/composition/financial/catalog.json --id scan-image-only --pdf /workspace/scratch/f02e7d6d035d/composed/dist/fixtures/financial-report/scan-image-only.pdf",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "08-search",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs search --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --query 'Lyra income'",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "09-find",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs find --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --id lyra-fy2024 --query 'Net income'",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "10-page",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs page --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --id lyra-fy2024 --number 2",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "11-lock",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs lock --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --plan /workspace/scratch/f02e7d6d035d/data/composition/financial/plan.json",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "12-report",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs report --workspace /workspace/scratch/f02e7d6d035d/data/composition/financial/workspace --lock 2978c042c5118b4097dc3346cd0c49b5c438e38215e26417bcd6961f42d2b5ec --out /workspace/scratch/f02e7d6d035d/data/composition/financial/report",
+      "exitCode": 0,
+      "offlineGuard": false
+    },
+    {
+      "name": "13-verify",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node --import /workspace/scratch/f02e7d6d035d/composed/scripts/financial-report-offline-guard.mjs /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs verify --bundle /workspace/scratch/f02e7d6d035d/data/composition/financial/report --expected-manifest fc9e9cc66c1dc9e8358dcef1a411988d6cd217547e7af5bb88752d850c227b9d",
+      "exitCode": 0,
+      "offlineGuard": true
+    },
+    {
+      "name": "14-recompute",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node --import /workspace/scratch/f02e7d6d035d/composed/scripts/financial-report-offline-guard.mjs /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs recompute --bundle /workspace/scratch/f02e7d6d035d/data/composition/financial/report --out /workspace/scratch/f02e7d6d035d/data/composition/financial/recomputed",
+      "exitCode": 0,
+      "offlineGuard": true
+    },
+    {
+      "name": "15-trace",
+      "command": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node --import /workspace/scratch/f02e7d6d035d/composed/scripts/financial-report-offline-guard.mjs /workspace/scratch/f02e7d6d035d/composed/dist/src/financial-report-cli.mjs trace --bundle /workspace/scratch/f02e7d6d035d/data/composition/financial/report --id lyra-income-2024",
+      "exitCode": 0,
+      "offlineGuard": true
+    }
+  ],
+  "allCommandsExitZero": true,
+  "byteComparison": {
+    "allMembersIdentical": true,
+    "membersIncludingManifest": 26,
+    "manifestSha256": "fc9e9cc66c1dc9e8358dcef1a411988d6cd217547e7af5bb88752d850c227b9d",
+    "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6"
+  },
+  "materialIdentities": [
+    {
+      "id": "orion-fy2024",
+      "originalSha256": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d",
+      "recordSha256": "eb9d7ad919aceb08ba58f8f9c55d8529ea2bb86b4f7dcfee09f118bffb07f465",
+      "origin": {
+        "kind": "current-material",
+        "manifestSha256": "671dd2441f8a5391603f51eee362a0d65ed80bfa2a046ce94780ef5958304dab",
+        "materialId": "orion-fy2024",
+        "materialRevision": 1
+      }
+    },
+    {
+      "id": "orion-fy2025",
+      "originalSha256": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0",
+      "recordSha256": "4a29f3f5312a90d98707ffe9239a986c9415c0c459ba86580f4058c1313beafe",
+      "origin": {
+        "kind": "current-material",
+        "manifestSha256": "55987b72796bf3e9cb5b9e139e9d1fa7481ea35b85cce88cff734a882262e3bd",
+        "materialId": "orion-fy2025",
+        "materialRevision": 1
+      }
+    },
+    {
+      "id": "lyra-fy2024",
+      "originalSha256": "72dba981f4c903ce7a927b6037241d7db3703115220cdd057ae893b64a967a18",
+      "recordSha256": "a386ef0695fab3956c46bbbcf2d1f8db9ccc8e5eed4ee3a362a7cb971fc19fdd",
+      "origin": {
+        "kind": "current-material",
+        "manifestSha256": "39ce2aff80423dce4880ab715390a4b0d6ebad25faca8f58207e2bfff8e87467",
+        "materialId": "lyra-fy2024",
+        "materialRevision": 1
+      }
+    },
+    {
+      "id": "lyra-fy2025",
+      "originalSha256": "b2548b466ebb77cd965e29d605a7b0bf84e3eadde7958dcadde7132519e96e8e",
+      "recordSha256": "964d64ba58e0b18df1bb4b1895250706169fdc9fe99e17b8f1ab5ca888831b23",
+      "origin": {
+        "kind": "current-material",
+        "manifestSha256": "cf39904407b277875487daa36fe2bd99e506ee349121dc27cda86c7c59a3c9d5",
+        "materialId": "lyra-fy2025",
+        "materialRevision": 1
+      }
+    },
+    {
+      "id": "scan-image-only",
+      "originalSha256": "cb4f937ae8780284e0ebc57f26eb946b56a5bb97c35fe3e590a94fa50d0e00a4",
+      "recordSha256": "878417d27b8e1b3979db2fc50ba27550b6f83541524ee4b2532f441c8f1df582",
+      "origin": {
+        "kind": "current-material",
+        "manifestSha256": "62609a714bbcf09bc83c10f76db7dc99594a67396c22c7db4222f425f35af76d",
+        "materialId": "scan-image-only",
+        "materialRevision": 1
+      }
+    }
+  ],
+  "pageIdentity": {
+    "disclosureId": "lyra-fy2024",
+    "recordSha256": "a386ef0695fab3956c46bbbcf2d1f8db9ccc8e5eed4ee3a362a7cb971fc19fdd",
+    "originalSha256": "72dba981f4c903ce7a927b6037241d7db3703115220cdd057ae893b64a967a18",
+    "page": 2,
+    "sha256": "248dc09d882cf8950f22bd4021810669145ae049000a095d26242a9030877cd1",
+    "sourceRef": "lyra-fy2024@39ce2aff80423dce4880ab715390a4b0d6ebad25faca8f58207e2bfff8e87467:p2",
+    "readOutcome": {
+      "citation": "original-read",
+      "coverage": {
+        "complete": true,
+        "format": "pdf-text-layer",
+        "page": 2,
+        "retainedPages": 2
+      },
+      "schemaVersion": "original-read-outcome@1",
+      "status": "verified"
+    }
+  },
+  "crossPageEvidence": [
+    {
+      "page": 1,
+      "pageSha256": "df5a167094c3d0ba80eea962ef58e4b94cc1c016477b02780cc7d25681569dd8",
+      "sourceRef": "lyra-fy2024@39ce2aff80423dce4880ab715390a4b0d6ebad25faca8f58207e2bfff8e87467:p1"
+    },
+    {
+      "page": 2,
+      "pageSha256": "248dc09d882cf8950f22bd4021810669145ae049000a095d26242a9030877cd1",
+      "sourceRef": "lyra-fy2024@39ce2aff80423dce4880ab715390a4b0d6ebad25faca8f58207e2bfff8e87467:p2"
+    }
+  ],
+  "chartEvidence": [
+    {
+      "id": "orion-revenue",
+      "sectionIndex": 0,
+      "metricIds": [
+        "orion-revenue-2024",
+        "orion-revenue-2025"
+      ],
+      "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6",
+      "receiptId": "chart-evidence:sha256:ebf415572d79a05cbe960364f769bae8d3f529aebd821d92daa6c6660105f961",
+      "values": [
+        1000,
+        1200
+      ]
+    },
+    {
+      "id": "orion-reconciliation",
+      "sectionIndex": 1,
+      "metricIds": [
+        "orion-adjusted-2024",
+        "orion-adjusted-2025"
+      ],
+      "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6",
+      "receiptId": "chart-evidence:sha256:ea72c400d72513eb24a9b234d98b73f8105c84ed1abb69708fa80eb325d1d046",
+      "values": [
+        120,
+        150
+      ]
+    },
+    {
+      "id": "lyra-revenue",
+      "sectionIndex": 2,
+      "metricIds": [
+        "lyra-revenue-2024",
+        "lyra-revenue-2025"
+      ],
+      "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6",
+      "receiptId": "chart-evidence:sha256:473d2ef4e670c1a42a20fdef0120c46bfea9626214613da673a3ce74020e6b57",
+      "values": [
+        600,
+        750
+      ]
+    },
+    {
+      "id": "lyra-income",
+      "sectionIndex": 3,
+      "metricIds": [
+        "lyra-income-2024",
+        "lyra-income-2025"
+      ],
+      "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6",
+      "receiptId": "chart-evidence:sha256:76799e4a7d9c883a5060ce07a63b19e164228ae27ddae0b3f877de2fb9dc6cf5",
+      "values": [
+        60,
+        null
+      ]
+    }
+  ],
+  "checks": {
+    "v120CurrentKnowledgeSchema": "current-knowledge-query@1",
+    "v121OriginalReadOutcome": "original-read-outcome@1",
+    "scanRemainsLinkOnly": true,
+    "researchProjectKnowledgeIndexUsesTextCatalogIds": true,
+    "researchProjectRuntimeKeepsTextAndPdfAuthorization": true,
+    "sharedSourceBuildIdentical": true
+  },
+  "builtSharedFileSha256": {
+    "research-project.mjs": "f89b7e0585502c421634906862a96608dc6fd1824d8241639aa067870199bf30",
+    "current-knowledge.mjs": "2962e37023da7e73f69e756587d903a61eb69e59fbb728913bce9a5f186e8f26",
+    "original-read-outcome.mjs": "c68ec62113b6779d5a2700d7ff081eadf4f3de730499fd8fffb77e77568c39d3",
+    "financial-report-evidence.mjs": "3a1473f19ae941281b2fe5fbebd5e7f47f0d15acfff11922013a402c4a637e51",
+    "financial-report-report.mjs": "ce58403891b43dad1cd4d82a5888a71d293bcb4d17306cfc4651d530eec54e82",
+    "financial-chart.mjs": "312e5110cf0d5fe43847ca6e34ddf6bab320c844ec72f6740a7d535d8e431909"
+  },
+  "verification": {
+    "schemaVersion": "financial-report-verification@1",
+    "verified": true,
+    "offline": true,
+    "lockSha256": "2978c042c5118b4097dc3346cd0c49b5c438e38215e26417bcd6961f42d2b5ec",
+    "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6",
+    "manifestSha256": "fc9e9cc66c1dc9e8358dcef1a411988d6cd217547e7af5bb88752d850c227b9d",
+    "files": 25,
+    "metrics": 13,
+    "comparisons": 5,
+    "networkRequests": 0,
+    "parserInvocations": 0
+  }
+}

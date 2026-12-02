@@ -1,0 +1,10 @@
+✔ public CLI cold start searches mixed text/PDF sources, preserves a stopped part and finishes with the same Admission history (2742.801753ms)
+✔ Deep Project follows the real search/read-PDF/chart/part/final path and preserves its committed content across assembly restart (1438.856641ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4474.133278

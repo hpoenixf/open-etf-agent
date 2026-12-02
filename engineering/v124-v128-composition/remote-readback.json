@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "remote-delivery-readback@1",
+  "repository": "hpoenixf/open-etf-agent",
+  "observedAtUtc": "2026-12-02T14:36:41.259Z",
+  "observedAtAsiaShanghai": "2026-12-02T22:36:41.259+08:00",
+  "result": "passed",
+  "summary": {
+    "candidateRefsVerified": 5,
+    "commitTreesMatched": 5,
+    "worktreesCleanAtReadback": 5,
+    "remoteSourceBlobsReadAndMatched": 5,
+    "remoteAcceptanceReceiptBlobsReadAndMatched": 5
+  },
+  "method": [
+    "Read each named remote ref using the GitHub REST git/refs endpoint and compare to the five expected final SHAs supplied by the coordinating agent.",
+    "Read each remote commit using git/commits/{sha}; compare its full Git tree SHA to git rev-parse HEAD^{tree} in the corresponding worktree.",
+    "Because the full remote and local Git trees match, resolve each selected path with git rev-parse HEAD:path. Fetch that exact object through the remote git/blobs/{sha} endpoint.",
+    "The connector returns the complete decoded UTF-8 blob text. Decode the local file bytes strictly as UTF-8 and compare the two strings exactly, preserving all newlines and whitespace. All selected files are valid UTF-8. This comparison establishes exact byte equality for these UTF-8 files.",
+    "Record the local raw-byte SHA-256, byte length, committed Git blob SHA and independently computed working-file Git blob SHA. All working-file and committed blob hashes match.",
+    "Read main through both GitHub git/refs/heads/main and git ls-remote origin refs/heads/main. Read all currently open PRs with state=open&per_page=100; two results were returned."
+  ],
+  "candidates": [
+    {
+      "version": "1.0.24",
+      "candidate": "124",
+      "branch": "wip/main-agent-v124-research-recovery",
+      "expectedSha": "5a6add523b31e10128aa3134f69b4058f201b160",
+      "remoteSha": "5a6add523b31e10128aa3134f69b4058f201b160",
+      "remoteCommitUrl": "https://github.com/hpoenixf/open-etf-agent/commit/5a6add523b31e10128aa3134f69b4058f201b160",
+      "remoteTree": "279f58dbc2b8fa87b33ec7958b105a8f4f63ecba",
+      "localHead": "5a6add523b31e10128aa3134f69b4058f201b160",
+      "localTree": "279f58dbc2b8fa87b33ec7958b105a8f4f63ecba",
+      "worktree": "/workspace/scratch/f02e7d6d035d/v124",
+      "worktreeClean": true,
+      "shaMatchesExpected": true,
+      "treeMatchesWorktree": true,
+      "files": [
+        {
+          "path": "src/research-recovery.mjs",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/cd77fb8a32f726e622fa1ab786426a4e58c67955",
+          "remoteBlobSha": "cd77fb8a32f726e622fa1ab786426a4e58c67955",
+          "localHeadBlobSha": "cd77fb8a32f726e622fa1ab786426a4e58c67955",
+          "localWorkingBlobSha": "cd77fb8a32f726e622fa1ab786426a4e58c67955",
+          "localBytes": 4682,
+          "sha256": "c163197ed98fbd8a7cf8e089c8053b5179956c8963c0a844346ad83376a687ad",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 4682,
+          "localContentCharacters": 4682
+        },
+        {
+          "path": "engineering/v124-verification.json",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/c9ed06487c303a4b060a4a84c0308ef8594cbf0b",
+          "remoteBlobSha": "c9ed06487c303a4b060a4a84c0308ef8594cbf0b",
+          "localHeadBlobSha": "c9ed06487c303a4b060a4a84c0308ef8594cbf0b",
+          "localWorkingBlobSha": "c9ed06487c303a4b060a4a84c0308ef8594cbf0b",
+          "localBytes": 4629,
+          "sha256": "61a36d315a0af18e5192da96aa543cbde45eb51d796244d695f9e548ad8ab828",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 4629,
+          "localContentCharacters": 4629
+        }
+      ]
+    },
+    {
+      "version": "1.0.25",
+      "candidate": "125",
+      "branch": "wip/main-agent-v125-financial-report",
+      "expectedSha": "16e22c147fde50f01fc51132c335b3ad66248346",
+      "remoteSha": "16e22c147fde50f01fc51132c335b3ad66248346",
+      "remoteCommitUrl": "https://github.com/hpoenixf/open-etf-agent/commit/16e22c147fde50f01fc51132c335b3ad66248346",
+      "remoteTree": "cf4da7ba370f9a9193d5e49edafb4fc806fab8e3",
+      "localHead": "16e22c147fde50f01fc51132c335b3ad66248346",
+      "localTree": "cf4da7ba370f9a9193d5e49edafb4fc806fab8e3",
+      "worktree": "/workspace/scratch/f02e7d6d035d/v125",
+      "worktreeClean": true,
+      "shaMatchesExpected": true,
+      "treeMatchesWorktree": true,
+      "files": [
+        {
+          "path": "src/financial-report-report.mjs",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/4554008686b2ca2562ec598bfd675ebb13c41b6d",
+          "remoteBlobSha": "4554008686b2ca2562ec598bfd675ebb13c41b6d",
+          "localHeadBlobSha": "4554008686b2ca2562ec598bfd675ebb13c41b6d",
+          "localWorkingBlobSha": "4554008686b2ca2562ec598bfd675ebb13c41b6d",
+          "localBytes": 27241,
+          "sha256": "ce58403891b43dad1cd4d82a5888a71d293bcb4d17306cfc4651d530eec54e82",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 27222,
+          "localContentCharacters": 27222
+        },
+        {
+          "path": "engineering/v125-verification.json",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/bf5245837425196c104054bf7740bb11c7168476",
+          "remoteBlobSha": "bf5245837425196c104054bf7740bb11c7168476",
+          "localHeadBlobSha": "bf5245837425196c104054bf7740bb11c7168476",
+          "localWorkingBlobSha": "bf5245837425196c104054bf7740bb11c7168476",
+          "localBytes": 18388,
+          "sha256": "4b9987573d7c806863d05b332436c10cd04ea61608626854fd9b349a5e5fbcb4",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 18388,
+          "localContentCharacters": 18388
+        }
+      ]
+    },
+    {
+      "version": "1.0.26",
+      "candidate": "126",
+      "branch": "wip/main-agent-v126-portfolio-ledger",
+      "expectedSha": "3b2f0feb46c3748a49cae4f5a8ef74893398ee55",
+      "remoteSha": "3b2f0feb46c3748a49cae4f5a8ef74893398ee55",
+      "remoteCommitUrl": "https://github.com/hpoenixf/open-etf-agent/commit/3b2f0feb46c3748a49cae4f5a8ef74893398ee55",
+      "remoteTree": "6f25b5b698b62501d601058e119b84c86e101b6f",
+      "localHead": "3b2f0feb46c3748a49cae4f5a8ef74893398ee55",
+      "localTree": "6f25b5b698b62501d601058e119b84c86e101b6f",
+      "worktree": "/workspace/scratch/f02e7d6d035d/v126",
+      "worktreeClean": true,
+      "shaMatchesExpected": true,
+      "treeMatchesWorktree": true,
+      "files": [
+        {
+          "path": "src/portfolio-ledger/store.mjs",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/e05babd84e3210358f8e381e0ddba2e512d8cf6b",
+          "remoteBlobSha": "e05babd84e3210358f8e381e0ddba2e512d8cf6b",
+          "localHeadBlobSha": "e05babd84e3210358f8e381e0ddba2e512d8cf6b",
+          "localWorkingBlobSha": "e05babd84e3210358f8e381e0ddba2e512d8cf6b",
+          "localBytes": 13184,
+          "sha256": "175b43fe8a226f36420146718390fdfbcf0f37a278dcd70e76e9f0c165558f8c",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 13184,
+          "localContentCharacters": 13184
+        },
+        {
+          "path": "engineering/v126-receipt.safe.json",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/ac983f03c4eaa53b506f530678d47e31fc16a027",
+          "remoteBlobSha": "ac983f03c4eaa53b506f530678d47e31fc16a027",
+          "localHeadBlobSha": "ac983f03c4eaa53b506f530678d47e31fc16a027",
+          "localWorkingBlobSha": "ac983f03c4eaa53b506f530678d47e31fc16a027",
+          "localBytes": 1849,
+          "sha256": "7c921a4fa1208c923563a31c61ca090ea19161184505e5cdccac2570cfa73873",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 1849,
+          "localContentCharacters": 1849
+        }
+      ]
+    },
+    {
+      "version": "1.0.27",
+      "candidate": "127",
+      "branch": "wip/main-agent-v127-schedule-delivery",
+      "expectedSha": "7b4f615a5d63541b419f0990fe303cae2370697c",
+      "remoteSha": "7b4f615a5d63541b419f0990fe303cae2370697c",
+      "remoteCommitUrl": "https://github.com/hpoenixf/open-etf-agent/commit/7b4f615a5d63541b419f0990fe303cae2370697c",
+      "remoteTree": "9c444979887f4d24155a9b289790052da53e1fed",
+      "localHead": "7b4f615a5d63541b419f0990fe303cae2370697c",
+      "localTree": "9c444979887f4d24155a9b289790052da53e1fed",
+      "worktree": "/workspace/scratch/f02e7d6d035d/v127",
+      "worktreeClean": true,
+      "shaMatchesExpected": true,
+      "treeMatchesWorktree": true,
+      "files": [
+        {
+          "path": "src/schedule-delivery/postgres.mjs",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/348c31e8b59637f9caddf4035d5872a7f36b7ad4",
+          "remoteBlobSha": "348c31e8b59637f9caddf4035d5872a7f36b7ad4",
+          "localHeadBlobSha": "348c31e8b59637f9caddf4035d5872a7f36b7ad4",
+          "localWorkingBlobSha": "348c31e8b59637f9caddf4035d5872a7f36b7ad4",
+          "localBytes": 31468,
+          "sha256": "782c68c2db8136fba2c0758deb2ea04b5b17f4468b69fe1844613e7b8d5f3722",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 31468,
+          "localContentCharacters": 31468
+        },
+        {
+          "path": "engineering/v127-acceptance-receipt.json",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/c76c1e04dc004eaab70fb9c84dedfc36aa4d64a4",
+          "remoteBlobSha": "c76c1e04dc004eaab70fb9c84dedfc36aa4d64a4",
+          "localHeadBlobSha": "c76c1e04dc004eaab70fb9c84dedfc36aa4d64a4",
+          "localWorkingBlobSha": "c76c1e04dc004eaab70fb9c84dedfc36aa4d64a4",
+          "localBytes": 3687,
+          "sha256": "491560f833fc766edc1a636e97195e191f2fc8eeb1dd0785c938f9987fddc0d6",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 3687,
+          "localContentCharacters": 3687
+        }
+      ]
+    },
+    {
+      "version": "1.0.28",
+      "candidate": "128",
+      "branch": "wip/main-agent-v128-release-quality",
+      "expectedSha": "47db1e76e726ba49caf3df098448d0633b22760b",
+      "remoteSha": "47db1e76e726ba49caf3df098448d0633b22760b",
+      "remoteCommitUrl": "https://github.com/hpoenixf/open-etf-agent/commit/47db1e76e726ba49caf3df098448d0633b22760b",
+      "remoteTree": "51fa6d1b81def61bb530bddb449b70121f6dc6b1",
+      "localHead": "47db1e76e726ba49caf3df098448d0633b22760b",
+      "localTree": "51fa6d1b81def61bb530bddb449b70121f6dc6b1",
+      "worktree": "/workspace/scratch/f02e7d6d035d/v128",
+      "worktreeClean": true,
+      "shaMatchesExpected": true,
+      "treeMatchesWorktree": true,
+      "files": [
+        {
+          "path": "src/release-quality/gate.mjs",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/6678cb1874fb51c17a7c5c5c243168e5f72b65bc",
+          "remoteBlobSha": "6678cb1874fb51c17a7c5c5c243168e5f72b65bc",
+          "localHeadBlobSha": "6678cb1874fb51c17a7c5c5c243168e5f72b65bc",
+          "localWorkingBlobSha": "6678cb1874fb51c17a7c5c5c243168e5f72b65bc",
+          "localBytes": 11678,
+          "sha256": "e4a00abf55d4a1da8a96758c53e338e7209e4a90af6cd1751e339058b732dc73",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 11676,
+          "localContentCharacters": 11676
+        },
+        {
+          "path": "engineering/v128-receipt.safe.json",
+          "sourceUrl": "https://api.github.com/repos/hpoenixf/open-etf-agent/git/blobs/ebd0e377eb958f29cef49071789148891eafd4f4",
+          "remoteBlobSha": "ebd0e377eb958f29cef49071789148891eafd4f4",
+          "localHeadBlobSha": "ebd0e377eb958f29cef49071789148891eafd4f4",
+          "localWorkingBlobSha": "ebd0e377eb958f29cef49071789148891eafd4f4",
+          "localBytes": 1679,
+          "sha256": "2617dc7ee56d5bb94ddb93da9d0da9d59bf8091a13d7abbca0f0a8c9d795b7e2",
+          "comparison": "Exact decoded UTF-8 string equality; local input decoded strictly from complete raw bytes; no newline or whitespace normalization.",
+          "bytesEqual": true,
+          "blobShaEqual": true,
+          "remoteContentCharacters": 1679,
+          "localContentCharacters": 1679
+        }
+      ]
+    }
+  ],
+  "endingRepositoryState": {
+    "main": {
+      "ref": "refs/heads/main",
+      "remoteSha": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+      "gitLsRemoteSha": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+      "twoReadMethodsAgree": true,
+      "url": "https://github.com/hpoenixf/open-etf-agent/tree/main",
+      "observedAtUtc": "2026-12-02T14:35:28.850435Z"
+    },
+    "openPullRequests": [
+      {
+        "number": 95,
+        "title": "Release v1.0.22: research evidence and offline evaluation replay",
+        "state": "open",
+        "draft": true,
+        "url": "https://github.com/hpoenixf/open-etf-agent/pull/95",
+        "headRef": "wip/dot-v122-evidence-replay-release",
+        "headSha": "7162f043018b98635c0bd173f209a1d3d2af89c3",
+        "baseRef": "main",
+        "baseShaAsReportedByPr": "0138a73d9b6643bbdb3f4f3416bb73119c234536",
+        "updatedAt": "2026-12-02T13:24:42Z"
+      },
+      {
+        "number": 20,
+        "title": "Meter owner freeform tool calls without an aggregate cutoff",
+        "state": "open",
+        "draft": true,
+        "url": "https://github.com/hpoenixf/open-etf-agent/pull/20",
+        "headRef": "codex/v042x-observability-20261122",
+        "headSha": "da965291cdf95152427ecc61dbd6b688a2edab95",
+        "baseRef": "main",
+        "baseShaAsReportedByPr": "145f3e688ba560aa3bceb0135c268d69010cd013",
+        "updatedAt": "2026-12-01T03:15:17Z"
+      }
+    ],
+    "openPullRequestQuery": "https://api.github.com/repos/hpoenixf/open-etf-agent/pulls?state=open&per_page=100",
+    "openPullRequestPaginationComplete": true
+  },
+  "scope": {
+    "readOnlyRepositoryVerification": true,
+    "sourceFilesEdited": false,
+    "testsRun": [],
+    "repositoryMutationsPerformed": false,
+    "writtenArtifact": "/workspace/scratch/f02e7d6d035d/data/composition/remote-readback.json",
+    "coverage": "The five specified remote commits and their full tree identities; one primary source file plus one actual acceptance receipt per candidate were downloaded from remote Git blobs and compared against the worktree bytes.",
+    "exclusions": [
+      "No functional tests were rerun.",
+      "No merge, release, deployment, mail delivery or production service checks were performed.",
+      "Not every file body was downloaded separately; complete-tree equality covers repository contents by Git object identity, and ten selected bodies received explicit content readback.",
+      "A later v1.0.28 documentation/combined-verification receipt-only commit is outside this snapshot; the coordinating agent will verify its replacement SHA and tree separately."
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+waiting for server to start.... done
+server started
+v26.11.1
+postgres (PostgreSQL) 17.12
+✔ confirmed schedule generates through original Research Project and worker, then sends the exact persisted report (1922.61858ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2104.359826

@@ -1,0 +1,6 @@
+tree 349768ed7e25d7c27cc3ce12b207a708bd503afe
+parent 7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57
+author Codex <codex@openai.com> 1796221968 +0800
+committer Codex <codex@openai.com> 1796221968 +0800
+
+Local-only fixed composition of five WIP candidates for interface verification

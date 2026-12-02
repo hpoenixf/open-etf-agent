@@ -1,0 +1,252 @@
+{
+  "schemaVersion": "five-candidate-composition-check@1",
+  "verifiedAt": "2026-12-02T22:38:00.834306+08:00",
+  "runtime": {
+    "node": "26.11.1",
+    "postgresql": "17.12",
+    "pg": "8.23.1"
+  },
+  "base": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+  "inputs": [
+    {
+      "version": "1.0.24",
+      "branch": "wip/main-agent-v124-research-recovery",
+      "commit": "5a6add523b31e10128aa3134f69b4058f201b160",
+      "tree": "279f58dbc2b8fa87b33ec7958b105a8f4f63ecba"
+    },
+    {
+      "version": "1.0.25",
+      "branch": "wip/main-agent-v125-financial-report",
+      "commit": "16e22c147fde50f01fc51132c335b3ad66248346",
+      "tree": "cf4da7ba370f9a9193d5e49edafb4fc806fab8e3"
+    },
+    {
+      "version": "1.0.26",
+      "branch": "wip/main-agent-v126-portfolio-ledger",
+      "commit": "3b2f0feb46c3748a49cae4f5a8ef74893398ee55",
+      "tree": "6f25b5b698b62501d601058e119b84c86e101b6f"
+    },
+    {
+      "version": "1.0.27",
+      "branch": "wip/main-agent-v127-schedule-delivery",
+      "commit": "7b4f615a5d63541b419f0990fe303cae2370697c",
+      "tree": "9c444979887f4d24155a9b289790052da53e1fed"
+    },
+    {
+      "version": "1.0.28",
+      "branch": "wip/main-agent-v128-release-quality",
+      "commit": "47db1e76e726ba49caf3df098448d0633b22760b",
+      "tree": "51fa6d1b81def61bb530bddb449b70121f6dc6b1"
+    }
+  ],
+  "composition": {
+    "sourceCommit": "1852b074e95ee64429ce85ff7e7e03f6527e6270",
+    "sourceTree": "349768ed7e25d7c27cc3ce12b207a708bd503afe",
+    "buildSha256": "19b7729651c1b61f07d206820d71ded21555c26c92d75f17a9196a4acb1b2269",
+    "method": "git apply --3way of each full delta against common base; local-only detached single-parent commit; no merge or remote composition branch",
+    "applyOrder": [
+      125,
+      124,
+      126,
+      127,
+      128
+    ],
+    "overlappingFiles": [
+      "src/research-project.mjs"
+    ],
+    "unresolvedConflicts": 0,
+    "whitespaceCheck": "passed for text files; PDF format whitespace excluded without editing PDF bytes"
+  },
+  "checks": [
+    {
+      "command": "node scripts/build.mjs",
+      "exitCode": 0,
+      "result": "syntax-checked native ESM copy"
+    },
+    {
+      "command": "node --test --test-concurrency=1 --test-name-pattern='Deep Project follows|public CLI cold start' test/research-recovery-project.test.mjs",
+      "exitCode": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "receipt": "research-interface.tap",
+      "scope": "real mixed-source search/PDF/chart/section/final and process restart through combined Project and Session"
+    },
+    {
+      "command": "V127_NODE=NODE_26 V127_PG_BIN=PG_17_BIN V127_PG_DRIVER=PG_LIB_INDEX V127_PORT=55428 bash scripts/acceptance/v127-postgres.sh --test-name-pattern='confirmed schedule generates through original' test/schedule-delivery-native.test.mjs",
+      "exitCode": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "receipt": "schedule-interface.tap",
+      "scope": "temporary PostgreSQL; original native future scheduling and Worker; exact persisted report to fake relay"
+    },
+    {
+      "commands": "financial-interface.json#commands",
+      "exitCodes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "receipt": "financial-interface.json",
+      "scope": "one cold CLI lifecycle; no full lane rerun",
+      "byteComparison": {
+        "allMembersIdentical": true,
+        "membersIncludingManifest": 26,
+        "manifestSha256": "fc9e9cc66c1dc9e8358dcef1a411988d6cd217547e7af5bb88752d850c227b9d",
+        "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6"
+      }
+    },
+    {
+      "commands": [
+        "node dist/src/release-quality/cli.mjs capture --source COMPOSED --build COMPOSED/dist --out NEW_CAPTURE",
+        "node dist/src/release-quality/cli.mjs lock --source BASE --build BASE/dist --capture EXISTING_BASE_CAPTURE --policy FROZEN_POLICY --out NEW_BASE_LOCK",
+        "node dist/src/release-quality/cli.mjs lock --source COMPOSED --build COMPOSED/dist --capture NEW_CAPTURE --policy FROZEN_POLICY --out NEW_CANDIDATE_LOCK",
+        "node dist/src/release-quality/cli.mjs evaluate --baseline NEW_BASE_LOCK --baseline-id BASE_LOCK_ID --candidate NEW_CANDIDATE_LOCK --candidate-id CANDIDATE_LOCK_ID --out NEW_DECISION"
+      ],
+      "exitCodes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "receipt": "quality/decision.json",
+      "decision": "pass",
+      "denominator": 4,
+      "passed": 4,
+      "baseline": {
+        "buildSha256": "ce26b31137a917a53be9e65919bf8c0702bfaafeeb53d2d9e859a276252a0f3a",
+        "lockId": "quality-lock:c1826b99f42fb02096bdd1908927daf73fa8a92c45b2d86f2bfec9df024a169c",
+        "sourceCommit": "413bcb2480307bd887309beee52ab08088a60bbf",
+        "sourceTree": "6e8a200b4827f351764b3ddeaadd5b4b7491d39e"
+      },
+      "candidate": {
+        "buildSha256": "19b7729651c1b61f07d206820d71ded21555c26c92d75f17a9196a4acb1b2269",
+        "lockId": "quality-lock:35d9c6f14d5b06a91cef556ef6a8bc2a50be23699b6306da05f7e1558b547f5d",
+        "sourceCommit": "1852b074e95ee64429ce85ff7e7e03f6527e6270",
+        "sourceTree": "349768ed7e25d7c27cc3ce12b207a708bd503afe"
+      },
+      "scope": "locked public fixture cohort; runtime/artifact regression decision only"
+    }
+  ],
+  "reuse": {
+    "laneSuitesRerun": false,
+    "portfolio": "Original .14 portfolio interfaces are unchanged by other candidates; final isolated 18-check receipt reused.",
+    "quality": "Original baseline four-case CLI recording reused; combined candidate captured once; full 12-case fault-injection suite not repeated.",
+    "financial": "Original official-PDF qualification and 14-check receipt reused; combined interface exercised once on MIT fixtures."
+  },
+  "boundaries": {
+    "pushedMain": false,
+    "merged": false,
+    "tagged": false,
+    "released": false,
+    "deployed": false,
+    "productionScheduleTouched": false,
+    "realMailSent": false,
+    "realHoldingsCommitted": false
+  },
+  "unverified": [
+    "Full v1.0.18 PostgreSQL Session adapter and v1.0.23 model fallback were not overlaid into this five-candidate composition.",
+    "Native controlled official-PDF download remains blocked by environment DNS; retained-original import qualification is separate.",
+    "Real authenticated private GUI, real accounts, live providers and production scheduling/mail are not qualified.",
+    "Public quality cohort is four synthetic cases; financial semantic correctness and arbitrary/private/live cohorts remain unreviewed."
+  ],
+  "evidenceOnlyFollowup": "The containing v128 commit adds coordinator evidence only after the frozen five inputs; its executable build files must equal the v128 input.",
+  "evidenceFiles": [
+    {
+      "path": "README.md",
+      "sha256": "4d68ad78582f0f517b21b8a6a2b5036ef08188d9235fcc3af054f1adfaa1958c",
+      "bytes": 6858
+    },
+    {
+      "path": "composition-commit.txt",
+      "sha256": "acde6b6a00808294a4784548bd428b8f38870d43cac55d79ae9fa482e3783a2b",
+      "bytes": 275
+    },
+    {
+      "path": "financial-interface.json",
+      "sha256": "a0b57972988f5b7f388610ed8989fce5746f732c2f30faf3a0ad0340c6ea4609",
+      "bytes": 14180
+    },
+    {
+      "path": "quality/cases/T1.json",
+      "sha256": "c21d7fa791d8af4627829c5dd322ca0f32f85d26960a7c131dc2be0d50df0461",
+      "bytes": 3465
+    },
+    {
+      "path": "quality/cases/T2.json",
+      "sha256": "10d5004a66d815afec58c3b70c6e27e232cd8b712d623917c519da80e07c2544",
+      "bytes": 3465
+    },
+    {
+      "path": "quality/cases/T3.json",
+      "sha256": "eb5339fe83c4d5a9549d2a9ebe26b8790e418dc0b1a535c786f8d3f972dc6746",
+      "bytes": 3469
+    },
+    {
+      "path": "quality/cases/T4.json",
+      "sha256": "71a900f80356eea2c69a137f021281af196e615f420e973c8885982604ba6eed",
+      "bytes": 3465
+    },
+    {
+      "path": "quality/comparison.json",
+      "sha256": "dd45389d458e4811f9b13b4d2dbe00da162499386d7fe238eb8188e16d0bcdeb",
+      "bytes": 4895
+    },
+    {
+      "path": "quality/decision.json",
+      "sha256": "890f79fdaa6b9f8a7293961613cbee757b8f4d2e5e16df54e2eedeebe2069f11",
+      "bytes": 1915
+    },
+    {
+      "path": "quality/replay-baseline.json",
+      "sha256": "b989af81c916fcc33224c19228b77864ef912604c84f92def4e1b96d4ef393c1",
+      "bytes": 2050
+    },
+    {
+      "path": "quality/replay-candidate.json",
+      "sha256": "1538fa3d9aedb47d14520ba3052c876f3d63c482eea8d531817fe386270690ba",
+      "bytes": 2050
+    },
+    {
+      "path": "quality/report.md",
+      "sha256": "f9d9a73147a992e87840ddca17a665ff1c96da595d59afe08c442abc369af1a3",
+      "bytes": 1482
+    },
+    {
+      "path": "remote-readback.json",
+      "sha256": "34f8cbb906cbfcfc836ba52e559075b45570105755800f11e9341646a8fcbda5",
+      "bytes": 16437
+    },
+    {
+      "path": "research-interface.tap",
+      "sha256": "5a7733454a618dcd14e37649297d592fa693e6bd37488a3a10dc46f86db42ec1",
+      "bytes": 409
+    },
+    {
+      "path": "schedule-interface.tap",
+      "sha256": "5e56dba4303a46ea7538ad143081a02aa73178b91a985887e0c562d2e49978eb",
+      "bytes": 337
+    }
+  ],
+  "remoteReadback": {
+    "receipt": "remote-readback.json",
+    "refs": 5,
+    "trees": 5,
+    "sourceAndReceiptBlobs": 10,
+    "allMatched": true,
+    "scope": "Frozen five input commits; final v128 engineering-only followup read back separately by coordinator."
+  }
+}

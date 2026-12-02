@@ -12,4 +12,6 @@ Unverified: real-model/financial semantic quality, private or arbitrary cohorts,
 
 Required merge check: run this exact gate on the release owner's assembled committed build and frozen representative baseline, retaining every case and original evidence. A pass grants no merge/deployment authority.
 
+Coordinator completion: the fixed five-candidate composition was built, captured and locked, then compared to the original frozen replay baseline. Its four-case public result is PASS 4/4. `v124-v128-composition/README.md` records the fixed input SHAs, shared research/financial/scheduling paths, command receipts, per-case quality evidence and remaining integration boundaries. This handoff follow-up changes engineering evidence only; the qualified executable .28 files are unchanged.
+
 Only this WIP is authorized for non-force backup; no main, merge, tag, Release or deployment.
