@@ -27,7 +27,8 @@ test('confirmed owner draft cold reads through native store, retry stays one occ
   const open=stored=>createOnceScheduleConfirmer({maxLatenessMs:10_000,
    readDraft:async key=>{assert.deepEqual(key,scope);return stored;},
    confirmOnce:createNativeOnceSchedulePort({resolveProject:async key=>{
-    assert.deepEqual(key,{workspaceId:scope.workspaceId,conversationId:scope.conversationId});
+    assert.deepEqual({workspaceId:key.workspaceId,conversationId:key.conversationId,draftId:key.draftId},scope);
+    assert.equal(key.schedule.definitionRevision,revision);
     return{projectDir,sourceManifestSha256:source.manifestSha256};
    }})});
   const first=await open(draft)(input);
