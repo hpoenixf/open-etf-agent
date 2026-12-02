@@ -18,7 +18,7 @@ Own `src/portfolio-ledger/`, `test/portfolio-ledger-*.test.mjs`, `fixtures/portf
 
 - A local CLI preflights a private JSON input without making it current. It records an immutable content digest and all anomalies. Confirmation binds the reviewed digest and acknowledgements; no edit can change an already reviewed payload.
 - Duplicate import/confirmation and competing processes produce one version. Imports on the same date create explicit revisions; an older date never replaces a newer current snapshot. All original revisions remain readable.
-- Each value identifies shares, statement value in integer cents, NAV, NAV date and holdings date separately. Missing NAV remains unknown. No double-counting overlapping funds; undated/future disclosures fail. Undisclosed and unmapped coverage remain visible.
+- Each value identifies shares, statement value in integer cents, NAV, NAV date and holdings date separately. Missing NAV remains unknown. No double-counting overlapping funds; undated disclosures fail, and future disclosures are never used for historical queries. Undisclosed and unmapped coverage remain visible.
 - Reconciliation is exact for complete known values; incomplete values are visibly incomplete, never normalized into a complete portfolio. Valuation changes and share changes reconcile to the observed statement delta, with unexplained residual stated separately. A share change is not proof of a trade or cash flow.
 - Reads and tool queries require a host-resolved owner/workspace before touching the store. Guest, spoofed owner and another owner cannot read. CLI trust is the local OS owner of private files, never a role flag. The conversational surface is read-only and citations name immutable versions and row identities.
 - Run user paths in fresh processes with a synthetic multi-account ledger, disordered dates, duplicate confirmations, missing NAV, partial disclosures and overlapping funds. Preserve exact totals, old reads and source hashes across restart.
@@ -30,3 +30,7 @@ Bind the read tools to the real authenticated owner/workspace, then verify a his
 ## Initial status
 
 Contract frozen; implementation and candidate acceptance not yet run. Main engine requires Node >=26.8.1 <27. The shared dependency installation is locked; runtime qualification will record the actual version.
+
+## Verified checkpoint — 2026-12-02
+
+Node v26.11.1: `node --test test/portfolio-ledger-*.test.mjs` passed 16/16, zero failed, zero skipped. The run includes new OS processes and eight competing import confirmations against a real local SQLite store, plus cold reads, date disorder, source-preserving revisions, missing NAV/value, original look-through composition and authorization before I/O. Source file hashes and output digest are in `engineering/v126-receipt.safe.json`. Synthetic inputs only; no model or real account calls. Combined package/host integration remains an independent gate.

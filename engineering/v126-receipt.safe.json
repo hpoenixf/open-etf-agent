@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "candidate-acceptance@1",
+  "candidate": "1.0.26",
+  "baseCommit": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+  "runtime": "Node v26.11.1",
+  "command": "node --test test/portfolio-ledger-*.test.mjs",
+  "passed": 16,
+  "failed": 0,
+  "skipped": 0,
+  "modelCalls": 0,
+  "data": "synthetic only",
+  "outputSha256": "0a0f9e08c678131df968c29ab13e6019eb1d6d2d3897b58647248c7604027379",
+  "files": [
+    {
+      "path": "src/portfolio-ledger/cli.mjs",
+      "sha256": "5b3685db8aa285d243042b18bcc81f24e676b2faee823d3dc0f06738c33aecac"
+    },
+    {
+      "path": "src/portfolio-ledger/model.mjs",
+      "sha256": "e64e0a4d579868ac3aff7a3d738cf55a0153a4eb03694f685e65ac55e931f579"
+    },
+    {
+      "path": "src/portfolio-ledger/query.mjs",
+      "sha256": "ded4ba28b293522e11ecf97af3a4fe34db6bf7d1f5d7ba90f1b1ed6fba18c704"
+    },
+    {
+      "path": "src/portfolio-ledger/store.mjs",
+      "sha256": "1b8982911b575b017d9a789d6f4b76304aaa4dc0215b86e40a33cc60c0b833e7"
+    },
+    {
+      "path": "test/portfolio-ledger-cli.test.mjs",
+      "sha256": "dabe4026e993d899bb97131ee947a535f1ce78da6ad30ebc37d1cbb02f725cb6"
+    },
+    {
+      "path": "test/portfolio-ledger-lifecycle.test.mjs",
+      "sha256": "8ff6da1d99b1e21e23a487ffa5f9476c693ca3e26bf09da57bfc63b337fef958"
+    },
+    {
+      "path": "test/portfolio-ledger-model.test.mjs",
+      "sha256": "13c76a53ebdd8c2c1b1d4f13c47873541ebe0c5565a9b98b2683d3d1f97f10fe"
+    }
+  ],
+  "unverified": [
+    "private hosted authentication binding",
+    "real account/statement import",
+    "combined candidate package verification"
+  ]
+}

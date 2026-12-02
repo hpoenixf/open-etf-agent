@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "portfolio-import@1",
+  "asOf": "2030-03-31",
+  "currency": "CNY",
+  "complete": true,
+  "accounts": [
+    {
+      "accountId": "synthetic-a",
+      "complete": true,
+      "declaredTotalCents": 176000,
+      "positions": [
+        {
+          "fundCode": "000001",
+          "bucket": "equity",
+          "units": "1200",
+          "nav": "1.1",
+          "navDate": "2030-02-28",
+          "valueCents": 132000
+        },
+        {
+          "fundCode": "000002",
+          "bucket": "gold",
+          "units": "200",
+          "nav": "2.2",
+          "navDate": "2030-02-28",
+          "valueCents": 44000
+        }
+      ]
+    },
+    {
+      "accountId": "synthetic-b",
+      "complete": true,
+      "declaredTotalCents": 76000,
+      "positions": [
+        {
+          "fundCode": "000001",
+          "bucket": "equity",
+          "units": "500",
+          "nav": "1.1",
+          "navDate": "2030-02-28",
+          "valueCents": 55000
+        },
+        {
+          "fundCode": "000003",
+          "bucket": "equity",
+          "units": "80",
+          "nav": null,
+          "navDate": null,
+          "valueCents": 21000
+        }
+      ]
+    }
+  ]
+}
