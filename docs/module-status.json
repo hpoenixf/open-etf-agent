@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.15",
-  "reviewedSource": "952ff5e7ed091c66983d6c633f6732d56e629f1a",
+  "reviewedVersion": "1.0.16",
+  "reviewedSource": "a03b351cedee48dcb18dbf6d8434065cf503a291",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v115-release-candidate.md",
+  "evidence": "docs/verification/v116-action-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -212,7 +212,7 @@
         "en": "Hosted console integration separate",
         "zh": "托管控制台接入另行验证"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule-management-read.mjs",
       "kind": "module",
       "article": {
@@ -1296,6 +1296,31 @@
         "title": {
           "zh": "账户身份：如何隔离每个人的研究",
           "en": "Account identity and private research scope"
+        }
+      }
+    },
+    {
+      "id": "action-confirmation",
+      "layer": "L3",
+      "group": "main",
+      "name": "Action Confirmation",
+      "summary": {
+        "en": "Review and confirm explicit actions",
+        "zh": "先预览，再明确确认执行"
+      },
+      "boundary": {
+        "en": "CLI reminders and one-time adapter",
+        "zh": "限 CLI 提醒与一次性调度适配"
+      },
+      "status": "enhanced",
+      "source": "src/action-confirmation.mjs",
+      "kind": "module",
+      "article": {
+        "slug": "agent-durable-human-interaction-response-adoption",
+        "kind": "module-article",
+        "title": {
+          "zh": "Agent 问完用户之后：持久人机交互如何接回原研究",
+          "en": "After an Agent Asks the User: Returning a Durable Human Response to the Original Research"
         }
       }
     }
