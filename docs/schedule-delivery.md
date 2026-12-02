@@ -247,3 +247,19 @@ export function openScheduledDeliveryHost({workspaceId, env}) {
 once/Watch/digest 只由一个调度负责人唤醒，并用已合入的 1.0.15/.16/.18 完成
 一次“owner 确认 → 未来 native occurrence → 原 Worker → 保存报告 → 假邮件
 中继接受 → 冷启动只读回读”的组合检查，确认 guest 无法读取或触发。
+
+### 2026-12-03：已合入 .18 后的独立组合验收
+
+在 main `4f4b479279faed343520117fd4adef85d4c8119d` 的 .15/.16/.18 实现上，
+已补一次原生 PostgreSQL Project 的完整组合验证：两个受限数据库角色、确认未来
+任务、原 Worker 提交报告、queue 尚未结算时实际 `SIGKILL`、PostgreSQL 重启、
+新 CLI 回读原报告并结算一次假邮件中继，随后再次冷读。正文、版本、三张原
+Admission 票据和 `{model:3,tool:2}` 用量均未变化，Project 没有创建 SQLite。
+中继仍标为 `relay_accepted` / `delivered:false`，没有真实邮件。
+
+可用 `V127_NODE=/absolute/node26 V127_PG_BIN=/absolute/postgresql17/bin bash
+scripts/acceptance/v127-project-postgres.sh` 复现。脚本新建隔离 cluster，复用原
+.18 SQL，显式初始化调度 schema 后才运行受限角色。此增量 **1/1 通过**；原有
+27 项基础验收未重跑。详见
+[冻结条件与结果](../engineering/v127-postgres-integration-20261203.md)。
+私有宿主的实际登录接线、生产角色和唯一调度唤醒负责人仍须由部署方核验。

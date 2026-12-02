@@ -15,6 +15,8 @@ import { validateRuntimeCheckpoint, cancelRuntimeCheckpoint, validateGatewayOutc
 import { RESPONSE_PROFILE, hasOwnerClarification, hasResponseComposition, validateResponseAbsence, hasResponseSemantics, validateResponseProfile, validateResponseCheckpoint, validateResponseFact, validateResponseCall, responseCanonical, responseHash, responseText, responseId, responseResult, adoptionHash } from './human-response.mjs';
 import { validateTaskTime } from './temporal.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { localRows } from './local-runtime-rows.mjs';
+import { openPostgresRows, bindPostgresSession } from './postgres-rows.mjs';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -23,7 +25,12 @@ import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
 
 // Only an original writable Session instance can hold the terminal proof lock.
-const terminalAdmissionOwners=new WeakMap(),activeAdmissionOwners=new WeakMap();
+const terminalAdmissionOwners=new WeakMap(),activeAdmissionOwners=new WeakMap(),dispatchOwners=new WeakMap();
+export function withAdmissionDispatchOwner(session, runId, operation) {
+ const check=dispatchOwners.get(session);
+ if (!check || typeof operation !== 'function') fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
+ return check(runId, operation);
+}
 export function withTerminalAdmissionOwner(session,ticket,operation){
  const check=terminalAdmissionOwners.get(session);if(!check||typeof operation!=='function')throw Object.assign(new Error('ADMISSION_SESSION_AUTHORITY_REQUIRED'),{code:'ADMISSION_SESSION_AUTHORITY_REQUIRED'});
  return check(ticket,operation);
@@ -167,25 +174,25 @@ const scheduleSchemas = [
 // Optional owner control extension: installed only by an explicit control transaction.
 // Older binaries reject the extra table instead of silently ignoring its authority.
 const controlSchema = `CREATE TABLE session_control_facts (run_id TEXT PRIMARY KEY REFERENCES runs(run_id), control_id TEXT NOT NULL UNIQUE, target_run_id TEXT UNIQUE, fact TEXT NOT NULL) STRICT`;
-function hasControlTable(connection){return !!connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_control_facts'").get();}
+function hasControlTable(connection){return connection.hasTable('session_control_facts');}
 function controlFactFrom(connection,runId){
  if(!hasControlTable(connection))return null;
- const item=connection.prepare('SELECT * FROM session_control_facts WHERE run_id=?').get(runId);if(!item)return null;
+ const item=connection.row('SELECT * FROM session_control_facts WHERE run_id=$1', runId);if(!item)return null;
  const f=parsed(item.fact,8192);fields(f,['schemaVersion','kind','runId','rootId','controlId','targetRunId','definitionHash','sourceCheckpointHash','terminalCheckpointHash','terminalStatus','rootUsage','createdAt'],[],'INVALID_CONTROL_FACT');
- const row=connection.prepare('SELECT * FROM runs WHERE run_id=?').get(runId),root=row&&connection.prepare('SELECT * FROM roots WHERE root_id=?').get(row.root_id);
+ const row=connection.row('SELECT * FROM runs WHERE run_id=$1', runId),root=row&&connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id);
  if(!row||!root||row.parent_run_id!==null||row.root_id!==runId||f.schemaVersion!=='session-control-fact@1'||!['revoke','continuation-handoff'].includes(f.kind)||f.runId!==runId||f.rootId!==runId||f.controlId!==item.control_id||!identifier(f.controlId)||f.targetRunId!==item.target_run_id||!(f.kind==='revoke'?f.targetRunId===null:identifier(f.targetRunId)&&f.targetRunId!==runId)||!hash(f.definitionHash)||!hash(f.sourceCheckpointHash)||!hash(f.terminalCheckpointHash)||!Number.isSafeInteger(f.createdAt)||f.createdAt<0||!['completed','failed','cancelled'].includes(f.terminalStatus)||row.status!==f.terminalStatus||root.status!==f.terminalStatus||(f.kind==='continuation-handoff'&&f.terminalStatus!=='cancelled')||f.definitionHash!==digest(canonical(parsed(row.definition,65536)))||f.terminalCheckpointHash!==digest(canonical(parsed(row.snapshot,MAX_CHECKPOINT_JSON)))||canonical(f.rootUsage)!==canonical({model:root.model_used,tool:root.tool_used}))fail('INVALID_CONTROL_FACT');
  return structuredClone(f);
 }
 // Optional immutable Child observations. Runs remain the only lifecycle state owner.
 const childOperationSchema = `CREATE TABLE child_operation_receipts (parent_run_id TEXT NOT NULL REFERENCES runs(run_id), call_id TEXT NOT NULL, child_run_id TEXT NOT NULL REFERENCES runs(run_id), fact TEXT NOT NULL, PRIMARY KEY(parent_run_id,call_id)) STRICT`;
 const childOperationCallId=value=>typeof value==='string'&&value.length>0&&value.length<=200&&!/[\u0000-\u001f]/.test(value);
-function hasChildOperationTable(connection){return !!connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='child_operation_receipts'").get();}
+function hasChildOperationTable(connection){return connection.hasTable('child_operation_receipts');}
 function childOperationFactFrom(connection,parentRunId,callId){
  if(!hasChildOperationTable(connection))return null;
- const item=connection.prepare('SELECT * FROM child_operation_receipts WHERE parent_run_id=? AND call_id=?').get(parentRunId,callId);if(!item)return null;
+ const item=connection.row('SELECT * FROM child_operation_receipts WHERE parent_run_id=$1 AND call_id=$2', parentRunId,callId);if(!item)return null;
  const f=parsed(item.fact,MAX_CHECKPOINT_JSON);
  fields(f,['schemaVersion','parentRunId','rootId','callId','childRunId','call','requestHash','parentDefinitionHash','childDefinitionHash','value','valueHash','createdAt'],[],'INVALID_CHILD_OPERATION_RECEIPT');
- const parent=connection.prepare('SELECT * FROM runs WHERE run_id=?').get(parentRunId),child=connection.prepare('SELECT * FROM runs WHERE run_id=?').get(item.child_run_id);
+ const parent=connection.row('SELECT * FROM runs WHERE run_id=$1', parentRunId),child=connection.row('SELECT * FROM runs WHERE run_id=$1', item.child_run_id);
  if(!parent||!child||parent.parent_run_id!==null||parent.root_id!==parentRunId||child.parent_run_id!==parentRunId||child.root_id!==parent.root_id||f.schemaVersion!=='child-operation-receipt@1'||f.parentRunId!==parentRunId||f.rootId!==parent.root_id||f.callId!==callId||f.childRunId!==item.child_run_id||!Number.isSafeInteger(f.createdAt)||f.createdAt<0)fail('INVALID_CHILD_OPERATION_RECEIPT');
  fields(f.call,['id','name','arguments'],[],'INVALID_CHILD_OPERATION_RECEIPT');
  const calls=parsed(parent.snapshot,MAX_CHECKPOINT_JSON).messages?.flatMap(m=>m.calls??[]).filter(c=>c.id===callId)??[];
@@ -212,7 +219,7 @@ function hasProtectedSemantics(value) {
 }
 
 // Synchronous short transactions own facts only. No tool/model callback enters a transaction.
-export async function openSession({ directory, clock = Date.now, leaseMs = 1000, profile, readOnly = false } = {}) {
+export async function openSession({ directory, clock = Date.now, leaseMs = 1000, profile, readOnly = false, existingOnly = false, postgres } = {}) {
  if (typeof readOnly !== 'boolean' || typeof directory !== 'string' || typeof clock !== 'function' || !Number.isSafeInteger(leaseMs) || leaseMs < 20 || leaseMs > 30000) fail('INVALID_SESSION_OPTIONS');
  if (profile !== undefined && profile !== 'local-knowledge-query@1' && profile !== RESPONSE_PROFILE && profile !== INTERACTION_PROFILE && profile !== DOCUMENT_REVOCATION_PROFILE && profile !== SCHEDULE_PROFILE) fail('INVALID_SESSION_PROFILE');
  let dynamicKnowledge=profile==='local-knowledge-query@1';
@@ -230,26 +237,13 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
     for(let i=0;i<value.working.messages.length;i++){const message=value.working.messages[i];if(message.role==='assistant'){pending=message.calls||[];index=0;}else if(message.role==='tool'){if(message.result?.value?.schemaVersion==='protected-artifact@1'){const call=pending[index],original=pairedCsv.get(message.callId);if(!original||seen.has(message.callId)||canonical(call)!==canonical(original.call)||canonical(message)!==canonical(original.message))fail('INVALID_PROTECTED_CHECKPOINT');seen.add(message.callId);checked.working.messages[i]={...message,result:csv(call,message.result)};}index++;}}
    }
   }if(hasProtectedSemantics(checked))fail('INVALID_PROTECTED_CHECKPOINT');return checkpointBytes(value, terminal, ordinary, interaction);};
- directory = readOnly ? safeExistingDirectory(directory) : await ensureSafeDirectory(directory); const filename = join(directory, 'session.sqlite');
- const paths = ['', '-journal', '-wal', '-shm'].map(suffix => filename + suffix);
- for (const path of paths) safeFile(path);
- if(readOnly&&paths.slice(1).some(path=>safeFile(path)))fail('SESSION_READ_SIDECAR_UNSUPPORTED');
- let fresh = false;
- if (!safeFile(filename)) {
-  if(readOnly)fail('SESSION_NOT_FOUND');
-  if (paths.slice(1).some(path => safeFile(path))) fail('ORPHAN_SESSION_SIDECAR');
-  const handle = openSync(filename, 'wx', 0o600); closeSync(handle); fresh = true;
- }
- else {
-  const handle = openSync(filename, 'r'); try { const bytes = Buffer.alloc(16); if (readSync(handle, bytes, 0, 16, 0) !== 16 || bytes.toString() !== 'SQLite format 3\0') fail('UNSUPPORTED_SESSION_SCHEMA'); } finally { closeSync(handle); }
- }
  function authorityFrom(connection) {
-  const rows=connection.prepare('SELECT * FROM document_authority').all();
+  const rows=connection.rows('SELECT * FROM document_authority');
   if(rows.length!==1||rows[0].singleton!==1)fail('DOCUMENT_AUTHORITY_UNAVAILABLE');
   return validateDocumentAuthority(parsed(rows[0].fact,4096));
  }
  function grantFrom(connection, documentId) {
-  const row=connection.prepare('SELECT * FROM document_grants WHERE document_id=?').get(documentId);if(!row)fail('DOCUMENT_GRANT_UNAVAILABLE');
+  const row=connection.row('SELECT * FROM document_grants WHERE document_id=$1', documentId);if(!row)fail('DOCUMENT_GRANT_UNAVAILABLE');
   const manifest=validateDocumentManifest(parsed(row.manifest,4096));
   if(row.document_id!==manifest.documentId||row.manifest_hash!==documentManifestHash(manifest)||!['allowed','revoked'].includes(row.status)||row.auth_revision!==(row.status==='allowed'?1:2))fail('CORRUPT_DOCUMENT_GRANT');
   return {...row,manifest};
@@ -257,40 +251,40 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
  function queryHash(query){if(typeof query!=='string'||!query.trim()||Buffer.byteLength(query)>512)fail('INVALID_PROTECTED_QUERY');return digest(JSON.stringify({query,limit:2}));}
  function queryValue(fact){return {candidates:fact.candidates.map(({documentId,page,score})=>({documentId,page,score})),acquired:false};}
  function queryFactFrom(connection,item,current=false){
-  const fact=parsed(item.fact,4096);fields(fact,['schemaVersion','authorityId','libraryId','runId','callId','querySha256','limit','candidates'],[],'INVALID_PROTECTED_QUERY_FACT');const authority=authorityFrom(connection),row=connection.prepare('SELECT * FROM runs WHERE run_id=?').get(item.run_id);if(!row)fail('PROTECTED_SCOPE_MISMATCH');const definition=parsed(row.definition,65536);
+  const fact=parsed(item.fact,4096);fields(fact,['schemaVersion','authorityId','libraryId','runId','callId','querySha256','limit','candidates'],[],'INVALID_PROTECTED_QUERY_FACT');const authority=authorityFrom(connection),row=connection.row('SELECT * FROM runs WHERE run_id=$1', item.run_id);if(!row)fail('PROTECTED_SCOPE_MISMATCH');const definition=parsed(row.definition,65536);
   if(fact.schemaVersion!=='protected-query-fact@1'||fact.authorityId!==authority.authorityId||fact.libraryId!==authority.libraryId||fact.runId!==item.run_id||fact.callId!==item.call_id||!identifier(fact.callId)||!hash(fact.querySha256)||fact.limit!==2||!Array.isArray(fact.candidates)||fact.candidates.length>2)fail('INVALID_PROTECTED_QUERY_FACT');
   const seen=new Set();for(const candidate of fact.candidates){fields(candidate,['documentId','documentVersion','documentManifestHash','page','score'],[],'INVALID_PROTECTED_QUERY_FACT');const grant=grantFrom(connection,candidate.documentId);if(!definition.config.allowedDocuments.includes(candidate.documentId)||candidate.documentVersion!==grant.manifest.version||candidate.documentManifestHash!==grant.manifest_hash||!Number.isSafeInteger(candidate.page)||candidate.page<1||candidate.page>grant.manifest.pages.length||!Number.isSafeInteger(candidate.score)||candidate.score<1||candidate.score>65536)fail('INVALID_PROTECTED_QUERY_FACT');const id=candidate.documentId+':'+candidate.page;if(seen.has(id))fail('INVALID_PROTECTED_QUERY_FACT');seen.add(id);if(current&&grant.status!=='allowed')fail('DOCUMENT_REVOKED');}
   return fact;
  }
  function validateProtectedDatabase(connection) {
-  const rows=connection.prepare('SELECT * FROM document_authority').all();
-  if(!rows.length){if(connection.prepare('SELECT 1 FROM document_grants UNION ALL SELECT 1 FROM protected_dependencies UNION ALL SELECT 1 FROM protected_outputs UNION ALL SELECT 1 FROM protected_query_facts UNION ALL SELECT 1 FROM runs').get())fail('DOCUMENT_AUTHORITY_UNAVAILABLE');return;}
-  const authority=authorityFrom(connection),grants=connection.prepare('SELECT document_id FROM document_grants ORDER BY document_id').all();
+  const rows=connection.rows('SELECT * FROM document_authority');
+  if(!rows.length){if(connection.row('SELECT 1 FROM document_grants UNION ALL SELECT 1 FROM protected_dependencies UNION ALL SELECT 1 FROM protected_outputs UNION ALL SELECT 1 FROM protected_query_facts UNION ALL SELECT 1 FROM runs'))fail('DOCUMENT_AUTHORITY_UNAVAILABLE');return;}
+  const authority=authorityFrom(connection),grants=connection.rows('SELECT document_id FROM document_grants ORDER BY document_id');
   if(grants.length!==2||grants.map(x=>x.document_id).join(',')!=='atlas-a,atlas-b')fail('CORRUPT_DOCUMENT_GRANT');for(const g of grants)grantFrom(connection,g.document_id);
-  for(const row of connection.prepare('SELECT * FROM runs').all()){
-   const definition=parsed(row.definition,65536),snapshot=parsed(row.snapshot, MAX_CHECKPOINT_JSON);encodeDefinition(definition);encodeCheckpoint(snapshot,row.status!=='active');validateRuntimeCheckpoint(snapshot,definition);validateRunRoot(row,connection.prepare('SELECT * FROM roots WHERE root_id=?').get(row.root_id),definition,snapshot);
+  for(const row of connection.rows('SELECT * FROM runs')){
+   const definition=parsed(row.definition,65536),snapshot=parsed(row.snapshot, MAX_CHECKPOINT_JSON);encodeDefinition(definition);encodeCheckpoint(snapshot,row.status!=='active');validateRuntimeCheckpoint(snapshot,definition);validateRunRoot(row,connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),definition,snapshot);
    if(row.parent_run_id!==null||row.root_id!==row.run_id||definition.config.documentProtection.authorityId!==authority.authorityId||definition.config.documentProtection.libraryId!==authority.libraryId)fail('PROTECTED_SCOPE_MISMATCH');if(snapshot.host)validateProtectedHostSnapshot(snapshot.host,{profile:DOCUMENT_REVOCATION_PROFILE,authorityId:authority.authorityId,libraryId:authority.libraryId,rootId:row.root_id,runId:row.run_id});
   }
-  for(const item of connection.prepare('SELECT * FROM protected_query_facts').all())queryFactFrom(connection,item);
-  for(const output of connection.prepare('SELECT * FROM protected_outputs').all()){
-   const row=connection.prepare('SELECT * FROM runs WHERE run_id=?').get(output.run_id);if(!row)fail('PROTECTED_SCOPE_MISMATCH');
+  for(const item of connection.rows('SELECT * FROM protected_query_facts'))queryFactFrom(connection,item);
+  for(const output of connection.rows('SELECT * FROM protected_outputs')){
+   const row=connection.row('SELECT * FROM runs WHERE run_id=$1', output.run_id);if(!row)fail('PROTECTED_SCOPE_MISMATCH');
    validateProtectedOutputFact(parsed(output.fact,PROTECTED_OUTPUT_BYTES),{profile:DOCUMENT_REVOCATION_PROFILE,authorityId:authority.authorityId,libraryId:authority.libraryId,rootId:row.root_id,runId:row.run_id});
   }
-  for(const row of connection.prepare('SELECT * FROM protected_dependencies').all()){
-   const run=connection.prepare('SELECT * FROM runs WHERE run_id=?').get(row.run_id);if(!run)fail('PROTECTED_SCOPE_MISMATCH');
+  for(const row of connection.rows('SELECT * FROM protected_dependencies')){
+   const run=connection.row('SELECT * FROM runs WHERE run_id=$1', row.run_id);if(!run)fail('PROTECTED_SCOPE_MISMATCH');
    const fact=parsed(row.fact,4096),grant=grantFrom(connection,fact.documentId);validateProtectedSourceBinding(fact,authority,grant.manifest);
    if(row.result_ref!==fact.resultRef||!parsed(run.definition,65536).config.allowedDocuments.includes(fact.documentId))fail('PROTECTED_SCOPE_MISMATCH');
   }
  }
  function scheduleFact(connection, scheduleId) {
-  const row=connection.prepare('SELECT * FROM schedule_definitions WHERE schedule_id=?').get(scheduleId);
+  const row=connection.row('SELECT * FROM schedule_definitions WHERE schedule_id=$1', scheduleId);
   if(!row)fail('UNKNOWN_SCHEDULE');
   const envelope=parsed(row.envelope,131072);fields(envelope,['schemaVersion','schedule','definition','snapshot'],[],'INVALID_SCHEDULE');
   if(envelope.schemaVersion!==SCHEDULE_PROFILE)fail('INVALID_SCHEDULE');
   encodeDefinition(envelope.definition);encodeCheckpoint(envelope.snapshot);validateRuntimeCheckpoint(envelope.snapshot,envelope.definition);
   const prepared=prepareSchedule(envelope.schedule,envelope.definition,envelope.snapshot);
   if(row.schedule_id!==prepared.reference.scheduleId||row.confirmation_hash!==prepared.reference.confirmationHash||!Number.isSafeInteger(row.confirmed_at)||row.confirmed_at<0||row.confirmed_at>=Date.parse(envelope.schedule.scheduledInstant))fail('CORRUPT_SCHEDULE');
-  const occurrence=connection.prepare('SELECT * FROM schedule_occurrences WHERE schedule_id=?').get(scheduleId);
+  const occurrence=connection.row('SELECT * FROM schedule_occurrences WHERE schedule_id=$1', scheduleId);
   if(!occurrence||!['confirmed','materialized','missed','cancelled','revoked'].includes(occurrence.state))fail('CORRUPT_SCHEDULE');
   if(occurrence.state==='confirmed'?(occurrence.decided_at!==null||occurrence.run_id!==null):(!Number.isSafeInteger(occurrence.decided_at)||occurrence.decided_at<row.confirmed_at))fail('CORRUPT_SCHEDULE');
   if(occurrence.state==='materialized'&&occurrence.run_id===null||occurrence.state==='missed'&&occurrence.run_id!==null)fail('CORRUPT_SCHEDULE');
@@ -299,29 +293,32 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   if(occurrence.run_id!==null){
    const due=Date.parse(envelope.schedule.scheduledInstant);if(!Number.isSafeInteger(occurrence.materialized_at)||occurrence.materialized_at<due||occurrence.materialized_at>=due+envelope.schedule.maxLatenessMs||occurrence.decided_at<occurrence.materialized_at)fail('CORRUPT_SCHEDULE');
    if(occurrence.run_id!==prepared.runId)fail('CORRUPT_SCHEDULE');
-   const run=connection.prepare('SELECT * FROM runs WHERE run_id=?').get(occurrence.run_id);
+   const run=connection.row('SELECT * FROM runs WHERE run_id=$1', occurrence.run_id);
    if(!run||run.parent_run_id!==null||run.root_id!==run.run_id||scheduleCanonical(parsed(run.definition,65536))!==scheduleCanonical(envelope.definition))fail('CORRUPT_SCHEDULE');
-   const snapshot=parsed(run.snapshot,MAX_CHECKPOINT_JSON);encodeCheckpoint(snapshot,snapshot.phase==='terminal');validateRuntimeCheckpoint(snapshot,envelope.definition);validateRunRoot(run,connection.prepare('SELECT * FROM roots WHERE root_id=?').get(run.root_id),envelope.definition,snapshot);
+   const snapshot=parsed(run.snapshot,MAX_CHECKPOINT_JSON);encodeCheckpoint(snapshot,snapshot.phase==='terminal');validateRuntimeCheckpoint(snapshot,envelope.definition);validateRunRoot(run,connection.row('SELECT * FROM roots WHERE root_id=$1', run.root_id),envelope.definition,snapshot);
    if(['cancelled','revoked'].includes(occurrence.state)&&run.status==='active')fail('CORRUPT_SCHEDULE');
   }
   return {...prepared,confirmedAt:row.confirmed_at,state:occurrence.state,decidedAt:occurrence.decided_at,materializedRunId:occurrence.run_id,materializedAt:occurrence.materialized_at};
  }
  function validateScheduleDatabase(connection){
-  for(const row of connection.prepare('SELECT schedule_id FROM schedule_definitions').all())scheduleFact(connection,row.schedule_id);
-  if(connection.prepare('SELECT 1 FROM schedule_occurrences o LEFT JOIN schedule_definitions d ON d.schedule_id=o.schedule_id WHERE d.schedule_id IS NULL').get()||connection.prepare('SELECT 1 FROM runs r LEFT JOIN schedule_occurrences o ON o.run_id=r.run_id WHERE o.run_id IS NULL').get()||connection.prepare('SELECT 1 FROM roots r LEFT JOIN runs x ON x.root_id=r.root_id WHERE x.run_id IS NULL').get())fail('CORRUPT_SCHEDULE');
+  for(const row of connection.rows('SELECT schedule_id FROM schedule_definitions'))scheduleFact(connection,row.schedule_id);
+  if(connection.row('SELECT 1 FROM schedule_occurrences o LEFT JOIN schedule_definitions d ON d.schedule_id=o.schedule_id WHERE d.schedule_id IS NULL')||connection.row('SELECT 1 FROM runs r LEFT JOIN schedule_occurrences o ON o.run_id=r.run_id WHERE o.run_id IS NULL')||connection.row('SELECT 1 FROM roots r LEFT JOIN runs x ON x.root_id=r.root_id WHERE x.run_id IS NULL'))fail('CORRUPT_SCHEDULE');
  }
  function validateSchema(connection) {
-  const version = connection.prepare('PRAGMA user_version').get().user_version; const app = connection.prepare('PRAGMA application_id').get().application_id;
-  const actual = connection.prepare("SELECT sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.sql);
+  const version = connection.row('PRAGMA user_version').user_version; const app = connection.row('PRAGMA application_id').application_id;
+  const actual = connection.rows("SELECT sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").map(row => row.sql);
   if (!(scheduled ? version===5 : protectedProfile ? version===4 : dynamicKnowledge ? version===7 : [2,3,6,7].includes(version)) || (profile === RESPONSE_PROFILE && version !== 3) || (profile === INTERACTION_PROFILE && version !== 6) || app !== APP_ID || JSON.stringify(actual) !== JSON.stringify([...(hasKnowledgeQueryTables(connection)?knowledgeQuerySchemas:[]),...(hasControlTable(connection)?[controlSchema]:[]),...(hasChildOperationTable(connection)?[childOperationSchema]:[]),...(version===5?[...schemas,...scheduleSchemas]:version===4?[...schemas,...protectedSchemas]:version === 6 ? [...schemas,interactionSchema] : version === 3 ? [...schemas,responseSchema] : schemas)].sort())) fail('UNSUPPORTED_SESSION_SCHEMA');
+  validateContents(connection, version);
+ }
+ function validateContents(connection, version) {
   validateKnowledgeQueryDatabase(connection);
-  if(hasControlTable(connection))for(const row of connection.prepare('SELECT run_id FROM session_control_facts').iterate())controlFactFrom(connection,row.run_id);
-  if(hasChildOperationTable(connection))for(const row of connection.prepare('SELECT parent_run_id,call_id FROM child_operation_receipts').iterate())childOperationFactFrom(connection,row.parent_run_id,row.call_id);
+  if(hasControlTable(connection))for(const row of connection.scan('SELECT run_id FROM session_control_facts'))controlFactFrom(connection,row.run_id);
+  if(hasChildOperationTable(connection))for(const row of connection.scan('SELECT parent_run_id,call_id FROM child_operation_receipts'))childOperationFactFrom(connection,row.parent_run_id,row.call_id);
   dynamicKnowledge=version===7;interaction = version === 6; ordinary = version === 3 || interaction;
   if(protectedProfile)validateProtectedDatabase(connection);
   if(scheduled)validateScheduleDatabase(connection);
   // Admission (including a hot-journal isolated copy) rejects cross-profile semantics.
-  for (const row of connection.prepare('SELECT * FROM runs').iterate()) {
+  for (const row of connection.scan('SELECT * FROM runs')) {
    if(dynamicKnowledge)encodeDefinition(parsed(row.definition,65536));
    if(!ordinary){
     // Preserve v2's existing deferred malformed-state rejection; only the new
@@ -332,26 +329,42 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    const definition=parsed(row.definition,65536),snapshot=parsed(row.snapshot, MAX_CHECKPOINT_JSON);encodeDefinition(definition);encodeCheckpoint(snapshot,snapshot.phase==='terminal');
    if(ordinary){
     validateRuntimeCheckpoint(snapshot,definition);
-    validateRunRoot(row,connection.prepare('SELECT * FROM roots WHERE root_id=?').get(row.root_id),definition,snapshot);
+    validateRunRoot(row,connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),definition,snapshot);
     if(row.parent_run_id!==null||row.root_id!==row.run_id)fail('INVALID_ORDINARY_RESPONSE');
-    if(interaction){const slots=connection.prepare('SELECT * FROM human_interactions WHERE run_id=? ORDER BY ordinal').all(row.run_id);validateInteractionRows(slots,{runId:row.run_id,rootId:row.root_id,parentRunId:row.parent_run_id,definition,snapshot});continue;}
-    const slot=connection.prepare('SELECT * FROM ordinary_responses WHERE run_id=?').get(row.run_id);
+    if(interaction){const slots=connection.rows('SELECT * FROM human_interactions WHERE run_id=$1 ORDER BY ordinal', row.run_id);validateInteractionRows(slots,{runId:row.run_id,rootId:row.root_id,parentRunId:row.parent_run_id,definition,snapshot});continue;}
+    const slot=connection.row('SELECT * FROM ordinary_responses WHERE run_id=$1', row.run_id);
     if(slot){const fact=parsed(slot.fact);validateResponseFact(fact,{runId:row.run_id,rootId:row.root_id,parentRunId:row.parent_run_id,definition,snapshot});if(slot.question_id!==fact.questionId||slot.response_id!==(fact.receipt?.responseId??null))fail('INVALID_ORDINARY_RESPONSE');}
     else validateResponseAbsence(snapshot);
    }
   }
-  if(interaction&&connection.prepare('SELECT 1 FROM human_interactions o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL').get())fail('INVALID_HUMAN_INTERACTION');
-  if(ordinary&&!interaction&&connection.prepare('SELECT 1 FROM ordinary_responses o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL').get())fail('INVALID_ORDINARY_RESPONSE');
+  if(interaction&&connection.row('SELECT 1 FROM human_interactions o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL'))fail('INVALID_HUMAN_INTERACTION');
+  if(ordinary&&!interaction&&connection.row('SELECT 1 FROM ordinary_responses o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL'))fail('INVALID_ORDINARY_RESPONSE');
  }
- let db; let closed = false; let identity; let recovery;
+ let closed = false;
+ function now() { const value = clock(); if (!Number.isSafeInteger(value) || value < 0) fail('INVALID_CLOCK'); return value; }
+ async function openLocal() {
+ directory = readOnly ? safeExistingDirectory(directory) : await ensureSafeDirectory(directory); const filename = join(directory, 'session.sqlite');
+ const paths = ['', '-journal', '-wal', '-shm'].map(suffix => filename + suffix);
+ for (const path of paths) safeFile(path);
+ if(readOnly&&paths.slice(1).some(path=>safeFile(path)))fail('SESSION_READ_SIDECAR_UNSUPPORTED');
+ let fresh = false;
+ if (!safeFile(filename)) {
+  if(readOnly || existingOnly)fail('SESSION_NOT_FOUND');
+  if (paths.slice(1).some(path => safeFile(path))) fail('ORPHAN_SESSION_SIDECAR');
+  const handle = openSync(filename, 'wx', 0o600); closeSync(handle); fresh = true;
+ }
+ else {
+  const handle = openSync(filename, 'r'); try { const bytes = Buffer.alloc(16); if (readSync(handle, bytes, 0, 16, 0) !== 16 || bytes.toString() !== 'SQLite format 3\0') fail('UNSUPPORTED_SESSION_SCHEMA'); } finally { closeSync(handle); }
+ }
+ let db, identity, recovery;
  try {
   // An unrelated database must not undergo writable recovery before schema admission.
   if (!fresh && !readOnly) {
-   try { const reader = new DatabaseSync(filename, { readOnly: true, timeout: 1000 }); try { validateSchema(reader); } finally { reader.close(); } }
-   catch (error) { if (error.errcode !== 776) throw error; recovery = prepareSessionRecovery({ filename, validateSchema }); }
+   try { const reader = new DatabaseSync(filename, { readOnly: true, timeout: 1000 }); try { validateSchema(localRows(reader)); } finally { reader.close(); } }
+   catch (error) { if (error.errcode !== 776) throw error; recovery = prepareSessionRecovery({ filename, validateSchema: connection => validateSchema(localRows(connection)) }); }
   }
   recovery?.assertCurrent(); recovery?.originalStarting();
-  db = new DatabaseSync(filename, { timeout: 1000, readOnly }); safeExistingDirectory(directory); identity = safeFile(filename, true);
+  db = localRows(new DatabaseSync(filename, { timeout: 1000, readOnly })); safeExistingDirectory(directory); identity = safeFile(filename, true);
   if (fresh) {
    db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
    try { for (const schema of scheduled ? [...schemas,...scheduleSchemas] : protectedProfile ? [...schemas,...protectedSchemas] : interaction ? [...schemas,interactionSchema] : ordinary ? [...schemas,responseSchema] : schemas) db.exec(schema); db.exec(`PRAGMA application_id=${APP_ID}; PRAGMA user_version=${scheduled ? 5 : protectedProfile ? 4 : interaction ? 6 : ordinary ? 3 : dynamicKnowledge ? 7 : SCHEMA_VERSION}; COMMIT`); }
@@ -362,14 +375,29 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   recovery?.complete(); recovery = undefined;
  } catch (error) { db?.close(); throw recovery ? recovery.failed(error) : error; }
  function ready() { if(readOnly&&paths.slice(1).some(path=>safeFile(path)))fail('SESSION_READ_SIDECAR_UNSUPPORTED'); if (closed) fail('SESSION_CLOSED'); safeExistingDirectory(directory); for (const path of paths) safeFile(path, path === filename); const current = safeFile(filename, true); if (current.ino !== identity.ino || current.dev !== identity.dev) fail('SESSION_FILE_REPLACED'); }
- function now() { const value = clock(); if (!Number.isSafeInteger(value) || value < 0) fail('INVALID_CLOCK'); return value; }
  function transaction(operation) {
   ready(); db.exec(readOnly?'BEGIN':'BEGIN IMMEDIATE');
   try { const value = operation(); if (value && typeof value.then === 'function') fail('ASYNC_TRANSACTION_REFUSED'); db.exec('COMMIT'); return value; }
   catch (error) { db.exec('ROLLBACK'); throw error; }
  }
- const getRun = runId => { if (!identifier(runId)) fail('INVALID_RUN_ID'); const row = db.prepare('SELECT * FROM runs WHERE run_id=?').get(runId); if (!row) fail('UNKNOWN_RUN'); return row; };
- const getRoot = rootId => { const row = db.prepare('SELECT * FROM roots WHERE root_id=?').get(rootId); if (!row) fail('CORRUPT_ROOT'); return row; };
+  return {db, transaction};
+ }
+ let db, transaction;
+ if (postgres !== undefined) {
+  const expected = scheduled ? 5 : protectedProfile ? 4 : interaction ? 6 : ordinary ? 3 : dynamicKnowledge ? 7 : undefined;
+  db = await openPostgresRows(postgres, {kind: 'session', profileVersion: expected, readOnly, existingOnly});
+  transaction = db.transaction;
+  try {
+   const version = db.profileVersion;
+   if (!(scheduled ? version === 5 : protectedProfile ? version === 4 : [2,3,6,7].includes(version))) fail('UNSUPPORTED_SESSION_SCHEMA');
+   db.consistentRead(() => validateContents(db, version));
+  } catch (error) { db.close(); throw error; }
+ } else {
+  ({db, transaction} = await openLocal());
+ }
+ const observe = postgres === undefined ? transaction : db.consistentRead;
+ const getRun = runId => { if (!identifier(runId)) fail('INVALID_RUN_ID'); const row = db.row('SELECT * FROM runs WHERE run_id=$1', runId); if (!row) fail('UNKNOWN_RUN'); return row; };
+ const getRoot = rootId => { const row = db.row('SELECT * FROM roots WHERE root_id=$1', rootId); if (!row) fail('CORRUPT_ROOT'); return row; };
  function view(row) {
   const root = getRoot(row.root_id); const definition = parsed(row.definition, 65536); encodeDefinition(definition); const snapshot = parsed(row.snapshot, MAX_CHECKPOINT_JSON); encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
   validateRunRoot(row, root, definition, snapshot);
@@ -379,11 +407,11 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   return state;
  }
  function validateInteractionRows(slots,current){const facts=slots.map(slot=>{const fact=parsed(slot.fact);if(slot.ordinal!==fact.ordinal||slot.question_id!==fact.questionId||slot.response_id!==(fact.receipt?.responseId??null))fail('INVALID_HUMAN_INTERACTION');return fact;});return validateInteractionFacts(facts,current);}
- function interactionFacts(row,state){return validateInteractionRows(db.prepare('SELECT * FROM human_interactions WHERE run_id=? ORDER BY ordinal').all(row.run_id),state??view(row));}
+ function interactionFacts(row,state){return validateInteractionRows(db.rows('SELECT * FROM human_interactions WHERE run_id=$1 ORDER BY ordinal', row.run_id),state??view(row));}
  function responseFacts(row, state) {
   if(!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
   if(interaction)return interactionFacts(row,state).at(-1)??null;
-  const slot=db.prepare('SELECT * FROM ordinary_responses WHERE run_id=?').get(row.run_id);
+  const slot=db.row('SELECT * FROM ordinary_responses WHERE run_id=$1', row.run_id);
   const current=state??view(row);
   if(!slot){validateResponseAbsence(current.snapshot);return null;}
   const fact=validateResponseFact(parsed(slot.fact),current);
@@ -416,14 +444,14 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
  }
  function currentDependencies(row) {
   if(!protectedProfile)return [];
-  const {authority,definition}=protectedScope(row),dependencies=db.prepare('SELECT * FROM protected_dependencies WHERE run_id=? ORDER BY result_ref').all(row.run_id);
-  const hints=db.prepare('SELECT * FROM protected_query_facts WHERE run_id=? ORDER BY call_id').all(row.run_id);if(hints.length>definition.limits.maxTools)fail('PROTECTED_QUERY_LIMIT');for(const hint of hints)queryFactFrom(db,hint,true);
+  const {authority,definition}=protectedScope(row),dependencies=db.rows('SELECT * FROM protected_dependencies WHERE run_id=$1 ORDER BY result_ref', row.run_id);
+  const hints=db.rows('SELECT * FROM protected_query_facts WHERE run_id=$1 ORDER BY call_id', row.run_id);if(hints.length>definition.limits.maxTools)fail('PROTECTED_QUERY_LIMIT');for(const hint of hints)queryFactFrom(db,hint,true);
   if(dependencies.length>4)fail('PROTECTED_DEPENDENCY_LIMIT');
   return dependencies.map(item=>{const fact=parsed(item.fact,4096),grant=grantFrom(db,fact.documentId);validateProtectedSourceBinding(fact,authority,grant.manifest);if(item.result_ref!==fact.resultRef||!definition.config.allowedDocuments.includes(fact.documentId))fail('PROTECTED_SCOPE_MISMATCH');if(grant.status!=='allowed')fail('DOCUMENT_REVOKED');return fact;});
  }
  function outputProtection(row){const {authority}=protectedScope(row);return validateArtifactProtection({profile:DOCUMENT_REVOCATION_PROFILE,authorityId:authority.authorityId,libraryId:authority.libraryId,rootId:row.root_id,runId:row.run_id});}
  function registeredOutput(row){
-  currentDependencies(row);const item=db.prepare('SELECT fact FROM protected_outputs WHERE run_id=?').get(row.run_id);if(!item)return null;return validateProtectedOutputFact(parsed(item.fact,PROTECTED_OUTPUT_BYTES),outputProtection(row));
+  currentDependencies(row);const item=db.row('SELECT fact FROM protected_outputs WHERE run_id=$1', row.run_id);if(!item)return null;return validateProtectedOutputFact(parsed(item.fact,PROTECTED_OUTPUT_BYTES),outputProtection(row));
  }
  function requiredReport(row){
   const output=registeredOutput(row);if(!output)fail('PROTECTED_REPORT_REQUIRED');const state=parsed(row.snapshot, MAX_CHECKPOINT_JSON),receipt=output.reportReceipt;
@@ -435,8 +463,8 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
  }
  function publicationFacts(row) {
   publicationScope(row); currentDependencies(row);
-  const versions = db.prepare('SELECT * FROM publication_versions WHERE run_id=? ORDER BY revision').all(row.run_id);
-  const slot = db.prepare('SELECT event FROM publication_events WHERE run_id=?').get(row.run_id);
+  const versions = db.rows('SELECT * FROM publication_versions WHERE run_id=$1 ORDER BY revision', row.run_id);
+  const slot = db.row('SELECT event FROM publication_events WHERE run_id=$1', row.run_id);
   if (!versions.length) { if (slot) fail('PUBLICATION_IDENTITY_UNAVAILABLE'); return []; }
   try {
    if (versions.length > 3 || !slot) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
@@ -470,20 +498,20 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   if (current?.receipt.revision >= 3) fail('PUBLICATION_MODIFICATION_LIMIT');
   const receipt = validatePublicationReceipt({ schemaVersion: 'publication-receipt@1', runId: row.run_id, rootId: row.root_id, blockId: 'answer', revision: (current?.receipt.revision ?? 0) + 1, deliveryOrdinal: 1, payloadHash: prepared.payloadHash, bindingHash });
   const event = committedPublicationEvent({ receipt, content: prepared.content });
-  db.prepare('INSERT INTO publication_versions(run_id,root_id,revision,body,payload_hash,binding,binding_hash) VALUES(?,?,?,?,?,?,?)').run(row.run_id, row.root_id, receipt.revision, json(prepared.content, MAX_PUBLICATION_JSON), receipt.payloadHash, json(binding, 1024), bindingHash);
+  db.change('INSERT INTO publication_versions(run_id,root_id,revision,body,payload_hash,binding,binding_hash) VALUES($1,$2,$3,$4,$5,$6,$7)', row.run_id, row.root_id, receipt.revision, json(prepared.content, MAX_PUBLICATION_JSON), receipt.payloadHash, json(binding, 1024), bindingHash);
   if (current) {
-   const changed = db.prepare('UPDATE publication_events SET event=? WHERE run_id=?').run(json(event, MAX_PUBLICATION_JSON), row.run_id);
-   if (changed.changes !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
-  } else db.prepare('INSERT INTO publication_events(run_id,event) VALUES(?,?)').run(row.run_id, json(event, MAX_PUBLICATION_JSON));
+   const changed = db.change('UPDATE publication_events SET event=$1 WHERE run_id=$2', json(event, MAX_PUBLICATION_JSON), row.run_id);
+   if (changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+  } else db.change('INSERT INTO publication_events(run_id,event) VALUES($1,$2)', row.run_id, json(event, MAX_PUBLICATION_JSON));
   return { receipt: structuredClone(receipt), idempotent: false };
  }
  function cancelRoot(rootId) {
   const root = getRoot(rootId); if (root.status !== 'active') return;
-  for (const row of db.prepare("SELECT * FROM runs WHERE root_id=? AND status='active'").all(rootId)) {
+  for (const row of db.rows("SELECT * FROM runs WHERE root_id=$1 AND status='active'", rootId)) {
    const snapshot = cancelRuntimeCheckpoint(parsed(row.snapshot, MAX_CHECKPOINT_JSON));
-   db.prepare("UPDATE runs SET snapshot=?,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=?").run(encodeCheckpoint(snapshot, true), row.run_id);
+   db.change("UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2", encodeCheckpoint(snapshot, true), row.run_id);
   }
-  db.prepare("UPDATE roots SET status='cancelled' WHERE root_id=?").run(rootId);
+  db.change("UPDATE roots SET status='cancelled' WHERE root_id=$1", rootId);
  }
  function controlRun(runId,options,kind){return transaction(()=>{
   fields(options,['controlId','expectedDefinitionHash','expectedCheckpointHash',...(kind==='continuation-handoff'?['targetRunId']:[])],[],'INVALID_CONTROL_REQUEST');
@@ -498,26 +526,26 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    const safe=s=>['ready','proposal-sealed','result-committed','result-consumed'].includes(s.phase)&&s.gatewayOutcome!=='unknown'&&!s.inFlight&&!s.unknownEffects?.length&&!s.partialEffects?.length;
    if(row.owner!==null&&row.lease_until>now())fail('CONTROL_LEASE_BUSY');
    if(!safe(state.snapshot))fail('CONTINUATION_UNSAFE');
-   for(const child of db.prepare('SELECT * FROM runs WHERE root_id=? AND run_id<>?').all(runId,runId)){const c=view(child);if(c.status==='active'||c.snapshot.gatewayOutcome==='unknown'||c.snapshot.inFlight||c.snapshot.unknownEffects?.length||c.snapshot.partialEffects?.length)fail('CONTINUATION_CHILD_UNSAFE');}
-   if(db.prepare('SELECT 1 FROM runs WHERE run_id=?').get(targetRunId))fail('CONTROL_TARGET_EXISTS');
+   for(const child of db.rows('SELECT * FROM runs WHERE root_id=$1 AND run_id<>$2', runId,runId)){const c=view(child);if(c.status==='active'||c.snapshot.gatewayOutcome==='unknown'||c.snapshot.inFlight||c.snapshot.unknownEffects?.length||c.snapshot.partialEffects?.length)fail('CONTINUATION_CHILD_UNSAFE');}
+   if(db.row('SELECT 1 FROM runs WHERE run_id=$1', targetRunId))fail('CONTROL_TARGET_EXISTS');
   }
   if(!hasControlTable(db))db.exec(controlSchema);
-  if(db.prepare('SELECT 1 FROM session_control_facts WHERE control_id=? OR (target_run_id IS NOT NULL AND target_run_id=?)').get(controlId,targetRunId))fail('CONTROL_CONFLICT');
+  if(db.row('SELECT 1 FROM session_control_facts WHERE control_id=$1 OR (target_run_id IS NOT NULL AND target_run_id=$2)', controlId,targetRunId))fail('CONTROL_CONFLICT');
   cancelRoot(runId);
   const terminal=view(getRun(runId)),fact={schemaVersion:'session-control-fact@1',kind,runId,rootId:runId,controlId,targetRunId,definitionHash:expectedDefinitionHash,sourceCheckpointHash:expectedCheckpointHash,terminalCheckpointHash:digest(canonical(terminal.snapshot)),terminalStatus:terminal.status,rootUsage:terminal.rootUsage,createdAt:now()};
-  db.prepare('INSERT INTO session_control_facts VALUES(?,?,?,?)').run(runId,controlId,targetRunId,json(fact,8192));return controlFactFrom(db,runId);
+  db.change('INSERT INTO session_control_facts VALUES($1,$2,$3,$4)', runId,controlId,targetRunId,json(fact,8192));return controlFactFrom(db,runId);
  });}
  function insertRun({ runId = 'run-' + randomUUID(), rootId, parentRunId = null, parentClaim, directory: runDirectory, definition, snapshot }) {
    const encodedDefinition = encodeDefinition(definition); const encodedSnapshot = encodeCheckpoint(snapshot); if(protectedProfile&&parentRunId!==null)fail('PROTECTED_CHILD_UNSUPPORTED'); if (ordinary && parentRunId !== null) fail('ORDINARY_CHILD_UNSUPPORTED'); if (snapshot.phase !== 'ready' || !identifier(runId)) fail('INVALID_CHECKPOINT'); runDirectory = safeExistingDirectory(runDirectory);
     if(protectedProfile){const a=authorityFrom(db);if(canonical(definition.config.documentProtection)!==canonical({authorityId:a.authorityId,libraryId:a.libraryId}))fail('PROTECTED_SCOPE_MISMATCH');for(const documentId of definition.config.allowedDocuments)grantFrom(db,documentId);}
-    if (db.prepare('SELECT 1 FROM runs WHERE run_id=?').get(runId)) fail('RUN_EXISTS');
+    if (db.row('SELECT 1 FROM runs WHERE run_id=$1', runId)) fail('RUN_EXISTS');
     if(parentRunId!==null&&dynamicKnowledge)fail('KNOWLEDGE_QUERY_SCOPE');
     if (parentRunId !== null) {
      const parent = getRun(parentRunId); const root = active(parent);
      if (!object(parentClaim) || !identifier(parentClaim.owner) || !Number.isSafeInteger(parentClaim.fence) || parentClaim.fence < 1) fail('PARENT_CLAIM_REQUIRED');
      writer(parentRunId, parentClaim.owner, parentClaim.fence);
      if (!identifier(definition.config.taskId)) fail('CHILD_TASK_REQUIRED');
-     const siblings = db.prepare('SELECT definition FROM runs WHERE parent_run_id=?').all(parentRunId);
+     const siblings = db.rows('SELECT definition FROM runs WHERE parent_run_id=$1', parentRunId);
      if (siblings.some(row => parsed(row.definition, 65536).config.taskId === definition.config.taskId)) fail('CHILD_EXISTS');
      if (siblings.length >= 64) fail('CHILD_LIMIT');
      if (parent.parent_run_id !== null) fail('CHILD_DEPTH_LIMIT'); if (rootId !== undefined && rootId !== parent.root_id) fail('ROOT_SCOPE_MISMATCH'); rootId = parent.root_id;
@@ -529,9 +557,9 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
      for (const kind of ['plugins', 'adapters']) if (definition.bindings[kind].some(item => !previous.bindings[kind].some(old => canonical(old) === canonical(item)))) fail('CHILD_BINDING_MISMATCH');
     } else {
      if (rootId !== undefined && rootId !== runId) fail('ROOT_SCOPE_MISMATCH'); rootId = runId;
-     db.prepare('INSERT INTO roots(root_id,grant_id,model_limit,tool_limit,deadline_at) VALUES(?,?,?,?,?)').run(rootId, definition.grantId, definition.rootLimits.model, definition.rootLimits.tool, definition.deadlineAt);
+     db.change('INSERT INTO roots(root_id,grant_id,model_limit,tool_limit,deadline_at) VALUES($1,$2,$3,$4,$5)', rootId, definition.grantId, definition.rootLimits.model, definition.rootLimits.tool, definition.deadlineAt);
     }
-    db.prepare('INSERT INTO runs(run_id,root_id,parent_run_id,directory,definition,snapshot,created_at) VALUES(?,?,?,?,?,?,?)').run(runId, rootId, parentRunId, runDirectory, encodedDefinition, encodedSnapshot, now());knowledgeQueries.initialize(runId);return view(getRun(runId));
+    db.change('INSERT INTO runs(run_id,root_id,parent_run_id,directory,definition,snapshot,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)', runId, rootId, parentRunId, runDirectory, encodedDefinition, encodedSnapshot, now());knowledgeQueries.initialize(runId);return view(getRun(runId));
 
  }
  function boundSchedule(reference){
@@ -551,10 +579,10 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    if(!scheduled)fail('SCHEDULE_PROFILE_REQUIRED');encodeDefinition(definition);encodeCheckpoint(snapshot);validateRuntimeCheckpoint(snapshot,definition);
    const prepared=prepareSchedule(schedule,definition,snapshot),encoded=json(prepared.envelope,131072);
    return transaction(()=>{
-    if(db.prepare('SELECT 1 FROM schedule_definitions WHERE schedule_id=?').get(schedule.scheduleId))return scheduleView(boundSchedule(prepared.reference));
+    if(db.row('SELECT 1 FROM schedule_definitions WHERE schedule_id=$1', schedule.scheduleId))return scheduleView(boundSchedule(prepared.reference));
     const time=now();if(time>=Date.parse(schedule.scheduledInstant))fail('SCHEDULE_CONFIRMATION_TOO_LATE');
-    db.prepare('INSERT INTO schedule_definitions VALUES(?,?,?,?)').run(schedule.scheduleId,encoded,prepared.reference.confirmationHash,time);
-    db.prepare("INSERT INTO schedule_occurrences VALUES(?,'confirmed',NULL,NULL,NULL)").run(schedule.scheduleId);
+    db.change('INSERT INTO schedule_definitions VALUES($1,$2,$3,$4)', schedule.scheduleId,encoded,prepared.reference.confirmationHash,time);
+    db.change("INSERT INTO schedule_occurrences VALUES($1,'confirmed',NULL,NULL,NULL)", schedule.scheduleId);
     return scheduleView(boundSchedule(prepared.reference));
    });
   },
@@ -567,10 +595,10 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
     if(fact.state!=='confirmed')return scheduleView(fact);
     const time=now(),due=Date.parse(fact.envelope.schedule.scheduledInstant);
     if(time<due)return {...scheduleView(fact),state:'not-due'};
-    if(time>=due+fact.envelope.schedule.maxLatenessMs){db.prepare("UPDATE schedule_occurrences SET state='missed',decided_at=? WHERE schedule_id=?").run(time,reference.scheduleId);return scheduleView(boundSchedule(reference));}
+    if(time>=due+fact.envelope.schedule.maxLatenessMs){db.change("UPDATE schedule_occurrences SET state='missed',decided_at=$1 WHERE schedule_id=$2", time,reference.scheduleId);return scheduleView(boundSchedule(reference));}
     if(directory===undefined)return {...scheduleView(fact),state:'due'};
     insertRun({runId:fact.runId,directory,definition:fact.envelope.definition,snapshot:fact.envelope.snapshot});
-    db.prepare("UPDATE schedule_occurrences SET state='materialized',run_id=?,decided_at=?,materialized_at=? WHERE schedule_id=?").run(fact.runId,time,time,reference.scheduleId);
+    db.change("UPDATE schedule_occurrences SET state='materialized',run_id=$1,decided_at=$2,materialized_at=$3 WHERE schedule_id=$4", fact.runId,time,time,reference.scheduleId);
     return {...scheduleView(boundSchedule(reference)),...(reportFresh?{materializedNow:true}:{})};
    });
   },
@@ -579,20 +607,20 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
     const fact=boundSchedule(reference);
     if(['cancelled','revoked','missed'].includes(fact.state))return scheduleView(fact);
     if(fact.materializedRunId!==null)cancelRoot(fact.materializedRunId);
-    db.prepare('UPDATE schedule_occurrences SET state=?,decided_at=? WHERE schedule_id=?').run(revoke?'revoked':'cancelled',now(),reference.scheduleId);
+    db.change('UPDATE schedule_occurrences SET state=$1,decided_at=$2 WHERE schedule_id=$3', revoke?'revoked':'cancelled',now(),reference.scheduleId);
     return scheduleView(boundSchedule(reference));
    });
   },
 
   initializeDocumentLibrary(manifests) {
    return transaction(()=>{if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');if(!Array.isArray(manifests)||manifests.length!==2)fail('INVALID_DOCUMENT_LIBRARY');const values=manifests.map(validateDocumentManifest).sort((a,b)=>a.documentId.localeCompare(b.documentId));if(values.map(x=>x.documentId).join(',')!=='atlas-a,atlas-b')fail('INVALID_DOCUMENT_LIBRARY');
-    if(db.prepare('SELECT 1 FROM document_authority').get()){const authority=authorityFrom(db);for(const m of values)if(grantFrom(db,m.documentId).manifest_hash!==documentManifestHash(m))fail('DOCUMENT_LIBRARY_ALREADY_INITIALIZED');return authority;}
-    if(db.prepare('SELECT 1 FROM runs UNION ALL SELECT 1 FROM document_grants').get())fail('CORRUPT_DOCUMENT_GRANT');
-    const authority={schemaVersion:'document-authority@1',authorityId:'authority-'+randomUUID(),libraryId:'library-'+randomUUID()};db.prepare('INSERT INTO document_authority VALUES(1,?)').run(json(authority,4096));for(const m of values)db.prepare("INSERT INTO document_grants VALUES(?,?,?,1,'allowed')").run(m.documentId,json(m,4096),documentManifestHash(m));return authority;
+    if(db.row('SELECT 1 FROM document_authority')){const authority=authorityFrom(db);for(const m of values)if(grantFrom(db,m.documentId).manifest_hash!==documentManifestHash(m))fail('DOCUMENT_LIBRARY_ALREADY_INITIALIZED');return authority;}
+    if(db.row('SELECT 1 FROM runs UNION ALL SELECT 1 FROM document_grants'))fail('CORRUPT_DOCUMENT_GRANT');
+    const authority={schemaVersion:'document-authority@1',authorityId:'authority-'+randomUUID(),libraryId:'library-'+randomUUID()};db.change('INSERT INTO document_authority VALUES(1,$1)', json(authority,4096));for(const m of values)db.change("INSERT INTO document_grants VALUES($1,$2,$3,1,'allowed')", m.documentId,json(m,4096),documentManifestHash(m));return authority;
    });
   },
   protectedDependencies(runId){return transaction(()=>{if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');return structuredClone(currentDependencies(getRun(runId)));});},
-  verifyProtectedQueryResult(runId,call,value){return transaction(()=>{if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');const row=getRun(runId);currentDependencies(row);fields(call,['id','name','arguments'],[],'INVALID_PROTECTED_QUERY');fields(call.arguments,['query'],[],'INVALID_PROTECTED_QUERY');if(call.name!=='search_pages'||!identifier(call.id))fail('INVALID_PROTECTED_QUERY');const item=db.prepare('SELECT * FROM protected_query_facts WHERE run_id=? AND call_id=?').get(runId,call.id);if(!item)fail('PROTECTED_QUERY_UNBOUND');const fact=queryFactFrom(db,item,true);json(value,4096);if(fact.querySha256!==queryHash(call.arguments.query)||canonical(value)!==canonical(queryValue(fact)))fail('PROTECTED_QUERY_MISMATCH');return queryValue(fact);});},
+  verifyProtectedQueryResult(runId,call,value){return transaction(()=>{if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');const row=getRun(runId);currentDependencies(row);fields(call,['id','name','arguments'],[],'INVALID_PROTECTED_QUERY');fields(call.arguments,['query'],[],'INVALID_PROTECTED_QUERY');if(call.name!=='search_pages'||!identifier(call.id))fail('INVALID_PROTECTED_QUERY');const item=db.row('SELECT * FROM protected_query_facts WHERE run_id=$1 AND call_id=$2', runId,call.id);if(!item)fail('PROTECTED_QUERY_UNBOUND');const fact=queryFactFrom(db,item,true);json(value,4096);if(fact.querySha256!==queryHash(call.arguments.query)||canonical(value)!==canonical(queryValue(fact)))fail('PROTECTED_QUERY_MISMATCH');return queryValue(fact);});},
   readProtectedOutput(runId,request,proof){
    return transaction(()=>{if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');const row=getRun(runId),output=registeredOutput(row);if(!output)fail('PROTECTED_OUTPUT_UNREGISTERED');fields(request,['kind'],['artifactId','revisionId','index'],'INVALID_PROTECTED_READ');
     const keys={report:['kind','artifactId'],attachment:['kind','artifactId'],metadata:['kind','artifactId'],revision:['kind','revisionId'],source:['kind','revisionId','index']}[request.kind];if(!keys)fail('INVALID_PROTECTED_READ');fields(request,keys,[],'INVALID_PROTECTED_READ');
@@ -614,13 +642,13 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   revokeDocument(input) {
    return transaction(()=>{if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');fields(input,['authorityId','libraryId','documentId','expectedRevision']);const authority=authorityFrom(db);if(input.authorityId!==authority.authorityId||input.libraryId!==authority.libraryId||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<1)fail('PROTECTED_SCOPE_MISMATCH');const grant=grantFrom(db,input.documentId);
     if(grant.status==='revoked')return {documentId:grant.document_id,status:'revoked',authRevision:grant.auth_revision,idempotent:true};
-    if(input.expectedRevision!==grant.auth_revision)fail('DOCUMENT_REVISION_MISMATCH');db.prepare("UPDATE document_grants SET status='revoked',auth_revision=2 WHERE document_id=?").run(grant.document_id);return {documentId:grant.document_id,status:'revoked',authRevision:2,idempotent:false};
+    if(input.expectedRevision!==grant.auth_revision)fail('DOCUMENT_REVISION_MISMATCH');db.change("UPDATE document_grants SET status='revoked',auth_revision=2 WHERE document_id=$1", grant.document_id);return {documentId:grant.document_id,status:'revoked',authRevision:2,idempotent:false};
    });
   },
 
   directory, leaseMs, schemaVersion: scheduled ? 5 : protectedProfile ? 4 : interaction ? 6 : ordinary ? 3 : dynamicKnowledge ? 7 : 2,
   create(input) { if(scheduled)fail('SCHEDULE_MATERIALIZATION_REQUIRED'); return transaction(() => insertRun(input)); },
-  inspect(runId) { return transaction(() => view(getRun(runId))); },
+  inspect(runId) { return observe(() => view(getRun(runId))); },
   readClaim(token) { return transaction(() => { if(!object(token)||!identifier(token.runId)||!identifier(token.owner)||!Number.isSafeInteger(token.fence)||token.fence<1)fail('INVALID_CLAIM'); return view(writer(token.runId,token.owner,token.fence)); }); },
   response(runId, questionId) {
    responseId(questionId);
@@ -638,14 +666,14 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    for(const key of ['runId','questionId','responseId'])responseId(input[key]);responseText(input.text);
    return transaction(()=>{
     if(!ordinary)fail('ORDINARY_PROFILE_REQUIRED');
-    const existing=db.prepare(`SELECT run_id,question_id FROM ${interaction?'human_interactions':'ordinary_responses'} WHERE response_id=?`).get(input.responseId);
+    const existing=db.row(`SELECT run_id,question_id FROM ${interaction?'human_interactions':'ordinary_responses'} WHERE response_id=$1`, input.responseId);
     if(existing&&(existing.run_id!==input.runId||existing.question_id!==input.questionId))fail('RESPONSE_ID_CONFLICT');
     const row=getRun(input.runId),state=view(row),fact=interaction?interactionFacts(row,state).find(f=>f.questionId===input.questionId):responseFacts(row,state);
     if(!fact||fact.questionId!==input.questionId){if(existing)fail('RESPONSE_ID_CONFLICT');fail('UNKNOWN_QUESTION');}
     if(fact.receipt){if(fact.receipt.responseId===input.responseId&&fact.receipt.text===input.text)return structuredClone(fact.receipt);fail(fact.receipt.responseId===input.responseId?'RESPONSE_ID_CONFLICT':'QUESTION_ALREADY_ANSWERED');}
     const root=active(row),time=now();if(Math.min(root.deadline_at,fact.deadlineAt)<=time)fail('DEADLINE_EXPIRED');
     fact.receipt={responseId:input.responseId,text:input.text,responseHash:responseHash(input.text),receivedAt:time};if(interaction)validateInteractionFacts(interactionFacts(row,state).map(f=>f.questionId===fact.questionId?fact:f),state);else validateResponseFact(fact,state);
-    db.prepare(`UPDATE ${interaction?'human_interactions':'ordinary_responses'} SET response_id=?,fact=? WHERE run_id=? AND question_id=?`).run(input.responseId,json(fact),input.runId,fact.questionId);return structuredClone(fact.receipt);
+    db.change(`UPDATE ${interaction?'human_interactions':'ordinary_responses'} SET response_id=$1,fact=$2 WHERE run_id=$3 AND question_id=$4`, input.responseId,json(fact),input.runId,fact.questionId);return structuredClone(fact.receipt);
    });
   },
   confirmResponse(runId,call,result) {
@@ -653,10 +681,10 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   },
   publication(runId, revision) {
    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1 || revision > 3)) fail('INVALID_PUBLICATION_REVISION');
-   return transaction(() => { const values = publicationFacts(getRun(runId)); return structuredClone(revision === undefined ? values.at(-1) ?? null : values.find(value => value.receipt.revision === revision) ?? null); });
+   return observe(() => { const values = publicationFacts(getRun(runId)); return structuredClone(revision === undefined ? values.at(-1) ?? null : values.find(value => value.receipt.revision === revision) ?? null); });
   },
-  publicationRevisions(runId) { return transaction(() => structuredClone(publicationFacts(getRun(runId)))); },
-  publicationEvent(runId) { return transaction(() => { const value = publicationFacts(getRun(runId)).at(-1); return value ? committedPublicationEvent(value) : null; }); },
+  publicationRevisions(runId) { return observe(() => structuredClone(publicationFacts(getRun(runId)))); },
+  publicationEvent(runId) { return observe(() => { const value = publicationFacts(getRun(runId)).at(-1); return value ? committedPublicationEvent(value) : null; }); },
   confirmPublication(receipt) {
    const identity = validatePublicationReceipt(receipt);
    return transaction(() => {
@@ -665,11 +693,11 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
     return structuredClone(value);
    });
   },
-  listChildren(parentRunId) { return transaction(() => { getRun(parentRunId); const rows=db.prepare('SELECT * FROM runs WHERE parent_run_id=? ORDER BY created_at,run_id').all(parentRunId); if(rows.length>64)fail('CHILD_LIMIT'); return rows.map(view); }); },
+  listChildren(parentRunId) { return transaction(() => { getRun(parentRunId); const rows=db.rows('SELECT * FROM runs WHERE parent_run_id=$1 ORDER BY created_at,run_id', parentRunId); if(rows.length>64)fail('CHILD_LIMIT'); return rows.map(view); }); },
   findChild(parentRunId, taskId) {
    if (!identifier(taskId)) fail('INVALID_TASK_ID');
    return transaction(() => {
-    getRun(parentRunId); const children = db.prepare('SELECT * FROM runs WHERE parent_run_id=?').all(parentRunId); if (children.length > 64) fail('CHILD_LIMIT');
+    getRun(parentRunId); const children = db.rows('SELECT * FROM runs WHERE parent_run_id=$1', parentRunId); if (children.length > 64) fail('CHILD_LIMIT');
     const matches = children.filter(row => parsed(row.definition, 65536).config.taskId === taskId); if (matches.length > 1) fail('CORRUPT_CHILD_RELATION'); return matches.length ? view(matches[0]) : null;
    });
   },
@@ -690,7 +718,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    if(call.name==='spawn_child'?c.definition.config.taskId!=='execution-'+digest(call.id).slice(0,48):call.arguments.childRunId!==childRunId)fail('CHILD_OPERATION_SCOPE_MISMATCH');
    const fact={schemaVersion:'child-operation-receipt@1',parentRunId:p.runId,rootId:p.rootId,callId:call.id,childRunId,call:structuredClone(call),requestHash:digest(canonical(call)),parentDefinitionHash:digest(canonical(p.definition)),childDefinitionHash:digest(canonical(c.definition)),value:structuredClone(value),valueHash:digest(canonical(value)),createdAt:now()};
    const encoded=json(fact,MAX_CHECKPOINT_JSON);if(!hasChildOperationTable(db))db.exec(childOperationSchema);
-   db.prepare('INSERT INTO child_operation_receipts VALUES(?,?,?,?)').run(p.runId,call.id,childRunId,encoded);return childOperationFactFrom(db,p.runId,call.id);
+   db.change('INSERT INTO child_operation_receipts VALUES($1,$2,$3,$4)', p.runId,call.id,childRunId,encoded);return childOperationFactFrom(db,p.runId,call.id);
   });},
   controlFact(runId){return transaction(()=>{getRun(runId);return controlFactFrom(db,runId);});},
   revoke(runId,options){return controlRun(runId,options,'revoke');},
@@ -704,7 +732,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    if(child.status!=='active')return view(child);
    active(parent);
    const snapshot=cancelRuntimeCheckpoint(parsed(child.snapshot,MAX_CHECKPOINT_JSON));
-   db.prepare("UPDATE runs SET snapshot=?,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=?").run(encodeCheckpoint(snapshot,true),childRunId);
+   db.change("UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2", encodeCheckpoint(snapshot,true),childRunId);
    return view(getRun(childRunId));
   }); },
   cancel(runId) { return transaction(() => { const row = getRun(runId); cancelRoot(row.root_id); return view(getRun(runId)); }); },
@@ -713,10 +741,10 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    const initial = transaction(() => {
     const row = getRun(runId); active(row); view(row); const time = now();
     if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');
-    db.prepare('UPDATE runs SET owner=?,fence=fence+1,lease_until=? WHERE run_id=?').run(owner, time + leaseMs, runId); return view(getRun(runId));
+    db.change('UPDATE runs SET owner=$1,fence=fence+1,lease_until=$2 WHERE run_id=$3', owner, time + leaseMs, runId); return view(getRun(runId));
    });
    const { rootId, fence } = initial;
-   // This claim-local witness is minted only after its SQLite transaction
+   // This claim-local witness is minted only after its storage transaction
    // successfully returns. It proves caller acknowledgement loss, not an
    // ambiguous native COMMIT, a prior writer, or anything after process death.
    let initialPublicationAck;
@@ -733,8 +761,8 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
       else if(call.name==='search_pages'){fields(call.arguments,['query'],[],'INVALID_PROTECTED_QUERY');queryHash(call.arguments.query);}
       else if(call.name!=='save_report')fail('PROTECTED_TOOL_UNSUPPORTED');
      }} const root = getRoot(row.root_id); const preserveMain=kind==='model'&&snapshot?.purpose==='compaction'&&view(row).definition.config.workingInput?.compaction?.version==='gateway-history-compaction@3'; if (root[kind + '_used']+(preserveMain?1:0) >= root[kind + '_limit']) fail('ROOT_BUDGET_EXHAUSTED');
-     db.prepare(`UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=?`).run(rootId);
-     if (encoded !== undefined) db.prepare('UPDATE runs SET snapshot=? WHERE run_id=?').run(encoded, runId);
+     db.change(`UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=$1`, rootId);
+     if (encoded !== undefined) db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
      if(kind==='tool'&&dynamicKnowledge){const saved=parsed(getRun(runId).snapshot,MAX_CHECKPOINT_JSON),call=saved.proposal?.calls?.[saved.cursor];if(saved.phase==='tool-dispatched'&&call?.name==='knowledge_query')knowledgeQueries.reserve({runId,owner,fence},call);}
      return view(getRun(runId));
     });
@@ -746,22 +774,22 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
      if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');const row=writer(runId,owner,fence),state=view(row).snapshot,call=state.proposal?.calls?.[state.cursor],{authority,definition}=protectedScope(row);currentDependencies(row);const querySha256=queryHash(query);
      if(!definition.config.allowedTools?.includes('search_pages')||state.phase!=='tool-dispatched'||call?.name!=='search_pages'||call.id!==callId||!identifier(callId))fail('PROTECTED_QUERY_DISPATCH_REQUIRED');fields(call.arguments,['query'],[],'INVALID_PROTECTED_QUERY');if(call.arguments.query!==query)fail('PROTECTED_QUERY_MISMATCH');
      if(!Array.isArray(documents)||documents.length!==2)fail('INVALID_PROTECTED_QUERY_CORPUS');json(documents,262144);const ids=new Set();for(const doc of documents){fields(doc,['id','name','version','pages'],[],'INVALID_PROTECTED_QUERY_CORPUS');const grant=grantFrom(db,doc.id);if(ids.has(doc.id)||doc.name!==grant.manifest.name||doc.version!==grant.manifest.version||!Array.isArray(doc.pages)||doc.pages.length!==grant.manifest.pages.length)fail('INVALID_PROTECTED_QUERY_CORPUS');ids.add(doc.id);for(let i=0;i<doc.pages.length;i++)if(typeof doc.pages[i]!=='string'||Buffer.byteLength(doc.pages[i])>64000||digest(doc.pages[i])!==grant.manifest.pages[i].sha256)fail('INVALID_PROTECTED_QUERY_CORPUS');}
-     const old=db.prepare('SELECT * FROM protected_query_facts WHERE run_id=? AND call_id=?').get(runId,callId);if(old){const fact=queryFactFrom(db,old,true);if(fact.querySha256!==querySha256)fail('PROTECTED_QUERY_MISMATCH');return queryValue(fact);}
+     const old=db.row('SELECT * FROM protected_query_facts WHERE run_id=$1 AND call_id=$2', runId,callId);if(old){const fact=queryFactFrom(db,old,true);if(fact.querySha256!==querySha256)fail('PROTECTED_QUERY_MISMATCH');return queryValue(fact);}
      const allowedDocuments=definition.config.allowedDocuments.filter(id=>grantFrom(db,id).status==='allowed');const candidates=allowedDocuments.length?searchPages({query,documents,allowedDocuments,limit:2}):[];
      const fact={schemaVersion:'protected-query-fact@1',authorityId:authority.authorityId,libraryId:authority.libraryId,runId,callId,querySha256,limit:2,candidates:candidates.map(hit=>{const grant=grantFrom(db,hit.documentId);return {documentId:hit.documentId,documentVersion:grant.manifest.version,documentManifestHash:grant.manifest_hash,page:hit.page,score:hit.score};})};
-     if(db.prepare('SELECT COUNT(*) AS n FROM protected_query_facts WHERE run_id=?').get(runId).n>=definition.limits.maxTools)fail('PROTECTED_QUERY_LIMIT');db.prepare('INSERT INTO protected_query_facts VALUES(?,?,?)').run(runId,callId,json(fact,4096));return queryValue(fact);
+     if(db.row('SELECT COUNT(*) AS n FROM protected_query_facts WHERE run_id=$1', runId).n>=definition.limits.maxTools)fail('PROTECTED_QUERY_LIMIT');db.change('INSERT INTO protected_query_facts VALUES($1,$2,$3)', runId,callId,json(fact,4096));return queryValue(fact);
     });},
     registerProtectedOutput(proof){
      return transaction(()=>{if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');const row=writer(runId,owner,fence),state=view(row).snapshot,call=state.proposal?.calls?.[state.cursor];
       if(state.phase!=='tool-dispatched'||call?.name!=='save_report'||typeof call.id!=='string')fail('PROTECTED_OUTPUT_DISPATCH_REQUIRED');
       const output=validateProtectedOutputProof(proof,outputProtection(row),currentDependencies(row));if(output.reportReceipt.operationId!==call.id)fail('PROTECTED_OUTPUT_CALL_MISMATCH');
       const old=registeredOutput(row);if(old){if(canonical(old)!==canonical(output))fail('PROTECTED_OUTPUT_CONFLICT');return structuredClone(old.reportReceipt);}
-      db.prepare('INSERT INTO protected_outputs(run_id,fact) VALUES(?,?)').run(runId,json(output,PROTECTED_OUTPUT_BYTES));return structuredClone(output.reportReceipt);
+      db.change('INSERT INTO protected_outputs(run_id,fact) VALUES($1,$2)', runId,json(output,PROTECTED_OUTPUT_BYTES));return structuredClone(output.reportReceipt);
      });
     },
     runId, rootId, owner, fence, get leaseUntil() { return store.inspect(runId).leaseUntil; },
     read() { return transaction(() => { writer(runId, owner, fence, false); return view(getRun(runId)); }); },
-    renew() { return transaction(() => { writer(runId, owner, fence, false); const until = now() + leaseMs; db.prepare('UPDATE runs SET lease_until=? WHERE run_id=?').run(until, runId); return until; }); },
+    renew() { return transaction(() => { writer(runId, owner, fence, false); const until = now() + leaseMs; db.change('UPDATE runs SET lease_until=$1 WHERE run_id=$2', until, runId); return until; }); },
     rejectProposalGroup(snapshot) {
      const encoded=encodeCheckpoint(snapshot);return transaction(()=>{
       const row=writer(runId,owner,fence),prior=parsed(row.snapshot,MAX_CHECKPOINT_JSON),calls=prior.proposal?.calls,sha=v=>createHash('sha256').update(canonical(v)).digest('hex');
@@ -777,7 +805,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
        if(calls.filter(c=>c.id===v.ownerCallId).length!==1||!definition.bindings.adapters.some(b=>canonical(b)===canonical(v.ownerBinding)))fail('GROUP_REFUSAL_OWNER_BINDING');
        const identity=canonical({ownerBinding:v.ownerBinding,ownerCallId:v.ownerCallId});if(shared&&shared!==identity)fail('GROUP_REFUSAL_IDENTITY');shared=identity;
       }
-      db.prepare('UPDATE runs SET snapshot=? WHERE run_id=?').run(encoded,runId);return view(getRun(runId));
+      db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded,runId);return view(getRun(runId));
      });
     },
     checkpoint(snapshot) { const encoded = encodeCheckpoint(snapshot); return transaction(() => {
@@ -813,7 +841,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
       if(canonical(snapshot.messages)!==canonical([...previous.messages,{role:'tool',callId:previous.result.callId,result:previous.result}])||canonical(snapshot.host)!==canonical(previous.host)||canonical(snapshot.proposal)!==canonical(previous.proposal))fail('REPORT_DELIVERY_TRANSITION');
       const call=previous.proposal.calls[0];verifyReportDeliveryState({...view(row),snapshot},{content:{text:call.arguments.text,assessment:publicReportAssessment(previous.result.deliveryAssessment,call.arguments.text)}});
      }
-     db.prepare('UPDATE runs SET snapshot=? WHERE run_id=?').run(encoded, runId); return view(getRun(runId)); }); },
+     db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId); return view(getRun(runId)); }); },
     askResponse(expected) {
      return transaction(()=>{
       if(!ordinary)fail('ORDINARY_PROFILE_REQUIRED');
@@ -827,9 +855,9 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
       const fact={schemaVersion:interaction?INTERACTION_PROFILE:RESPONSE_PROFILE,...(interaction?{ordinal:history.length+1}:{}),runId,rootId,questionId:'question-'+randomUUID(),call:structuredClone(call),questionHash:responseHash(call.arguments.question),createdAt:now(),deadlineAt:state.definition.deadlineAt,receipt:null,adoption:null};
       snapshot.phase='awaiting-response';snapshot.usedIds.push(call.id);snapshot.toolsDispatched++;snapshot.responseQuestion=fact.questionId;
       if(interaction)validateInteractionFacts([...history,fact],{...state,snapshot});else validateResponseFact(fact,{...state,snapshot});
-      if(interaction)db.prepare('INSERT INTO human_interactions(run_id,ordinal,question_id,response_id,fact) VALUES(?,?,?,NULL,?)').run(runId,fact.ordinal,fact.questionId,json(fact));else db.prepare('INSERT INTO ordinary_responses(run_id,question_id,response_id,fact) VALUES(?,?,NULL,?)').run(runId,fact.questionId,json(fact));
-      db.prepare('UPDATE roots SET tool_used=tool_used+1 WHERE root_id=?').run(rootId);
-      db.prepare('UPDATE runs SET snapshot=? WHERE run_id=?').run(encodeCheckpoint(snapshot),runId);return view(getRun(runId));
+      if(interaction)db.change('INSERT INTO human_interactions(run_id,ordinal,question_id,response_id,fact) VALUES($1,$2,$3,NULL,$4)', runId,fact.ordinal,fact.questionId,json(fact));else db.change('INSERT INTO ordinary_responses(run_id,question_id,response_id,fact) VALUES($1,$2,NULL,$3)', runId,fact.questionId,json(fact));
+      db.change('UPDATE roots SET tool_used=tool_used+1 WHERE root_id=$1', rootId);
+      db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encodeCheckpoint(snapshot),runId);return view(getRun(runId));
      });
     },
     adoptResponse(expected) {
@@ -838,14 +866,14 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
       if(!fact?.receipt)return null;if(fact.adoption)fail('INVALID_ORDINARY_RESPONSE');const history=interaction?interactionFacts(row,state):[];
       const snapshot=state.snapshot;snapshot.phase='result-committed';snapshot.result=interaction?interactionResult(fact):responseResult(fact);
       fact.adoption={adoptedAt:now(),checkpointHash:interaction?interactionAdoptionHash(fact):adoptionHash(fact)};if(interaction)validateInteractionFacts(history.map(f=>f.questionId===fact.questionId?fact:f),{...state,snapshot});else validateResponseFact(fact,{...state,snapshot});
-      db.prepare(`UPDATE ${interaction?'human_interactions':'ordinary_responses'} SET fact=? WHERE run_id=? AND question_id=?`).run(json(fact),runId,fact.questionId);
-      db.prepare('UPDATE runs SET snapshot=? WHERE run_id=?').run(encodeCheckpoint(snapshot),runId);return view(getRun(runId));
+      db.change(`UPDATE ${interaction?'human_interactions':'ordinary_responses'} SET fact=$1 WHERE run_id=$2 AND question_id=$3`, json(fact),runId,fact.questionId);
+      db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encodeCheckpoint(snapshot),runId);return view(getRun(runId));
      });
     },
     bindProtectedSource(source, resultRef) {
      return transaction(()=>{const row=writer(runId,owner,fence);const {authority,definition}=protectedScope(row);const grant=grantFrom(db,source?.documentId);if(!definition.config.allowedDocuments.includes(grant.document_id))fail('PROTECTED_SCOPE_MISMATCH');if(grant.status!=='allowed')fail('DOCUMENT_REVOKED');const fact=bindProtectedSource({authority,manifest:grant.manifest,source,resultRef});
-      const old=db.prepare('SELECT fact FROM protected_dependencies WHERE run_id=? AND result_ref=?').get(runId,resultRef);if(old){if(canonical(parsed(old.fact,4096))!==canonical(fact))fail('PROTECTED_BINDING_MISMATCH');return structuredClone(fact);}
-      if(db.prepare('SELECT COUNT(*) AS n FROM protected_dependencies WHERE run_id=?').get(runId).n>=4)fail('PROTECTED_DEPENDENCY_LIMIT');db.prepare('INSERT INTO protected_dependencies VALUES(?,?,?)').run(runId,resultRef,json(fact,4096));return structuredClone(fact);
+      const old=db.row('SELECT fact FROM protected_dependencies WHERE run_id=$1 AND result_ref=$2', runId,resultRef);if(old){if(canonical(parsed(old.fact,4096))!==canonical(fact))fail('PROTECTED_BINDING_MISMATCH');return structuredClone(fact);}
+      if(db.row('SELECT COUNT(*) AS n FROM protected_dependencies WHERE run_id=$1', runId).n>=4)fail('PROTECTED_DEPENDENCY_LIMIT');db.change('INSERT INTO protected_dependencies VALUES($1,$2,$3)', runId,resultRef,json(fact,4096));return structuredClone(fact);
      });
     },
     reserve,
@@ -857,7 +885,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
          snapshot.phase!=='tool-dispatched'||canonical(snapshot.proposal)!==canonical(prior.proposal)||
          snapshot.cursor!==prior.cursor||snapshot.rounds!==prior.rounds||snapshot.toolsDispatched!==prior.toolsDispatched||
          effect?.callId!==call.id||effect?.name!==call.name||canonical(effect.effective)!==canonical(call))fail('UNMETERED_TOOL_DISPATCH_MISMATCH');
-      db.prepare('UPDATE runs SET snapshot=? WHERE run_id=?').run(encoded,runId);
+      db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded,runId);
       return view(getRun(runId));
     });},
     publish(prepared) {
@@ -902,9 +930,9 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
      const encoded = encodeCheckpoint(snapshot, true);
      return transaction(() => {
       const row = writer(runId, owner, fence, false);
-      if (row.parent_run_id === null && snapshot.status === 'completed' && db.prepare("SELECT 1 FROM runs WHERE root_id=? AND run_id<>? AND status='active'").get(rootId, runId)) fail('ACTIVE_CHILD');
-      db.prepare('UPDATE runs SET snapshot=?,status=?,owner=NULL,lease_until=0 WHERE run_id=?').run(encoded, snapshot.status, runId);
-      if (row.parent_run_id === null) db.prepare('UPDATE roots SET status=? WHERE root_id=?').run(snapshot.status, rootId); return view(getRun(runId));
+      if (row.parent_run_id === null && snapshot.status === 'completed' && db.row("SELECT 1 FROM runs WHERE root_id=$1 AND run_id<>$2 AND status='active'", rootId, runId)) fail('ACTIVE_CHILD');
+      db.change('UPDATE runs SET snapshot=$1,status=$2,owner=NULL,lease_until=0 WHERE run_id=$3', encoded, snapshot.status, runId);
+      if (row.parent_run_id === null) db.change('UPDATE roots SET status=$1 WHERE root_id=$2', snapshot.status, rootId); return view(getRun(runId));
      });
     },
     confirmTerminalFinish(expected) {
@@ -927,31 +955,32 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
       return {kind:'same-fence-finish-committed',status:state.status};
      });
     },
-    release() { return transaction(() => { const row = getRun(runId); if (row.owner === null && row.fence === fence) return false; writer(runId, owner, fence, false); db.prepare('UPDATE runs SET owner=NULL,lease_until=0 WHERE run_id=?').run(runId); return true; }); },
+    release() { return transaction(() => { const row = getRun(runId); if (row.owner === null && row.fence === fence) return false; writer(runId, owner, fence, false); db.change('UPDATE runs SET owner=NULL,lease_until=0 WHERE run_id=$1', runId); return true; }); },
     rootBudget: Object.freeze({ rootId, claim: kind => { reserve(kind); }, snapshot: () => store.inspect(runId).rootUsage })
    });
   },
   close() { if (!closed) { db.close(); closed = true; } }
  };
- if(readOnly)return Object.freeze({directory,schemaVersion:scheduled?5:protectedProfile?4:interaction?6:ordinary?3:dynamicKnowledge?7:2,readOnly:true,knowledgeQueryEffect:store.knowledgeQueryEffect,knowledgeQueryBudget:store.knowledgeQueryBudget,childOperation:store.childOperation,controlFact:store.controlFact,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,confirmPublication:store.confirmPublication,inspect:store.inspect,findChild:store.findChild,listChildren:store.listChildren,...(ordinary?{response:store.response,responseStatus:store.responseStatus,responseHistory:store.responseHistory}:{}),...(scheduled?{inspectSchedule:store.inspectSchedule,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent}:{}),...(protectedProfile?{publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,verifyProtectedQueryResult:store.verifyProtectedQueryResult,protectedOutput:store.protectedOutput,consumeProtectedSource:store.consumeProtectedSource,protectedDependencies:store.protectedDependencies,readProtectedOutput:store.readProtectedOutput,listProtectedOutputs:store.listProtectedOutputs}:{}),close:store.close});
+ if(readOnly)return bindPostgresSession(Object.freeze({directory,schemaVersion:scheduled?5:protectedProfile?4:interaction?6:ordinary?3:dynamicKnowledge?7:2,readOnly:true,knowledgeQueryEffect:store.knowledgeQueryEffect,knowledgeQueryBudget:store.knowledgeQueryBudget,childOperation:store.childOperation,controlFact:store.controlFact,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,confirmPublication:store.confirmPublication,inspect:store.inspect,findChild:store.findChild,listChildren:store.listChildren,...(ordinary?{response:store.response,responseStatus:store.responseStatus,responseHistory:store.responseHistory}:{}),...(scheduled?{inspectSchedule:store.inspectSchedule,publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent}:{}),...(protectedProfile?{publication:store.publication,publicationRevisions:store.publicationRevisions,publicationEvent:store.publicationEvent,verifyProtectedQueryResult:store.verifyProtectedQueryResult,protectedOutput:store.protectedOutput,consumeProtectedSource:store.consumeProtectedSource,protectedDependencies:store.protectedDependencies,readProtectedOutput:store.readProtectedOutput,listProtectedOutputs:store.listProtectedOutputs}:{}),close:store.close}), postgres);
+ if (postgres !== undefined) dispatchOwners.set(store, (runId, op) => transaction(() => op(view(getRun(runId)))));
  activeAdmissionOwners.set(store,(ticket,persistStop,expired=false)=>transaction(()=>{
   const current=view(getRun(ticket.runId));
   if(ticket.runId!==ticket.rootId||current.parentRunId!==null||current.snapshot.purpose!==undefined)fail('ADMISSION_RELEASE_SCOPE_UNSUPPORTED');
   if(current.rootId!==ticket.rootId||current.status!=='active'||current.rootStatus!=='active'||current.snapshot.phase!=='model-reserved'||current.owner!==ticket.owner||current.fence!==ticket.fence||(expired?current.leaseUntil>now():current.leaseUntil<=now()))fail('ADMISSION_ACTIVE_OWNER_MISMATCH');
-  if(db.prepare("SELECT 1 FROM runs WHERE root_id=? AND run_id<>? AND (status='active' OR owner IS NOT NULL OR lease_until<>0)").get(ticket.rootId,ticket.runId))fail('ADMISSION_ACTIVE_CHILD_BLOCKED');
+  if(db.row("SELECT 1 FROM runs WHERE root_id=$1 AND run_id<>$2 AND (status='active' OR owner IS NOT NULL OR lease_until<>0)", ticket.rootId,ticket.runId))fail('ADMISSION_ACTIVE_CHILD_BLOCKED');
   const input=current.snapshot.working;if(current.snapshot.gatewayOutcome!=='unknown'||current.snapshot.rounds!==ticket.round||current.rootUsage.model!==ticket.modelOrdinal||input?.hash!==ticket.inputHash||!Array.isArray(input.messages)||digest(JSON.stringify(input.messages))!==ticket.inputHash)fail('ADMISSION_TERMINAL_RESERVATION_MISMATCH');
-  // Admission's durable gate commits first. If Session commit fails, the gate
-  // remains and no release is authorized; later writes/dispatch still stop.
+  // Admission checks the ticket while Session holds the writer fence. PostgreSQL
+  // commits both owners together; a local file gate can survive a failed Session commit.
   const event=persistStop();cancelRoot(ticket.rootId);return event;
  }));
  terminalAdmissionOwners.set(store,(ticket,operation)=>transaction(()=>{
   const current=view(getRun(ticket.runId)),root=view(getRun(ticket.rootId));
   if(ticket.runId!==ticket.rootId||current.parentRunId!==null||current.snapshot.purpose!==undefined)fail('ADMISSION_RELEASE_SCOPE_UNSUPPORTED');
   if(current.rootId!==ticket.rootId||root.parentRunId!==null||current.status==='active'||current.rootStatus==='active'||root.status==='active'||current.snapshot.phase!=='terminal'||current.owner!==null||current.leaseUntil!==0||current.fence!==ticket.fence)fail('ADMISSION_RUN_NOT_TERMINAL');
-  if(db.prepare("SELECT 1 FROM runs WHERE root_id=? AND (status='active' OR owner IS NOT NULL OR lease_until<>0)").get(ticket.rootId))fail('ADMISSION_RUN_NOT_TERMINAL');
+  if(db.row("SELECT 1 FROM runs WHERE root_id=$1 AND (status='active' OR owner IS NOT NULL OR lease_until<>0)", ticket.rootId))fail('ADMISSION_RUN_NOT_TERMINAL');
   const input=current.snapshot.purpose==='compaction'?current.snapshot.summaryRequest:current.snapshot.working;
   if(current.snapshot.gatewayOutcome!=='unknown'||current.snapshot.rounds!==ticket.round||current.rootUsage.model!==ticket.modelOrdinal||input?.hash!==ticket.inputHash||!Array.isArray(input.messages)||digest(JSON.stringify(input.messages))!==ticket.inputHash)fail('ADMISSION_TERMINAL_RESERVATION_MISMATCH');
   return operation(Object.freeze({runId:current.runId,rootId:current.rootId,fence:current.fence,modelOrdinal:current.rootUsage.model,snapshotSha256:digest(canonical(current.snapshot)),status:current.status,rootStatus:current.rootStatus,leaseUntil:0,gatewayOutcome:'unknown'}));
  }));
- return Object.freeze(store);
+ return bindPostgresSession(Object.freeze(store), postgres);
 }

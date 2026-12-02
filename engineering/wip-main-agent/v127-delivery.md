@@ -153,3 +153,9 @@ The machine-readable receipt includes source hashes and exact verification scope
   once/Watch/digest and the new manager, then compose the accepted 1.0.15/.16/.18
   interfaces through owner confirmation -> native future occurrence -> original
   worker -> report -> fake relay -> cold readback; guest must fail closed.
+
+### 2026-12-03 continuation on accepted v1.0.18
+
+The stable dependency delta through main `4f4b479279faed343520117fd4adef85d4c8119d` is applied to this WIP without a merge commit. No .27 business source changed. A new isolated PostgreSQL composition lifecycle passed **1/1, zero failures/skips**, using two restricted roles, the original .18 migration, the original native Worker, real `SIGKILL`, database restart and fresh CLI readback. The committed report, original usage and tickets remained identical; one fake relay acceptance remains `delivered:false`. The original 27-case suite was reused, not repeated.
+
+See `engineering/v127-postgres-integration-20261203.md` for the prospective freeze, exact command, result and still-unverified private host/production boundaries. Its JSON and TAP receipts preserve the new evidence separately from the original qualification.

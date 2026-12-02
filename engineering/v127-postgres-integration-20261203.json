@@ -1,0 +1,145 @@
+{
+  "schemaVersion": "candidate-incremental-acceptance@1",
+  "candidate": "1.0.27",
+  "checkedAt": "2026-12-03T07:39:45.060138+08:00",
+  "candidateParent": "7b4f615a5d63541b419f0990fe303cae2370697c",
+  "stableDependency": "4f4b479279faed343520117fd4adef85d4c8119d",
+  "runtime": {
+    "node": "26.11.1",
+    "postgresql": "17.12",
+    "pg": "8.23.1"
+  },
+  "command": "V127_NODE=/absolute/node26 V127_PG_BIN=/absolute/postgresql17/bin V127_PORT=55427 V127_KEEP_DATA=1 bash scripts/acceptance/v127-project-postgres.sh",
+  "exitCode": 0,
+  "passed": 1,
+  "failed": 0,
+  "skipped": 0,
+  "durationMs": 12414.928005,
+  "terminalReceipt": "engineering/v127-postgres-integration-20261203.tap",
+  "terminalSha256": "907e753fbd0870afeec1aa28c81596f0806610fbbf3f78b7c827e629e9d33ebe",
+  "result": {
+    "schemaVersion": "schedule-delivery-postgres-integration@1",
+    "persistence": "postgres@1",
+    "originalRunId": "schedule-e15d7c2dbc45e02582a0fb66e6cac367a15058f96277c3e044dfe98785e25111",
+    "reportSha256": "f131f8a3aed99c9da8ba9be8a8c099ea35d8a3d2a048f101be10bb503f619c8d",
+    "reportBytes": 624,
+    "usage": {
+      "model": 3,
+      "tool": 2
+    },
+    "admissionTickets": 3,
+    "providerCalls": 3,
+    "mailAttempts": 1,
+    "deliveryStatus": "relay_accepted",
+    "delivered": false,
+    "actualSigkill": true,
+    "actualPostgresRestart": true,
+    "coldPidsDistinct": true,
+    "unchangedReportAndAccounting": true,
+    "sqliteFiles": 0,
+    "restrictedRoles": 2,
+    "guestDeniedBeforeStorage": true,
+    "workerWakeOwner": "scheduled-delivery tick delegates original native occurrence/Worker; no parallel original scheduler loop installed",
+    "liveModelCalls": 0,
+    "realRecipients": 0
+  },
+  "files": [
+    {
+      "path": "package-lock.json",
+      "sha256": "554ab67c6e8b91916943de8cbf6244a65179eb39adcc57e43db5f3a3ff36c758"
+    },
+    {
+      "path": "scripts/acceptance/v127-project-postgres.sh",
+      "sha256": "cdea0b5c44673ab07795baf17002859dbfe4a2f9e02cb0447783dc5317b08871"
+    },
+    {
+      "path": "scripts/deploy/postgres-runtime.sql",
+      "sha256": "efe11fa471e9848ab6c03b4b63752da0fad206ac50984f65c4d69007bfe3e0ec"
+    },
+    {
+      "path": "src/action-confirmation.mjs",
+      "sha256": "726e62af120db5444a3c97e00edadb3540187b4d27bc7e99aef1937dd6ced8aa"
+    },
+    {
+      "path": "src/admission.mjs",
+      "sha256": "e73f0d33ff06cd8559d555194a3671ade9f4223b76f8b346f5266059483efde1"
+    },
+    {
+      "path": "src/postgres-client-worker.mjs",
+      "sha256": "1770b6330314bee334b70f71b87bef92f09cef4f5ab1913da6aa0fc204736ab4"
+    },
+    {
+      "path": "src/postgres-rows.mjs",
+      "sha256": "3aa399bbbaabe10d3ba69e2caa8c43d71a6bed693561dd71fb117a9e32adf9b0"
+    },
+    {
+      "path": "src/project-persistence.mjs",
+      "sha256": "91b3f916edec7a0a17c22fee4720877eb8713a2946e313d24c3eebe9d5500412"
+    },
+    {
+      "path": "src/research-project.mjs",
+      "sha256": "227b68942411a02aeaa7c5728b01c8f78f93088eec23645da7423c40670266ff"
+    },
+    {
+      "path": "src/schedule-delivery/cli.mjs",
+      "sha256": "db6f1dc6eeb88464742d51a28668382139d3518ae792ed91218aeaf84f6c906a"
+    },
+    {
+      "path": "src/schedule-delivery/http.mjs",
+      "sha256": "16427ce66f474f7158af943fba0e281dab34a2094add69d207c381a4474bc753"
+    },
+    {
+      "path": "src/schedule-delivery/model.mjs",
+      "sha256": "3533aef3c8a734b5a891ced67318b258ecee09ab6a48601a9fa808b8cee34407"
+    },
+    {
+      "path": "src/schedule-delivery/native.mjs",
+      "sha256": "4aa40441c9cc65b6462c507e4fe0e90d998ba88920257a632a3193b4528a1d5d"
+    },
+    {
+      "path": "src/schedule-delivery/postgres.mjs",
+      "sha256": "782c68c2db8136fba2c0758deb2ea04b5b17f4468b69fe1844613e7b8d5f3722"
+    },
+    {
+      "path": "src/schedule-delivery/service.mjs",
+      "sha256": "23607d709b36c90c92aff920901f6c7b027a0b833372c95f9c43f0843f66be6e"
+    },
+    {
+      "path": "src/schedule-delivery/smtp.mjs",
+      "sha256": "5c1f4dd62351c872015ced8dd3ddf5024bf3253a3f13476a9c6408c7a618a540"
+    },
+    {
+      "path": "src/schedule-once-native.mjs",
+      "sha256": "afd6d66800b02ac28aedc6655d00b01a90c0f04bb013407bf51de32d90cedee6"
+    },
+    {
+      "path": "src/scheduled-tasks.mjs",
+      "sha256": "46db538e5e412b7ce48171a725a184a5265fe7191544f0719c16b2ca993e90b1"
+    },
+    {
+      "path": "src/session.mjs",
+      "sha256": "373dcf5dc6eadf9c2877e29c2c1d0683e11171b4b9b0a4b3f37a274f891a89eb"
+    },
+    {
+      "path": "test/fixtures/schedule-delivery-project-postgres.mjs",
+      "sha256": "d3abd8c7177976b9e6db046d640a95b7267f1fa8a8ea8a6595d750c162476fb0"
+    },
+    {
+      "path": "test/schedule-delivery-project-postgres.test.mjs",
+      "sha256": "08e544e8c0c0e0ff5775ef1c4f014264aaf21c3da86faf113f48596f1dbaf2a3"
+    }
+  ],
+  "sourceDigest": "751404d6d3efd38abc6a3c82f8e9d4566bd9cf0812b3ae1ec3fb95ffc4c151c4",
+  "candidateBusinessCodeChanged": false,
+  "priorSuiteReused": true,
+  "productionTouched": false,
+  "realMailSent": false,
+  "unverified": [
+    "private authenticated host and GUI mount",
+    "production role mapping",
+    "actual single wake owner assignment among production Watch/digest loops",
+    "live provider behavior",
+    "real mailbox delivery and webhook signature authentication"
+  ],
+  "nextMergeCheck": "Bind the already-qualified native PG path to the actual authenticated host; ensure a single wake owner and deny visitors before any storage access."
+}

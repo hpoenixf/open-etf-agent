@@ -61,21 +61,52 @@ function item(row) {
   return reference === null ? rest : {...rest, reference};
 }
 
-export async function actionReminder({store, command, options, now = Date.now()}) {
-  const add = command === 'add';
-  const readOnly = command === 'list' || command === 'due';
-  const due = add || command === 'defer' ? dueInstant(options.due) : undefined;
+const writes = new Set(['add', 'acknowledge', 'defer', 'mark-shown']);
+
+export function previewReminderWrite(command, options) {
+  if (!writes.has(command)) fail('REMINDER_INVALID_COMMAND');
+  const due = command === 'add' || command === 'defer' ? dueInstant(options.due) : undefined;
   const {id, text, reference} = options;
-  const occurrence = Number(options.occurrence);
-  if (add) {
-    if (!text?.trim() || Buffer.byteLength(text) > 2048 ||
-        (reference !== undefined && (!reference.trim() || Buffer.byteLength(reference) > 512))) {
+  if (command === 'add') {
+    if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 2048 ||
+        (reference !== undefined && (typeof reference !== 'string' || !reference.trim() || Buffer.byteLength(reference) > 512))) {
       fail('REMINDER_INVALID_TEXT');
     }
-  } else if (!readOnly) {
-    if (!/^\d+$/.test(options.occurrence) || !Number.isSafeInteger(occurrence) || occurrence < 1 ||
-        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) fail('REMINDER_INVALID_IDENTITY');
+    return {text, due, ...(reference === undefined ? {} : {reference})};
   }
+  const occurrence = Number(options.occurrence);
+  if (!/^\d+$/.test(options.occurrence) || !Number.isSafeInteger(occurrence) || occurrence < 1 ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) fail('REMINDER_INVALID_IDENTITY');
+  return {id, occurrence, ...(due === undefined ? {} : {due})};
+}
+
+function confirmationReceipt(db, revision, request) {
+  const row = db.prepare('SELECT request, result FROM reminder_confirmations WHERE revision = ?').get(revision);
+  if (!row) return null;
+  if (row.request !== request) fail('REMINDER_CONFIRMATION_CONFLICT');
+  return {revision, result: JSON.parse(row.result)};
+}
+
+export async function inspectReminderExecution({store, revision, command, options}) {
+  if (typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision)) fail('REMINDER_INVALID_CONFIRMATION');
+  const request = JSON.stringify([command, previewReminderWrite(command, options)]);
+  const db = await openStore(store, {create: false, readOnly: true});
+  if (!db) return null;
+  try {
+    const exists = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='reminder_confirmations'").get();
+    return exists ? confirmationReceipt(db, revision, request) : null;
+  } finally {
+    db.close();
+  }
+}
+
+export async function actionReminder({store, command, options, confirmationRevision, now = Date.now()}) {
+  const add = command === 'add';
+  const readOnly = command === 'list' || command === 'due';
+  const parameters = readOnly ? {} : previewReminderWrite(command, options);
+  const {id, text, reference, due, occurrence} = parameters;
+  if (confirmationRevision !== undefined &&
+      (readOnly || typeof confirmationRevision !== 'string' || !/^[0-9a-f]{64}$/.test(confirmationRevision))) fail('REMINDER_INVALID_CONFIRMATION');
   const at = new Date(now).toISOString();
   const db = await openStore(store, {create: add, readOnly});
   if (!db) {
@@ -92,6 +123,16 @@ export async function actionReminder({store, command, options, now = Date.now()}
     }
     db.exec('PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
     try {
+      let request;
+      if (confirmationRevision !== undefined) {
+        request = JSON.stringify([command, parameters]);
+        db.exec('CREATE TABLE IF NOT EXISTS reminder_confirmations (revision TEXT PRIMARY KEY NOT NULL, request TEXT NOT NULL, result TEXT NOT NULL) STRICT');
+        const prior = confirmationReceipt(db, confirmationRevision, request);
+        if (prior) {
+          db.exec('COMMIT');
+          return prior.result;
+        }
+      }
       let row;
       if (add) {
         db.exec(schema);
@@ -115,8 +156,13 @@ export async function actionReminder({store, command, options, now = Date.now()}
             .get(due, id);
         }
       }
+      const result = item(row);
+      if (confirmationRevision !== undefined) {
+        db.prepare('INSERT INTO reminder_confirmations (revision, request, result) VALUES (?, ?, ?)')
+          .run(confirmationRevision, request, JSON.stringify(result));
+      }
       db.exec('COMMIT');
-      return item(row);
+      return result;
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
