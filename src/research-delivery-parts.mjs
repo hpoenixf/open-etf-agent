@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { validateSource } from './source.mjs';
+import { validateSourceDescriptor } from './results.mjs';
+import { webProvenanceSha256 } from './web-source.mjs';
 
 // Delivery facts live in the original Session transaction. They do not own a
 // worker, a queue, a model budget or a second task lifecycle.
@@ -61,7 +63,7 @@ function acceptedPrefix(run, call) {
   return result;
 }
 
-function sourceCandidates(accepted) {
+function sourceCandidates(accepted, registered) {
   const refs = new Map();
   function add(ref, item) {
     if (!ref) return;
@@ -74,6 +76,14 @@ function sourceCandidates(accepted) {
       if (!source?.sourceId || !source.resultRef) continue;
       try { validateSource(source); } catch { continue; }
       if (!/^result:sha256:[a-f0-9]{64}$/.test(source.resultRef)) continue;
+      // A tool returning a Source-shaped object is not a source admission.
+      // Reuse the original Host's acquired registry, including PDF/web identity.
+      const admitted = registered.find(item => item.kind === 'source' && item.resultRef === source.resultRef);
+      if (!admitted) continue;
+      try { validateSourceDescriptor(admitted); } catch { fail('DELIVERY_SOURCE_REGISTRY_CHANGED'); }
+      if (['sourceId', 'documentId', 'name', 'version', 'page', 'sha256', 'mediaType'].some(key => source[key] !== admitted[key]) ||
+          (source.web ? webProvenanceSha256(source.web) : undefined) !== admitted.webSha256 ||
+          (source.pdf?.cell || source.pdf?.tables ? deliverySha256(JSON.stringify(source.pdf)) : undefined) !== admitted.pdfEvidenceSha256) continue;
       const item = { callId: call.id, ref: source.sourceId, source: structuredClone(source) };
       add(source.sourceId, item); add(source.resultRef, item);
     }
@@ -103,7 +113,7 @@ export function prepareDeliveryPart(run, call) {
   if (call.name !== RESEARCH_DELIVERY_TOOL || !id(call.id) || run.parentRunId !== null || run.rootId !== run.runId ||
       !hasResearchDelivery(run.definition) || run.definition.config.documentProtection !== undefined || !run.definition.config.allowedTools?.includes(RESEARCH_DELIVERY_TOOL) ||
       run.definition.config.publication !== 'publication@1') fail('DELIVERY_SCOPE_MISMATCH');
-  const accepted = acceptedPrefix(run, call), sources = sourceCandidates(accepted);
+  const accepted = acceptedPrefix(run, call), sources = sourceCandidates(accepted, run.snapshot.host?.results ?? []);
   const charts = new Map(accepted.map(chartCandidate).filter(Boolean).map(chart => [chart.callId, chart]));
   const citations = args.sourceRefs.map(ref => {
     const value = sources.get(ref); if (!value) fail('DELIVERY_SOURCE_NOT_CONSUMED');

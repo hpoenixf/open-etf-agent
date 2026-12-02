@@ -26,7 +26,9 @@ node dist/src/research-recovery-cli.mjs demo resume --project /tmp/etf-v124-demo
 node dist/src/research-recovery-cli.mjs output --project /tmp/etf-v124-demo --run synthetic-long-research
 ```
 
-Combined qualification: **14 passed / 0 failed / 0 skipped**. The subprocess suite includes real `SIGKILL` and fresh PID recovery; the source CLI suite checks mixed-source cold start, explicit cancellation and no duplicate ticket; the Deep integration checks original-page-backed chart snapshots and original evidence-only debit. Build and a packaged CLI full demo both exit 0. The demo completes with 7 model/6 tool debits; the Deep test completes with 8 model/4 evidence-tool debits; the unprofiled process path completes with 8 model/7 tool debits.
+Combined qualification: **15 passed / 0 failed / 0 skipped**. The subprocess suite includes real `SIGKILL` and fresh PID recovery, plus rejection of Source-shaped ordinary plugin output without original Host registration; the source CLI suite checks mixed-source cold start, explicit cancellation and no duplicate ticket; the Deep integration checks original-page-backed chart snapshots and original evidence-only debit. Build and a packaged CLI full demo both exit 0. The demo completes with 7 model/6 tool debits; the Deep test completes with 8 model/4 evidence-tool debits; the unprofiled process path completes with 8 model/7 tool debits.
+
+Initial complete checkpoint was backed up without force at remote `77a182fa9f0bf332a8902d66f6138bf8f83d666c` (tree `f8df97ce73e4ffc1bf187d273738ef3f7d53db67`), qualifying 14/14. The subsequent source-admission correction adds the fifteenth case and binds local citations to the original Host result registry; latest WIP SHA is supplied by the coordinator after its normal ref update.
 
 Receipts: `v124-qualification.tap`, `v124-verification.json`, `v124-investigation.md`. Verification distinguishes earlier fixture failures from the single final complete passing run.
 

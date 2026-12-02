@@ -236,3 +236,17 @@ test('damaged delivery storage fails closed on cold read and is not replaced wit
   assert.equal(JSON.parse(check.prepare('SELECT fact FROM research_delivery_parts WHERE ordinal=1').get().fact).content.text, 'Damaged content');
   check.close();
 });
+
+test('Source-shaped ordinary plugin output cannot become an original citation without the existing Host registration', async t => {
+  const directory = await setup(t, 'source-spoof');
+  const result = await run(directory, 'work', 'source-spoof');
+  assert.equal(result.result.run.status, 'failed');
+  const messages = result.result.run.snapshot.messages;
+  assert.equal(messages.find(message => message.callId === 'spoof').result.status, 'succeeded');
+  assert.equal(messages.find(message => message.callId === 'part-spoof').result.error, 'DELIVERY_SOURCE_NOT_CONSUMED');
+  assert.equal(result.parts.length, 1);
+  assert.ok(!JSON.stringify(result.parts).includes('synthetic-fake'));
+  const cold = await run(directory, 'resume', 'source-spoof', 'refused');
+  assert.deepEqual(cold.parts, result.parts);
+  assert.deepEqual(cold.run.rootUsage, result.result.run.rootUsage);
+});

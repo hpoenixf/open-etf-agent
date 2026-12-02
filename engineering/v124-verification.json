@@ -3,15 +3,15 @@
   "candidate": "1.0.24",
   "branch": "wip/main-agent-v124-research-recovery",
   "base": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
-  "verifiedAt": "2026-12-02T22:11:56.668213+08:00",
+  "verifiedAt": "2026-12-02T22:17:25.089983+08:00",
   "node": "v26.11.1",
   "nodeQualification": "supported >=26.8.1 <27",
-  "sourceDigest": "ea39bc8eefa2d90294993ee492198080d1a2ad9d966677b43f391d435399d08c",
+  "sourceDigest": "8ba045638a5fbd6fcd105ad3e3269769d57729406cf551eb4467b4282da49dde",
   "sourceDigestAlgorithm": "sha256 of UTF-8 compact sorted-key JSON of path-sorted sourceManifest",
   "sourceManifest": [
     {
       "path": "docs/research-recovery.md",
-      "sha256": "e30f62525fde6cfec3986242b364faec71fa10338227140138bc5a13ae5cdc68"
+      "sha256": "d364f10180e2e608a8d4938ef298e77557d0f3eaf33c12ba40d6fcc258ebfebf"
     },
     {
       "path": "engineering/v124-acceptance.md",
@@ -23,7 +23,7 @@
     },
     {
       "path": "src/research-delivery-parts.mjs",
-      "sha256": "c8e031369eca3fe5f3e6310c1d204c6d94ec706f744e8859136135c69bb45ac7"
+      "sha256": "c4eb698bc8667e47964612a34312989f5e5c95c11004ff1509b3baa554170320"
     },
     {
       "path": "src/research-project.mjs",
@@ -47,11 +47,11 @@
     },
     {
       "path": "test/fixtures/research-recovery-worker.mjs",
-      "sha256": "069ba86d463bec0babadc80d5916735bf28f43bf128db05e1bd2203e6a69cb62"
+      "sha256": "09e4d2cf3c4119e9fa3a95cb77388a21f40e373356f3da0699af0be57197f018"
     },
     {
       "path": "test/research-recovery-process.test.mjs",
-      "sha256": "2103fce63c6dabeb9085606d036af3beb5ce87d8390f583bcd3c98611af3cfa0"
+      "sha256": "bb1c2a5fc8ac338718362ae7f963e6ae357fa05a2c979ee12519a18c3c62aa1a"
     },
     {
       "path": "test/research-recovery-project.test.mjs",
@@ -62,13 +62,13 @@
     {
       "command": "node --test --test-reporter=tap --test-concurrency=1 test/research-recovery-process.test.mjs test/research-recovery-project.test.mjs",
       "exitCode": 0,
-      "tests": 14,
-      "passed": 14,
+      "tests": 15,
+      "passed": 15,
       "failed": 0,
       "skipped": 0,
-      "durationMs": 25209.825257,
+      "durationMs": 23320.450999,
       "receipt": "engineering/v124-qualification.tap",
-      "receiptSha256": "80ad430cbf37c566e3f2cb15457633a334e21a818ed5eedac09c07a253e709e5"
+      "receiptSha256": "832e9c8cb93e4278e916177df1f676dc527072952cc1c153c1c3273648ecc124"
     },
     {
       "command": "node scripts/build.mjs",
@@ -95,6 +95,14 @@
     {
       "command": "git diff --check",
       "exitCode": 0
+    },
+    {
+      "command": "node dist/src/research-recovery-cli.mjs demo resume --project PREVIOUS_ISOLATED_DEMO",
+      "exitCode": 0,
+      "resumed": false,
+      "status": "completed",
+      "parts": 2,
+      "purpose": "Packaged corrected source-admission implementation reads the earlier committed facts without replay."
     }
   ],
   "isolation": {
@@ -113,5 +121,12 @@
     "Private GUI/browser",
     "Production deployment"
   ],
-  "mergeGate": "Real worker stop/new process on combined storage/fallback, preserving first delivered part bytes and original usage/tickets; unknown external calls never replay."
+  "mergeGate": "Real worker stop/new process on combined storage/fallback, preserving first delivered part bytes and original usage/tickets; unknown external calls never replay.",
+  "priorQualifiedCheckpoint": {
+    "remoteCommit": "77a182fa9f0bf332a8902d66f6138bf8f83d666c",
+    "tree": "f8df97ce73e4ffc1bf187d273738ef3f7d53db67",
+    "tests": 14,
+    "passed": 14,
+    "nonForce": true
+  }
 }
