@@ -20,8 +20,8 @@ export function createOwnerMemoryStore({db, embed, dimensions, embeddingSpace}) 
   if (typeof body !== 'string' || !body.trim() || Buffer.byteLength(body) > 8192) throw new TypeError('Invalid memory body');
   return body.trim();
  };
- const vector = async body => {
-  const v = await embed(body);
+ const vector = async (body,kind='document') => {
+  const v = await embed(body,kind);
   if (!Array.isArray(v) || v.length !== dimensions || !v.every(Number.isFinite) ||
       !v.some(n=>n!==0)) throw new Error('Invalid embedding');
   return JSON.stringify(v);
@@ -59,7 +59,7 @@ export function createOwnerMemoryStore({db, embed, dimensions, embeddingSpace}) 
    return !!(await db.query('UPDATE owner_memory_records SET body=NULL,embedding=NULL,embedding_space=NULL,version=version+1,deleted_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND version=$3 AND deleted_at IS NULL RETURNING id',[scope(workspace),id,version])).rows[0];
   },
   async recall(workspace,query) {
-   const w=scope(workspace), v=await vector(content(query));
+   const w=scope(workspace), v=await vector(content(query),'query');
    return (await db.query(`SELECT ${fields} FROM owner_memory_records WHERE workspace_id=$1 AND deleted_at IS NULL AND embedding_space=$4 AND vector_dims(embedding)=$3 ORDER BY CASE WHEN vector_dims(embedding)=$3 THEN embedding <=> $2::vector END NULLS LAST,id LIMIT 5`,[w,v,dimensions,embeddingSpace])).rows
     .map(decode);
   }

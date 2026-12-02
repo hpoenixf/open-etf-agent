@@ -1,3 +1,4 @@
+import {bindOwnerMemoryLocalEmbedding} from '../src/owner-memory-local-embedding.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createOwnerMemoryHandler} from '../src/owner-memory-http.mjs';
@@ -30,4 +31,14 @@ test('store atomically updates embeddings, scopes recall and scrubs tombstones',
  assert.match(calls[3][0],/body=NULL,embedding=NULL/);
  assert.match(calls[4][0],/workspace_id=\$1 AND deleted_at IS NULL/);
  assert.deepEqual(calls[4][1],['b','[0,1]',2,'fixture-v1']);
+});
+
+test('pinned local backend uses distinct query and document encoding without preview truncation',async()=>{
+ const identity={model:'fixture',manifestSha256:'a'.repeat(64)}, calls=[];
+ const encode=k=>async p=>{calls.push(k);assert.equal(p.kind,k);return {truncated:false,tokenIdsSha256:p.tokenIdsSha256,vector:[1,2]};};
+ const a=bindOwnerMemoryLocalEmbedding({identity,maxTokens:4,tokenize:async p=>{calls.push(p.kind+'-tokens');assert.equal(p.truncation,false);return {truncated:false,tokenIds:[1,2]};},encodeDocument:encode('document'),encodeQuery:encode('query')},{...identity,dimensions:2,maxTokens:4});
+ assert.deepEqual(await Promise.all([a.embed('saved','document'),a.embed('recent','query')]),[[1,2],[1,2]]);
+ assert.deepEqual(calls,['document-tokens','document','query-tokens','query']);
+ await assert.rejects(a.embed('x'.repeat(513),'query'));
+ assert.equal(a.embeddingSpace,'local-sha256:'+identity.manifestSha256);
 });
