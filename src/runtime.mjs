@@ -1,4 +1,5 @@
 import {RESEARCH_CONTROL,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence,repeatedInvalidChartInput} from './research-control-policy.mjs';
+import {isResearchToolMenu,projectResearchToolMenu} from './research-tool-menu.mjs';
 import {finalizeFilingAnswer} from './filing-answer-finalizer.mjs';
 import {finalizeFromOriginals} from './protected-final-originals.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
@@ -130,7 +131,7 @@ export function materializeScheduledRun(options, reference, observation = {}) {
  const prior=options.durable.store.inspectSchedule(reference);
  return drive(options, true, {kind:'materialize',schedule:prior.envelope.schedule,reference,reportFresh:observation.reportFresh===true});
 }
-async function drive({ question, gateway, outputRoot='runs', requireReport=false, reportDelivery, signal, hostSignal, limits={}, extensions=[], hooks, plugins, rootBudget, allowedTools, allowedDocuments, taskId=null, contextBytes, contextWorkingSetBytes, workingInput, durable, publication = false, pdfInput, taskTime, ordinaryResponse = false, documentProtection = false, documentCatalog, interaction, hostProjection, knowledgeQueryEffects, researchProfile, reasoningEffort, observeToolResult, chartPromptRevision, researchControl, directResponses }, submitting, scheduleOperation) {
+async function drive({ question, gateway, outputRoot='runs', requireReport=false, reportDelivery, signal, hostSignal, limits={}, extensions=[], hooks, plugins, rootBudget, allowedTools, allowedDocuments, taskId=null, contextBytes, contextWorkingSetBytes, workingInput, durable, publication = false, pdfInput, taskTime, ordinaryResponse = false, documentProtection = false, documentCatalog, interaction, hostProjection, knowledgeQueryEffects, researchProfile, reasoningEffort, observeToolResult, chartPromptRevision, researchControl, directResponses, toolMenu }, submitting, scheduleOperation) {
   if(pdfInput?.snapshot!==undefined){if(Object.keys(pdfInput).length!==1)throw failure('PDF_INVALID_INPUT');pdfInput=Object.freeze({snapshot:normalizePdfSnapshot(pdfInput.snapshot)});}
   documentCatalog=documentCatalog===undefined?undefined:normalizeDocumentCatalog(documentCatalog);
   if(documentCatalog&&documentProtection)throw failure('CUSTOM_PROTECTED_CATALOG_UNSUPPORTED');
@@ -139,6 +140,10 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
     const expectedTime={anchorInstant:schedule.scheduledInstant,timeZone:schedule.timeZone},expectedDeadline=Date.parse(schedule.scheduledInstant)+(limits.timeoutMs??120000);
     if(durable?.store?.schemaVersion!==5||durable.runId!==undefined&&durable.runId!==runId||durable.deadlineAt!==undefined&&durable.deadlineAt!==expectedDeadline||taskTime!==undefined&&canonical(taskTime)!==canonical(expectedTime))throw failure('SCHEDULE_BINDING_MISMATCH');
     durable={...durable,runId,deadlineAt:expectedDeadline};taskTime=expectedTime;
+  }
+  if(toolMenu!==undefined){
+    if(!isResearchToolMenu(toolMenu)||!Array.isArray(allowedTools)||hooks||plugins?.length||documentProtection||scheduleOperation||durable?.parentRunId)throw failure('INVALID_RESEARCH_TOOL_MENU');
+    toolMenu=structuredClone(toolMenu);
   }
   if(typeof question!=='string'||!question.trim()||(hostProjection===undefined&&Buffer.byteLength(question)>16000)||typeof gateway?.next!=='function')throw failure('INVALID_INPUT');
   if (gateway.admission === 'shared-admission@1' && (!durable || workingInput?.compaction&&workingInput.compaction.mode!=='gateway' || durable.parentRunId&&typeof gateway.bindRun!=='function')) throw failure('ADMISSION_EXECUTION_UNSUPPORTED');
@@ -232,7 +237,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       } catch (error) { if (error.code !== 'UNKNOWN_RUN') throw error; }
     }
     if (!temporal && taskTime !== undefined) temporal = createTaskTime(taskTime);
-    const config={requireReport,...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
+    const config={requireReport,...(toolMenu?{toolMenu}:{}),...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
     let stored,claim,directory,runId,boundChild=false,deadlineAt=Date.now()+budget.timeoutMs;
     let state={schemaVersion:'runtime-checkpoint@1',phase:'ready',messages:[{role:'user',content:question}],usedIds:[],rounds:0,toolsDispatched:0,proposal:null,cursor:0,result:null,host:null,working:null,gatewayOutcome:'settled',answer:'',status:'failed',code:null,unknownEffects:[],partialEffects:[],hookErrors:[]};
     // This opt-in alone does not take away the original no-question finalizer proof.
@@ -485,13 +490,17 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const stalledChart=controlled&&!requireReport&&!scheduleOperation&&repeatedInvalidChartInput(state.messages);
           const phase=controlled?(stalledChart?'deliver':compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
           const pdfRefs=filing&&phase==='deliver'?filingPdfEvidence(currentOwnerRequest(question),state.messages).map(row=>row.sourceRef):[];
-          const toolsForTurn=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
+          const phaseTools=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
             (tool.name!==RESEARCH_INTENT_TOOL||!controlled||state.rounds===0||
               (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
             (phase!=='output'||omitsToolDebit(controlled,tool.name))&&
             (phase!=='compose'||tool.name==='render_financial_chart')&&
             (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages))&&
             (tool.name!=='ask_response'||!ownerClarification||slots>=2&&meteredRemaining>0&&!state.responseQuestion&&!state.unknownEffects.length));
+          const toolsForTurn=()=>{
+            const eligible=phaseTools();
+            return toolMenu?projectResearchToolMenu(eligible,toolMenu,state.messages,{controlled,rounds:state.rounds}):eligible;
+          };
           const stage=controlled?evidenceMilestone(state.messages,budget):0;
           const advisory=stage>(state.evidenceAdvisoryDelivered??0)?evidenceAdvisory(stage):null;
           if(!state.working){
@@ -599,6 +608,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             }
             if(selected.directResponses===true)state.openAISelected=true;
             state.rounds++;state.gatewayOutcome='unknown';reservation=undefined;if(claim){const reservedView=await checkpoint('model-reserved',{reserve:'model'});if(gateway.admission==='shared-admission@1')reservation=modelReservation(reservedView);}else{rootBudget.claim('model');gatewayUnsettled=true;}
+            if(toolMenu)await record('model_tool_menu',{round:state.rounds,toolCount:mainTools.length,schemaBytes:Buffer.byteLength(JSON.stringify(mainTools))});
             start=performance.now();
             try{
               proposal=await effect(Promise.resolve().then(()=>{controller.signal.throwIfAborted();gatewayUnsettled=true;return selected.next({messages:structuredClone(state.working.messages),tools:structuredClone(mainTools),...(phase==='deliver'?{finalOnly:true}:{}),signal:controller.signal,...(reservation?{reservation}:{})});}));
@@ -636,6 +646,10 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           }
           state.gatewayOutcome='settled';validateProposal(proposal);
           if(phase==='deliver'&&proposal.kind!=='final')throw failure('RESEARCH_FINAL_REQUIRED');
+          if(toolMenu&&proposal.kind==='calls'&&proposal.calls.some(call=>!mainTools.some(tool=>tool.name===call.name))){
+            await record('model_tool_menu_rejected',{round:state.rounds});
+            throw failure('TOOL_NOT_IN_TURN_MENU');
+          }
           if(phase==='compose'&&proposal.kind==='calls'&&proposal.calls.some(c=>c.name!=='render_financial_chart')){
             const chartCalls=proposal.calls.filter(c=>c.name==='render_financial_chart');
             // Preserve valid chart proposals, but never rewrite a provider-linked reasoning transcript.
