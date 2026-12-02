@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+# This qualification owns its database and accepts no external connection string.
+cd "$(git rev-parse --show-toplevel)"
+mode=${1:-qualify}
+if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project ]]; then
+  echo 'Usage: v118-postgres.sh [--restore-project]' >&2
+  exit 2
+fi
+schema=scripts/deploy/postgres-runtime.sql
+test_files=(test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs)
+required=("$schema" "${test_files[@]}")
+if [[ "$mode" == --restore-project ]]; then
+  required=("$schema" scripts/acceptance/v118-project-restore.sh scripts/acceptance/v118-project-restore.mjs)
+fi
+for file in "${required[@]}"; do
+  if [[ ! -f "$file" ]]; then
+    printf 'Missing qualification input: %s\n' "$file" >&2
+    exit 1
+  fi
+done
+
+fixture_dir=$(mktemp -d "${TMPDIR:-/tmp}/open-etf-pg.XXXXXXXX")
+container=
+cleanup() {
+  if [[ -n "$container" ]]; then docker rm -fv "$container" >/dev/null 2>&1 || true; fi
+  rm -rf -- "$fixture_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+suffix=$(openssl rand -hex 6)
+role="runtime_$suffix"
+database="qualification_$suffix"
+app_password=$(openssl rand -hex 24)
+bootstrap_password=$(openssl rand -hex 24)
+container=$(POSTGRES_PASSWORD="$bootstrap_password" docker run -d \
+  -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:17)
+wait_for_server() {
+  local attempt
+  for ((attempt=0; attempt<60; attempt++)); do
+    # The Docker entrypoint uses a socket-only server while initializing.
+    if docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres; then return 0; fi
+    sleep 1
+  done
+  echo 'PostgreSQL did not become ready on the isolated loopback port' >&2
+  return 1
+}
+wait_for_server
+fixture_endpoint() {
+  local binding
+  binding=$(docker port "$container" 5432/tcp)
+  if [[ ! "$binding" =~ ^127\.0\.0\.1:([0-9]+)$ ]]; then
+    echo 'Unexpected PostgreSQL port binding' >&2
+    return 1
+  fi
+  url="postgresql://$role:$app_password@127.0.0.1:${BASH_REMATCH[1]}/$database"
+}
+fixture_endpoint
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  printf '::add-mask::%s\n' "$bootstrap_password" "$app_password"
+fi
+admin_psql() {
+  docker exec -i "$container" psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"
+}
+admin_psql -d postgres -v app_role="$role" -v app_password="$app_password" -v fixture_db="$database" <<'SQL'
+CREATE ROLE :"app_role" LOGIN PASSWORD :'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+CREATE DATABASE :"fixture_db";
+REVOKE ALL ON DATABASE :"fixture_db" FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"fixture_db" TO :"app_role";
+SQL
+admin_psql -d "$database" -v runtime_role="$role" -f - < "$schema"
+if [[ "$mode" == --restore-project ]]; then
+  # The restore drill reuses only this freshly provisioned container and role.
+  source scripts/acceptance/v118-project-restore.sh
+  restore_project_checkpoint
+  exit
+fi
+admin_psql -d "$database" -v app_role="$role" <<'SQL'
+CREATE SCHEMA fixture_probe;
+CREATE TABLE fixture_probe.commits (id integer PRIMARY KEY);
+GRANT USAGE ON SCHEMA fixture_probe TO :"app_role";
+GRANT INSERT, SELECT ON fixture_probe.commits TO :"app_role";
+-- Only these temporary, scope-specific records can interrupt an owner transaction.
+CREATE TABLE fixture_probe.faults (
+  scope text PRIMARY KEY,
+  phase text NOT NULL CHECK (phase IN ('cancel', 'release'))
+);
+GRANT SELECT, INSERT, DELETE ON fixture_probe.faults TO :"app_role";
+CREATE FUNCTION fixture_probe.interrupt_owner() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fault$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM fixture_probe.faults AS f
+    WHERE f.scope = NEW.scope AND f.phase = TG_ARGV[0]
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'synthetic transaction interruption';
+  END IF;
+  RETURN NEW;
+END;
+$fault$;
+REVOKE ALL ON FUNCTION fixture_probe.interrupt_owner() FROM PUBLIC;
+CREATE TRIGGER fixture_cancel BEFORE UPDATE OF status ON open_etf_runtime.runs
+FOR EACH ROW WHEN (NEW.status = 'cancelled')
+EXECUTE FUNCTION fixture_probe.interrupt_owner('cancel');
+CREATE TRIGGER fixture_release BEFORE INSERT ON open_etf_runtime.local_releases
+FOR EACH ROW EXECUTE FUNCTION fixture_probe.interrupt_owner('release');
+SQL
+
+test_node() {
+  env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" OPEN_ETF_TEST_POSTGRES_FAULTS=1 node "$@"
+}
+test_node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { Client } from 'pg';
+const client = new Client({connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL});
+await client.connect();
+try {
+  const {rows: [row]} = await client.query(`
+    SELECT current_setting('server_version') AS version,
+      rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR
+      has_database_privilege(current_user, current_database(), 'CREATE') OR
+      has_schema_privilege(current_user, 'public', 'CREATE') AS privileged
+    FROM pg_roles WHERE rolname = current_user
+  `);
+  assert.match(row.version, /^17\./);
+  assert.equal(row.privileged, false);
+  await client.query('BEGIN');
+  await client.query('INSERT INTO fixture_probe.commits VALUES (1)');
+  await client.query('COMMIT');
+  console.log('PostgreSQL', row.version, 'low-privilege role committed');
+} finally { await client.end(); }
+JS
+docker restart "$container" >/dev/null
+wait_for_server
+fixture_endpoint
+test_node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import {Client} from 'pg';
+const client = new Client({connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL});
+await client.connect();
+try {
+  const {rows} = await client.query('SELECT id FROM fixture_probe.commits');
+  assert.deepEqual(rows, [{id: 1}]);
+  console.log('Independent Node process read the committed row after the database restarted');
+} finally { await client.end(); }
+JS
+
+readiness() {
+  test_node --input-type=module - "$1" <<'JS'
+import assert from 'node:assert/strict';
+import {verifyPostgresRuntime} from './src/postgres-rows.mjs';
+const check = () => verifyPostgresRuntime(process.env.OPEN_ETF_TEST_POSTGRES_URL);
+if (process.argv[2] === 'ready') {
+  assert.equal(await check(), undefined);
+} else {
+  await assert.rejects(check, error => error.code === 'POSTGRES_UNAVAILABLE');
+}
+JS
+}
+readiness ready
+admin_psql -d "$database" -v app_role="$role" <<'SQL'
+REVOKE UPDATE ON open_etf_runtime.requests FROM :"app_role";
+SQL
+readiness unavailable
+admin_psql -d "$database" -v app_role="$role" <<'SQL'
+GRANT UPDATE ON open_etf_runtime.requests TO :"app_role";
+SQL
+readiness ready
+admin_psql -d "$database" -v app_role="$role" <<'SQL'
+SELECT pg_get_serial_sequence('open_etf_runtime.requests', 'sequence') AS request_seq \gset
+REVOKE USAGE ON SEQUENCE :request_seq FROM :"app_role";
+SQL
+readiness unavailable
+admin_psql -d "$database" -v app_role="$role" <<'SQL'
+SELECT pg_get_serial_sequence('open_etf_runtime.requests', 'sequence') AS request_seq \gset
+GRANT USAGE ON SEQUENCE :request_seq TO :"app_role";
+SQL
+readiness ready
+echo 'Readiness refused missing table UPDATE and identity sequence USAGE; both recovered after grant'
+
+# Keep the raw reporter in the private temporary directory. Output assertions
+# use names, counts, domain codes and source locations.
+result=0
+test_node --test --test-reporter=tap --test-concurrency=1 "${test_files[@]}" >"$fixture_dir/tests.tap" 2>&1 || result=$?
+awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^not ok [0-9]+ - /' "$fixture_dir/tests.tap"
+if ((result)); then
+  awk '
+    /^not ok [0-9]+ - / { failure=1; next }
+    /^ok [0-9]+ - / || /^1\.\./ { failure=0 }
+    failure && /^[[:space:]]+(code|error):/ {
+      value=$0
+      sub(/^[[:space:]]+(code|error):[[:space:]]*/, "", value)
+      gsub(/[\047"]/, "", value)
+      if (value ~ /^[A-Z][A-Z0-9_]*$/ && length(value) <= 70) print "  code " value
+    }
+    failure && match($0, /(^|[ (\/])(test|src)\/([A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.mjs:[0-9]+(:[0-9]+)?/) {
+      path=substr($0,RSTART,RLENGTH)
+      sub(/^[ (\/]/, "", path)
+      if (!seen[path]++) print "  at " path
+    }
+  ' "$fixture_dir/tests.tap"
+  exit "$result"
+fi
+awk '
+  /^# tests [0-9]+$/ { tests=$3 }
+  /^# pass [0-9]+$/ { passed=$3 }
+  END { exit !(tests > 0 && passed == tests) }
+' "$fixture_dir/tests.tap"
+printf 'Verified commit %s\n' "$(git rev-parse HEAD)"
