@@ -1,0 +1,326 @@
+{
+  "schemaVersion": "portfolio-stable-integration@1",
+  "recordedAt": "2026-12-03T07:43:45.116184+08:00",
+  "sourceCommit": "e76c8fb0832976e90f7cb1cd3dec03967411c22e",
+  "stableBase": "4f4b479279faed343520117fd4adef85d4c8119d",
+  "runtime": "Node 26.11.1",
+  "changes": "stable dependencies only; no ledger implementation change",
+  "checks": {
+    "build": 0,
+    "packagedCliCommands": 14,
+    "allExitZero": true,
+    "outOfOrderImportPreservesLatest": true,
+    "datedAndVersionSnapshotDataEqual": true,
+    "repeatVersionReadIdentical": true,
+    "historicalQueryCents": 220000,
+    "confirmedVersions": 2,
+    "lookThroughStatus": "available"
+  },
+  "commands": [
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "preflight",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--input",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/february.json"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "6aead6197a1dcdb9560b8087dde4739ac72816e0a5b5d80f9cb784eb599effa8",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "review",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--draft",
+        "draft:3a870b38-b7b9-4cda-8e16-d6e7fa0a3dc6",
+        "--hash",
+        "80bcdf78e42e104b9cb2fbf5e0f64803356708f3a3c6970bfc76bd6a88d840ae",
+        "--ack",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/february-ack.json"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "b3af70d2ac33d4ad5cf62dcf023601c18b079bb5926ee4cd84decf9c16a48085",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "confirm",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--draft",
+        "draft:3a870b38-b7b9-4cda-8e16-d6e7fa0a3dc6",
+        "--hash",
+        "80bcdf78e42e104b9cb2fbf5e0f64803356708f3a3c6970bfc76bd6a88d840ae",
+        "--review",
+        "6adcf555090ea34569567cbebd8ac26ce29e1c5122e009dd420790c25ddcbbda"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "2bb9791582cadfe3adf6537bcaeb51a9bbb8b93c0fdff6e410677726354a7c01",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "preflight",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--input",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/january.json"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "3766e04a4177777557003e1de5aa67ce9a7ffe087e62ea294349dca99e744231",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "review",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--draft",
+        "draft:a03a4ace-3d07-44a6-b892-149eea31fd4d",
+        "--hash",
+        "9da53f17285307dc042e2333e73e83416bc20e251469f479af6ef7cdfcc34630",
+        "--ack",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/january-ack.json"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "6c49cc67145b7441318ee93b336d42316c6ede7a8f7870cab5e58c4da5e06e5e",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "confirm",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--draft",
+        "draft:a03a4ace-3d07-44a6-b892-149eea31fd4d",
+        "--hash",
+        "9da53f17285307dc042e2333e73e83416bc20e251469f479af6ef7cdfcc34630",
+        "--review",
+        "e091bf71787ac9f720a281f6c2b86a9e9ff6e8f744b74d631e39f149330f8c60"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "67b2b6f5007eae19d304e404f5a337e81dda5a13e04cbf117ac8f32df253e195",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "overview",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--version",
+        "portfolio:9da53f17285307dc042e2333e73e83416bc20e251469f479af6ef7cdfcc34630"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "88deb41029d2b67848b380095d3177f525f24f9daba4fe5304e3e9b4f0cf2b07",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "overview",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--as-of",
+        "2030-01-31"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "75a23c44626cac3323b851141252356da41e64dc775ea32f4b1a2f17392cff0f",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "overview",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--version",
+        "portfolio:9da53f17285307dc042e2333e73e83416bc20e251469f479af6ef7cdfcc34630"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "88deb41029d2b67848b380095d3177f525f24f9daba4fe5304e3e9b4f0cf2b07",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "overview",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "b4569ccf2efa9ac4e902c6f97736120406f0289c1e242d7f3e50a20ccc195892",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "query",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--question",
+        "2030-01-31 持仓总额"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "7f561542b9c362ed1c88df0b39da0e4e5bf1bb09cc46aeee5094e3183e8c1618",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "history",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "31ef8c421c4a90ecf722d897a56757ac5264e34b10f7ef411ab07126a46a8c0b",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "compare",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--before",
+        "2030-01-31",
+        "--after",
+        "2030-02-28"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "92be25ffce8a238db2ab2cfff004e2781e81a028989ebe1e17b53fd136208602",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "/workspace/scratch/f02e7d6d035d/v126/dist/src/portfolio-ledger/cli.mjs",
+        "look-through",
+        "--store",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/ledger",
+        "--composition",
+        "/workspace/scratch/f02e7d6d035d/data/v126/packaged-20261203-final/compositions.json",
+        "--as-of",
+        "2030-01-31"
+      ],
+      "exitCode": 0,
+      "stdoutSha256": "f2f9554c40359e62b7fd4cfba38f261f8c643fb2e05af465649ec5731dbe3fa4",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "reusedQualification": {
+    "remoteSource": "3b2f0feb46c3748a49cae4f5a8ef74893398ee55",
+    "receipt": "engineering/v126-receipt.safe.json",
+    "passed": 18,
+    "rerun": false,
+    "identityProof": [
+      {
+        "path": "fixtures/portfolio-ledger/README.md",
+        "sha256": "77a38161e1cd69bdfc99454a24ad24b9540febdba051a5605cc1efff9acd537e",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "fixtures/portfolio-ledger/compositions.json",
+        "sha256": "fa81ffc67fa0f77a5f71b05d273499330bed3f2816c03353e545be46a048edef",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "fixtures/portfolio-ledger/february.json",
+        "sha256": "e2faf1a08e4d82dffbe8046a442a54bac633e256ebb97cb03b642051e3f1ff82",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "fixtures/portfolio-ledger/january.json",
+        "sha256": "70da53c39d520326f656236d31c69bff100070aa8ade7bae026e5ffb86f8b576",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "fixtures/portfolio-ledger/missing-nav.json",
+        "sha256": "265867a6198fcd1dcd74b89ba1d523d8d3ceee6afe1a4f62066e38eef9968fe8",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "src/owner-portfolio-snapshot.mjs",
+        "sha256": "357c018cef9e95c281bc899714d0d2c9cbf947b071e90becd38e33d06ed303a2",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "src/portfolio-ledger/cli.mjs",
+        "sha256": "5b3685db8aa285d243042b18bcc81f24e676b2faee823d3dc0f06738c33aecac",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "src/portfolio-ledger/model.mjs",
+        "sha256": "3d27ca7aee7f8343883192d7b1526d3791d51b990c4581fedf7505a7b917a916",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "src/portfolio-ledger/query.mjs",
+        "sha256": "638d0fa10ad065d3fc78fa8e8acbfa86f1d68712c378a1579efc9b930086587a",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "src/portfolio-ledger/store.mjs",
+        "sha256": "175b43fe8a226f36420146718390fdfbcf0f37a278dcd70e76e9f0c165558f8c",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "src/portfolio-look-through.mjs",
+        "sha256": "2e98402fb1393ebfd3a49994f40954f46cea3b955cf4eab0a5a517f4b62be906",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "src/storage-files.mjs",
+        "sha256": "a0825f81a7d7dc47ab3a4c2db7b3cd3e5bd923e5529ad506473b7eb727075108",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "test/portfolio-ledger-cli.test.mjs",
+        "sha256": "1d0a926974e5a90a54f5691094d44a5b56946834be80d9c428090c6e4341be83",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "test/portfolio-ledger-lifecycle.test.mjs",
+        "sha256": "8ff6da1d99b1e21e23a487ffa5f9476c693ca3e26bf09da57bfc63b337fef958",
+        "sameAsPreviousQualifiedSource": true
+      },
+      {
+        "path": "test/portfolio-ledger-model.test.mjs",
+        "sha256": "fe23a3d96f3364b7a68a6ea05439ee5835fc2ce65da0144e8e44a28766763128",
+        "sameAsPreviousQualifiedSource": true
+      }
+    ]
+  },
+  "initialProbe": {
+    "result": "assertion-corrected",
+    "cause": "The first probe compared selector metadata as well as snapshot data. Version reads correctly have requestedAsOf null while dated reads echo the date. Product code was unchanged.",
+    "preservedState": "Initial synthetic ledger retained in the task-specific private data directory."
+  },
+  "unverified": [
+    "real accounts and hosted identity/private GUI",
+    "portfolio PostgreSQL migration",
+    "production deployment"
+  ]
+}

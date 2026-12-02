@@ -13,3 +13,5 @@ Unverified: real accounts or original statements, hosted authentication/private 
 Required merge check: bind the same read tool to the selected real authenticated owner/workspace and persistent store, then query an old version and deny a visitor before file access.
 
 Only this WIP is authorized for non-force backup. No main, merge, tag, Release or deployment.
+
+2026-12-03 continuation: stable main `4f4b479279faed343520117fd4adef85d4c8119d` is integrated without changing portfolio behavior. Fourteen actual packaged CLI commands passed; all original portfolio/dependency blob identities match the earlier 18-case qualification. See `v126-stable-integration-20261203.md` and its JSON receipt. Hosted identity and real-account integration remain unverified.

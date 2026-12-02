@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.15",
-  "reviewedSource": "952ff5e7ed091c66983d6c633f6732d56e629f1a",
+  "reviewedVersion": "1.0.18",
+  "reviewedSource": "ca4348e76a2b869f49a5acfb61217f9834da1adc",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v115-release-candidate.md",
+  "evidence": "docs/verification/v118-postgres-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -212,7 +212,7 @@
         "en": "Hosted console integration separate",
         "zh": "托管控制台接入另行验证"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule-management-read.mjs",
       "kind": "module",
       "article": {
@@ -255,14 +255,14 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "zh": "保留原 Run 身份",
-        "en": "Preserve original Run"
+        "zh": "PostgreSQL 检查点",
+        "en": "PostgreSQL checkpoints"
       },
       "boundary": {
-        "zh": "身份、预算与截止不重置",
-        "en": "No identity / budget reset"
+        "zh": "需显式绑定项目",
+        "en": "Requires explicit project binding"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/session.mjs",
       "kind": "module",
       "article": {
@@ -505,14 +505,14 @@
       "group": "task",
       "name": "Admission",
       "summary": {
-        "zh": "接纳与容量排队",
-        "en": "Admission and capacity"
+        "zh": "持久化模型请求准入",
+        "en": "Durable provider admission"
       },
       "boundary": {
-        "zh": "公平等待，不放大并发",
-        "en": "Queue, do not expand concurrency"
+        "zh": "重启后保留原始票据",
+        "en": "Original tickets survive restart"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/admission.mjs",
       "kind": "module",
       "article": {
@@ -1005,14 +1005,14 @@
       "group": "delivery",
       "name": "Publication",
       "summary": {
-        "en": "Read back the verified original body",
-        "zh": "回读已核验的原始回答正文"
+        "en": "Durable answer revisions",
+        "zh": "持久化回答版本"
       },
       "boundary": {
-        "en": "Body is not proof of a saved report",
-        "zh": "已发布正文不等于已交付报告"
+        "en": "Read published content after restart",
+        "zh": "重启后回读已发布内容"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/publication.mjs",
       "kind": "module",
       "article": {
@@ -1228,17 +1228,17 @@
       "id": "deploy-doctor",
       "layer": "L6",
       "group": "task",
-      "name": "Self-host Diagnostics",
+      "name": "Self-host Recovery",
       "summary": {
-        "en": "Diagnose startup locally",
-        "zh": "在本机排查启动问题"
+        "en": "Rehearse pinned release recovery",
+        "zh": "演练固定制品启动与回滚"
       },
       "boundary": {
-        "en": "Loopback HEAD, no body access",
-        "zh": "仅探测回环端口，不读取正文"
+        "en": "Isolated fixtures; no hosted promotion",
+        "zh": "仅隔离样例，不切换托管流量"
       },
       "status": "bounded",
-      "source": "src/deploy-doctor-cli.mjs",
+      "source": "docs/deployment-recovery.md",
       "kind": "call-site",
       "article": {
         "slug": "open-etf-agent-v010-system-design",
@@ -1296,6 +1296,31 @@
         "title": {
           "zh": "账户身份：如何隔离每个人的研究",
           "en": "Account identity and private research scope"
+        }
+      }
+    },
+    {
+      "id": "action-confirmation",
+      "layer": "L3",
+      "group": "main",
+      "name": "Action Confirmation",
+      "summary": {
+        "en": "Review and confirm explicit actions",
+        "zh": "先预览，再明确确认执行"
+      },
+      "boundary": {
+        "en": "CLI reminders and one-time adapter",
+        "zh": "限 CLI 提醒与一次性调度适配"
+      },
+      "status": "bounded",
+      "source": "src/action-confirmation.mjs",
+      "kind": "module",
+      "article": {
+        "slug": "agent-durable-human-interaction-response-adoption",
+        "kind": "module-article",
+        "title": {
+          "zh": "Agent 问完用户之后：持久人机交互如何接回原研究",
+          "en": "After an Agent Asks the User: Returning a Durable Human Response to the Original Research"
         }
       }
     }
