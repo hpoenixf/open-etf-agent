@@ -147,3 +147,16 @@ pgTest('owner/guest and workspace boundaries hold through HTTP; decision bodies 
   assert.equal((await other.list()).length,0);
   assert.throws(()=>createScheduledDelivery({...f.defaults,session:{role:'guest',workspaceId:f.workspaceId}}),{code:'SCHEDULE_DELIVERY_NOT_FOUND'});
 });
+
+pgTest('a due slot without provable native preparation is recorded and never re-dated or dispatched',async t=>{
+  const f=await fixture(t);let preparations=0,generations=0;
+  const generator={async prepare(){preparations++;throw new Error('lost prepare acknowledgement');},
+    async inspectPreparation(){return {status:'unknown'};},async generate(){generations++;assert.fail('Unprepared slot dispatched');}};
+  const s=f.service({generator});await create(s,'unprepared',{emailEnabled:true});
+  assert.equal((await s.history('unprepared')).occurrences[0].preparation.status,'unknown');
+  f.advance(60_000);await f.service({generator}).tick();
+  const [occurrence]=(await s.history('unprepared')).occurrences;
+  assert.equal(occurrence.status,'generation_failed');assert.equal(occurrence.generationCode,'NATIVE_SCHEDULE_NOT_PREPARED');
+  assert.equal(occurrence.preparation.status,'unknown');assert.equal(preparations,1);assert.equal(generations,0);assert.equal(f.mail.length,0);
+  await s.tick();assert.equal((await s.history('unprepared')).occurrences.length,1);
+});

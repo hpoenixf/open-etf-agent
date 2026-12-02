@@ -65,3 +65,25 @@ test('native host control resolution observes cancellation before the original w
   assert.equal(calls,0);assert.equal(f.mail.length,0);assert.equal(occurrence.cancelRequested,true);
   assert.equal(occurrence.generationCode,'CANCELLED_BEFORE_GENERATION');
 });
+
+test('lost native preparation acknowledgement resolves by readback; cancellation retries after reopening',{skip:!databaseReady},async t=>{
+  const f=await fixture(t,{realClock:true}),projectDir=join(f.directory,'native-preparation');
+  await createResearchProject({directory:projectDir,config:{schemaVersion:'research-project@1',gateway:{mode:'fixture',provider:'synthetic',protocol:'fixture@1',model:'synthetic'},capabilities:['report','schedule']}});
+  const file=join(projectDir,'source.md');await writeFile(file,'SYNTHETIC native preparation recovery.');
+  const source=await importProjectSources({projectDir,files:[file]});
+  const native=createNativeScheduledGenerator({resolveProject:async()=>({projectDir,sourceManifestSha256:source.manifestSha256})});
+  let preparations=0,cancellations=0;
+  const flaky={...native,async prepare(item){preparations++;await native.prepare(item);throw new Error('lost local native acknowledgement');},
+    async cancel(item){cancellations++;if(cancellations===1)throw new Error('native cancellation store temporarily unavailable');return native.cancel(item);}};
+  const s=f.service({generator:flaky});await create(s,'native-future',{timing:{kind:'relative',amount:30,unit:'minute'}});
+  let [occurrence]=(await s.history('native-future')).occurrences;assert.equal(occurrence.preparation.status,'unknown');
+  await f.service({generator:flaky}).tick();[occurrence]=(await s.history('native-future')).occurrences;
+  assert.equal(occurrence.preparation.status,'prepared');assert.equal(preparations,1);
+  await confirm(s,'cancel-native-future',{operation:'cancel',taskId:'native-future',expectedRevision:1});
+  assert.equal((await inspectResearchScheduledTask({projectDir,runId:occurrence.runId})).schedule.state,'confirmed');
+  assert.equal((await s.history('native-future')).occurrences[0].preparation.cancelStatus,'unknown');
+  await f.service({generator:flaky}).tick();
+  assert.equal((await inspectResearchScheduledTask({projectDir,runId:occurrence.runId})).schedule.state,'cancelled');
+  assert.equal((await s.history('native-future')).occurrences[0].preparation.cancelStatus,'cancelled');
+  assert.equal(preparations,1);assert.equal(cancellations,2);assert.equal(f.mail.length,0);
+});

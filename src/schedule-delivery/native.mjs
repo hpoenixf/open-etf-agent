@@ -68,6 +68,14 @@ export function createNativeScheduledGenerator({resolveProject,resolveControls=a
       return inspectWith(item,config);
     },
     async inspect(item){return inspectWith(item,await configuration(item));},
-    async cancel(item){const config=await configuration(item);return cancelResearchTask({projectDir:config.projectDir,runId:item.runId});}
+    async cancel(item){
+      const config=await configuration(item);
+      let inspected=await readNative(item,config);if(!inspected)return {status:'unknown'};
+      if(inspected.run?.status==='completed'||inspected.run?.status==='failed')return {status:'terminal'};
+      await cancelResearchTask({projectDir:config.projectDir,runId:item.runId});
+      inspected=await readNative(item,config);
+      if(inspected?.schedule?.state==='cancelled'||inspected?.run?.status==='cancelled')return {status:'cancelled'};
+      return {status:'unknown'};
+    }
   };
 }

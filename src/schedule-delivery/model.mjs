@@ -36,8 +36,11 @@ function keys(value, allowed) {
 }
 const dailyOffsets = {'Asia/Shanghai': 8 * 3_600_000, UTC: 0};
 export function normalizeTiming(timing, {now, timeZone}) {
+  if(!Number.isSafeInteger(now)||now<0||now>8e15||typeof timeZone!=='string')fail('SCHEDULE_DELIVERY_CLOCK');
   keys(timing, ['kind', 'amount', 'unit', 'at', 'everyMinutes', 'firstAt', 'localTime']);
   try { new Intl.DateTimeFormat('en', {timeZone}); } catch { fail('SCHEDULE_DELIVERY_ZONE'); }
+  const timingKeys={relative:['kind','amount','unit'],once:['kind','at'],interval:['kind','everyMinutes','firstAt'],daily:['kind','localTime']};
+  if(!Object.hasOwn(timingKeys,timing.kind)||Object.keys(timing).some(key=>!timingKeys[timing.kind].includes(key)))fail('SCHEDULE_DELIVERY_TIMING');
   if (timing.kind === 'relative') {
     const preview = previewScheduleDraft({question: 'Schedule preview', timing}, {nowMs: now, timeZone});
     return {kind: 'once', firstAt: Date.parse(preview.scheduledAt)};

@@ -151,6 +151,19 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
         return result;
       });
     },
+    async pendingNativeCancellations(workspace) {
+      return tx(workspace,async db=>(await db.query(`SELECT o.*,d.body AS delivery FROM ${table('occurrences')} o LEFT JOIN ${table('deliveries')} d USING(workspace_id,occurrence_id) WHERE o.workspace_id=$1 AND o.cancel_requested=true AND o.status IN ('cancelled','generating','generation_unknown') AND o.preparation->>'status' IN ('preparing','prepared','unknown') AND COALESCE(o.preparation->>'cancelStatus','unknown') NOT IN ('cancelled','terminal') ORDER BY o.due LIMIT 64`,[workspace])).rows.map(publicOccurrence));
+    },
+    async settleNativeCancellation(workspace,occurrenceId,outcome) {
+      return tx(workspace,async(db,time)=>{
+        const record=await readOccurrence(db,workspace,occurrenceId);if(!record?.cancelRequested)return record;
+        const status=['cancelled','terminal'].includes(outcome?.status)?outcome.status:'unknown';
+        if(['cancelled','terminal'].includes(record.preparation.cancelStatus)||record.preparation.cancelStatus===status)return record;
+        await db.query(`UPDATE ${table('occurrences')} SET preparation=$3 WHERE workspace_id=$1 AND occurrence_id=$2`,[workspace,occurrenceId,{...record.preparation,cancelStatus:status,cancelCheckedAt:time}]);
+        await audit(db,workspace,'native-cancellation-'+status,occurrenceId,time,{});
+        return readOccurrence(db,workspace,occurrenceId);
+      });
+    },
     async planNative(workspace,{taskId,limit=64}={}) {
       return tx(workspace,async(db,time)=>{
         const tasks=(await db.query(`SELECT * FROM ${table('tasks')} WHERE workspace_id=$1 AND state='active' AND next_due>$2 AND ($3::text IS NULL OR task_id=$3) ORDER BY next_due,task_id LIMIT $4`,[workspace,time,taskId??null,limit])).rows.map(publicTask);
@@ -299,7 +312,7 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
           await setDelivery(db,workspace,occurrenceId,{...record.delivery,status:'failed',code:'DESTINATION_NOT_CONFIRMED',dispatched:false,updatedAt:time});
           await audit(db,workspace,'delivery-blocked',occurrenceId,time,{code:'DESTINATION_NOT_CONFIRMED'});return null;
         }
-        const attemptToken=randomUUID(),idempotencyKey='schedule-'+hash([workspace,occurrenceId,record.report.sha256,email]);
+        const attemptToken=randomUUID(),idempotencyKey=hash([workspace,occurrenceId,record.report.sha256,email]);
         const body={...record.delivery,status:'dispatching',attempt:record.delivery.attempt+1,attemptToken,idempotencyKey,reportSha256:record.report.sha256,
           recipientRef:email.recipientRef,recipientRevision:email.revision,attemptedAt:time,updatedAt:time,dispatched:null};
         await setDelivery(db,workspace,occurrenceId,body);

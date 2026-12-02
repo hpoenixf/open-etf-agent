@@ -95,3 +95,61 @@ Additional verified paths:
 
 No live model, real mailbox, production scheduler or private GUI was used.
 Operational documentation and final bounded review remain to finish.
+
+## Final bounded review and handoff — 2026-12-02 Asia/Shanghai
+
+Previous remote checkpoint: `6fbc3b9377ebf8e75575aaa31bd698a70da81efc`,
+tree `db1d7195d554483e6a4a967775b82d01dfa21f2a` (equal local/remote trees).
+
+Review found two concrete integration risks and fixed them:
+
+1. A queue cancellation could be committed while the native cancellation store
+   was unavailable. A durable cancellation outcome is now reconciled by fresh
+   sweeps. The new native test proves the original occurrence changes from
+   confirmed to cancelled after reopening, without another prepare or model call.
+2. The existing SMTP transport requires a 64-hex idempotency key. The queue now
+   uses that same shape, and a thin adapter reuses the original verified SMTP
+   configuration and transport. The delivery key is passed unchanged; no SMTP
+   implementation is duplicated. The real transport's validation-only rejection
+   and a fake transport composition were exercised without creating a mail socket.
+
+Timing input now rejects ambiguous unused fields and invalid host clocks.
+The guide `docs/schedule-delivery.md` provides the runnable entry, every operation,
+state semantics, original worker composition, optional SMTP and private GUI API
+contract. No shared runtime/session/project file changed.
+
+Final targeted validation on the same Node/PostgreSQL/pg versions:
+
+```sh
+# Affected model, PostgreSQL and native boundaries: 20 passed, 0 failed/skipped
+bash scripts/acceptance/v127-postgres.sh \
+  test/schedule-delivery-model.test.mjs \
+  test/schedule-delivery-postgres.test.mjs \
+  test/schedule-delivery-native.test.mjs
+
+# Existing SMTP interface + killed-mail process after the key alignment:
+# 3 selected tests passed, 0 failed/skipped
+bash scripts/acceptance/v127-postgres.sh \
+  --test-name-pattern='SMTP|SIGKILL after fake relay' \
+  test/schedule-delivery-smtp.test.mjs test/schedule-delivery-process.test.mjs
+```
+
+Both use the `V127_NODE`, `V127_PG_BIN` and `V127_PG_DRIVER` settings documented
+above. The previous full 22-test process/database run is retained; unchanged
+process cases were not needlessly rerun. The current complete command is still
+`bash scripts/acceptance/v127-postgres.sh`; the suite contains 27 cases.
+The machine-readable receipt includes source hashes and exact verification scope.
+
+### Review entry and remaining boundary
+
+- Entry: `node src/schedule-delivery/cli.mjs --help`.
+- First user path: draft JSON -> confirm revision -> inspect/list -> bounded tick
+  -> history/occurrence with full report -> trusted optional receipt.
+- Public API: `createScheduledDeliveryHandler` mounted by an authenticated host.
+- Unverified: live provider dispatch, actual mailbox delivery, provider webhook
+  authentication, private GUI mount, production database role/privilege mapping
+  and live news/source refresh timing. No production service was altered.
+- Merge gate: establish one scheduling wake owner per workspace across old
+  once/Watch/digest and the new manager, then compose the accepted 1.0.15/.16/.18
+  interfaces through owner confirmation -> native future occurrence -> original
+  worker -> report -> fake relay -> cold readback; guest must fail closed.

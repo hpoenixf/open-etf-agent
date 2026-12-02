@@ -37,3 +37,8 @@ test('CLI help and malformed input run as a fresh process and never disclose a c
   const invalid=spawnSync(process.execPath,[entry,'tick','--workspace','owner','--journal','x','--limit','NaN'],{encoding:'utf8',env:{...process.env,SCHEDULE_DELIVERY_DATABASE_URL:'postgres://secret:private-password@example.invalid/prod'}});
   assert.equal(invalid.status,1);assert.match(invalid.stderr,/SCHEDULE_DELIVERY_LIMIT/);assert.doesNotMatch(invalid.stderr,/private-password/);
 });
+
+test('ambiguous timing fields and invalid trusted clocks are rejected rather than ignored',()=>{
+  assert.throws(()=>normalizeTiming({kind:'once',at:'2027-01-01T00:00:00Z',everyMinutes:1},{now,timeZone:'UTC'}),{code:'SCHEDULE_DELIVERY_TIMING'});
+  assert.throws(()=>normalizeTiming({kind:'daily',localTime:'09:00'},{now:NaN,timeZone:'UTC'}),{code:'SCHEDULE_DELIVERY_CLOCK'});
+});

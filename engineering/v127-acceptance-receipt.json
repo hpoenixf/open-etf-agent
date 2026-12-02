@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "scheduled-delivery-acceptance@1",
+  "recordedAt": "2026-12-02T14:17:11.803725+00:00",
+  "baseline": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+  "branch": "wip/main-agent-v127-schedule-delivery",
+  "previousRemote": "6fbc3b9377ebf8e75575aaa31bd698a70da81efc",
+  "runtime": {
+    "node": "26.11.1",
+    "postgresql": "17.12",
+    "pg": "8.23.1"
+  },
+  "sourceSha256": {
+    "scripts/acceptance/v127-postgres.sh": "42da9ad84918b59ff1d68013d92731d25a8d39f0213aec289c30745019caba17",
+    "src/action-confirmation.mjs": "726e62af120db5444a3c97e00edadb3540187b4d27bc7e99aef1937dd6ced8aa",
+    "src/schedule-delivery/cli.mjs": "db6f1dc6eeb88464742d51a28668382139d3518ae792ed91218aeaf84f6c906a",
+    "src/schedule-delivery/http.mjs": "16427ce66f474f7158af943fba0e281dab34a2094add69d207c381a4474bc753",
+    "src/schedule-delivery/model.mjs": "3533aef3c8a734b5a891ced67318b258ecee09ab6a48601a9fa808b8cee34407",
+    "src/schedule-delivery/native.mjs": "4aa40441c9cc65b6462c507e4fe0e90d998ba88920257a632a3193b4528a1d5d",
+    "src/schedule-delivery/postgres.mjs": "782c68c2db8136fba2c0758deb2ea04b5b17f4468b69fe1844613e7b8d5f3722",
+    "src/schedule-delivery/service.mjs": "23607d709b36c90c92aff920901f6c7b027a0b833372c95f9c43f0843f66be6e",
+    "src/schedule-delivery/smtp.mjs": "5c1f4dd62351c872015ced8dd3ddf5024bf3253a3f13476a9c6408c7a618a540",
+    "test/fixtures/schedule-delivery-harness.mjs": "51bf221e7fac5d94910c67d2f912aa694a7e5063ceeecc35a54e24827487bdad",
+    "test/fixtures/schedule-delivery-host.mjs": "7057b181f7e8023770756d53bac38b7f919dfe3c7a0b1c7ff832627da1ac3759",
+    "test/schedule-delivery-model.test.mjs": "4d55c9cfcc9ff345f17cf649125c4a4771844dd4e378852ae1c5d40ff71d8a6d",
+    "test/schedule-delivery-native.test.mjs": "2071161d298c00a030442a8d132aa2ee65d6a8084232ee25090a1e03e84a01c8",
+    "test/schedule-delivery-postgres.test.mjs": "283bdeb93b85721b1b9ec49490103fb2e44bc71a0d7aabbe9817e058cca008fe",
+    "test/schedule-delivery-process.test.mjs": "97a8ddd916afe032b6cd3b001b50487dadcdeaf2629cf8a2284494fb25e5800e",
+    "test/schedule-delivery-smtp.test.mjs": "4913386b73853fc6caf787b0594a69d8366b16fde6d6a41d6f7f9e7e27150cff"
+  },
+  "sourceDigest": "a1ed10482f225bdf525e4ff0628568fff90fa573ef3a29ebb8e3a92a57580fd6",
+  "checks": [
+    {
+      "command": "bash scripts/acceptance/v127-postgres.sh test/schedule-delivery-model.test.mjs test/schedule-delivery-postgres.test.mjs test/schedule-delivery-native.test.mjs",
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0,
+      "scope": "model, PostgreSQL and native boundaries after cancellation reconciliation"
+    },
+    {
+      "command": "bash scripts/acceptance/v127-postgres.sh --test-name-pattern='SMTP|SIGKILL after fake relay' test/schedule-delivery-smtp.test.mjs test/schedule-delivery-process.test.mjs",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "scope": "SMTP binding and actual killed-mail worker after idempotency-key alignment"
+    }
+  ],
+  "priorFullRun": {
+    "source": "6fbc3b9377ebf8e75575aaa31bd698a70da81efc",
+    "passed": 22,
+    "failed": 0,
+    "skipped": 0,
+    "command": "bash scripts/acceptance/v127-postgres.sh"
+  },
+  "suiteCases": 27,
+  "productionTouched": false,
+  "realMailSent": false,
+  "deploymentPerformed": false,
+  "unverified": [
+    "live model provider",
+    "real recipient delivery",
+    "provider webhook authentication",
+    "private GUI mount",
+    "production Postgres role mapping",
+    "live source refresh timing"
+  ],
+  "mergeGate": "One scheduling wake owner per workspace; owner-confirmation to native future occurrence, original worker, report, fake relay and cold readback on accepted dependencies; guest refusal."
+}

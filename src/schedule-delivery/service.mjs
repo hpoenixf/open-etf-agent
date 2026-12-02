@@ -32,6 +32,17 @@ export function createScheduledDelivery({store,directory,session,conversationId,
   }});
   const service={
     workspaceId,
+    async reconcileNativeCancellations(){
+      if(typeof generator?.cancel!=='function')return [];
+      const results=[];
+      for(const occurrence of await store.pendingNativeCancellations(workspaceId)){
+        active.get(occurrence.occurrenceId)?.abort();
+        let outcome;try{outcome=await generator.cancel({...occurrence,workspaceId});}catch{outcome={status:'unknown'};}
+        const saved=await store.settleNativeCancellation(workspaceId,occurrence.occurrenceId,outcome);
+        results.push({occurrenceId:saved.occurrenceId,status:saved.preparation.cancelStatus??'unknown'});
+      }
+      return results;
+    },
     async prepare({taskId,limit=16}={}){
       if(typeof generator?.prepare!=='function')return [];
       const results=[];
@@ -39,7 +50,7 @@ export function createScheduledDelivery({store,directory,session,conversationId,
         let proof;try{proof=await generator.inspectPreparation({...pending,workspaceId});}catch{continue;}
         if(proof?.status==='prepared'||proof?.status==='failed'&&proof.definite===true){
           const saved=await store.settlePreparation(workspaceId,pending.occurrenceId,pending.preparation.token,proof);
-          if(saved.cancelRequested&&generator.cancel)try{await generator.cancel({...saved,workspaceId});}catch{}
+          if(saved.cancelRequested)await service.reconcileNativeCancellations();
           results.push({occurrenceId:saved.occurrenceId,status:saved.preparation.status});
         }
       }
@@ -48,21 +59,19 @@ export function createScheduledDelivery({store,directory,session,conversationId,
         const pending=await store.claimPreparation(workspaceId,{taskId});if(!pending)break;
         let result;try{result=await generator.prepare({...pending,workspaceId});}catch{result={status:'unknown'};}
         const saved=await store.settlePreparation(workspaceId,pending.occurrenceId,pending.preparation.token,result);
-        if(saved.cancelRequested&&generator.cancel)try{await generator.cancel({...saved,workspaceId});}catch{}
+        if(saved.cancelRequested)await service.reconcileNativeCancellations();
         results.push({occurrenceId:saved.occurrenceId,status:saved.preparation.status});
       }
       return results;
     },
-    propose:request=>actions.propose(request),
+    propose:request=>{id(request?.id);return actions.propose(request);},
     inspectDraft:actionId=>actions.inspect(actionId),
     async decide(request){
       const result=await actions.decide(request);
       if(result.state==='executed'&&['pause','reschedule','cancel'].includes(result.card.operation)){
         const history=await store.history(workspaceId,result.card.taskId);
-        for(const occurrence of history.occurrences.filter(x=>x.cancelRequested&&(['generating','generation_unknown'].includes(x.status)||['preparing','prepared','unknown'].includes(x.preparation.status)))){
-          active.get(occurrence.occurrenceId)?.abort();
-          if(generator?.cancel)try{await generator.cancel({...occurrence,workspaceId});}catch{/* Cancellation request and unknown result remain persisted. */}
-        }
+        for(const occurrence of history.occurrences.filter(x=>x.cancelRequested))active.get(occurrence.occurrenceId)?.abort();
+        await service.reconcileNativeCancellations();
       }
       if(result.state==='executed'&&['create','resume','reschedule'].includes(result.card.operation)&&typeof generator?.prepare==='function'){
         try{return {...result,nativePreparation:await service.prepare({taskId:result.card.taskId})};}
@@ -82,6 +91,7 @@ export function createScheduledDelivery({store,directory,session,conversationId,
       if(!Number.isSafeInteger(limit)||limit<1||limit>64)fail('SCHEDULE_DELIVERY_LIMIT');
       if(typeof generator?.generate!=='function')fail('SCHEDULE_DELIVERY_GENERATOR_REQUIRED');
       const preparations=signal?.aborted?[]:await service.prepare({limit});
+      const cancellations=await service.reconcileNativeCancellations();
       const unknown=await store.recover(workspaceId,{leaseMs}),reconciled=[];
       for(const occurrence of unknown.slice(0,limit)){
         if(signal?.aborted)break;
@@ -133,7 +143,7 @@ export function createScheduledDelivery({store,directory,session,conversationId,
         deliveries.push({occurrenceId:settled.occurrenceId,status:settled.delivery.status,delivered:settled.delivery.delivered});
       }
       if(!signal?.aborted)preparations.push(...await service.prepare({limit}));
-      return {at:clockValue(clock),preparations,materialized,reconciled,generated,deliveries,interrupted:signal?.aborted===true};
+      return {at:clockValue(clock),preparations,cancellations,materialized,reconciled,generated,deliveries,interrupted:signal?.aborted===true};
     }
   };
   return service;
