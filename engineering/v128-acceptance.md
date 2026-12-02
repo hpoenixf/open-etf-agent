@@ -30,3 +30,9 @@ Run this gate against the release owner's exact assembled build and locked repre
 ## Initial status
 
 Dependency cherry-pick completed without conflict. New lifecycle implementation and candidate acceptance pending.
+
+## Complete focused acceptance and independent review
+
+Implemented CLI capture → exact committed-build binding → immutable lock → original offline replay → layered per-case evidence → comparison → pass/block/review. Final Node v26.11.1 `node --test --test-concurrency=1 test/release-quality-lifecycle.test.mjs`: **12 passed / 0 failed / 0 skipped**, approximately 25.1 seconds. The suite captures the real original CLI once from a fixed checkout and reuses that cohort for the fault drills. Repeated cold evaluation produces identical evidence bytes. Runtime timeout, missing sample, observable contamination, chart corruption, policy/build/command/lock mismatch block as required; the exact approved source gap does not.
+
+Independent review identified two real false-pass paths in the first implementation: a source-gap exception could hide an unrelated chart loss or body-review requirement, and the first sources heading could hide later body differences. Both were corrected and reproduced with real locked artifacts in dedicated counterexamples. Source/test hashes and the final output digest are in `v128-receipt.safe.json`. No live model, automatic release or deployment was attempted. The public replay cohort remains four fixed synthetic cases, explicitly separate from live-model release qualification.

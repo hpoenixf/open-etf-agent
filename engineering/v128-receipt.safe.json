@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "candidate-acceptance@1",
+  "candidate": "1.0.28",
+  "baseCommit": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+  "replayDependency": "bb4d0b88298d6234878def0bbc736a77fcc5844a",
+  "runtime": "Node v26.11.1",
+  "command": "node --test --test-concurrency=1 test/release-quality-lifecycle.test.mjs",
+  "passed": 12,
+  "failed": 0,
+  "skipped": 0,
+  "outputSha256": "f15975e12a7ecf08d28bdc7cc000f2056873e631ff7b5a6254d1a14600d334ae",
+  "files": [
+    {
+      "path": "src/release-quality/cli.mjs",
+      "sha256": "833ccd94f2843f953e91e89142beaf70d48599c83184fe7ce6d044f7a4f79ecb"
+    },
+    {
+      "path": "src/release-quality/files.mjs",
+      "sha256": "b403c577c7eb7ad9e4281cc7cd45730b61aecd2e861487e8249fae7434b659e4"
+    },
+    {
+      "path": "src/release-quality/gate.mjs",
+      "sha256": "e4a00abf55d4a1da8a96758c53e338e7209e4a90af6cd1751e339058b732dc73"
+    },
+    {
+      "path": "src/release-quality/lock.mjs",
+      "sha256": "c17fd8702698a19f3c7cb4ab294608770dc768929cd21943a83c61247990bc57"
+    },
+    {
+      "path": "test/release-quality-lifecycle.test.mjs",
+      "sha256": "debf8e7c98285b1519ef5f044f5138a8f6bb9705e80e3ef8081eb81482fdcdd9"
+    }
+  ],
+  "modelCalls": 0,
+  "denominator": 4,
+  "scope": "public fixture replay quality workflow; semantic quality unreviewed",
+  "reviewFixes": [
+    "expected degradation waives only its specified artifact dimension; content still requires review",
+    "semantic body uses the last generated sources appendix, matching original replay"
+  ],
+  "unverified": [
+    "arbitrary/private/live evaluation cohorts",
+    "financial semantic quality",
+    "assembled release candidate qualification"
+  ]
+}
