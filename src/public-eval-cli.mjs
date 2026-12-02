@@ -6,12 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { exportLiveCampaign } from './live-evaluation-export.mjs';
 import { evaluateRuns } from './evaluate.mjs';
 import { buildEvalObservation } from './eval-observation.mjs';
+import { compareEvaluationReplays, replayEvaluation } from './eval-replay.mjs';
 import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage-files.mjs';
 
 const ids = ['T1', 'T2', 'T3', 'T4'];
 const help = [
   'npm run -s eval -- run [--case all|T1|T2|T3|T4] [--output <parent-directory>]',
   'npm run -s eval -- compare <baseline/http-evaluation.json> <candidate/http-evaluation.json>',
+  'npm run -s eval -- replay <fixture-run.json> [--artifact-root <directory>]',
+  'npm run -s eval -- compare-replay <baseline.json> <candidate.json>',
   'npm run -s eval -- export-live <campaign.json> <receipt-directory> <candidate-commit>',
   'Local fixture checks or read-only receipt export; no model calls, keys or GUI.',
 ].join('\n');
@@ -107,6 +110,17 @@ try {
   if ((!command || command === '--help') && !args.length) process.stdout.write(help + '\n');
   else if (command === 'run') await run(args);
   else if (command === 'compare') await compare(args);
+  else if (command === 'replay') {
+    if (![1, 3].includes(args.length) || !args[0] || args[0].startsWith('--')
+        || (args.length === 3 && (args[1] !== '--artifact-root' || args[2].startsWith('--') || !args[2]))) invalid();
+    print(await replayEvaluation(args[0], args[2]));
+  }
+  else if (command === 'compare-replay') {
+    if (args.length !== 2 || args.some(arg => !arg || arg.startsWith('--'))) invalid();
+    const comparison = await compareEvaluationReplays(...args);
+    print(comparison);
+    if (comparison.comparable === 0 || comparison.cases.some(row => row.change === 'regression')) process.exitCode = 1;
+  }
   else if (command === 'export-live') {
     if(args.length!==3||args.some(x=>!x||x.startsWith('--')))invalid();
     let result;
@@ -116,7 +130,7 @@ try {
   }
   else invalid();
 } catch (error) {
-  const message = /^INVALID_ARGUMENT|^INVALID_EVAL_REPORT|^FIXTURE_RUNNER_FAILED|^LIVE_EVAL_EXPORT_FAILED/.test(error.message)
+  const message = /^INVALID_ARGUMENT|^INVALID_EVAL_REPORT|^INVALID_REPLAY_INPUT|^FIXTURE_RUNNER_FAILED|^LIVE_EVAL_EXPORT_FAILED/.test(error.message)
     ? error.message : 'EVAL_CLI_FAILED: check input, directory and fixture runner';
   process.stderr.write(message + '\n');
   process.exitCode = 2;

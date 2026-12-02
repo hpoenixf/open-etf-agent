@@ -2,6 +2,7 @@
 
 [简体中文](local-knowledge.zh-CN.md)
 
+For a mutable collection with versioned materials and original-page readback, see the [current local knowledge candidate](current-local-knowledge.md).
 
 For the optional 0.32 candidate Run integration, see [dynamic local Knowledge](dynamic-knowledge.md). The commands below retain the v0.31 standalone BM25 contract.
 

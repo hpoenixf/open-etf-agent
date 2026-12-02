@@ -102,6 +102,8 @@ npm run demo -- --case document-compare
 <a id="最近三个模块"></a>
 ## 最近版本与开发状态
 
+**v1.0.22 · 研究证据与离线回放。** 管理本地知识版本，区分已读原文和仅有链接，离线对比已保存的测评结果。[CLI 导读](docs/release-v122.md)
+
 **[v1.0.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.14) · 本地持仓配置与穿透。** 用自备 JSON 查看配置权重及估值日期；可选成分披露文件，不上传个人持仓，也不调用模型。[用法与验证](docs/verification/v114-release-candidate.md)
 
 **[v1.0.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.13) · ETF 快照计算和离线报告。** 从已校验的 JSON/CSV 输入生成可复算的独立 HTML；JSON 默认输出不变。会话读取复用同一请求的历史结果。[范围与验证](docs/verification/v113-release-candidate.md)

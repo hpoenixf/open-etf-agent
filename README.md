@@ -102,6 +102,8 @@ npm run demo -- --case document-compare
 <a id="latest-three-modules"></a>
 ## Releases and development status
 
+**v1.0.22 · Research evidence and offline replay.** Version local knowledge, distinguish source reads from links, and compare saved runs without new model calls. [CLI guide](docs/release-v122.md)
+
 **[v1.0.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.14) · Local portfolio allocation and look-through.** Read a caller-owned JSON for weights and valuation dates, with optional composition disclosure. The preview makes no model calls and uploads no holdings. [Usage and verification](docs/verification/v114-release-candidate.md)
 
 **[v1.0.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.13) · ETF snapshot calculations and offline reports.** Export a reproducible self-contained HTML comparison from validated JSON/CSV; the default JSON output is unchanged. Conversation reads reuse request-local history. [Scope and verification](docs/verification/v113-release-candidate.md)
