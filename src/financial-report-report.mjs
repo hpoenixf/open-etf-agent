@@ -246,7 +246,11 @@ function safeMember(name) {
 
 async function readBundle(directory) {
   directory=await safeDirectory(resolve(directory));
-  const manifest=await readJson(join(directory,manifestName),524288);
+  const manifestBytes=await readBounded(join(directory,manifestName),524288);
+  let manifest;
+  try {manifest=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(manifestBytes));}
+  catch {fail('FINANCIAL_INVALID_JSON');}
+  if(!manifestBytes.equals(jsonBytes(manifest)))fail('FINANCIAL_BUNDLE_CHANGED');
   keys(manifest,['schemaVersion','lockSha256','datasetSha256','files','checksum']);
   const {checksum,...payload}=manifest;
   if(manifest.schemaVersion!=='financial-report-bundle@1'||checksum!==digest(payload)||!validHash(manifest.lockSha256)

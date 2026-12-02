@@ -221,7 +221,7 @@ export function validateFinancialPlan(plan) {
   }
   const comparisonIds=new Set();
   for (const comparison of plan.comparisons) {
-    if (!validId(comparison?.id)||comparisonIds.has(comparison.id)) fail('FINANCIAL_DUPLICATE_COMPARISON');
+    if (!validId(comparison?.id)||comparisonIds.has(comparison.id)||ids.has(comparison.id)) fail('FINANCIAL_DUPLICATE_COMPARISON');
     comparisonIds.add(comparison.id);
   }
   const sectionIds=new Set();

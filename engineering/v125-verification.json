@@ -2,7 +2,7 @@
   "schemaVersion": "financial-candidate-verification@1",
   "candidate": "v1.0.25",
   "status": "isolated-acceptance-passed-with-native-acquisition-unverified",
-  "verifiedAt": "2026-12-02T14:21:59.165237+00:00",
+  "verifiedAt": "2026-12-02T14:25:24.856985+00:00",
   "runtime": "Node v26.11.1, linux x64",
   "mainBaseline": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
   "dependencySources": [
@@ -12,15 +12,15 @@
   ],
   "implementationDigest": {
     "algorithm": "sha256 of sorted compact JSON pathname-to-sha256 map",
-    "sha256": "f519c22c639892342e2ee043a5c01bae15cc6c1020e7a8ba9e9b2ceb0923eb1b",
+    "sha256": "185b3602601ac65357f82288ee3044ec67cd696ae223c33ed3d9adcbe663db1f",
     "files": {
       "scripts/financial-report-demo.mjs": "01824acd40a744a799d96d245539a6714b197a3d1c510be025f4d314f73fa8dd",
       "scripts/financial-report-official.mjs": "6586afc7420df1c5c7ec29c7ac929165cce1aeaae82f4b136251ebc9c9dcc2da",
       "scripts/financial-report-offline-guard.mjs": "7b7f6ef9ef0c514bbaf6e03023e2385f1a2ca793f94447030e30dbc8dc958811",
       "src/financial-report-cli.mjs": "4ba79c22378c5c100ef4e2e30fd201ef75b777be18f69fec766c3b068a72cddd",
       "src/financial-report-evidence.mjs": "3a1473f19ae941281b2fe5fbebd5e7f47f0d15acfff11922013a402c4a637e51",
-      "src/financial-report-metrics.mjs": "3bf8fbc171e9211f4069df5c743001d2ef9f68019beeed698d1d639f548f01ee",
-      "src/financial-report-report.mjs": "382c305c54bfa4e31424831a6dac9fd553f82d41c85b2eff0ace6b888594de07"
+      "src/financial-report-metrics.mjs": "4cfdd2859d22253c92b7e218913185e674db9b2a521e5d761bb9401df425ca95",
+      "src/financial-report-report.mjs": "ce58403891b43dad1cd4d82a5888a71d293bcb4d17306cfc4651d530eec54e82"
     }
   },
   "commands": [
@@ -533,5 +533,11 @@
       "encodingLimited": false,
       "completeWithinCollection": false
     }
-  }
+  },
+  "integrityChecks": [
+    "metric and comparison IDs are globally unique for unambiguous trace",
+    "canonical manifest original bytes are enforced, including whitespace",
+    "all report members are reconstructed and byte-compared",
+    "aggregate bundle bytes are bounded before allocating members"
+  ]
 }

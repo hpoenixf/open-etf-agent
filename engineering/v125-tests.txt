@@ -1,17 +1,17 @@
-✔ CLI cold path selects original material, reads a page, locks, reports, traces and reopens offline (4627.546885ms)
-✔ same dataset feeds report values, arithmetic and charts in prose order (3.603379ms)
-✔ cross-page headers remain in trace; scan and missing values never acquire fabricated numbers (0.736381ms)
-✔ accounting basis mismatch blocks comparison while explicitly evidenced reconciliation can compare (0.152541ms)
-✔ repeat import and repeat lock preserve original bytes; conflicting IDs and report overwrite fail (1006.371882ms)
-✔ numeric changes in a report are rejected even when the outer file checksum is refreshed (188.34926ms)
-✔ untrusted bundle manifests cannot cause unbounded evidence allocation (165.465781ms)
-✔ original PDF, page evidence and expected lock roots are verified before offline replay (314.613982ms)
-✔ invalid value selectors and invented numeric arguments are refused before report creation (168.733241ms)
-✔ zero baseline and different reporting windows preserve amounts while withholding unsupported growth (109.89709ms)
-✔ numeric parsing preserves negatives, fractions, zero and explicit missing values (0.388196ms)
-✔ explicit glyph spans recover a whole amount while refusing truncated digit ranges (375.638011ms)
-✔ retained originals bind their explicit transport receipt and never substitute a changed source (963.964726ms)
-✔ CLI rejects unknown options and evidence lookup does not silently select another page (507.993941ms)
+✔ CLI cold path selects original material, reads a page, locks, reports, traces and reopens offline (4812.067483ms)
+✔ same dataset feeds report values, arithmetic and charts in prose order (1.739438ms)
+✔ cross-page headers remain in trace; scan and missing values never acquire fabricated numbers (0.362165ms)
+✔ accounting basis mismatch blocks comparison while explicitly evidenced reconciliation can compare (0.221924ms)
+✔ repeat import and repeat lock preserve original bytes; conflicting IDs and report overwrite fail (924.000028ms)
+✔ numeric changes in a report are rejected even when the outer file checksum is refreshed (217.256461ms)
+✔ untrusted bundle manifests cannot cause unbounded evidence allocation (148.303516ms)
+✔ original PDF, page evidence and expected lock roots are verified before offline replay (537.504119ms)
+✔ invalid value selectors and invented numeric arguments are refused before report creation (50.587349ms)
+✔ zero baseline and different reporting windows preserve amounts while withholding unsupported growth (220.83582ms)
+✔ numeric parsing preserves negatives, fractions, zero and explicit missing values (0.562417ms)
+✔ explicit glyph spans recover a whole amount while refusing truncated digit ranges (440.43441ms)
+✔ retained originals bind their explicit transport receipt and never substitute a changed source (865.638968ms)
+✔ CLI rejects unknown options and evidence lookup does not silently select another page (478.95437ms)
 ℹ tests 14
 ℹ suites 0
 ℹ pass 14
@@ -19,4 +19,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 8734.689482
+ℹ duration_ms 8955.708272

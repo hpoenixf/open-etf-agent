@@ -137,6 +137,10 @@ test('original PDF, page evidence and expected lock roots are verified before of
   await writeFile(join(altered,'evidence','objects',original+'.pdf'),Buffer.from('%PDF-tampered'));
   assert.equal(execute(['verify','--bundle',altered],{expected:1,offline:true}).code,'FINANCIAL_BUNDLE_CHANGED');
   assert.equal(execute(['verify','--bundle',report.directory,'--expected-manifest','0'.repeat(64)],{expected:1,offline:true}).code,'FINANCIAL_EXPECTED_MANIFEST_CHANGED');
+  const whitespace=join(root,'changed-manifest-bytes');await cp(report.directory,whitespace,{recursive:true});
+  const manifest=await readJson(join(whitespace,'manifest.json'));
+  await writeFile(join(whitespace,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');
+  assert.equal(execute(['verify','--bundle',whitespace],{expected:1,offline:true}).code,'FINANCIAL_BUNDLE_CHANGED');
 });
 
 test('invalid value selectors and invented numeric arguments are refused before report creation',async()=>{
@@ -151,6 +155,8 @@ test('invalid value selectors and invented numeric arguments are refused before 
   assert.throws(()=>compileFinancialDataset(noContext,sources),{code:'FINANCIAL_VALUE_CONTEXT_REQUIRED'});
   const fakeMissing=structuredClone(plan);fakeMissing.metrics[0].selector={kind:'missing',reason:'no-text-layer',pages:[1]};
   assert.throws(()=>compileFinancialDataset(fakeMissing,sources),{code:'FINANCIAL_MISSING_REASON'});
+  const ambiguousTrace=structuredClone(plan);ambiguousTrace.comparisons[0].id=ambiguousTrace.metrics[0].id;
+  assert.throws(()=>compileFinancialDataset(ambiguousTrace,sources),{code:'FINANCIAL_DUPLICATE_COMPARISON'});
 });
 
 test('zero baseline and different reporting windows preserve amounts while withholding unsupported growth',async()=>{
