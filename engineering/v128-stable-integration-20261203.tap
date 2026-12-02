@@ -1,0 +1,28 @@
+TAP version 13
+# Subtest: fixed source, actual public CLI capture, lock and cold gate produce byte-identical per-case evidence
+ok 1 - fixed source, actual public CLI capture, lock and cold gate produce byte-identical per-case evidence
+  ---
+  duration_ms: 15199.599553
+  type: 'test'
+  ...
+# Subtest: PostgreSQL migration assets are pinned to the native build and reject missing, changed or extra files
+ok 2 - PostgreSQL migration assets are pinned to the native build and reject missing, changed or extra files
+  ---
+  duration_ms: 666.825023
+  type: 'test'
+  ...
+# Subtest: PostgreSQL migration mutation in a fixed lock blocks all cases before artifact scoring
+ok 3 - PostgreSQL migration mutation in a fixed lock blocks all cases before artifact scoring
+  ---
+  duration_ms: 390.289116
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16581.903977

@@ -8,6 +8,14 @@ import {bytes,canonical,copyVerifiedFiles,fail,freshDirectory,gitBlob,hash,json,
 
 const exec=promisify(execFile);
 const capturedCommand=['node','${BUILD}/src/cli.mjs','--case','document-compare','--output','${CAPTURE}/artifacts'];
+// Native builds copy these reviewed support assets as well as src/fixtures.
+// A path absent from the fixed historical commit remains optional; a tracked
+// path must be present and byte-identical in the shipped build. Do not accept
+// an arbitrary scripts directory: newly shipped assets need explicit review.
+const shippedSupportAssets=[
+  'scripts/local-embedding-worker.py','scripts/owner-portfolio-preview.mjs',
+  'scripts/deploy/postgres-runtime.sql','scripts/deploy/postgres-research-delivery.sql',
+];
 export const cohortSha256=sha(JSON.stringify({definitions,documents}));
 export const cases=definitions.cases.map(c=>({caseId:c.id,question:c.question,inputSha256:sha({caseId:c.id,question:c.question,documentsSha256:sha(documents)})}));
 const sameKeys=(x,names)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===[...names].sort().join(',');
@@ -34,9 +42,9 @@ export async function fingerprintBuild({sourceDir,buildDir}) {
   const sourceCommit=(await git(sourceDir,['rev-parse','HEAD'])).toString().trim();
   const sourceTree=(await git(sourceDir,['rev-parse','HEAD^{tree}'])).toString().trim();
   const files=await listFiles(buildDir);
-  if(!files.length||!files.some(f=>f.path==='src/cli.mjs')||files.some(f=>!/^src\/|^fixtures\/|^scripts\/(local-embedding-worker\.py|owner-portfolio-preview\.mjs)$/.test(f.path)))
+  if(!files.length||!files.some(f=>f.path==='src/cli.mjs')||files.some(f=>!f.path.startsWith('src/')&&!f.path.startsWith('fixtures/')&&!shippedSupportAssets.includes(f.path)))
     fail('QUALITY_INVALID_BUILD_LAYOUT');
-  const tracked=(await git(sourceDir,['ls-tree','-r',sourceCommit,'--','src','fixtures','scripts/local-embedding-worker.py','scripts/owner-portfolio-preview.mjs']))
+  const tracked=(await git(sourceDir,['ls-tree','-r',sourceCommit,'--','src','fixtures',...shippedSupportAssets]))
     .toString().trim().split('\n').filter(Boolean).map(line=>{const [metadata,path]=line.split('\t'),[mode,type,id]=metadata.split(' ');return {mode,type,id,path};});
   if(tracked.some(f=>f.type!=='blob'||!['100644','100755'].includes(f.mode))||canonical(files.map(f=>f.path).sort())!==canonical(tracked.map(f=>f.path).sort()))fail('QUALITY_BUILD_SOURCE_SET_MISMATCH');
   // Native ESM build copies bytes; every shipped file must match the fixed commit.

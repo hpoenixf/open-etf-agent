@@ -6,7 +6,7 @@ import {mkdtemp,readFile,writeFile,rm,symlink,realpath,cp,unlink} from 'node:fs/
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {captureEvaluation,lockEvaluation,defaultPolicy,cases,verifyLock} from '../src/release-quality/lock.mjs';
+import {captureEvaluation,lockEvaluation,defaultPolicy,cases,verifyLock,fingerprintBuild} from '../src/release-quality/lock.mjs';
 import {evaluateRelease} from '../src/release-quality/gate.mjs';
 import {sha,canonical,listFiles} from '../src/release-quality/files.mjs';
 import {openArtifactStore} from '../src/artifacts.mjs';
@@ -139,6 +139,31 @@ test('fixed lock ID binds input, command and shipped build; mutation and extra f
 test('the source/build binding rejects a changed executable instead of trusting its declared commit',async()=>{
   const buildCopy=next('build-copy');await cp(build,buildCopy,{recursive:true});await writeFile(join(buildCopy,'src/cli.mjs'),'console.log("fake")');
   await assert.rejects(captureEvaluation({sourceDir:source,buildDir:buildCopy,outputDir:next('bad-capture')}),/BUILD_SOURCE_MISMATCH/);
+});
+
+test('PostgreSQL migration assets are pinned to the native build and reject missing, changed or extra files',async()=>{
+  const migration='scripts/deploy/postgres-runtime.sql';
+  const fixed=await fingerprintBuild({sourceDir:source,buildDir:build});
+  assert.ok(fixed.files.some(f=>f.path===migration));
+  assert.equal(fixed.files.find(f=>f.path===migration).sha256,sha(await readFile(join(source,migration))));
+  for(const [kind,mutate,code] of [
+    ['missing',dir=>unlink(join(dir,migration)),/BUILD_SOURCE_SET_MISMATCH/],
+    ['changed',dir=>writeFile(join(dir,migration),'-- substituted migration\n'),/BUILD_SOURCE_MISMATCH/],
+    ['extra',dir=>writeFile(join(dir,'scripts/deploy/unreviewed.sql'),'-- unreviewed\n'),/INVALID_BUILD_LAYOUT/],
+  ]){
+    const copy=next('migration-'+kind);await cp(build,copy,{recursive:true});await mutate(copy);
+    await assert.rejects(fingerprintBuild({sourceDir:source,buildDir:copy}),code);
+  }
+});
+
+test('PostgreSQL migration mutation in a fixed lock blocks all cases before artifact scoring',async()=>{
+  const changed=next('locked-migration');await cp(baseline.directory,changed,{recursive:true});
+  await writeFile(join(changed,'build/scripts/deploy/postgres-runtime.sql'),'-- altered locked migration\n');
+  const verification=await verifyLock(changed,baseline.lockId);
+  assert.ok(verification.violations.some(v=>v.code==='FILE_CHANGED'&&v.path==='build/scripts/deploy/postgres-runtime.sql'));
+  const result=await evaluate({...baseline,directory:changed});
+  assert.equal(result.decision,'block');assert.equal(result.denominator,4);
+  assert.equal(result.blocked,4);assert.equal(result.categories.inputContamination,4);
 });
 test('an expected evidence gap cannot waive an unrelated chart regression',async()=>{
   const policy=defaultPolicy();policy.expectedDegradations=[{caseId:'T2',inputSha256:cases[1].inputSha256,kind:'missing-evidence',

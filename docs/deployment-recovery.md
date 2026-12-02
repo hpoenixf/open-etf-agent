@@ -122,3 +122,41 @@ against the same state during a restore drill.
   The digest identifies this audit artifact, not what was previously deployed.
 - These checks do not verify PostgreSQL restoration, actual systemd startup,
   scheduler recovery, or outbound delivery.
+
+## Isolated activation and recovery rehearsal
+
+Use a disposable Linux workspace with GNU tar, the build recipe's pinned Node,
+npm, and Python 3.12 or newer. Choose distinct approved Git commits for the
+previous release and candidate. Use `scripts/deploy/build-open-release.sh` for
+each with its expected Git tree and a fresh output directory. Record their
+SHA-256 values at build approval. Verify a rebuild by building the candidate
+again in a separate empty directory and comparing the two archive digests.
+
+Run the following from the checkout containing the rehearsal script. Supply the
+commit, tree and archive digest recorded for each input.
+
+```sh
+python3 scripts/deploy/rehearse-open-release.py \
+  --previous "$previous_archive" "$previous_commit" "$previous_tree" "$previous_sha256" \
+  --candidate "$candidate_archive" "$candidate_commit" "$candidate_tree" "$candidate_sha256"
+```
+
+The rehearsal verifies the archive digest, embedded commit and tree, lockfile
+hash, Node version and target platform before launching either release. It
+opens two separate temporary fixture directories, creates a synthetic saved
+report in each with the public CLI, and runs its read-only HTTP reader on
+loopback. A healthy activation must return the expected report bytes and
+ETag. Each local release pointer selects an artifact and a config revision in
+one rename. An intentionally uninitialized run directory makes the candidate
+reader refuse startup. The rehearsal restores and checks the last healthy
+artifact/config pair. It also sends SIGKILL to an isolated controller after
+that process switches the binding and before it can acknowledge health. A
+separate process reads the pending activation from disk, restores the last
+healthy binding and verifies the saved report. Finally the rehearsal activates
+the same candidate digest against both configurations and starts fresh reader
+processes to check their persisted bindings. Only source pins, digests, toolchain and aggregate checks appear in
+the resulting JSON. The temporary workspace is removed on exit.
+
+This exercise covers the public, provider-free process. Hosted unit and
+credential bindings, production routing, schedules and database promotion
+retain their own operator acceptance steps.

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "quality-build-assets-integration@1",
+  "verifiedAt": "2026-12-03T07:45:49.705051+08:00",
+  "stableDependency": "4f4b479279faed343520117fd4adef85d4c8119d",
+  "previousRemote": "bb6649f7f788eabe4220e4e893e89d211b20b4ef",
+  "sourceCommit": "b83f05494990e195223624c9380c59372226cbc1",
+  "node": "26.11.1",
+  "beforeFix": {
+    "reproduced": true,
+    "code": "QUALITY_INVALID_BUILD_LAYOUT",
+    "source": "e46bafb3eeb3ffc3e9ecac40c33037152d255d10",
+    "asset": "scripts/deploy/postgres-runtime.sql",
+    "phase": "before-fix",
+    "node": "v26.11.1"
+  },
+  "checks": [
+    {
+      "command": "node --test --test-reporter=tap --test-concurrency=1 --test-name-pattern='fixed source, actual public CLI|PostgreSQL migration' test/release-quality-lifecycle.test.mjs",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "exitCode": 0,
+      "scope": "one existing actual CLI/cold-evaluation lifecycle plus two new migration counterexamples",
+      "receipt": "engineering/v128-stable-integration-20261203.tap",
+      "receiptSha256": "a14e725cf6e7fcf1619643f94d6df0fabd344342a49322d59cfc0e32925ba0e9"
+    }
+  ],
+  "sourceManifest": [
+    {
+      "path": "src/release-quality/lock.mjs",
+      "sha256": "f0bdaa87511c4f5142cdef69f5b03e67892d5f454d5236e48777eebfa079d8b2"
+    },
+    {
+      "path": "test/release-quality-lifecycle.test.mjs",
+      "sha256": "26b531dfdae0ad0a568dd9502e27b54c85553b0c7e81ba9062ea2371efe96813"
+    }
+  ],
+  "reusedQualification": {
+    "source": "bb6649f7f788eabe4220e4e893e89d211b20b4ef",
+    "passed": 12,
+    "rerunFullSuite": false,
+    "scope": "unchanged replay, fault classification, degradation and contamination behavior"
+  },
+  "independentReview": "Fixed Git path-set equality and blob equality retain missing/extra/modified rejection; historical absence remains supported. Legacy capture and actual .24 optional asset are left for the one final composition gate.",
+  "unverified": [
+    "actual final five-candidate composition until its separate check",
+    "broad financial semantics/private/live evaluation cohorts",
+    "production deployment"
+  ]
+}

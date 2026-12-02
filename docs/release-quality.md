@@ -8,6 +8,8 @@ The supported public cohort is the existing four-case synthetic `document-compar
 
 Use Node 26.11.1 and locked dependencies. Commit the intended source in each independent checkout before building. `fingerprintBuild` compares every shipped file and its exact Git blob to that fixed commit, checks that the file set is complete, and binds the dependency lock. Uncommitted or mismatched build contents cannot masquerade as the declared commit.
 
+The reviewed support-asset contract includes the original embedding worker and portfolio preview, the v1.0.18 PostgreSQL runtime migration, and the optional ordered-research-delivery migration when it exists in the fixed source. Historical commits without a migration remain supported. A tracked migration is mandatory in that build and participates in the same exact-byte and lock checks as executable code. Missing, modified or unreviewed additional SQL files fail qualification.
+
 ```sh
 node scripts/build.mjs
 node src/release-quality/cli.mjs policy
