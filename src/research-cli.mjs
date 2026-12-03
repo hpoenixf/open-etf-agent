@@ -8,6 +8,7 @@ import {openProjectSpecialists,maintainResearchUnknownCapacity,releaseResearchUn
 import {importProjectSources,loadProjectSources} from './project-sources.mjs';
 import {inspectResearchKnowledge} from './research-project.mjs';
 import {queryImportedKnowledge} from './local-knowledge.mjs';
+import {queryCurrentKnowledge,rebuildCurrentKnowledge,readCurrentKnowledgePage} from './current-knowledge.mjs';
 import {inspectResearchCapacity} from './research-project.mjs';
 import {actionReminder} from './action-reminders.mjs';
 import {createActionConfirmations} from './action-confirmation.mjs';
@@ -55,6 +56,9 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   knowledge inspect --project DIR --run ID
   knowledge import --project DIR --files JSON_FILE
   knowledge query --project DIR --manifest SHA256 --query TEXT_FILE
+  knowledge query --project DIR --query TEXT_FILE [--embedding-runtime JSON_FILE]
+  knowledge rebuild --project DIR [--embedding-runtime JSON_FILE]
+  knowledge read-page --project DIR --id ID --revision NUMBER --page NUMBER [--sha256 SHA256]
   capacity inspect|maintain --project DIR --run ID
   capacity release-unknown --project DIR --run ID --release JSON_FILE
       --preserve-unknown --no-replay --no-refund
@@ -95,10 +99,12 @@ Optional --knowledge-vectors imports bounded frozen query/page embeddings for a
 hybrid knowledge config; no provider acquisition is performed. Exact query hashes
 not in the snapshot fall back to BM25. Provider labels are not authenticated.
 knowledge import explicitly stores local files without project/gateway setup.
-knowledge query searches the selected imported text snapshot with BM25. It needs
-no API key or model and writes no task or report. --query is a nonempty UTF-8 file
-of at most 512 bytes. Results retain original source text; no-evidence means no
-lexical match in this snapshot, not proof of absence elsewhere. PDF is not indexed.
+knowledge query --manifest searches an immutable imported text snapshot with BM25.
+Without --manifest, it uses the active material register, including text-layer PDF
+pages. Use material register, replace and remove to update that collection.
+knowledge rebuild checks current BM25 sources and optionally prepares local page
+vectors. knowledge read-page uses a hit's documentId, revision, page and SHA256.
+--query accepts up to 512 UTF-8 bytes. These commands write no Run or report.
 Submit does not call a model. Live submit requires all three explicit approvals:
 configured provider, selected source/question/Memory data, and configured cost limit.
 Work uses only the environment variable named by gateway.apiKeyEnv. Fixture projects
@@ -132,7 +138,9 @@ const specifications={
  'capacity release-unknown':['project','run','release','preserve-unknown','no-replay','no-refund'],
  'knowledge inspect':['project','run'],
  'knowledge import':['project','files'],
- 'knowledge query':['project','manifest','query'],
+ 'knowledge query':['project','manifest?','query','embedding-runtime?'],
+ 'knowledge rebuild':['project','embedding-runtime?'],
+ 'knowledge read-page':['project','id','revision','page','sha256?'],
  'child list':['project','run'], 'child cancel':['project','run','child'],
  'interaction list':['project','run?','limit?','after?'],
  'interaction inspect':['project','run','question-id'],
@@ -240,11 +248,27 @@ export async function runResearchCli(args,{stdout=process.stdout,stderr=process.
    const result=sourceResult(await importProjectSources({projectDir,files:await readProjectJson(o.files)}));
    stdout.write(JSON.stringify(result)+'\n');return 0;
   }
-  if(command==='knowledge query'){
+  if(command==='knowledge query'&&o.manifest!==undefined){
+   if(o['embedding-runtime']!==undefined)fail('CLI_KNOWLEDGE_ARGUMENTS');
    // Explicit local input is returned only to its caller, not a provider response.
    // Redacting these bytes while retaining their original hash would forge evidence.
    const result=await queryImportedKnowledge({projectDir,manifestSha256:o.manifest,query:await textFile(o.query,512)});
    stdout.write(JSON.stringify(result)+'\n');return 0;
+  }
+  if(['knowledge query','knowledge rebuild','knowledge read-page'].includes(command)){
+   const {projectId}=await inspectResearchProject({projectDir});
+   const controller=new AbortController(),stop=()=>controller.abort();
+   signals.on('SIGINT',stop);signals.on('SIGTERM',stop);
+   try{
+    const options={projectDir,projectId,signal:controller.signal};
+    if(o['embedding-runtime']!==undefined)options.embedding=await readProjectJson(o['embedding-runtime'],8192);
+    let result;
+    if(command==='knowledge query')result=await queryCurrentKnowledge({...options,query:await textFile(o.query,512)});
+    else if(command==='knowledge rebuild')result=await rebuildCurrentKnowledge(options);
+    else result=await readCurrentKnowledgePage({...options,id:o.id,revision:integer(o.revision,1,32),page:integer(o.page,1,16),expectedSha256:o.sha256});
+    // Local page bytes and their source hashes are returned together unchanged.
+    stdout.write(JSON.stringify(result)+'\n');return 0;
+   }finally{signals.off('SIGINT',stop);signals.off('SIGTERM',stop);}
   }
   if(command==='knowledge inspect'){emit(await inspectResearchKnowledge({projectDir,runId}));return 0;}
   if(command==='child cancel'){emit(await cancelResearchChild({projectDir,runId,childRunId:o.child}));return 0;}
