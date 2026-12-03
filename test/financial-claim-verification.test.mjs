@@ -96,6 +96,11 @@ test('exact decimal arithmetic preserves large source numbers, parentheses and d
   assert.equal(negative.results[0].expected.value, '-1234.57');
   const precise = await verify([{...claims[3], unit: 'USD', value: '-1234.565'}], map, {displayPlaces: 3});
   assert.equal(precise.results[0].status, 'verified');
+  cell.text = '1.234'; cell.textSha256 = hash(cell.text);
+  const exact = await verify([{...claims[3], operation: 'value', unit: 'USD', value: '1.234'}], map);
+  assert.equal(exact.results[0].status, 'verified', 'an exact source value is valid without losing precision to default display rounding');
+  assert.equal(exact.results[0].arithmetic.comparison, 'exact');
+  assert.equal(exact.results[0].expected.value, '1.23', 'expected display remains governed by the host');
 });
 
 test('edited retained value, invalid unit metadata and cross-document operands cannot pass', async () => {

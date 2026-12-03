@@ -128,7 +128,10 @@ export async function verifyFinancialClaims({claims, resolveCell, displayPlaces 
       expected = divide(values[0], targetUnit.factor);
       arithmetic = {formula: 'source * sourceScale / targetScale', exactNumerator: expected.n.toString(), exactDenominator: expected.d.toString()};
     }
-    checks.value = equal(decimal(claim.value), decimal(rounded(expected, displayPlaces))) ? 'match' : 'mismatch';
+    const exactMatch = equal(decimal(claim.value), expected);
+    const displayMatch = equal(decimal(claim.value), decimal(rounded(expected, displayPlaces)));
+    checks.value = exactMatch || displayMatch ? 'match' : 'mismatch';
+    arithmetic.comparison = exactMatch ? 'exact' : displayMatch ? 'host-rounded' : 'mismatch';
     if (checks.value === 'mismatch') reasons.push('VALUE_MISMATCH');
     return finish();
   }

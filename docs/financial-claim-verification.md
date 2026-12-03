@@ -15,7 +15,7 @@ node src/financial-verify-cli.mjs verify --project /absolute/project --manifest 
 
 `cells` returns a stable inventory of retained cells, values, exact row/header/unit, physical page number, page hash, original PDF hash, and snapshot hash. It accepts `--page`, `--limit` (1–128), and an exact `--after` reference returned as `next`. No new record insertion is possible inside a content-addressed source manifest.
 
-`verify` accepts `--decimal-places` (0–8, default 2). All computed values use half-away-from-zero rounding. A successful command exits 0 even when individual claims mismatch or remain unverified; inspect `counts` and `results`. Input/store failures exit 1 with a bounded error code. Provider bodies, stack traces and paths from exceptions are not printed.
+`verify` accepts `--decimal-places` (0–8, default 2). Exact rational equality passes at its original precision; an explicitly host-rounded representation also passes. Displayed expected values use half-away-from-zero rounding, and `arithmetic.comparison` distinguishes `exact`, `host-rounded`, and `mismatch`. A successful command exits 0 even when individual claims mismatch or remain unverified; inspect `counts` and `results`. Input/store failures exit 1 with a bounded error code. Provider bodies, stack traces and paths from exceptions are not printed.
 
 ### Runnable synthetic example
 
