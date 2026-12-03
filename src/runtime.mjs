@@ -789,7 +789,13 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         if(result.memoryEffect)state.partialEffects.push({callId:call.id,name:effectiveName,memoryEffect:structuredClone(result.memoryEffect)});
         let correctionOffered=false;
         const candidate=await host.answerCandidate(call,result);
-        const toolDecision=decideRunControl({kind:'tool-result',succeeded:result.status==='succeeded',dispatched:result.dispatched,answerProved:Boolean(candidate),budgetRefusalProved:researchControl===RESEARCH_CONTROL&&
+        const connectionFailure=await host.connectionFailureProved(call,result);
+        // A connection-owned, durably verified local failure may leave independent
+        // work running. It grants no retry, permission, refund or successful result.
+        // Unknown side effects remain in the original terminal uncertainty owner.
+        if(connectionFailure?.outcome==='unknown'&&connectionFailure.effect==='side-effect'&&!state.unknownEffects.some(effect=>effect.callId===call.id))
+          state.unknownEffects.push({callId:call.id,name:effectiveName,status:'unknown',dispatched:true});
+        const toolDecision=connectionFailure&&!gatewayUnsettled?{action:'continue',reason:'MCP_CONNECTION_ISOLATED'}:decideRunControl({kind:'tool-result',succeeded:result.status==='succeeded',dispatched:result.dispatched,answerProved:Boolean(candidate),budgetRefusalProved:researchControl===RESEARCH_CONTROL&&
             result.status==='rejected'&&result.dispatched===false&&result.error==='RESEARCH_TOOL_LIMIT'&&
             !omitsToolDebit(true,call.name)&&!gatewayUnsettled&&state.gatewayOutcome==='settled'&&
             (state.toolsDispatched>=budget.maxTools||rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools)),
@@ -799,7 +805,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         if(toolDecision.reason==='LOCAL_CORRECTION'){state.corrections=1;correctionOffered=true;}
         state.messages.push({role:'tool',callId:call.id,result:structuredClone(result)});state.cursor++;state.result=null;
         await checkpoint('result-consumed');
-        await record('tool_result',{callId:call.id,name:effectiveName,status:result.status,dispatched:result.dispatched,...(toolDecision.reason==='LOCAL_WEB_URL_REFUSAL'?{code:'WEB_URL_INVALID'}:{}),partialPaths,memoryEffect:result.memoryEffect,artifactEffects:result.artifactEffects,artifactId:result.value?.artifactId,durationMs:result.durationMs,resultRef:result.value?.resultRef,sourceAcquisition:result.value?.mcp?{serverName:result.value.mcp.serverName,protocolVersion:result.value.mcp.protocolVersion,protocolRequestId:result.value.mcp.protocolRequestId,modelCallId:result.value.mcp.modelCallId}:undefined,original:result.original,effective:result.effective,hookErrors:result.hookErrors||[]});
+        await record('tool_result',{callId:call.id,name:effectiveName,status:result.status,dispatched:result.dispatched,...(connectionFailure?{code:connectionFailure.code}:toolDecision.reason==='LOCAL_WEB_URL_REFUSAL'?{code:'WEB_URL_INVALID'}:{}),partialPaths,memoryEffect:result.memoryEffect,artifactEffects:result.artifactEffects,artifactId:result.value?.artifactId,durationMs:result.durationMs,resultRef:result.value?.resultRef,sourceAcquisition:result.value?.mcp?{serverName:result.value.mcp.serverName,protocolVersion:result.value.mcp.protocolVersion,protocolRequestId:result.value.mcp.protocolRequestId,modelCallId:result.value.mcp.modelCallId}:undefined,original:result.original,effective:result.effective,hookErrors:result.hookErrors||[]});
         if(effectiveName==='save_report'&&result.status==='succeeded')await record('file_saved',{receipt:result.value});
         if(correctionOffered)await record('validation_correction_offered',{callId:call.id,code:result.validation.code,remainingRounds:budget.maxRounds-state.rounds});
         if(state.failureCode)throw failure(state.failureCode);

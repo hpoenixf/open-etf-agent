@@ -1,4 +1,5 @@
 import {projectControlProofs} from './context.mjs';
+import {captureMcpConnectionFailure,verifyMcpConnectionFailure} from './mcp-connections.mjs';
 import {ORIGINAL_READ_CORRECTION} from './run-control.mjs';
 import {validateOwnerWebPageInput} from './web-policy.mjs';
 import {webOriginalArtifactId,webOriginalBytes,webProvenanceSha256} from './web-source.mjs';
@@ -528,6 +529,7 @@ export async function createToolHost({ directory, extensions = [], hooks, allowe
       }
       if(working.noteRef){const value=await results.readNote(working.noteRef);const projected=working.messages.find(m=>m.role==='tool'&&m.result?.value?.resultRef===working.noteRef)?.result.value;if(!projected||JSON.stringify({...value,resultRef:working.noteRef})!==JSON.stringify(projected))recoveryFail('Recovered working note mismatch');}},
     async verifyResult(call,result){
+      if(result?.connectionFailure){if(hooks||protection||!runIdentity||!await verifyMcpConnectionFailure(originalGroupOwners.get(call?.name),call,result,runIdentity.runId))recoveryFail('MCP failure receipt mismatch');return;}
       if(result?.deliveryAssessment){await host.answerCandidate(call,result);return;}
       if(result?.validation?.schemaVersion==='specialist-group-refusal@1'){
         const groups=[...originalGroupOwners.values()].flatMap(b=>[specialistHistoricalGroup(b,call.id),childExecutionHistoricalGroup(b,call.id)]).filter(Boolean);
@@ -606,6 +608,10 @@ export async function createToolHost({ directory, extensions = [], hooks, allowe
     persistWorkingNote: (note,options) => {if(protection)fail('Protected notes unsupported');return results.addNote(note,options);},
     resolveSource: async id => {const ref=await results.resolve(id);if(protection)await readSource(ref.resultRef);return ref;},
     definitions,
+    async connectionFailureProved(call,result){
+      if(hooks||protection||!runIdentity||!result?.connectionFailure)return null;
+      return verifyMcpConnectionFailure(originalGroupOwners.get(call?.name),call,result,runIdentity.runId);
+    },
     get receipt() { return receipt && structuredClone(receipt); },
     async execute(call, { signal, onDispatch = () => {} } = {}) {
       if(readOnly)fail('Read-only tool Host');
@@ -627,6 +633,7 @@ export async function createToolHost({ directory, extensions = [], hooks, allowe
         requestHash=requestIdentity(original||call,effective||call,Boolean(hooks));
         onDispatch({ original: structuredClone(original || call), effective: structuredClone(call) }); // Root resource reservation precedes the actual handler.
       } catch (error) {
+        if(!hooks&&!protection&&runIdentity){const proof=await captureMcpConnectionFailure(originalGroupOwners.get(call?.name),call,error,{status:'rejected',dispatched:false,runId:runIdentity.runId});if(proof)return finish({callId,status:'rejected',dispatched:false,error:proof.code,connectionFailure:proof});}
         if(error?.[reportDeliveryBrand]){const deliveryAssessment=prepareReportAssessment({call,basis:error[reportDeliveryBrand].basis,...runIdentity,scopeHash:error[reportDeliveryBrand].scopeHash});return finish({callId,status:'rejected',dispatched:false,error:'REPORT_CITATIONS_DEGRADED',deliveryAssessment});}
         const originalReadProof=error?.[originalReadSelectionBrand]===true&&canOfferReferenceCorrection?.()===true
           ? originalReadCorrectionProof(call) : null;
@@ -638,6 +645,7 @@ export async function createToolHost({ directory, extensions = [], hooks, allowe
         value = await rememberValue(binding,value,signal,call);
         return finish({ callId, status: 'succeeded', dispatched: true, value });
       } catch (error) {
+        if(!hooks&&!protection&&runIdentity){const proof=await captureMcpConnectionFailure(originalGroupOwners.get(call?.name),call,error,{status:'failed',dispatched:true,runId:runIdentity.runId});if(proof)return finish({callId,status:'failed',dispatched:true,error:proof.code,connectionFailure:proof});}
         return finish({ callId, status: 'failed', dispatched: true, error: error.code || error.message, partialPaths: error.partialPaths || [], ...(binding.artifactEffects&&projectArtifactEffects(error.artifactEffects)?{artifactEffects:projectArtifactEffects(error.artifactEffects)}:{}), ...(binding.memoryEffect&&projectMemoryEffect(error.memoryEffect)?{memoryEffect:projectMemoryEffect(error.memoryEffect)}:{}) });
       }
     }
