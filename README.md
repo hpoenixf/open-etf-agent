@@ -102,7 +102,20 @@ npm run demo -- --case document-compare
 <a id="latest-three-modules"></a>
 ## Releases and development status
 
-**v1.0.15 · Owner schedule management.** Read one-time tasks, Daily Watch and digest settings in one view and confirm a one-time draft. [API scope and verification](docs/verification/v115-release-candidate.md).
+**Three recent GitHub releases**
+
+- **[v1.0.22](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.22) · Offline CLI evaluation replay.** Compare saved answers, charts, citations and tool outcomes without calling a model. [CLI guide](docs/evaluation-cli.md)
+- **[v1.0.21](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.21) · Web and PDF evidence.** Distinguish a verified original read, a partial read and a link-only result. A failed evidence readback does not hide the saved answer.
+- **[v1.0.20](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.20) · Versioned local knowledge.** Import, update and remove local materials. Open a PDF search hit at its original page.
+
+**In development:** The [v1.0.23 candidate](https://github.com/hpoenixf/open-etf-agent/pull/104) covers model fallback and diagnostics. It has not shipped. The releases above cover the open-source CLI/API; hosted staging and production roll out separately.
+
+[Latest official release](https://github.com/hpoenixf/open-etf-agent/releases/latest) · [All releases](https://github.com/hpoenixf/open-etf-agent/releases) · [Verification records](docs/verification/README.md) · [Version lineage](versions.json) · [Fixed versions and commands](docs/module-guide.md#versions)
+
+<details>
+<summary>Earlier versions</summary>
+
+**[v1.0.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.15) · Owner schedule management.** Read one-time tasks, Daily Watch and digest settings in one view and confirm a one-time draft. [API scope and verification](docs/verification/v115-release-candidate.md).
 
 **[v1.0.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.14) · Local portfolio allocation and look-through.** Read a caller-owned JSON for weights and valuation dates, with optional composition disclosure. The preview makes no model calls and uploads no holdings. [Usage and verification](docs/verification/v114-release-candidate.md)
 
@@ -110,24 +123,11 @@ npm run demo -- --case document-compare
 
 **[v1.0.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.12) · Financial chart events and dual axes.** Mark evidenced events at their calendar dates on time-series charts without inventing data points; show series with different units on separate axes. [Scope and verification](docs/verification/v112-release-candidate.md)
 
-**[Latest official release](https://github.com/hpoenixf/open-etf-agent/releases/latest)** · [Release verification and limits](docs/verification/README.md). The three entries below are fixed development-module snapshots, not the latest three GitHub releases.
-
 **[v0.70.0 · Self-host deployment diagnosis](https://github.com/hpoenixf/open-etf-agent/commit/7b7e3a586c8bae962359654247680a2fe3db3e54).** Separate missing dependencies, runtime version, configuration, directory access and the local listener. [Scope and verification](docs/verification/v070-self-host-diagnostics.md)
 
 **[v0.69.0 · Skill author preflight](https://github.com/hpoenixf/open-etf-agent/commit/1e9f4d300b6dbef5df5ea2262891020acb4bb193).** Validate and preview a Skill, then run a synthetic authoring case. [Scope and verification](docs/verification/v069-skill-author-preflight.md)
 
 **[v0.68.0 · ETF snapshot comparison](https://github.com/hpoenixf/open-etf-agent/commit/0d46ab558e64328cc860319e8bc2b995ae5ea4e8).** Recompute fees, holdings and sector overlap, and same-basis returns from local snapshots. [Scope and verification](docs/verification/v068-etf-snapshot-comparison.md)
-
-| Fixed development snapshot | What it enables | Usage and boundaries |
-| --- | --- | --- |
-| [v0.70.0 · Self-host deployment diagnosis](https://github.com/hpoenixf/open-etf-agent/commit/7b7e3a586c8bae962359654247680a2fe3db3e54) | Separate missing dependencies, runtime version, configuration, directory access and the local listener | [Scope and verification](docs/verification/v070-self-host-diagnostics.md) |
-| [v0.69.0 · Skill author preflight](https://github.com/hpoenixf/open-etf-agent/commit/1e9f4d300b6dbef5df5ea2262891020acb4bb193) | Validate and preview a Skill, then run a synthetic authoring case | [Scope and verification](docs/verification/v069-skill-author-preflight.md) |
-| [v0.68.0 · ETF snapshot comparison](https://github.com/hpoenixf/open-etf-agent/commit/0d46ab558e64328cc860319e8bc2b995ae5ea4e8) | Recompute fees, holdings and sector overlap, and same-basis returns from local snapshots | [Scope and verification](docs/verification/v068-etf-snapshot-comparison.md) |
-
-[All fixed versions and commands](docs/module-guide.md#versions) · [Version lineage](versions.json) · [All releases](https://github.com/hpoenixf/open-etf-agent/releases) · [Verification records](docs/verification/README.md)
-
-<details>
-<summary>Earlier versions</summary>
 
 **[v0.67.0 · Offline research report bundle](https://github.com/hpoenixf/open-etf-agent/commit/3e3fa36832f721957c811f111f87d1b50d2918f7).** Copy a published report, keep public locations, and verify every file offline. [Scope and verification](docs/verification/v067-offline-report-bundle.md)
 
