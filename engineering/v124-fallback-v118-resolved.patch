@@ -1,0 +1,644 @@
+diff --git a/docs/provider-failover-design.md b/docs/provider-failover-design.md
+index 2e4679e..5486032 100644
+--- a/docs/provider-failover-design.md
++++ b/docs/provider-failover-design.md
+@@ -6,9 +6,33 @@ The operator-requested model order is OpenCode Go DeepSeek V4.1 Flash, Muse Spar
+ 
+ Set the owner GUI launcher field `"goMimoFallback": "exact-go-model-not-found@1"` only after qualifying the exact models for the deployed account. The Project config records the matching `ownerGoMimoFallback` on newly admitted tasks. The pilot requires the existing official owner Go endpoint and DeepSeek V4.1 Flash as configured primary. It is off by default.
+ 
+-Only a fully consumed JSON HTTP 404 with the explicit provider error code `model_not_found` and no output permits the Admission owner to settle the DeepSeek ticket. For that same logical model turn, Runtime may reserve one more root model attempt in the same queue, using a distinct ordinal, unchanged input hash and original owner fence. Admission records the MiMo model on the new ticket. Every attempt consumes the originally authorized root budget; there is no refund, separate charge lane, or parallel send. The next logical turn re-evaluates primary. A cold worker finding an in-flight ticket still stops instead of replaying it.
++Admission settles an exact `model_not_found` rejection after validating the complete Go HTTP 404 envelope and the original attempt identity. With the existing candidate route enabled, Runtime can reserve another model attempt for the same turn. The alternate uses a distinct ordinal and ticket with the original input hash and owner fence. Both attempts consume the original root budget. At the next logical turn the original route is evaluated again.
+ 
+-The pilot does not switch on timeouts, loose error text, generic HTTP errors, cancellation, unknown responses, shared allowance limits, or before/after effects with unresolved state. A configuration toggle is not a live qualification receipt. Bounded injected-transport tests cover the real Project → Runtime → SQLite Admission chain; the exact Go wire rejection shape and the account's target entitlement still require stage evidence. No production activation implied. Muse and Gemini stay non-executable. Direct OpenAI has a separately bounded pilot below.
++An exact Go HTTP 429 `rate_limit_exceeded` envelope settles the rejected attempt and stops the Run on the original capacity group. Timeouts, incomplete transport replies, ambiguous HTTP envelopes and unsettled effects retain their original outcome or hold. Bounded injected-transport tests cover the Project, Runtime and SQLite Admission chain. The actual provider rejection shapes and account entitlement remain live qualification items.
++
++## Model routing diagnostics
++
++Use `npm run demo -- --observe <run-directory>` to read closed `model_route_boundary` events. Use `npm run research -- capacity inspect --project <project-directory> --run <run-id>` to correlate those events with original tickets and reserved ordinals.
++
++| Boundary | Decision evidence |
++| --- | --- |
++| `not-dispatched` | Trusted health selected the existing authorized alternate before a model POST, or Admission declined before dispatch. A preflight route choice has no reserved ordinal. |
++| `provider-rejected` | The pinned Go adapter read a bounded complete rejection and Admission tied it to the original reservation. Switching requires a matching authorized route, capacity to encode the exact input and a fresh debit. |
++| `settled-response` | A complete provider response reported a non-success finish. |
++| `outcome-unknown` | A dispatched attempt timed out or produced an unsealed or unverifiable reply. Its original ticket and debit are retained across worker restart. |
++
++`priorDelivery` records committed report or answer state and observed tool dispatches. A saved report stays readable if the next model call fails. After an observed tool dispatch the existing protected delivery phase can still use an eligible alternate with an empty tool menu when all effects are settled. The operator can read the closed reason and decision labels without exposing the request hash, provider payload or response text in the timeline projection.
++
++### v1.0.23 fixture verification
++
++Baseline `0138a73d9b6643bbdb3f4f3416bb73119c234536`. The fixture uses Node 26.11.1 and synthetic requests through injected transports with real local Admission and Session ledgers.
++
++```sh
++node --test test/model-fallback-boundary.test.mjs test/provider-failover-runtime.test.mjs test/observe-provider-rejection.test.mjs
++npm run build
++```
++
++The cases cover exact unsupported-model denial with fallback enabled, disabled and over budget, an exact shared-group rate limit, an ambiguous 429, a transport timeout, a truncated stream with observed but unsealed model output, an existing preflight route and its durable cap, an oversized target input, and a saved report followed by a rejected model attempt. Reopening a failed unknown Run in a fresh process leaves one original ticket and zero additional provider sends. The saved report retains exactly the same bytes and source citation after reopening. Live provider response shapes, recipient entitlement and billing behavior remain unverified.
+ 
+ ## Direct OpenAI pilot
+ 
+diff --git a/src/admission.mjs b/src/admission.mjs
+index c0faee3..a4c9932 100644
+--- a/src/admission.mjs
++++ b/src/admission.mjs
+@@ -15,11 +15,14 @@ const APP_ID = 0x4f454144;
+ const fail = code => { throw Object.assign(new Error(code), { code }); };
+ const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+ const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
+-const knownPredispatch=new WeakSet(), settledFinalRejections=new WeakSet(), settledEmptyFinalStops=new WeakSet(), directOwners=new WeakSet();
+-export const isSettledFinalRejection=error=>settledFinalRejections.has(error);
++const knownPredispatch=new WeakSet(), settledEmptyFinalStops=new WeakSet(), directOwners=new WeakSet();
++const settledRejectionReasons=new WeakMap();
++export const isSettledFinalRejection=error=>finalOnlyFallback(settledRejectionReasons.get(error));
+ export const isSettledEmptyFinalStop=error=>settledEmptyFinalStops.has(error);
++export const projectSettledModelRejection=error=>settledRejectionReasons.get(error)??null;
+ const finalOnlyFallback=reason=>reason==='empty-final-stop'||reason==='tool-calls-on-final';
+ export const isKnownAdmissionNonDispatch=error=>knownPredispatch.has(error);
++function nonDispatchError(code){const error=Object.assign(new Error(code),{code});knownPredispatch.add(error);return error;}
+ const occupiedStates = ['admitted', 'dispatched', 'unknown'];
+ const active = "('" + occupiedStates.join("','") + "')";
+ const reservationId = ({ rootId, modelOrdinal }) => createHash('sha256').update(JSON.stringify([rootId, 'model', modelOrdinal])).digest('hex');
+@@ -194,11 +197,8 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8,
+     const identity = reservationId(reservation);
+     const existing = db.row('SELECT request_id FROM requests WHERE reservation_id=$1', identity);
+     if (existing) throw Object.assign(new Error('ADMISSION_ALREADY_RECORDED'), { code: 'ADMISSION_ALREADY_RECORDED', ticketId: existing.request_id });
+-    if (maxAttempts!==undefined&&db.row("SELECT count(*) AS n FROM requests").n>=maxAttempts){
+-      const error=Object.assign(new Error('ADMISSION_PROVIDER_ATTEMPT_LIMIT'),{code:'ADMISSION_PROVIDER_ATTEMPT_LIMIT'});
+-      knownPredispatch.add(error);throw error;
+-    }
+-    if (db.row("SELECT count(*) AS n FROM requests WHERE state='queued'").n >= maxQueue) fail('ADMISSION_QUEUE_FULL');
++    if (maxAttempts!==undefined&&db.row("SELECT count(*) AS n FROM requests").n>=maxAttempts)throw nonDispatchError('ADMISSION_PROVIDER_ATTEMPT_LIMIT');
++    if (db.row("SELECT count(*) AS n FROM requests WHERE state='queued'").n >= maxQueue)throw nonDispatchError('ADMISSION_QUEUE_FULL');
+     const requestId = randomUUID(); const now = Date.now();
+     db.change("INSERT INTO requests(request_id,reservation_id,root_id,run_id,model_ordinal,round,input_hash,owner,fence,deadline_at,state,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12)", requestId, identity, reservation.rootId, reservation.runId, reservation.modelOrdinal, reservation.round, reservation.inputHash, reservation.owner, reservation.fence, now + queueTimeoutMs, now, now);
+     if(modelRoute){
+@@ -383,7 +383,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8,
+             const current=projectModelReservation(input?.reservation);
+             if(!current||finalRejection&&input.finalOnly!==true||current.runId!==runId||current.owner!==prior.owner||current.fence!==prior.fence||
+                current.purpose!==undefined||current.inputHash!==prior.inputHash||
+-               current.modelOrdinal!==prior.modelOrdinal+1||current.round!==prior.round+1)fail('ADMISSION_FALLBACK_RESERVATION_MISMATCH');
++               current.modelOrdinal!==prior.modelOrdinal+1||current.round!==prior.round+1)throw nonDispatchError('ADMISSION_FALLBACK_RESERVATION_MISMATCH');
+             return toMiMo?dispatch(input,sameGroupFallback):independentFallback.next(input);
+           }});
+         }
+@@ -416,10 +416,10 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8,
+               if (acquire(requestId)) break;
+               await delay(pollMs, undefined, { signal });
+             }
+-          } catch (error) { transition(requestId, reservation, 'queued', 'cancelled'); throw error; }
++          } catch (error) { transition(requestId, reservation, 'queued', 'cancelled'); if(error instanceof Error)knownPredispatch.add(error); throw error; }
+           // Cancellation before dispatch is known not to have reached the provider.
+           try { signal?.throwIfAborted(); currentFence(true); }
+-          catch (error) { transition(requestId, reservation, 'admitted', 'cancelled'); throw error; }
++          catch (error) { transition(requestId, reservation, 'admitted', 'cancelled'); if(error instanceof Error)knownPredispatch.add(error); throw error; }
+           if(beforeDispatch){
+             try{
+               await beforeDispatch(input,Object.freeze({ticketId:requestId,rootId:reservation.rootId,runId,modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
+@@ -427,7 +427,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8,
+             }catch(cause){
+               transition(requestId, reservation, 'admitted', 'cancelled');
+               const code=typeof cause?.code==='string'&&/^[A-Z][A-Z0-9_]{1,80}$/.test(cause.code)?cause.code:'ADMISSION_PRE_DISPATCH_REJECTED';
+-              const error=Object.assign(new Error(code),{code});knownPredispatch.add(error);throw error;
++              throw nonDispatchError(code);
+             }
+           }
+           if (postgres === undefined) {
+@@ -485,23 +485,26 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8,
+             // Only the original Gateway's branded complete finish or exact model denial is termination evidence.
+             // A caller-invented error.code or local AbortSignal is never such evidence.
+             const diagnostic = projectProviderProtocolDiagnostic(error);
+-            const denial=(!alternate||independentFallback)&&!signal?.aborted?projectExactGoModelDenial(error):null;
+-            const exactEmptyGlmFinal=glmFinalAlternate&&!alternate&&selectedRunId===runId&&input.finalOnly===true&&denial?.model===GO_GLM_MODEL&&denial.reason==='empty-final-stop';
+-            const originalGoDenial=denial&&(!denial.reason?sameGroupFallback:finalOnlyFallback(denial.reason)&&!alternate&&input.finalOnly===true&&(sameGroupFallback||denial.reason==='tool-calls-on-final'))&&denial.model===(alternate?GO_MIMO_MODEL:GO_DEEPSEEK_MODEL);
+-            const recognizedDenial=denial&&(originalGoDenial||exactEmptyGlmFinal)&&denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&denial.inputHash===reservation.inputHash;
++            const wireDenial=!signal?.aborted?projectExactGoModelDenial(error):null;
++            const denial=wireDenial?.rootId===reservation.rootId&&wireDenial.modelOrdinal===reservation.modelOrdinal&&
++              wireDenial.inputHash===reservation.inputHash?wireDenial:null;
++            const exactProviderRejection=denial?.reason==='exact-model-not-found'||denial?.reason==='provider-rate-limited';
++            const exactEmptyGlmFinal=glmFinalAlternate&&!alternate&&input.finalOnly===true&&denial?.model===GO_GLM_MODEL&&denial.reason==='empty-final-stop';
++            const modelUnavailable=denial?.reason==='exact-model-not-found'&&
++              (alternate?Boolean(independentFallback)&&denial.model===GO_MIMO_MODEL:Boolean(sameGroupFallback)&&denial.model===GO_DEEPSEEK_MODEL);
++            const protectedGoFinal=!alternate&&input.finalOnly===true&&denial?.model===GO_DEEPSEEK_MODEL&&
++              finalOnlyFallback(denial.reason)&&(sameGroupFallback||denial.reason==='tool-calls-on-final');
++            const recognizedDenial=selectedRunId===runId&&(modelUnavailable||protectedGoFinal||exactEmptyGlmFinal);
+             const emptyFinalProof = !alternate&&selectedRunId===runId&&reservation.rootId===runId&&
+               input.finalOnly===true&&denial?.reason==='empty-final-stop'&&
+               [GO_GLM_MODEL,GO_DEEPSEEK_MODEL].includes(denial.model)&&
+-              denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&
+-              denial.inputHash===reservation.inputHash&&diagnostic?.hashScope==='complete-body';
+-            let terminal = recognizedDenial || emptyFinalProof || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
++              diagnostic?.hashScope==='complete-body';
++            let terminal = exactProviderRejection || recognizedDenial || emptyFinalProof || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
+             try { currentFence(); } catch { terminal = false; }
+             transition(requestId, reservation, 'dispatched', terminal ? (diagnostic?.finishKind === 'aborted' ? 'cancelled' : 'completed') : 'unknown');
+-            if(terminal&&emptyFinalProof){settledFinalRejections.add(error);settledEmptyFinalStops.add(error);}
+-            if(terminal&&recognizedDenial){
+-              settledDenials.set(error,denial);
+-              if(denial.reason==='tool-calls-on-final'||exactEmptyGlmFinal)settledFinalRejections.add(error);
+-            }
++            if(terminal&&(exactProviderRejection||recognizedDenial||emptyFinalProof))settledRejectionReasons.set(error,denial.reason);
++            if(terminal&&emptyFinalProof)settledEmptyFinalStops.add(error);
++            if(terminal&&recognizedDenial)settledDenials.set(error,denial);
+             throw error;
+           }finally{clearTimeout(expiryTimer);}
+         }
+diff --git a/src/gateway.mjs b/src/gateway.mjs
+index d88409d..7bc45f2 100644
+--- a/src/gateway.mjs
++++ b/src/gateway.mjs
+@@ -13,18 +13,24 @@ export const projectExactGoModelDenial = error => modelDenials.get(error) ?? nul
+ export const GO_DEEPSEEK_MODEL='deepseek-v4.1-flash';
+ export const GO_MIMO_MODEL='mimo-v2.6-flash';
+ export const GO_GLM_MODEL='glm-5.3-flash';
+-async function exactModelNotFound(response, signal) {
+-  if(response.status!==404||!/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type')??''))return false;
+-  const reader=response.body?.getReader();if(!reader)return false;
++async function exactGoRejection(response, signal) {
++  const expected = response.status===404 ? 'model_not_found' : response.status===429 ? 'rate_limit_exceeded' : null;
++  if(!expected||!/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type')??''))return null;
++  const reader=response.body?.getReader();if(!reader)return null;
++  const abort=()=>{void reader.cancel(signal.reason).catch(()=>{});};
++  signal?.addEventListener('abort',abort,{once:true});
+   try {
+     const chunks=[];let bytes=0;
+     for(;;){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;
+-      bytes+=value.byteLength;if(bytes>8192){await reader.cancel();return false;}chunks.push(value);}
++      bytes+=value.byteLength;if(bytes>8192){void reader.cancel().catch(()=>{});return null;}chunks.push(value);}
+     signal?.throwIfAborted();
+     const payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+-    return payload&&Object.keys(payload).join(',')==='error'&&payload.error?.code==='model_not_found'&&
+-      typeof payload.error?.message==='string'&&Object.keys(payload.error).every(key=>['code','type','message','param'].includes(key));
+-  }catch{return false;}finally{reader.releaseLock();}
++    if(!plainObject(payload)||Object.keys(payload).join(',')!=='error'||!plainObject(payload.error)||payload.error.code!==expected||typeof payload.error.message!=='string')return null;
++    if(Object.entries(payload.error).some(([key,value])=>key!=='code'&&key!=='message'&&
++      (!['type','param'].includes(key)||value!==null&&typeof value!=='string')))return null;
++    return response.status===404?'exact-model-not-found':'provider-rate-limited';
++  }catch{return null;}
++  finally{signal?.removeEventListener('abort',abort);reader.releaseLock();}
+ }
+ 
+ const silentTransports = new WeakSet();
+@@ -227,10 +233,11 @@ export function createChatGateway({ provider, endpoint, model, apiKey, authoriza
+         if (!response.ok) {
+           const code = `PROVIDER_HTTP_${response.status}`;
+           const error=Object.assign(new Error(code), {code});
+-          if(provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&[GO_DEEPSEEK_MODEL,GO_MIMO_MODEL].includes(model)&&
+-             reservation?.runId===reservation?.rootId&&reservation?.rootId&&reservation.purpose===undefined&&
+-             await exactModelNotFound(response,signal)&&!signal?.aborted)
+-            modelDenials.set(error,Object.freeze({model,rootId:reservation.rootId,modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
++          if(provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&[GO_DEEPSEEK_MODEL,GO_MIMO_MODEL,GO_GLM_MODEL].includes(model)&&
++             reservation?.runId===reservation?.rootId&&reservation?.rootId&&reservation.purpose===undefined){
++            const reason=await exactGoRejection(response,signal);
++            if(reason&&!signal?.aborted)modelDenials.set(error,Object.freeze({reason,model,rootId:reservation.rootId,modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
++          }
+           throw error;
+         }
+         if (stream) {
+diff --git a/src/observe.mjs b/src/observe.mjs
+index caa898a..e8de685 100644
+--- a/src/observe.mjs
++++ b/src/observe.mjs
+@@ -4,6 +4,8 @@ import { projectMemoryEffect } from './memory-effects.mjs';
+ import { open, constants } from 'node:fs/promises';
+ import { join } from 'node:path';
+ import { safeDirectory } from './tools.mjs';
++const deliveryEvents=new Set(['model_route_boundary','worker_cancel_requested','protected_final_degraded','filing_answer_degraded',
++  'filing_chart_composition_filtered','filing_chart_composition_skipped']);
+ export async function readTimeline(directory) {
+   const root = await safeDirectory(directory); const file = await open(join(root, 'run.jsonl'), constants.O_RDONLY | constants.O_NOFOLLOW);
+   let text;
+@@ -32,9 +34,20 @@ export async function readTimeline(directory) {
+   };
+   const entries = lines.map(line => {
+     const event = JSON.parse(line);
+-    if (!event || typeof event !== 'object' || Array.isArray(event) || !checks.type(event.type)) throw new Error('Malformed or unsupported timeline event');
++    if (!event || typeof event !== 'object' || Array.isArray(event) || !(checks.type(event.type)||deliveryEvents.has(event.type))) throw new Error('Malformed or unsupported timeline event');
+     const entry = {};
+     for (const [key, valid] of Object.entries(checks)) if (Object.hasOwn(event, key) && valid(event[key])) entry[key] = event[key];
++    if(deliveryEvents.has(event.type))entry.type=event.type;
++    if(event.type==='model_route_boundary'){
++      if(count(event.modelOrdinal)&&event.modelOrdinal>0)entry.modelOrdinal=event.modelOrdinal;
++      if(['not-dispatched','provider-rejected','settled-response','outcome-unknown'].includes(event.modelBoundary))entry.modelBoundary=event.modelBoundary;
++      if(['primary-unavailable-before-dispatch','first-two-routes-unavailable-before-dispatch','exact-model-not-found','provider-rate-limited',
++        'empty-final-stop','tool-calls-on-final','admission-attempt-limit','admission-queue-rejected','pre-dispatch-refused',
++        'provider-finish-rejected','remote-outcome-unknown','transport-timeout','provider-output-unsealed'].includes(event.modelReason))entry.modelReason=event.modelReason;
++      if(['switch-before-dispatch','switch-after-rejection','recover-originals','stop-budget','keep-delivery','stop-unknown',
++        'stop-not-dispatched','stop-existing-effects','stop-route-policy','stop-route-input-limit'].includes(event.modelDecision))entry.modelDecision=event.modelDecision;
++      if(['none','tool-effect','report','answer'].includes(event.priorDelivery))entry.priorDelivery=event.priorDelivery;
++    }
+     if(event.type==='model_proposal'&&isReasoningEffort(event.reasoningEffort))entry.reasoningEffort=event.reasoningEffort;
+     if (event.type === 'model_proposal' || event.type === 'summary_proposal') {
+       const usage = {};
+diff --git a/src/runtime.mjs b/src/runtime.mjs
+index 36eee17..d3c3493 100644
+--- a/src/runtime.mjs
++++ b/src/runtime.mjs
+@@ -26,7 +26,7 @@ import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, document
+ import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
+ import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
+ import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
+-import { isSettledFinalRejection, isSettledEmptyFinalStop, isKnownAdmissionNonDispatch } from './admission.mjs';
++import { projectSettledModelRejection, isSettledEmptyFinalStop, isKnownAdmissionNonDispatch } from './admission.mjs';
+ 
+ const failure = code => Object.assign(new Error(code), { code });
+ const modelReservations = new WeakSet();
+@@ -578,11 +578,13 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
+             controller.signal.throwIfAborted();
+             selected=gemini.gateway;
+             await record('model_failover',{reason:'first-two-routes-unavailable-before-dispatch',target:gemini.model});
++            await record('model_route_boundary',{modelBoundary:'not-dispatched',modelReason:'first-two-routes-unavailable-before-dispatch',modelDecision:'switch-before-dispatch',priorDelivery:'none'});
+           }else if(claim&&!state.openAISelected&&state.rounds===0&&!scheduleOperation&&!durable?.parentRunId&&gateway.shouldUseDirect&&
+              await bounded(Promise.resolve().then(()=>gateway.shouldUseDirect(controller.signal)),controller.signal)){
+             controller.signal.throwIfAborted();
+             selected=gateway.directResponsesGateway;
+             await record('model_failover',{reason:'primary-unavailable-before-dispatch',target:'gpt-6.1-terra'});
++            await record('model_route_boundary',{modelBoundary:'not-dispatched',modelReason:'primary-unavailable-before-dispatch',modelDecision:'switch-before-dispatch',priorDelivery:'none'});
+           }
+           if(!selected)throw failure('OPENAI_RESPONSES_ROUTE_UNAVAILABLE');
+           for(;;){
+@@ -607,29 +609,60 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
+               // Only the original Gateway and Admission can prove a terminal outcome.
+               // An arbitrary code, incomplete stream/body or cancelled late reply is not settlement.
+               const diagnostic=projectProviderProtocolDiagnostic(error);
+-              if(isKnownAdmissionNonDispatch(error)||isSettledFinalRejection(error)||!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body')gatewayUnsettled=false;
++              const notDispatched=isKnownAdmissionNonDispatch(error), rejection=projectSettledModelRejection(error);
++              const settledFinish=!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body';
++              if(notDispatched||rejection||settledFinish)gatewayUnsettled=false;
+               if(reservation&&diagnostic)await record('model_protocol_rejected',{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,diagnostic}).catch(()=>{});
+-              const fallback=reservation&&!controller.signal.aborted&&!scheduleOperation&&
+-                !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
++              const hasUncertainEffect=Boolean(state.inFlight||state.partialEffects.length||state.unknownEffects.length);
++              const hasToolEffect=hasUncertainEffect||state.messages.some(message=>message.role==='tool'&&message.result?.dispatched===true);
++              const priorDelivery=state.answer||state.publication?'answer':host.receipt?'report':hasToolEffect?'tool-effect':'none';
++              // A fresh route with a tool menu cannot repeat work already executed
++              // in this Run. The existing protected delivery phase has no tools.
++              const keepDelivery=priorDelivery==='answer'||priorDelivery==='report';
++              const effectsBlock=keepDelivery||hasUncertainEffect||hasToolEffect&&phase!=='deliver';
++              const fallback=reservation&&rejection&&!controller.signal.aborted&&!scheduleOperation&&!effectsBlock&&
+                 !durable?.parentRunId&&gateway.admission==='shared-admission@1'
+                 ? selected.takeModelFallback?.(error,reservation) : null;
+               const hasSpareModel=state.rounds<budget.maxRounds&&rootBudget.snapshot().model<(durable?.rootLimits?.model??budget.maxRounds);
++              const fallbackBudget=fallback?.inputBudget;
++              let fitsFallback=true;
++              if(fallbackBudget){
++                try{fitsFallback=fallbackBudget.measure({messages:state.working.messages,tools:mainTools,finalOnly:phase==='deliver'})<=fallbackBudget.maxBytes;}
++                catch{fitsFallback=false;}
++              }
++              const modelBoundary=notDispatched?'not-dispatched':rejection?'provider-rejected':settledFinish?'settled-response':'outcome-unknown';
++              let modelReason=rejection??'remote-outcome-unknown';
++              if(notDispatched){
++                const code=controlErrorCode(error);
++                modelReason=code==='ADMISSION_PROVIDER_ATTEMPT_LIMIT'?'admission-attempt-limit':
++                  code==='ADMISSION_QUEUE_FULL'||code==='ADMISSION_QUEUE_TIMEOUT'?'admission-queue-rejected':'pre-dispatch-refused';
++              }else if(settledFinish)modelReason='provider-finish-rejected';
++              else if(!rejection){
++                if(controller.signal.reason===ownDeadline||error?.name==='TimeoutError'||isProviderIdleTransport(error))modelReason='transport-timeout';
++                else if(diagnostic?.outputObserved===true)modelReason='provider-output-unsealed';
++              }
++              const noteBoundary=modelDecision=>reservation&&record('model_route_boundary',{modelOrdinal:reservation.modelOrdinal,modelBoundary,modelReason,modelDecision,priorDelivery});
+               if(phase==='deliver'&&isSettledEmptyFinalStop(error)&&!controller.signal.aborted&&!scheduleOperation&&
+                  !durable?.parentRunId&&!hooks&&!requireReport&&!/\n\nDaily tracking for \d{4}-\d{2}-\d{2} \(Asia\/Shanghai\)\./.test(question)&&
+-                 !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&(!fallback||!hasSpareModel)){
++                 !effectsBlock&&(!fallback||!hasSpareModel||!fitsFallback)){
+                 const recovered=finalizeFromOriginals(currentOwnerRequest(question),state.messages);
+                 if(recovered){
+                   proposal={kind:'final',text:recovered.text};
++                  await noteBoundary('recover-originals');
+                   await record('protected_final_degraded',{reason:'empty-provider-final',excerptCount:recovered.excerptCount});
+                   break;
+                 }
+               }
+               if(fallback){
+                 gatewayUnsettled=false;state.gatewayOutcome='settled';
+-                if(!hasSpareModel){if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
++                if(!hasSpareModel){await noteBoundary('stop-budget');if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
++                if(!fitsFallback){await noteBoundary('stop-route-input-limit');throw error;}
++                await noteBoundary('switch-after-rejection');
+                 await record('model_failover',{originalModelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,reason:fallback.fallbackReason??'exact-model-not-found',target:fallback.directResponses?'gpt-6.1-terra':'mimo-v2.6-flash'});
+                 selected=fallback;continue;
+               }
++              await noteBoundary(keepDelivery?'keep-delivery':gatewayUnsettled?'stop-unknown':
++                notDispatched?'stop-not-dispatched':effectsBlock?'stop-existing-effects':'stop-route-policy');
+               throw error;
+             }
+             break;
+diff --git a/src/stream.mjs b/src/stream.mjs
+index 1ff8e1d..e559dda 100644
+--- a/src/stream.mjs
++++ b/src/stream.mjs
+@@ -13,7 +13,7 @@ export async function readChatStream(body, { signal, onProgress, maxBytes = DEFA
+   let buffer = ''; let bytes = 0; let done = false; let finish = null; let content = ''; let usage = null;
+   const calls = new Map();
+   const hash = createHash('sha256'); let completeBody = false; let frames = 0; let fragments = 0;
+-  const metrics = () => ({ bytes, frames, toolFragments: fragments, doneObserved: done, hashScope: completeBody ? 'complete-body' : 'consumed-prefix', bodySha256: hash.copy().digest('hex') });
++  const metrics = () => ({ bytes, frames, toolFragments: fragments, doneObserved: done, outputObserved: content.length>0||fragments>0, hashScope: completeBody ? 'complete-body' : 'consumed-prefix', bodySha256: hash.copy().digest('hex') });
+   const invalid = (reason, phase = 'stream-event', idDetails) => {
+     const error = Object.assign(new Error('INCOMPLETE_OR_UNSUPPORTED_STREAM'), { code: 'PROVIDER_PROTOCOL_INVALID' });
+     diagnostics.set(error, Object.freeze({ schemaVersion: 'provider-protocol-diagnostic@1', phase, reason, ...metrics(), ...(reason==='TOOL_FRAGMENT_ID'&&idDetails?{idFailure:idDetails.idFailure,incomingIdKind:idDetails.incomingIdKind,previousIdPresent:idDetails.previousIdPresent,...(idDetails.incomingIdKind==='string'?{incomingEmpty:idDetails.incomingEmpty}:{})}:{}), ...(reason==='TOOL_FRAGMENT_VALUE_TYPE'&&idDetails?{field:idDetails.field,incomingValueKind:idDetails.incomingValueKind}:{}) }));
+diff --git a/test/model-fallback-boundary.test.mjs b/test/model-fallback-boundary.test.mjs
+new file mode 100644
+index 0000000..6740ef5
+--- /dev/null
++++ b/test/model-fallback-boundary.test.mjs
+@@ -0,0 +1,248 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
++import { resolve } from 'node:path';
++import { createSharedAdmission } from '../src/admission.mjs';
++import { createChatGateway, GO_DEEPSEEK_MODEL, GO_MIMO_MODEL, OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
++import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
++import { readTimeline } from '../src/observe.mjs';
++import { createOpenAIResponsesGateway, OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL } from '../src/openai-responses-gateway.mjs';
++import { importProjectSources } from '../src/project-sources.mjs';
++import { PUBLICATION_BINDING } from '../src/publication.mjs';
++import { createResearchProject, inspectResearchCapacity, readResearchOutput, submitResearchTask, workResearchTask } from '../src/research-project.mjs';
++import { run, submitRun } from '../src/runtime.mjs';
++import { openSession } from '../src/session.mjs';
++
++const apiKey = 'synthetic-local-fixture-key';
++const providerError = (status, code) => Response.json({ error: { code, message: 'Sensitive upstream fixture detail' } }, { status });
++const modelMissing = () => providerError(404, 'model_not_found');
++const rateLimited = () => providerError(429, 'rate_limit_exceeded');
++const answer = () => Response.json({ choices: [{ message: { role: 'assistant', content: 'Fixture response' }, finish_reason: 'stop' }] });
++const tool = (id, name, args) => Response.json({ choices: [{
++  message: { role: 'assistant', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] },
++  finish_reason: 'tool_calls',
++}] });
++
++async function setup(t, { enabled = true, model = 4, timeoutMs, stream, source = false, openAI = false, goHealth, send } = {}) {
++  await mkdir('test-output', { recursive: true });
++  const projectDir = await mkdtemp(resolve('test-output/model-boundary-'));
++  t.after(() => rm(projectDir, { recursive: true, force: true }));
++  const openAIKey = 'synthetic-isolated-backup-key';
++  const { config } = prepareGuiLiveConfig({
++    gateway: { provider: OPENCODE_GO_OWNER_PROVIDER, endpoint: OPENCODE_GO_CURRENT_ENDPOINT,
++      model: GO_DEEPSEEK_MODEL, apiKeyEnv: 'ETF_GUI_PROVIDER_KEY', ...(stream === undefined ? {} : { stream }) },
++    limits: { model, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
++    ...(enabled ? { goMimoFallback: 'exact-go-model-not-found@1' } : {}),
++    ...(openAI ? { openAIBackup: { profile: 'owner-gpt-6-1-terra@1', maxOutputTokens: 4096, maxAttempts: 1 } } : {}),
++  }, { ETF_GUI_PROVIDER_KEY: apiKey, ETF_OPENAI_API_KEY: openAIKey });
++  const { configSha256 } = await createResearchProject({ directory: projectDir, config });
++  let bundle;
++  if (source) {
++    const path = resolve(projectDir, 'source.md');
++    await writeFile(path, 'Synthetic original statement.\n');
++    bundle = await importProjectSources({ projectDir, files: [path] });
++  }
++  const requests = [];
++  async function run(runId = 'model-boundary') {
++    const identity = { projectDir, runId };
++    await submitResearchTask({ ...identity, expectedConfigSha256: configSha256, question: 'Synthetic fixture only.',
++      sourceManifestSha256: bundle?.manifestSha256 ?? null,
++      authorization: { providerApproved: true, dataApproved: true, costApproved: true, ...(openAI ? { openAIApproved: true } : {}) } });
++    const work = () => workResearchTask({ ...identity, apiKey, ...(openAI ? { openAIKey } : {}), ...(goHealth ? { goHealth } : {}),
++      fetchImpl: async (url, request, reservation) => {
++        const body = JSON.parse(request.body);
++        const ordinal = requests.push({ url: url.href, model: body.model, reservation });
++        return send({ ordinal, url, request, body, reservation, documentId: bundle?.catalog.documents[0].id });
++      } });
++    const { run: result } = await work();
++    const { requests: tickets } = await inspectResearchCapacity(identity);
++    const getEvents = async () => (await readTimeline(result.directory)).entries.filter(e => e.type === 'model_route_boundary');
++    return { result, tickets, work, getEvents, identity, readOutput: () => readResearchOutput(identity) };
++  }
++  return { run, requests };
++}
++
++function boundaryFacts(events) {
++  return events.map(({ modelOrdinal, modelBoundary, modelReason, modelDecision, priorDelivery }) =>
++    [modelOrdinal, modelBoundary, modelReason, modelDecision, priorDelivery]);
++}
++
++test('exact unsupported-model rejection only switches under the existing grant, with two distinct debits', async t => {
++  const enabled = await setup(t, { send: ({ ordinal }) => ordinal === 1 ? modelMissing() : answer() });
++  const successful = await enabled.run();
++  assert.equal(successful.result.status, 'completed');
++  assert.equal(successful.result.snapshot.answer, 'Fixture response');
++  assert.deepEqual(enabled.requests.map(r => r.model), [GO_DEEPSEEK_MODEL, GO_MIMO_MODEL]);
++  assert.deepEqual(successful.tickets.map(t => t.state), ['completed', 'completed']);
++  assert.deepEqual(successful.tickets.map(t => t.modelOrdinal), [1, 2]);
++  assert.equal(new Set(successful.tickets.map(t => t.ticketId)).size, 2);
++  assert.equal(successful.tickets[0].inputHash, successful.tickets[1].inputHash);
++  await successful.work();
++  assert.equal(enabled.requests.length, 2);
++  assert.deepEqual(boundaryFacts(await successful.getEvents()), [[1, 'provider-rejected', 'exact-model-not-found', 'switch-after-rejection', 'none']]);
++
++  for (const [options, expected] of [[{ enabled: false }, 'stop-route-policy'], [{ model: 1 }, 'stop-budget']]) {
++    const stopped = await setup(t, { ...options, send: modelMissing });
++    const { result, tickets, getEvents } = await stopped.run();
++    assert.equal(result.snapshot.gatewayOutcome, 'settled');
++    assert.equal(result.rootUsage.model, 1);
++    assert.equal(tickets[0].state, 'completed');
++    assert.equal(stopped.requests.length, 1);
++    assert.deepEqual(boundaryFacts(await getEvents()), [[1, 'provider-rejected', 'exact-model-not-found', expected, 'none']]);
++  }
++});
++
++test('closed CLI diagnostics distinguish exact group throttling from incomplete or unknown 429 replies', async t => {
++  const cases = [
++    [rateLimited, 'completed', 'provider-rejected', 'provider-rate-limited', 'stop-route-policy'],
++    [() => providerError(429, 'edge-overloaded'), 'unknown', 'outcome-unknown', 'remote-outcome-unknown', 'stop-unknown'],
++    [() => Response.json({ error: { code: 'rate_limit_exceeded', message: 'fixture' }, choices: [{ delta: { content: 'Unexpected output' } }] }, { status: 429 }),
++      'unknown', 'outcome-unknown', 'remote-outcome-unknown', 'stop-unknown'],
++    [() => { throw Object.assign(new Error('Sensitive upstream fixture detail'), { code: 'PROVIDER_HTTP_404' }); },
++      'unknown', 'outcome-unknown', 'remote-outcome-unknown', 'stop-unknown'],
++  ];
++  for (const [send, state, boundary, reason, decision] of cases) {
++    const f = await setup(t, { send });
++    const { result, tickets, work, getEvents } = await f.run();
++    assert.equal(result.status, 'failed');
++    assert.equal(tickets[0].state, state);
++    assert.deepEqual(boundaryFacts(await getEvents()), [[1, boundary, reason, decision, 'none']]);
++    await work();
++    assert.equal(f.requests.length, 1);
++    const cli = spawnSync(process.execPath, ['src/cli.mjs', '--observe', result.directory], { encoding: 'utf8' });
++    assert.equal(cli.status, 0, cli.stderr);
++    assert.match(cli.stdout, new RegExp(reason));
++    assert.doesNotMatch(cli.stdout, /Sensitive upstream|synthetic-local-fixture-key|Unexpected output|inputHash|endpoint/);
++  }
++});
++
++test('timeout after dispatch and a stream with unsealed output stay unknown without replay', async t => {
++  const timeout = await setup(t, { timeoutMs: 1000, send: ({ request }) => new Promise((resolve, reject) => {
++    request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true });
++  }) });
++  const truncated = await setup(t, { stream: true, send: () => new Response(
++    'data: {"choices":[{"index":0,"delta":{"content":"Unsealed fixture body"}}]}\n\n',
++    { headers: { 'content-type': 'text/event-stream' } }) });
++  for (const [f, reason] of [[timeout, 'transport-timeout'], [truncated, 'provider-output-unsealed']]) {
++    const { result, tickets, getEvents, work, identity } = await f.run();
++    assert.equal(result.snapshot.gatewayOutcome, 'unknown');
++    assert.equal(result.snapshot.answer, '');
++    assert.deepEqual(tickets.map(r => r.state), ['unknown']);
++    assert.deepEqual(boundaryFacts(await getEvents()), [[1, 'outcome-unknown', reason, 'stop-unknown', 'none']]);
++    await work();
++    assert.equal(f.requests.length, 1);
++    const cold = spawnSync(process.execPath, ['--input-type=module', '-e', `
++      import { inspectResearchCapacity, workResearchTask } from './src/research-project.mjs';
++      const [projectDir,runId] = process.argv.slice(1);
++      const identity = {projectDir,runId};
++      let outbound = 0;
++      const {run} = await workResearchTask({...identity,apiKey:'synthetic-cold-reopen',
++        fetchImpl(){outbound++;throw new Error('Unexpected outbound attempt');}});
++      const {requests} = await inspectResearchCapacity(identity);
++      console.log(JSON.stringify({outbound,status:run.status,modelDebit:run.rootUsage.model,tickets:requests.map(entry=>entry.state)}));
++    `, identity.projectDir, identity.runId], { encoding: 'utf8' });
++    assert.equal(cold.status, 0, cold.stderr);
++    assert.deepEqual(JSON.parse(cold.stdout), { outbound: 0, status: 'failed', modelDebit: 1, tickets: ['unknown'] });
++  }
++});
++
++test('an existing authorization can choose a backup before dispatch but its exhausted admission does not send', async t => {
++  const f = await setup(t, { openAI: true, goHealth: { async outage() { return true; }, observe() {} },
++    send({ url }) {
++      assert.equal(url.href, OPENAI_RESPONSES_ENDPOINT);
++      return Response.json({ object: 'response', model: OPENAI_RESPONSES_MODEL, status: 'completed', output: [
++        { type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'Already authorized backup' }] },
++      ] });
++    } });
++  const first = await f.run('authorized-first');
++  assert.equal(first.result.status, 'completed');
++  assert.equal(first.result.rootUsage.model, 1);
++  assert.deepEqual(boundaryFacts(await first.getEvents()), [[undefined, 'not-dispatched', 'primary-unavailable-before-dispatch', 'switch-before-dispatch', 'none']]);
++  const exhausted = await f.run('exhausted-backup');
++  assert.equal(exhausted.result.status, 'failed');
++  assert.equal(exhausted.result.snapshot.gatewayOutcome, 'settled');
++  assert.deepEqual(exhausted.tickets, [null]);
++  assert.deepEqual(boundaryFacts(await exhausted.getEvents()), [
++    [undefined, 'not-dispatched', 'primary-unavailable-before-dispatch', 'switch-before-dispatch', 'none'],
++    [1, 'not-dispatched', 'admission-attempt-limit', 'stop-not-dispatched', 'none'],
++  ]);
++  assert.equal(f.requests.length, 1);
++});
++
++test('saved report remains readable across a subsequent rejection, with one execution and no alternate route', async t => {
++  const text = '# Fixture report\nSynthetic original observations [1].';
++  const f = await setup(t, { source: true, send({ ordinal, body, documentId }) {
++    if (ordinal === 1) return tool('read-source', 'read_page', { documentId, page: 1 });
++    if (ordinal === 2) {
++      const source = JSON.parse(body.messages.find(m => m.role === 'tool').content);
++      return tool('save-original-report', 'save_report', { text, sourceIds: [(source.value ?? source).sourceId] });
++    }
++    return modelMissing();
++  } });
++  const { result, tickets, getEvents, readOutput, work } = await f.run();
++  assert.equal(result.status, 'failed');
++  assert.equal(result.snapshot.gatewayOutcome, 'settled');
++  assert.deepEqual(tickets.map(r => r.state), ['completed', 'completed', 'completed']);
++  const first = await readOutput();
++  assert.equal(first.kind, 'report');
++  assert.ok(first.report.text.startsWith(text+'\n\n## Acquired sources'));
++  assert.deepEqual(boundaryFacts(await getEvents()), [[3, 'provider-rejected', 'exact-model-not-found', 'keep-delivery', 'report']]);
++  const { entries } = await readTimeline(result.directory);
++  assert.equal(entries.filter(e => e.type === 'tool_result' && e.name === 'save_report' && e.dispatched).length, 1);
++  await work();
++  const reopened = await readOutput();
++  assert.equal(reopened.report.sha256, first.report.sha256);
++  assert.equal(reopened.report.text, first.report.text);
++  assert.equal(f.requests.length, 3);
++  assert.ok(f.requests.every(r => r.model === GO_DEEPSEEK_MODEL));
++});
++
++test('known rejection cannot reopen a tool-capable round after an already dispatched action', async t => {
++  const f = await setup(t, { source: true, send: ({ ordinal, documentId }) => ordinal === 1
++    ? tool('previous-action', 'read_page', { documentId, page: 1 }) : modelMissing() });
++  const { result, tickets, getEvents } = await f.run();
++  assert.equal(result.status, 'failed');
++  assert.equal(result.snapshot.gatewayOutcome, 'settled');
++  assert.equal(result.rootUsage.tool, 1);
++  assert.deepEqual(tickets.map(r => r.state), ['completed', 'completed']);
++  assert.deepEqual(boundaryFacts(await getEvents()), [[2, 'provider-rejected', 'exact-model-not-found', 'stop-existing-effects', 'tool-effect']]);
++  assert.equal(f.requests.length, 2);
++});
++
++test('fallback keeps the original input identity if the next authorized route cannot carry it', async t => {
++  await mkdir('test-output', { recursive: true });
++  const directory = await mkdtemp(resolve('test-output/model-boundary-route-capacity-'));
++  const store = await openSession({ directory: resolve(directory, 'session') });
++  const go = await createSharedAdmission({ directory: resolve(directory, 'go'), routeId: 'go-fixture' });
++  const terra = await createSharedAdmission({ directory: resolve(directory, 'terra'), routeId: 'terra-fixture', maxAttempts: 1 });
++  t.after(async () => { terra.close(); go.close(); store.close(); await rm(directory, { recursive: true, force: true }); });
++  const runId = 'target-capacity';
++  const authorization = { providerApproved: true, syntheticDataApproved: true, costApproved: true };
++  const sent = [];
++  const makeGo = model => createChatGateway({ model, provider: OPENCODE_GO_OWNER_PROVIDER,
++    endpoint: OPENCODE_GO_CURRENT_ENDPOINT, authorization, apiKey, fetchImpl: async () => { sent.push(model); return modelMissing(); } });
++  const backup = createOpenAIResponsesGateway({ authorization, apiKey, maxOutputTokens: 256,
++    maxInputBytes: 512, fetchImpl: async () => { sent.push(OPENAI_RESPONSES_MODEL); throw new Error('Unexpected alternate POST'); } });
++  const independentFallback = terra.wrap(backup, { session: store, runId, modelRoute: OPENAI_RESPONSES_MODEL });
++  const gateway = go.wrap(makeGo(GO_DEEPSEEK_MODEL), { session: store, runId, sameGroupFallback: makeGo(GO_MIMO_MODEL), independentFallback });
++  const options = { question: 'Synthetic content requiring original input identity. '.repeat(20), gateway, directResponses: true, publication: true,
++    allowedTools: [], outputRoot: resolve(directory, 'runs'), durable: { store, runId, grantId: 'fixture-grant',
++      bindings: { gateway: { mode: 'live', provider: OPENCODE_GO_OWNER_PROVIDER, protocol: 'chat-completions', model: GO_DEEPSEEK_MODEL, version: 'fixture' }, plugins: [], adapters: [PUBLICATION_BINDING] },
++      rootLimits: { model: 4, tool: 4 } } };
++  await submitRun(options);
++  const result = await run(options);
++  const { requests: tickets } = go.snapshot();
++  assert.equal(result.status, 'failed');
++  assert.equal(result.code, 'PROVIDER_HTTP_404');
++  assert.equal(result.gatewayOutcome, 'settled');
++  assert.equal(result.rootUsage.model, 2);
++  assert.deepEqual(terra.snapshot().requests, []);
++  assert.deepEqual(tickets.map(r => r.state), ['completed', 'completed']);
++  assert.deepEqual(sent, [GO_DEEPSEEK_MODEL, GO_MIMO_MODEL]);
++  const events = (await readTimeline(result.directory)).entries.filter(e => e.type === 'model_route_boundary');
++  assert.deepEqual(boundaryFacts(events), [
++    [1, 'provider-rejected', 'exact-model-not-found', 'switch-after-rejection', 'none'],
++    [2, 'provider-rejected', 'exact-model-not-found', 'stop-route-input-limit', 'none'],
++  ]);
++});
+diff --git a/test/provider-failover-runtime.test.mjs b/test/provider-failover-runtime.test.mjs
+index 524b17c..3cd6322 100644
+--- a/test/provider-failover-runtime.test.mjs
++++ b/test/provider-failover-runtime.test.mjs
+@@ -53,9 +53,9 @@ test('primary success does not consume fallback reservation',async t=>{
+   assert.equal(done.run.status,'completed');
+   assert.equal(requests.length,1);
+ });
+-test('429, unrelated 404, 503, thrown network failure, and spoofed error code do not replay',async t=>{
++test('unclassified 429, unrelated 404, 503, thrown network failure, and spoofed error code do not replay',async t=>{
+  for(const first of [
+-   ()=>Response.json({error:{code:'rate_limit_exceeded',message:'limited'}},{status:429}),
++   ()=>Response.json({error:{code:'unknown_throttle',message:'limited'}},{status:429}),
+    ()=>Response.json({error:{code:'wrong_path',message:'no route'}},{status:404}),
+    ()=>Response.json({error:{code:'model_not_found',message:'unavailable'}},{status:503}),
+    ()=>{throw new TypeError('network');},
+@@ -71,7 +71,8 @@ test('429, unrelated 404, 503, thrown network failure, and spoofed error code do
+ test('disabled feature and exhausted model budget cannot send fallback',async t=>{
+   const disabled=await fixture(t,{enabled:false});
+   assert.equal(disabled.requests.length,1);
+-  assert.equal(disabled.tickets[0].state,'unknown');
++  assert.equal(disabled.tickets[0].state,'completed');
++  assert.equal(disabled.done.run.snapshot.gatewayOutcome,'settled');
+   const exhausted=await fixture(t,{budget:1});
+   assert.equal(exhausted.requests.length,1);
+   assert.equal(exhausted.tickets[0].state,'completed');
+@@ -140,7 +141,7 @@ test('OpenAI requires explicit per-run consent, shares no Go key, and honors dur
+  config.ownerOpenAIResponses={profile:'owner-gpt-6-1-terra@1',maxOutputTokens:4096,maxAttempts:1};
+  const same=await createResearchProject({directory:resolve(directory,'cap'),config});
+  let directCalls=0;
+- async function exercise(runId,{approved,unknown=false,openAIKey='synthetic-alternate-key',cap=false}={}){
++ async function exercise(runId,{approved,rateLimited=false,openAIKey='synthetic-alternate-key',cap=false}={}){
+   const project=cap?same:await createResearchProject({directory:resolve(directory,runId),config});
+   const projectDir=resolve(directory,cap?"cap":runId);
+   await submitResearchTask({projectDir,runId,question:'Synthetic only.',expectedConfigSha256:project.configSha256,
+@@ -153,14 +154,14 @@ test('OpenAI requires explicit per-run consent, shares no Go key, and honors dur
+       return Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',
+         output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'Synthetic bounded answer.'}]}]});
+     }
+-    return attempts===2&&unknown?Response.json({error:{code:'rate_limit_exceeded',message:'Limited'}},{status:429}):missing();
++    return attempts===2&&rateLimited?Response.json({error:{code:'rate_limit_exceeded',message:'Limited'}},{status:429}):missing();
+   }});
+  }
+  assert.equal((await exercise('no-scope')).run.status,'failed');
+  assert.equal(directCalls,0);
+  assert.equal((await exercise('no-key',{approved:true,openAIKey:null})).run.status,'failed');
+  assert.equal(directCalls,0);
+- assert.equal((await exercise('unknown-secondary',{approved:true,unknown:true})).run.snapshot.gatewayOutcome,'unknown');
++ assert.equal((await exercise('rate-limited-secondary',{approved:true,rateLimited:true})).run.snapshot.gatewayOutcome,'settled');
+  assert.equal(directCalls,0);
+  assert.equal((await exercise('bounded-first',{approved:true,cap:true})).run.status,'completed');
+  assert.equal(directCalls,1);

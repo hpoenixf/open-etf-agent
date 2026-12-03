@@ -1,0 +1,26 @@
+waiting for server to start.... done
+server started
+v26.11.1
+postgres (PostgreSQL) 17.12
+TAP version 13
+# Subtest: composed .18/.23 preserves committed PDF/chart section after fallback-rejected with no alternate POST or cold replay
+ok 1 - composed .18/.23 preserves committed PDF/chart section after fallback-rejected with no alternate POST or cold replay
+  ---
+  duration_ms: 2072.690105
+  type: 'test'
+  ...
+# Subtest: composed .18/.23 preserves committed PDF/chart section after fallback-stream with no alternate POST or cold replay
+ok 2 - composed .18/.23 preserves committed PDF/chart section after fallback-stream with no alternate POST or cold replay
+  ---
+  duration_ms: 2059.796193
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4341.770517
