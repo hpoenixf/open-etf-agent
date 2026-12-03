@@ -104,16 +104,18 @@ npm run demo -- --case document-compare
 
 **Three recent GitHub releases**
 
+- **[v1.0.23](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.23) · Model routing diagnostics.** Distinguish a request that was never sent, a confirmed rejection, and an unknown outcome. The new fallback pilot is off by default. [Design and boundaries](docs/provider-failover-design.md)
 - **[v1.0.22](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.22) · Offline CLI evaluation replay.** Compare saved answers, charts, citations and tool outcomes without calling a model. [CLI guide](docs/evaluation-cli.md)
 - **[v1.0.21](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.21) · Web and PDF evidence.** Distinguish a verified original read, a partial read and a link-only result. A failed evidence readback does not hide the saved answer.
-- **[v1.0.20](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.20) · Versioned local knowledge.** Import, update and remove local materials. Open a PDF search hit at its original page.
 
-**In development:** The [v1.0.23 candidate](https://github.com/hpoenixf/open-etf-agent/pull/104) covers model fallback and diagnostics. It has not shipped. The releases above cover the open-source CLI/API; hosted staging and production roll out separately.
+**In development:** [Long research recovery](https://github.com/hpoenixf/open-etf-agent/tree/wip/main-agent-v124-research-recovery) is a WIP candidate, not a published release. GitHub releases cover the open-source CLI/API; hosted staging and production roll out separately.
 
 [Latest official release](https://github.com/hpoenixf/open-etf-agent/releases/latest) · [All releases](https://github.com/hpoenixf/open-etf-agent/releases) · [Verification records](docs/verification/README.md) · [Version lineage](versions.json) · [Fixed versions and commands](docs/module-guide.md#versions)
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.0.20](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.20) · Versioned local knowledge.** Import, update and remove local materials. Open a PDF search hit at its original page.
 
 **[v1.0.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.15) · Owner schedule management.** Read one-time tasks, Daily Watch and digest settings in one view and confirm a one-time draft. [API scope and verification](docs/verification/v115-release-candidate.md).
 
