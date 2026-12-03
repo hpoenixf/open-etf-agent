@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.20",
-  "reviewedSource": "9cd1edd409c8e3a38ac9791fbc1d3f04b4eb7107",
+  "reviewedVersion": "1.0.21",
+  "reviewedSource": "3379da3afc07aba3c6f1e16bb637305779e77dbb",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/current-local-knowledge.md",
+  "evidence": "docs/verification/v121-original-read-outcomes.md",
   "layers": [
     {
       "id": "L1",
@@ -755,12 +755,12 @@
       "group": "tools",
       "name": "Web Acquisition",
       "summary": {
-        "zh": "保留最多 2 MiB 网页原文",
-        "en": "Retain up to 2 MiB of web originals"
+        "en": "Separate original reads and links",
+        "zh": "区分原文已读与仅有链接"
       },
       "boundary": {
-        "en": "Uses retained bytes; no second fetch",
-        "zh": "复用原始留存内容，不重新抓取"
+        "en": "Opt-in; existing access rules apply",
+        "zh": "需启用；遵循现有访问规则"
       },
       "status": "bounded",
       "source": "src/web-acquisition.mjs",
@@ -780,8 +780,8 @@
       "group": "tools",
       "name": "PDF",
       "summary": {
-        "en": "Original PDF and period-aware cells",
-        "zh": "原始 PDF 页面与按期间区分的链接单元格"
+        "en": "Retain readable physical PDF pages",
+        "zh": "保留可读 PDF 物理页与引用"
       },
       "boundary": {
         "zh": "支持静态链接和原生文本，不做 OCR",
