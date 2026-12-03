@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>研究资料预检 · Open ETF Agent</title>
+  <link rel="stylesheet" href="/material-preflight.css">
+  <script type="module" src="/material-preflight.mjs"></script>
+</head>
+<body>
+  <header class="header"><a href="/" class="brand">Open ETF Agent</a><span>研究资料预检</span></header>
+  <main>
+    <div class="intro"><div><p class="eyebrow">开始研究前</p><h1>先看清本轮资料</h1><p>逐项检查内容与页数，修复失败资料，再确认本轮研究使用的清单。</p></div><button id="create" class="primary">新建清单</button></div>
+    <div class="toolbar"><label for="drafts">已有清单</label><select id="drafts"><option value="">选择清单</option></select><button id="reload">刷新清单</button><span id="collection-status" class="muted"></span></div>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <div id="empty" class="empty"><h2>添加本地附件与公开网页</h2><p>支持 PDF、TXT、Markdown、CSV / JSON 原文和公开静态网页。同一份资料重复添加会复用已保存的结果。</p><p>每轮最多一个 PDF，最多 64 项资料；PDF / 本地附件上限 1 MiB，PDF 上限 16 页。</p></div>
+    <div id="workspace" hidden>
+      <section id="inputs" class="card inputs"><div><h2>添加附件</h2><p class="muted">可批量选择。无文字层或加密的 PDF 会明确标记；DOCX、XLSX 等格式请先转成当前支持的格式。</p><label class="file-label" for="files">选择 PDF / 文本附件</label><input id="files" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.json" multiple><input id="repair-file" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.json" hidden></div><div><h2>添加网页链接</h2><label class="sr-only" for="urls">每行一个公开 HTTPS 链接</label><textarea id="urls" rows="3" placeholder="每行一个公开 HTTPS 链接"></textarea><div class="inline"><button id="add-urls">添加并读取链接</button><span class="muted">仅公开静态网页；不读取登录页或运行网页脚本。</span></div></div></section>
+      <div class="work-grid"><section class="card collection"><div class="section-head"><h2>本轮资料 <span id="count" class="count">0</span></h2><button id="retry">仅重试失败网页</button></div><p id="collection-help" class="muted">标记主来源后，研究会收到该来源的明确标识。移除资料只影响本轮选择。</p><ul id="items" class="items"></ul><div class="freeze"><p id="freeze-help" class="muted"></p><button id="freeze" class="primary">确认并冻结本轮资料</button></div></section><aside class="card preview" aria-label="资料预览"><h2 id="preview-title">资料预览</h2><p id="preview-info" class="muted">选择一项可读资料，检查保存的正文。</p><pre id="preview-text">预览读取已经保存的资料，不会重新抓取网页。</pre><div class="inline"><button id="previous-page">上一页</button><span id="preview-page"></span><button id="next-page">下一页</button></div></aside></div>
+      <section id="frozen" class="card frozen" hidden><p class="eyebrow">已确认</p><h2>这份资料清单已冻结</h2><p>本轮资料已按 Project 协议保存。新建清单可以继续整理，已有 Run 的资料不会随之改变。</p><p>资料标识：<code id="manifest"></code></p><p id="runtime-notice" class="warning" hidden></p><details><summary>通过普通 Run 使用这份资料</summary><p id="run-notice"></p><pre id="run-command"></pre><button id="copy-command">复制提交命令</button></details></section>
+    </div>
+  </main>
+  <dialog id="repair-url-dialog"><form id="repair-url-form"><h2>修复失败链接</h2><label for="repair-url">公开 HTTPS 链接</label><input id="repair-url" type="url" required><p class="muted">只读取这一项；其他已成功的资料会直接保留。</p><div class="inline"><button type="button" id="cancel-url-repair">取消</button><button type="submit" class="primary">修复并读取</button></div></form></dialog>
+</body>
+</html>

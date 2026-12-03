@@ -1,3 +1,4 @@
+import {createMaterialPreflightHttp} from './material-preflight-http.mjs';
 import {ownerToolCatalog} from './gui-tool-catalog.mjs';
 import {isResearchSkillChoice} from './financial-analysis-methods.mjs';
 import {INPUT_CHART_SKILL,INPUT_CHART_AUTO,hasSuppliedChartData} from './financial-chart-input.mjs';
@@ -194,6 +195,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   let dailyLoop=null,dailyFlight=null,digestFlight=null;
   const publicSources = demo.sources.map(({ id, title }) => ({ id, title }));
   let origin=mountOrigin;
+  const materialPreflightHttp=createMaterialPreflightHttp({projectDir,origin:()=>origin});
   // Explicit owner-only launch opt-in. A conversation remains single-worker so
   // admission does not capture a racing/incomplete predecessor as history.
   const working=new Map(),submitting=new Set();
@@ -439,6 +441,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       if (!origin || req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) reject(403,'GUI_ORIGIN_REQUIRED');
       if (!['GET','HEAD','POST'].includes(req.method)) reject(405,'METHOD_NOT_ALLOWED');
       if (req.method === 'POST' && (req.headers.origin !== origin || req.headers['sec-fetch-site']==='cross-site')) reject(403,'GUI_ORIGIN_REQUIRED');
+      if (await materialPreflightHttp(req,res)) return;
       if (req.method !== 'POST') {
         const asset = assetsByPath.get(req.url);
         if (asset) return send(200, asset.bytes, asset.type+'; charset=utf-8');

@@ -77,6 +77,14 @@ function catalogFor(documents) {
   return normalizeDocumentCatalog({schemaVersion:documents.some(d=>d.web)?'document-catalog@2':'document-catalog@1',id,documents});
 }
 function validateManifest(m) {
+  if(m?.schemaVersion==='project-sources@3'){
+    if(!exact(m,'schemaVersion,projectId,members,primaryManifestSha256,catalogBinding,pdfBinding')||
+      typeof m.projectId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(m.projectId)||
+      !Array.isArray(m.members)||!m.members.length||m.members.length>64||m.members.some(x=>!hash(x))||
+      new Set(m.members).size!==m.members.length||m.primaryManifestSha256!==null&&!m.members.includes(m.primaryManifestSha256))
+      fail('PROJECT_SOURCE_INVALID_MANIFEST');
+    return m;
+  }
   if(m?.schemaVersion==='project-sources@2'){
     if(!exact(m,'schemaVersion,files,webEntries,acquisition,catalogBinding,pdfBinding')||!Array.isArray(m.files)||m.files.length>64||!Array.isArray(m.webEntries)||!m.webEntries.length||m.webEntries.length>16||m.files.length+m.webEntries.length>64||!exact(m.acquisition,'projectId,id,admissionSha256,baseManifestSha256')||typeof m.acquisition.projectId!=='string'||typeof m.acquisition.id!=='string'||!hash(m.acquisition.admissionSha256)||(m.acquisition.baseManifestSha256!==null&&!hash(m.acquisition.baseManifestSha256)))fail('PROJECT_SOURCE_INVALID_MANIFEST');
     if(m.files.length)validateManifest({schemaVersion:'project-sources@1',files:m.files,catalogBinding:null,pdfBinding:m.pdfBinding});
@@ -128,6 +136,69 @@ export async function importUploadedPdf({projectDir,bytes,name,signal}) {
   const manifestSha256=await put(dirs.manifests,encode(manifest),'json',signal);
   return {id:manifestSha256,name,pages:snapshot.pages.length};
 }
+
+// CLI-selected files use the same bounded no-symlink reader as ordinary import.
+// HTTP adapters accept bytes only and never call this path-based helper.
+export async function readSelectedProjectFile({file,signal}) {
+  if(typeof file!=='string'||!file||file.includes('\0')||file.includes('://'))fail('PROJECT_SOURCE_INVALID_INPUT');
+  return {name:basename(file),bytes:await readBounded(file,PROJECT_SOURCE_LIMITS.originalBytes,signal)};
+}
+
+// Add byte uploads for the already-supported text formats. PDF parsing remains
+// owned by importUploadedPdf; no second extractor or source store is introduced.
+export async function importUploadedProjectSource({projectDir,bytes,name,signal}) {
+  cancel(signal);
+  if(typeof name!=='string'||!name||Buffer.byteLength(name)>200||/[\p{Cc}\p{Cf}/\\]/u.test(name)||!Buffer.isBuffer(bytes))
+    fail('PROJECT_SOURCE_INVALID_INPUT');
+  const extension=extname(name).toLowerCase();
+  if(!['.txt','.md','.markdown','.csv','.json','.pdf'].includes(extension))fail('PROJECT_SOURCE_UNSUPPORTED_TYPE');
+  if(bytes.length<1)fail('PROJECT_SOURCE_EMPTY_OR_BINARY');
+  if(bytes.length>PROJECT_SOURCE_LIMITS.originalBytes)fail('PROJECT_SOURCE_LIMIT_BYTES');
+  if(extension==='.pdf'){
+    const uploaded=await importUploadedPdf({projectDir,bytes,name,signal});
+    return loadProjectSources({projectDir,manifestSha256:uploaded.id,signal});
+  }
+  const document=textDocument(bytes,name),catalog=catalogFor([document]),dirs=await directories(projectDir,true);
+  const originalSha256=await put(dirs.objects,bytes,'bin',signal);
+  const manifest=validateManifest({schemaVersion:'project-sources@1',files:[{kind:'text',name,originalSha256,
+    originalBytes:bytes.length,snapshotSha256:null,pageMap:pageMapFor(document)}],catalogBinding:documentCatalogBinding(catalog),pdfBinding:null});
+  const manifestSha256=await put(dirs.manifests,encode(manifest),'json',signal);
+  return loadProjectSources({projectDir,manifestSha256,signal});
+}
+
+async function selectedBundles({projectDir,dirs,members,primaryManifestSha256,signal}) {
+  const documents=[],seen=new Set();let pdfSnapshot=null,primarySource=null,count=0;
+  for(const manifestSha256 of members){
+    const leaf=await readBaseManifest(dirs,manifestSha256,signal);
+    if(leaf.schemaVersion==='project-sources@3')fail('PROJECT_SOURCE_NESTED_SELECTION');
+    const bundle=await loadProjectSources({projectDir,manifestSha256,signal});
+    count+=bundle.manifest.files.length+(bundle.manifest.webEntries?.length??0);
+    if(count>PROJECT_SOURCE_LIMITS.files)fail('PROJECT_SOURCE_LIMIT_FILES');
+    for(const document of bundle.catalog?.documents??[]){
+      if(seen.has(document.id))fail('PROJECT_SOURCE_DUPLICATE');seen.add(document.id);documents.push(document);
+    }
+    if(bundle.pdfSnapshot){if(pdfSnapshot)fail('PROJECT_SOURCE_LIMIT_PDFS');pdfSnapshot=bundle.pdfSnapshot;}
+    if(manifestSha256===primaryManifestSha256)primarySource={manifestSha256,
+      documentIds:bundle.catalog?.documents.map(d=>d.id)??[],pdfDocumentId:bundle.pdfSnapshot?'pdf:'+bundle.pdfSnapshot.originalSha256:null};
+  }
+  return {catalog:catalogFor(documents),pdfSnapshot,primarySource};
+}
+
+// A frozen selection refers to existing verified leaf bundles. It never copies
+// source bodies or automatically carries along materials outside this list.
+export async function freezeProjectSourceSelection({projectDir,members,primaryManifestSha256=null,signal}={}) {
+  const dirs=await directories(projectDir,true);
+  let project;try{project=JSON.parse(await readBounded(join(resolve(projectDir),'project.json'),2097152,signal));}
+  catch{fail('PROJECT_SOURCE_SELECTION_PROJECT_CHANGED');}
+  const manifest=validateManifest({schemaVersion:'project-sources@3',projectId:project.projectId,members,
+    primaryManifestSha256,catalogBinding:null,pdfBinding:null});
+  const bundle=await selectedBundles({projectDir,dirs,members,primaryManifestSha256,signal});
+  manifest.catalogBinding=bundle.catalog?documentCatalogBinding(bundle.catalog):null;
+  manifest.pdfBinding=bundle.pdfSnapshot?pdfSnapshotBinding(bundle.pdfSnapshot):null;
+  const manifestSha256=await put(dirs.manifests,encode(manifest),'json',signal);
+  return loadProjectSources({projectDir,manifestSha256,signal});
+}
+
 export async function loadProjectSources({projectDir,manifestSha256,signal}={}) {
   cancel(signal);
   if(!hash(manifestSha256))fail('PROJECT_SOURCE_INVALID_MANIFEST');
@@ -135,6 +206,15 @@ export async function loadProjectSources({projectDir,manifestSha256,signal}={}) 
   const manifestBytes=await readBounded(join(dirs.manifests,`${manifestSha256}.json`),65536,signal);
   if(sha256(manifestBytes)!==manifestSha256)fail('PROJECT_SOURCE_HASH_MISMATCH');
   let manifest;try{manifest=JSON.parse(manifestBytes);}catch{fail('PROJECT_SOURCE_INVALID_MANIFEST');}validateManifest(manifest);
+  if(manifest.schemaVersion==='project-sources@3'){
+    let project;try{project=JSON.parse(await readBounded(join(resolve(projectDir),'project.json'),2097152,signal));}
+    catch{fail('PROJECT_SOURCE_SELECTION_PROJECT_CHANGED');}
+    if(project.projectId!==manifest.projectId)fail('PROJECT_SOURCE_SELECTION_PROJECT_CHANGED');
+    const selected=await selectedBundles({projectDir,dirs,members:manifest.members,primaryManifestSha256:manifest.primaryManifestSha256,signal});
+    if(!same(manifest.catalogBinding,selected.catalog?documentCatalogBinding(selected.catalog):null)||
+      !same(manifest.pdfBinding,selected.pdfSnapshot?pdfSnapshotBinding(selected.pdfSnapshot):null))fail('PROJECT_SOURCE_BINDING_MISMATCH');
+    return {manifest,manifestSha256,...selected};
+  }
   const documents=[];let pdfSnapshot=null,webAcquisition=null;
   for(const f of manifest.files){
     const bytes=await readBounded(join(dirs.objects,`${f.originalSha256}.${f.kind==='pdf'?'pdf':'bin'}`),1048576,signal);
@@ -201,6 +281,7 @@ export async function persistWebAcquisition({projectDir,admission,observations,s
   const plan=normalizeWebAcquisitionPlan(admission);
   if(!Array.isArray(observations)||observations.length!==plan.urls.length)fail('PROJECT_SOURCE_WEB_OBSERVATION_COUNT');
   const base=plan.baseManifestSha256===null?null:await loadProjectSources({projectDir,manifestSha256:plan.baseManifestSha256,signal});
+  if(base?.manifest.schemaVersion==='project-sources@3')fail('PROJECT_SOURCE_SELECTION_BASE_UNSUPPORTED');
   if(base?.manifest.schemaVersion==='project-sources@2'&&base.manifest.acquisition.projectId!==plan.projectId)fail('PROJECT_SOURCE_WEB_ADMISSION_CHANGED');
   const dirs=await directories(projectDir,true),admissionSha256=await put(dirs.objects,encode(plan),'json',signal),entries=[...(base?.manifest.webEntries??[])],documents=[...(base?.catalog?.documents??[])];
   for(const [i,o]of observations.entries()){

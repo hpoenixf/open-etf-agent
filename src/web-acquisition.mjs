@@ -22,7 +22,10 @@ export async function acquireProjectWebSources({projectDir,acquisitionId,urls,al
  projectDir=await safeDirectory(projectDir);const project=await inspectResearchProject({projectDir});
  const preparedNetworkProfile=prepareWebNetworkProfile(networkProfile),platform=networkProfile==='platform-doh-pinned@1';
  const plan=normalizeWebAcquisitionPlan({schemaVersion:platform?'web-acquisition-plan@2':'web-acquisition-plan@1',projectId:project.projectId,acquisitionId,baseManifestSha256,urls:selected,allowedUrls:[...selected,...redirects],profile:'public-static-web@1',limits:{...(platform?ACQUISITION_PLATFORM_LIMITS:ACQUISITION_LIMITS)},...(platform?{networkProfile}:{})});
- if(baseManifestSha256!==null)await loadProjectSources({projectDir,manifestSha256:baseManifestSha256,signal});
+ if(baseManifestSha256!==null){
+  const base=await loadProjectSources({projectDir,manifestSha256:baseManifestSha256,signal});
+  if(base.manifest.schemaVersion==='project-sources@3')fail('PROJECT_SOURCE_SELECTION_BASE_UNSUPPORTED');
+ }
  const operations=await ensureSafeDirectory(join(projectDir,'web-acquisitions')),directory=join(operations,acquisitionId);
  // mkdir claims the operation before any request. Even a crash before plan
  // publication leaves a held identity; neither failure nor time permits replay.
