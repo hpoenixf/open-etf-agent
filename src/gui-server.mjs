@@ -1,3 +1,4 @@
+import {handleResearchWorkbenchRequest} from './research-workbench.mjs';
 import {ownerToolCatalog} from './gui-tool-catalog.mjs';
 import {isResearchSkillChoice} from './financial-analysis-methods.mjs';
 import {INPUT_CHART_SKILL,INPUT_CHART_AUTO,hasSuppliedChartData} from './financial-chart-input.mjs';
@@ -52,6 +53,10 @@ const validatedConfig = validateResearchConfig({ ...config, contextBytes: 104857
 const seedFiles = [['etf-fees.md', 'ETF 费率样例'], ['etf-tracking.md', 'ETF 跟踪样例']];
 const uiRoot = new URL('./gui/', import.meta.url);
 const assets = new Map([['/', ['index.html', 'text/html']], ['/gui.mjs', ['gui.mjs', 'text/javascript']], ['/markdown.mjs', ['markdown.mjs', 'text/javascript']], ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']], ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']], ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']], ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']], ['/gui.css', ['gui.css', 'text/css']], ['/financial-chart-view.mjs',['financial-chart-view.mjs','text/javascript']]]);
+assets.set('/research-results', ['research-workbench.html', 'text/html']);
+assets.set('/research-workbench.mjs', ['research-workbench.mjs', 'text/javascript']);
+assets.set('/research-workbench.css', ['research-workbench.css', 'text/css']);
+
 
 class RequestError extends Error {
   constructor(status, code) { super(code); this.status = status; }
@@ -439,6 +444,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       if (!origin || req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) reject(403,'GUI_ORIGIN_REQUIRED');
       if (!['GET','HEAD','POST'].includes(req.method)) reject(405,'METHOD_NOT_ALLOWED');
       if (req.method === 'POST' && (req.headers.origin !== origin || req.headers['sec-fetch-site']==='cross-site')) reject(403,'GUI_ORIGIN_REQUIRED');
+      if (await handleResearchWorkbenchRequest({req,projectDir,send,inputFor})) return;
       if (req.method !== 'POST') {
         const asset = assetsByPath.get(req.url);
         if (asset) return send(200, asset.bytes, asset.type+'; charset=utf-8');
