@@ -1,0 +1,51 @@
+[
+  {
+    "fundCode": "000001",
+    "asOf": "2030-01-01",
+    "disclosedOn": "2030-01-15",
+    "sourceId": "synthetic-disclosure:000001",
+    "exposures": [
+      {
+        "assetId": "TECH-A",
+        "industryId": "TECHNOLOGY",
+        "weightBps": 5000
+      },
+      {
+        "assetId": "FIN-B",
+        "industryId": "FINANCIALS",
+        "weightBps": 2000
+      }
+    ]
+  },
+  {
+    "fundCode": "000002",
+    "asOf": "2030-01-01",
+    "disclosedOn": "2030-01-15",
+    "sourceId": "synthetic-disclosure:000002",
+    "exposures": [
+      {
+        "assetId": "GOLD",
+        "industryId": "COMMODITY",
+        "weightBps": 10000
+      }
+    ]
+  },
+  {
+    "fundCode": "000003",
+    "asOf": "2030-01-01",
+    "disclosedOn": "2030-01-15",
+    "sourceId": "synthetic-disclosure:000003",
+    "exposures": [
+      {
+        "assetId": "TECH-A",
+        "industryId": "TECHNOLOGY",
+        "weightBps": 4000
+      },
+      {
+        "assetId": "TECH-C",
+        "industryId": "TECHNOLOGY",
+        "weightBps": 4000
+      }
+    ]
+  }
+]
