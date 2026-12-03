@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "synthetic-financial-report@1",
+  "name": "Synthetic quarterly statement; no real issuer or holding",
+  "caption": "Income statement (USD)",
+  "headers": ["2025-Q2", "2026-Q1", "2026-Q2"],
+  "rows": [
+    {"metric": "Revenue", "values": ["100000000", "110000000", "120000000"]},
+    {"metric": "Net profit", "values": ["18000000", "22000000", "24000000"]}
+  ],
+  "note": "Synthetic native PDF table used to verify arithmetic, exact period, unit, and missing-page handling. Not investment evidence."
+}
