@@ -2,7 +2,7 @@
 
 候选 `1.0.24` 在既有 Project → Session → Admission → Worker → Publication 路径中增加可选分段交付。正文段落、已读取的原始证据和已生成的图表一起提交，之后才允许消费者显示。新进程保留同一个 Run、原始截止时间、已结算预算和 Admission 记录。
 
-这是独立 WIP 候选。初次验收基线为 `1.0.15`；2026-12-03 增量验证采用已发布 `1.0.18` 的依赖与包元数据。候选编号仍为 `1.0.24`，没有发布、上线或生产环境验收。
+此文记录 1.0.24 的公开实现与验收边界。最初独立验收基于 1.0.15，随后用 1.0.18 做增量验证；最终整合到已发布的 1.0.23，在固定源码 `aa431bb7926e8550ec0e7e80d2ee178f60f253d2` 上通过[完整 Runtime CI](https://github.com/hpoenixf/open-etf-agent/actions/runs/47122371187)和 [PostgreSQL CI](https://github.com/hpoenixf/open-etf-agent/actions/runs/47122371205)。隔离 PostgreSQL 17 验收也通过；这些运行时证据不证明生产部署、托管 GUI 或真实模型质量。
 
 ## 无凭据的完整演练
 
