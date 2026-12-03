@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.19",
-  "reviewedSource": "87e48b10683a248b7655d3c73b1fed0051cc13c4",
+  "reviewedVersion": "1.0.20",
+  "reviewedSource": "9cd1edd409c8e3a38ac9791fbc1d3f04b4eb7107",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/verification/v119-on-demand-tool-menu.md",
+  "evidence": "docs/current-local-knowledge.md",
   "layers": [
     {
       "id": "L1",
@@ -562,7 +562,7 @@
         "en": "Never expands admitted tools",
         "zh": "不扩大已准入工具权限"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime.mjs",
       "kind": "module",
       "article": {
@@ -855,15 +855,15 @@
       "group": "result",
       "name": "Knowledge",
       "summary": {
-        "zh": "本地 E5 查询、原文与恢复",
-        "en": "Local E5 queries & recovery"
+        "en": "Versioned local sources & page reads",
+        "zh": "本地资料版本与原文页回读"
       },
       "boundary": {
-        "zh": "显式本地模型；语义质量另评",
-        "en": "Local model; semantics separate"
+        "en": "Local index; no shared vector service",
+        "zh": "本地索引，不依赖共享向量服务"
       },
-      "status": "bounded",
-      "source": "src/knowledge-query-tool.mjs",
+      "status": "enhanced",
+      "source": "src/current-knowledge.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-knowledge-retrieval-end-to-end",

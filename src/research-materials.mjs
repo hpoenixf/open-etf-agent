@@ -85,6 +85,11 @@ export async function openResearchMaterials({projectDir,projectId,create=false,r
  }
  await head(recover);
  const find=(state,key)=>{if(!id(key))fail('MATERIAL_ID');const m=state.materials.find(m=>m.id===key);if(!m)fail('MATERIAL_NOT_FOUND');return m;};
+ async function loadVersion(version,signal){
+  const bundle=await loadProjectSources({projectDir,manifestSha256:version.manifestSha256,signal});
+  if(contentKey(bundle)!==version.contentKey)fail('MATERIAL_CORRUPT');
+  return bundle;
+ }
  async function mutate({id:key,file,expectedRevision,signal},remove=false){if(!id(key))fail('MATERIAL_ID');signal?.throwIfAborted();const before=await head(),prior=before.state.materials.find(m=>m.id===key);
  if(expectedRevision!==undefined&&!positive(expectedRevision))fail('MATERIAL_CONFLICT');
  if(prior?.removed){if(remove&&expectedRevision===prior.revision-1)return structuredClone(prior);fail('MATERIAL_REMOVED');}if(remove&&!prior)fail('MATERIAL_NOT_FOUND');
@@ -96,6 +101,20 @@ export async function openResearchMaterials({projectDir,projectId,create=false,r
  const state={...before.state,ordinal:before.state.ordinal+1,previousSha256:before.sha256,materials:prior?before.state.materials.map(m=>m.id===key?next:m):[...before.state.materials,next]};validate(state,projectId,state.ordinal,before.sha256);await publish(state,signal);return structuredClone(next);
  }
  return Object.freeze({list:async()=>structuredClone((await head()).state.materials.filter(m=>!m.removed)),read:async key=>structuredClone(find((await head()).state,key)),import:input=>mutate(input),remove:input=>mutate(input,true),
- async select({id:key,version}){const m=find((await head()).state,key);if(m.removed)fail('MATERIAL_REMOVED');if(!positive(version))fail('MATERIAL_VERSION');const v=m.versions.find(v=>v.version===version);if(!v)fail('MATERIAL_VERSION');const bundle=await loadProjectSources({projectDir,manifestSha256:v.manifestSha256});if(contentKey(bundle)!==v.contentKey)fail('MATERIAL_CORRUPT');return structuredClone(v);}
+ async select({id:key,version}){const m=find((await head()).state,key);if(m.removed)fail('MATERIAL_REMOVED');if(!positive(version))fail('MATERIAL_VERSION');const v=m.versions.find(v=>v.version===version);if(!v)fail('MATERIAL_VERSION');await loadVersion(v);return structuredClone(v);},
+ async current({id:key,expectedRevision,signal}={}){
+  const view=await head();
+  const active=key===undefined?view.state.materials.filter(m=>!m.removed):[find(view.state,key)];
+  const materials=[];
+  for(const material of active){
+   signal?.throwIfAborted();
+   if(material.removed)fail('MATERIAL_REMOVED');
+   if(expectedRevision!==undefined&&expectedRevision!==material.revision)fail('MATERIAL_CONFLICT');
+   const version=material.versions.at(-1);
+   materials.push({id:material.id,revision:material.revision,contentKey:version.contentKey,bundle:await loadVersion(version,signal)});
+  }
+  return {generationSha256:view.sha256,materials};
+ },
+ async assertCurrent(generationSha256){if((await head()).sha256!==generationSha256)fail('MATERIAL_CONFLICT');}
  });
 }
