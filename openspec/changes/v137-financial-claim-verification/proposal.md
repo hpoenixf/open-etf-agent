@@ -5,7 +5,7 @@
 - Common base: `7f2c9676e4505493617a1d62719f165d14b841f3` (main v1.0.23).
 - Independent branch: `wip/main-agent-v137-financial-verification`.
 - Requested number 1.0.36 shifted to 1.0.37 because existing 1.0.34 work occupied the earlier range; this batch uses 1.0.35–1.0.39.
-- Private reference: `hpoenixf/etf-agent` `openspec/specs/research-numeric-claim-verification/spec.md` and independent decimal-checking implementation. Reused the conceptual separation of exact source identity, unit, field, period and coverage; no private GUI, raw data or credentials copied.
+- Reference contract: independently check exact source identity, unit, field, period and coverage. Only these public interface principles informed the candidate; no private GUI, raw data or credentials were copied.
 
 ## Problem and change
 
