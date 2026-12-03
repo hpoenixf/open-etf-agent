@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "wip-candidate-acceptance@1",
+  "candidate": "1.0.30",
+  "date": "2026-12-03",
+  "baseline": "90fe6648ee398a7c287800bd93b2da631982b889",
+  "scope": "reusable research templates",
+  "runtime": "Node 26.11.1",
+  "targetedTests": {
+    "command": "node --test test/research-templates.test.mjs",
+    "normal": "passed: template lifecycle, preview, ordinary Run and immutable old definition",
+    "boundary": "passed: disabling template rejects old preview with no Run admission",
+    "passed": 2,
+    "failed": 0,
+    "initialAttempt": "one assertion failed because ordinary Conversation JSON-frames the request; assertion corrected and same targeted tests rerun"
+  },
+  "build": {
+    "command": "node scripts/build.mjs",
+    "count": 1,
+    "status": "passed",
+    "postBuildAssetChange": "mobile CSS min-width fix copied into dist and checked by browser layout readback"
+  },
+  "browser": {
+    "engine": "Chromium 158.0.8127.0",
+    "method": "Playwright actual click and fill",
+    "normalFlow": "public entry -> examples -> parameter edit -> preview -> ordinary Run completed -> edit v2 -> read v1",
+    "runState": "completed",
+    "pageErrors": [],
+    "desktopViewport": [1440, 1100],
+    "mobileViewport": [390, 844],
+    "mobileDocumentWidth": 390,
+    "mobileOverflow": false,
+    "layoutFixReadback": "one read-only check after fixing grid minimum width",
+    "setupIssues": [
+      "system Chromium launcher target absent",
+      "execution sessions isolate localhost; server and browser composed in one command",
+      "package default disable-web-security flag caused Origin refusal; flag removed and server guard kept"
+    ]
+  },
+  "cli": "preview command read the actual installed example and emitted its frozen expanded request",
+  "externalProviderCalls": 0,
+  "syntheticDataOnly": true,
+  "notPerformed": ["live model", "paid test matrix", "long stress test", "main push", "merge", "release", "deployment"]
+}

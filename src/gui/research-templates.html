@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>研究模板 · Open ETF Agent</title>
+  <link rel="stylesheet" href="/research-templates.css">
+  <script type="module" src="/research-templates.mjs"></script>
+</head>
+<body>
+  <header class="topbar"><a href="/">← 返回研究</a><span>Open ETF Agent</span></header>
+  <main class="page">
+    <header class="page-heading"><div><p class="eyebrow">可重复使用的研究方法</p><h1>研究模板</h1><p>选好标的、区间和输出结构，确认展开的问题，再开始一次研究。</p></div><button id="new-template" type="button">新建模板</button></header>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div class="layout">
+      <aside class="library" aria-label="模板列表">
+        <label for="search">查找模板</label><input id="search" type="search" placeholder="输入名称或说明">
+        <label class="check"><input id="show-disabled" type="checkbox">显示停用的模板</label>
+        <div id="template-list"></div>
+        <p id="empty-list" hidden>还没有模板。可以从两份合成示例开始。</p>
+        <div class="library-actions"><button id="install-examples" type="button" class="secondary">添加两份示例</button><label class="file-button" for="import-file">导入 JSON<input id="import-file" type="file" accept="application/json,.json"></label></div>
+      </aside>
+      <section class="workspace" aria-label="模板详情">
+        <div id="empty-selection" class="empty"><h2>把常问的问题保存下来</h2><p>模板只保存问题和参数。现有研究的正文、来源和执行记录会保留。</p><p>ETF 对比与财报示例都使用合成资料，可以离线演练。</p></div>
+        <section id="use-panel" hidden>
+          <header class="template-heading"><div><span id="template-state" class="badge"></span><h2 id="template-name"></h2><p id="template-description"></p></div><label>查看版本<select id="version"></select></label></header>
+          <div class="toolbar"><button id="edit-template" type="button" class="secondary">编辑最新版本</button><button id="copy-template" type="button" class="secondary">复制</button><button id="toggle-template" type="button" class="secondary">停用</button><button id="export-template" type="button" class="secondary">导出此版本</button></div>
+          <form id="parameters-form"><div id="parameter-inputs" class="fields"></div><label id="source-field" hidden>本轮研究资料<select id="source"></select></label><label id="live-approval" class="check" hidden><input id="approve-live" type="checkbox">同意按当前配置发送问题与选定资料，并承担本轮模型费用</label><button id="preview-template" type="submit">预览展开后的请求</button></form>
+          <section id="preview-panel" class="preview" hidden><div class="preview-heading"><h3>提交预览</h3><span id="preview-version"></span></div><pre id="preview-question"></pre><p id="run-notice"></p><div class="submit-row"><button id="submit-run" type="button">确认预览并开始研究</button><span id="submit-feedback"></span></div></section>
+          <section id="run-result" class="preview" hidden><h3>本轮研究</h3><p id="run-status"></p><a href="/">返回工作台查看会话、报告与引用 →</a></section>
+        </section>
+        <section id="editor-panel" hidden><h2 id="editor-heading">新建模板</h2><form id="editor-form">
+          <label>模板名称<input id="edit-name" required maxlength="80"></label>
+          <label>用途说明<textarea id="edit-description" rows="2" maxlength="400"></textarea></label>
+          <label>请求内容<textarea id="edit-request" rows="9" required spellcheck="false" placeholder="例如：对比 {{symbols}} 在 {{period}} 的表现，并注明来源。"></textarea><small>使用 {{参数名}} 插入下方参数。每个参数都需要在问题中使用。</small></label>
+          <div class="parameter-header"><h3>可填写的参数</h3><button id="add-parameter" type="button" class="secondary">添加参数</button></div>
+          <div id="parameter-editor"></div>
+          <label class="check"><input id="edit-enabled" type="checkbox" checked>启用此模板</label>
+          <div class="toolbar"><button type="submit">保存新版本</button><button id="cancel-edit" type="button" class="secondary">取消编辑</button></div>
+        </form></section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
