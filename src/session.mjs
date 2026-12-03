@@ -1,5 +1,6 @@
 import {RESEARCH_CONTROL,omitsToolDebit} from './research-control-policy.mjs';
 import {isResearchToolMenu} from './research-tool-menu.mjs';
+import {validateOwnerMemoryBinding} from './owner-memory-runtime.mjs';
 import {INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {isReasoningEffort} from './gateway.mjs';
 import {validResearchProfile} from './research-intent.mjs';
@@ -97,7 +98,8 @@ function validateBindings(value) {
 function validateConfig(value, ordinary = false, protectedProfile = false, interaction = false, dynamicKnowledge = false, ownerClarification = false) {
  fields(value, [], ['directResponses', 'chartPromptRevision', 'researchControl', 'toolMenu', 'knowledgeQueryEffects', 'researchProfile', 'reasoningEffort', 'requireReport', 'reportDelivery', 'hostProjection', 'allowedTools', 'allowedDocuments', 'documentCatalog', 'pdfSnapshot', 'contextBytes', 'contextWorkingSetBytes', 'taskId', 'workingInput', 'publication', 'taskTime', ...(ordinary ? ['ordinaryResponse'] : []), ...(interaction ? ['interaction'] : []), ...(protectedProfile ? ['documentProtection'] : [])]);
  if(value.toolMenu!==undefined&&(!isResearchToolMenu(value.toolMenu)||protectedProfile||!Array.isArray(value.allowedTools)))fail('INVALID_RESEARCH_TOOL_MENU');
- if(value.directResponses!==undefined&&(value.directResponses!==true||ordinary&&!ownerClarification||protectedProfile||dynamicKnowledge||value.publication!=='publication@1'||value.documentCatalog!==undefined||value.pdfSnapshot!==undefined||value.workingInput!==undefined))fail('INVALID_DEFINITION');
+ const ownerMemoryOnly=value.workingInput&&Object.keys(value.workingInput).join(',')==='ownerMemory';
+ if(value.directResponses!==undefined&&(value.directResponses!==true||ordinary&&!ownerClarification||protectedProfile||dynamicKnowledge||value.publication!=='publication@1'||value.documentCatalog!==undefined||value.pdfSnapshot!==undefined||value.workingInput!==undefined&&!ownerMemoryOnly))fail('INVALID_DEFINITION');
  if(dynamicKnowledge!==(value.knowledgeQueryEffects!==undefined))fail('KNOWLEDGE_QUERY_SCOPE');
  if(value.knowledgeQueryEffects!==undefined){validateKnowledgeQueryConfig(value.knowledgeQueryEffects);if(ordinary||protectedProfile)fail('KNOWLEDGE_QUERY_SCOPE');}
  if(value.researchControl!==undefined&&(value.researchControl!==RESEARCH_CONTROL||protectedProfile||ordinary&&!ownerClarification||value.requireReport!==false||value.publication!=='publication@1'||!value.allowedTools?.includes('render_financial_chart')))fail('INVALID_RESEARCH_CONTROL');
@@ -117,7 +119,8 @@ function validateConfig(value, ordinary = false, protectedProfile = false, inter
  if (value.contextBytes !== undefined && (!Number.isSafeInteger(value.contextBytes) || value.contextBytes < 1 || value.contextBytes > 1048576)) fail('INVALID_DEFINITION');
  if (value.taskId !== undefined && value.taskId !== null && !identifier(value.taskId)) fail('INVALID_DEFINITION');
  if (value.workingInput !== undefined) {
-  fields(value.workingInput, [], ['memoryLibraryId', 'compaction']);
+  fields(value.workingInput, [], ['memoryLibraryId', 'compaction', 'ownerMemory']);
+  if(value.workingInput.ownerMemory!==undefined){try{validateOwnerMemoryBinding(value.workingInput.ownerMemory);}catch{fail('INVALID_DEFINITION');}}
   if (value.workingInput.memoryLibraryId !== undefined && !identifier(value.workingInput.memoryLibraryId)) fail('INVALID_DEFINITION');
   if (value.workingInput.compaction !== undefined) {
    const c = value.workingInput.compaction; fields(c, ['thresholdBytes', 'version'], ['summaryTimeoutMs','maxSummaryRounds','encodedMaxBytes']);

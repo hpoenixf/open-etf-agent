@@ -21,6 +21,7 @@ import { createRootBudget } from './cooperation.mjs';
 import { normalizePdfSnapshot, pdfSnapshotBinding } from './pdf-input.mjs';
 import { compactWorkingView } from './compaction.mjs';
 import { projectMemory } from './memory-projection.mjs';
+import {isOwnerMemoryContext,projectOwnerMemory} from './owner-memory-runtime.mjs';
 import { projectContext, projectControlProofs, assertContextCapacity } from './context.mjs';
 import { activateTrustedPlugins, inspectTrustedPlugins } from './plugins.mjs';
 import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, documentCatalogBinding } from './source.mjs';
@@ -154,7 +155,8 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
   if(hostProjection!==undefined&&!['host-results@1','host-results@2','host-results@3'].includes(hostProjection))throw failure('INVALID_HOST_PROJECTION');
   if(contextWorkingSetBytes!==undefined&&(!Number.isSafeInteger(contextWorkingSetBytes)||contextWorkingSetBytes<1||contextWorkingSetBytes>1048576))throw failure('INVALID_CONTEXT_WORKING_SET');
   if(contextBytes!==undefined&&(!Number.isSafeInteger(contextBytes)||contextBytes<1||contextBytes>1048576))throw failure('INVALID_CONTEXT_LIMIT');
-  if(workingInput!==undefined&&(!workingInput||typeof workingInput!=='object'||Object.keys(workingInput).some(key=>!['memoryLibrary','compaction'].includes(key))))throw failure('INVALID_WORKING_INPUT');
+  if(workingInput!==undefined&&(!workingInput||typeof workingInput!=='object'||Object.keys(workingInput).some(key=>!['memoryLibrary','compaction','ownerMemory'].includes(key))))throw failure('INVALID_WORKING_INPUT');
+  if(workingInput?.ownerMemory!==undefined&&!isOwnerMemoryContext(workingInput.ownerMemory))throw failure('INVALID_OWNER_MEMORY');
   if(workingInput?.memoryLibrary&&(typeof workingInput.memoryLibrary.libraryId!=='string'||typeof workingInput.memoryLibrary.state!=='function'))throw failure('INVALID_MEMORY_LIBRARY');
   if(workingInput?.compaction&&(![undefined,'gateway'].includes(workingInput.compaction.mode)||(workingInput.compaction.mode==='gateway'?(!durable||workingInput.compaction.summarize!==undefined):typeof workingInput.compaction.summarize!=='function')||!Number.isSafeInteger(workingInput.compaction.thresholdBytes)||workingInput.compaction.thresholdBytes<1||workingInput.compaction.thresholdBytes>1048576))throw failure('INVALID_COMPACTION');
   if(workingInput?.compaction?.maxSummaryRounds!==undefined&&(workingInput.compaction.mode!=='gateway'||!Number.isSafeInteger(workingInput.compaction.maxSummaryRounds)||workingInput.compaction.maxSummaryRounds<1||workingInput.compaction.maxSummaryRounds>24))throw failure('INVALID_COMPACTION');
@@ -237,7 +239,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       } catch (error) { if (error.code !== 'UNKNOWN_RUN') throw error; }
     }
     if (!temporal && taskTime !== undefined) temporal = createTaskTime(taskTime);
-    const config={requireReport,...(toolMenu?{toolMenu}:{}),...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
+    const config={requireReport,...(toolMenu?{toolMenu}:{}),...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.ownerMemory?{ownerMemory:workingInput.ownerMemory.binding}:{}),...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
     let stored,claim,directory,runId,boundChild=false,deadlineAt=Date.now()+budget.timeoutMs;
     let state={schemaVersion:'runtime-checkpoint@1',phase:'ready',messages:[{role:'user',content:question}],usedIds:[],rounds:0,toolsDispatched:0,proposal:null,cursor:0,result:null,host:null,working:null,gatewayOutcome:'settled',answer:'',status:'failed',code:null,unknownEffects:[],partialEffects:[],hookErrors:[]};
     // This opt-in alone does not take away the original no-question finalizer proof.
@@ -597,6 +599,11 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           }
           if(!selected)throw failure('OPENAI_RESPONSES_ROUTE_UNAVAILABLE');
           for(;;){
+            if(workingInput?.ownerMemory){
+              const memoryView=await effect(projectOwnerMemory(workingInput.ownerMemory,state.working.messages,{maxBytes:contextBytes??1048576,inputBudget:selected.inputBudget,tools:mainTools}));
+              state.working={...state.working,messages:memoryView.messages,hash:sha256(JSON.stringify(memoryView.messages))};
+              await record('owner_memory_projection',{status:memoryView.status,selected:memoryView.selected});
+            }
             if(selected!==gateway&&selected.inputBudget){
               const {inputBudget}=selected;
               if(inputBudget.measure({messages:state.working.messages,tools:mainTools})>inputBudget.maxBytes){
@@ -608,6 +615,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               }
               assertContextCapacity({messages:state.working.messages,tools:mainTools,maxBytes:contextBytes,inputBudget});
             }
+            if(workingInput?.ownerMemory)assertContextCapacity({messages:state.working.messages,tools:mainTools,maxBytes:contextBytes,inputBudget:selected.inputBudget});
             if(selected.directResponses===true)state.openAISelected=true;
             state.rounds++;state.gatewayOutcome='unknown';reservation=undefined;if(claim){const reservedView=await checkpoint('model-reserved',{reserve:'model'});if(gateway.admission==='shared-admission@1')reservation=modelReservation(reservedView);}else{rootBudget.claim('model');gatewayUnsettled=true;}
             if(toolMenu)await record('model_tool_menu',{round:state.rounds,toolCount:mainTools.length,schemaBytes:Buffer.byteLength(JSON.stringify(mainTools))});
