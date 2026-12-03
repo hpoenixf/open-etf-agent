@@ -91,7 +91,7 @@ test('Deep Project follows the real search/read-PDF/chart/part/final path and pr
     gateway: { provider: 'opencode-go-owner', endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions', model: 'synthetic-model', apiKeyEnv: 'ETF_GUI_PROVIDER_KEY' },
     limits: { model: 16, tool: 16, maxRounds: 16, maxTools: 16, timeoutMs: 60000 },
     connectivity: { web: true, linkedPdf: true, search: 'exa-public-preview' },
-  }, { ETF_GUI_PROVIDER_KEY: 'synthetic-only' }).config, researchDelivery: RESEARCH_DELIVERY };
+  }, { ETF_GUI_PROVIDER_KEY: 'synthetic-only' }).config, researchDelivery: RESEARCH_DELIVERY, toolMenu: 'on-demand@1' };
   await createResearchProject({ directory: projectDir, config });
   const runId = 'deep-original-path';
   await submitResearchTask({ projectDir, runId, sourceManifestSha256: null,
@@ -119,6 +119,7 @@ test('Deep Project follows the real search/read-PDF/chart/part/final path and pr
       dataset: { kind: 'financial-columns', asOf: '2025-09-30', unit: 'CNY million', keys: ['2025Q2', '2025Q3'], series: [{ label: 'Revenue', values: [18450, 19287] }] },
       evidence: quotes.map((quote, key) => ({ quote, key, ref: refs[key], series: 0 })),
     });
+    assert.ok(request.tools.some(tool => tool.function.name === 'send_answer_part'), 'the opted-in tool menu still exposes answer delivery');
     if (!values.has('part1')) return response('part1', 'send_answer_part', { partId: 'comparison', text: 'Synthetic comparison: 18450 → 19287.\n\nThis is preserved exactly. 📊\n', sourceRefs: refs, chartCallIds: ['chart'] });
     if (!values.has('part2')) return response('part2', 'send_answer_part', { partId: 'limitations', text: 'No other periods were disclosed in this synthetic fixture.\n', sourceRefs: refs, chartCallIds: [] });
     return Response.json({ choices: [{ message: { role: 'assistant', content: 'The synthetic comparison and limitations are complete. [[' + refs[0] + ']] [[' + refs[1] + ']]' }, finish_reason: 'stop' }] });
