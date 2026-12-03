@@ -1,0 +1,72 @@
+[
+  {
+    "path": "charts.json",
+    "bytes": 1959,
+    "sha256": "73fbb09981bba6fa45328195af5b4edfd28663795a41412dd38d3dc2be806aff"
+  },
+  {
+    "path": "charts/revenue.svg",
+    "bytes": 1013,
+    "sha256": "f39c9e22f7730355b08157ac67ed7e5c79f2ffd0d027a46d72e7ff201b154bc3"
+  },
+  {
+    "path": "dataset.json",
+    "bytes": 6697,
+    "sha256": "deb1157bd50d148d1bc889832d16d879701c03a56db24b995cc95e734f714542"
+  },
+  {
+    "path": "evidence/disclosures/orion-fy2024.json",
+    "bytes": 870,
+    "sha256": "66d313429778bc150e824eb4ab964926497ffd37e4ff5407a33f2189170c44e9"
+  },
+  {
+    "path": "evidence/disclosures/orion-fy2025.json",
+    "bytes": 665,
+    "sha256": "4a29f3f5312a90d98707ffe9239a986c9415c0c459ba86580f4058c1313beafe"
+  },
+  {
+    "path": "evidence/objects/03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0.pdf",
+    "bytes": 1908,
+    "sha256": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0"
+  },
+  {
+    "path": "evidence/objects/0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d.pdf",
+    "bytes": 1895,
+    "sha256": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d"
+  },
+  {
+    "path": "evidence/objects/51789ecf83e80a3161f8009ff3aec9c002d1b9b15e8e0df63e312e5e710e957e.json",
+    "bytes": 988,
+    "sha256": "51789ecf83e80a3161f8009ff3aec9c002d1b9b15e8e0df63e312e5e710e957e"
+  },
+  {
+    "path": "evidence/objects/a825756e6e07ffc0bcd2a0bdd8e56dcc196b785fc28cb843dfadb7659a488970.json",
+    "bytes": 965,
+    "sha256": "a825756e6e07ffc0bcd2a0bdd8e56dcc196b785fc28cb843dfadb7659a488970"
+  },
+  {
+    "path": "lock.json",
+    "bytes": 2296,
+    "sha256": "d4c602e12313b8154f17d20d6b86c3d620fefa28c28dddc602ad101f2071aa36"
+  },
+  {
+    "path": "manifest.json",
+    "bytes": 2013,
+    "sha256": "75f8bc6abab89379f0a528c24142fd961c8896d7ca6ccfc6e12b1047eb4d048e"
+  },
+  {
+    "path": "report.html",
+    "bytes": 4962,
+    "sha256": "a5932fd54b40b3a95ddc1ea5aa35db6f286f163143b7793255b219b3ddda6e58"
+  },
+  {
+    "path": "report.md",
+    "bytes": 1571,
+    "sha256": "7de10bae1d6dae66b8ce1703e3b78d90cf6cae01fbc08c0c2b7543c5381b8713"
+  },
+  {
+    "path": "trace.json",
+    "bytes": 3449,
+    "sha256": "a40990f26c9838654fe9beac401f8efcd5706e77836f8dd0df2867690adcf788"
+  }
+]

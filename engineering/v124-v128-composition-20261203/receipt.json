@@ -1,0 +1,326 @@
+{
+  "schemaVersion": "five-candidate-stable-composition@1",
+  "recordedAt": "2026-12-03T00:08:38.711702+00:00",
+  "userTimezone": "Asia/Shanghai",
+  "status": "qualified-isolated-candidates",
+  "stableDependency": {
+    "version": "1.0.18",
+    "commit": "4f4b479279faed343520117fd4adef85d4c8119d"
+  },
+  "inputs": [
+    {
+      "candidate": "1.0.25",
+      "versionKey": 125,
+      "qualifiedInput": "7f139e7898dc0f150c7086920601f975f7ba3260",
+      "qualifiedTree": "99a338a82ca543f9c43d61c0af6e7eeda5381ff8",
+      "finalRemoteAtEvidenceFreeze": "7f139e7898dc0f150c7086920601f975f7ba3260",
+      "evidenceOnlyContinuationAllowed": false
+    },
+    {
+      "candidate": "1.0.24",
+      "versionKey": 124,
+      "qualifiedInput": "c164a5ebb5ac12f93dd20c77a8918da8ca19a442",
+      "qualifiedTree": "0d4260ea3b61b97fe4ca1e086dc40118a44119c9",
+      "finalRemoteAtEvidenceFreeze": "8c954872e758b2b3cceda146f69f1dc7efb6b955",
+      "evidenceOnlyContinuationAllowed": true
+    },
+    {
+      "candidate": "1.0.26",
+      "versionKey": 126,
+      "qualifiedInput": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621",
+      "qualifiedTree": "d7b255e3193227c11dc993f475f7d55d273e1e6c",
+      "finalRemoteAtEvidenceFreeze": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621",
+      "evidenceOnlyContinuationAllowed": false
+    },
+    {
+      "candidate": "1.0.27",
+      "versionKey": 127,
+      "qualifiedInput": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+      "qualifiedTree": "f5db123c23f1289400a53f253e608369f2719b4f",
+      "finalRemoteAtEvidenceFreeze": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+      "evidenceOnlyContinuationAllowed": false
+    },
+    {
+      "candidate": "1.0.28",
+      "versionKey": 128,
+      "qualifiedInput": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c",
+      "qualifiedTree": "aae5efb0b8dfce63baab938805609221b2b45edf",
+      "finalRemoteAtEvidenceFreeze": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c",
+      "evidenceOnlyContinuationAllowed": true
+    }
+  ],
+  "fallbackOverlay": {
+    "source": "359e19bf4b640c3e5610c570ece4ce68f8ac2808",
+    "resolvedPatchSha256": "a5227830cdc6ed406605f54ed7d6144ea75c52636cc1639127e308aae6545017",
+    "files": 8,
+    "admissionConflictResolution": "Retain stable v1.0.18 rows and occupiedStates; original v1.0.23 rejection proof logic unchanged",
+    "remoteBranchModified": false
+  },
+  "composition": {
+    "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+    "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+    "buildSha256": "bdfe0dc261f856b0015ccb1ba0c3a61dbc683fc374239f64a80e16135485476f",
+    "localOnly": true,
+    "remoteBranchCreated": false,
+    "reconstruction": "assemble.py reproduces exact source tree and local commit from published pins; private temporary index and no ref updates"
+  },
+  "runtime": {
+    "node": "26.11.1",
+    "postgres": "17.12",
+    "provider": "injected synthetic transport only",
+    "mail": "fake relay; no real recipients"
+  },
+  "sharedChecks": [
+    {
+      "id": "project-shared",
+      "scope": "one final composed shared-interface qualification; no full lane rerun",
+      "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+      "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+      "command": [
+        "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "--test-name-pattern=Deep Project follows|public CLI cold start",
+        "test/research-recovery-project.test.mjs"
+      ],
+      "environment": {},
+      "cwd": "/workspace/scratch/f02e7d6d035d/composed-20261203",
+      "exitCode": 0,
+      "durationSeconds": 4.983,
+      "log": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/project-shared.tap",
+      "sha256": "214e77c06250571d963c9da650ed3952e0079a433dd0a5d3062070b6320aa166",
+      "tapTotals": [
+        "# tests 2",
+        "# pass 2",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "publicReceipt": "project-shared.json",
+      "publicTap": "project-shared.tap"
+    },
+    {
+      "id": "project-postgres-shared",
+      "scope": "one final composed shared-interface qualification; no full lane rerun",
+      "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+      "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+      "command": [
+        "bash",
+        "scripts/acceptance/v124-postgres.sh",
+        "--test-name-pattern=ordinary schema v1|public Project CLI",
+        "test/research-recovery-postgres.test.mjs"
+      ],
+      "environment": {
+        "V124_NODE": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "V124_PG_BIN": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/@embedded-postgres/linux-x64/native/bin",
+        "V124_PORT": "55434"
+      },
+      "cwd": "/workspace/scratch/f02e7d6d035d/composed-20261203",
+      "exitCode": 0,
+      "durationSeconds": 12.693,
+      "log": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/project-postgres-shared.tap",
+      "sha256": "22329fd77b51f18ac5942a1e25ef692ca7adf2b16d261d7a46a474a331b45fc1",
+      "tapTotals": [
+        "# tests 2",
+        "# pass 2",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "publicReceipt": "project-postgres-shared.json",
+      "publicTap": "project-postgres-shared.tap"
+    },
+    {
+      "id": "schedule-postgres-shared",
+      "scope": "one final composed shared-interface qualification; no full lane rerun",
+      "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+      "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+      "command": [
+        "bash",
+        "scripts/acceptance/v127-project-postgres.sh"
+      ],
+      "environment": {
+        "V127_NODE": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "V127_PG_BIN": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/@embedded-postgres/linux-x64/native/bin",
+        "V127_PORT": "55437"
+      },
+      "cwd": "/workspace/scratch/f02e7d6d035d/composed-20261203",
+      "exitCode": 0,
+      "durationSeconds": 14.211,
+      "log": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/schedule-postgres-shared.tap",
+      "sha256": "d12122be418bbad4f76760c006e59014f5cbe7b3a8a6a2178622706434790422",
+      "tapTotals": [
+        "# tests 1",
+        "# pass 1",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "publicReceipt": "schedule-postgres-shared.json",
+      "publicTap": "schedule-postgres-shared.tap"
+    },
+    {
+      "id": "fallback-postgres-shared",
+      "scope": "one final composed shared-interface qualification; no full lane rerun",
+      "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+      "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+      "command": [
+        "bash",
+        "scripts/acceptance/v124-postgres.sh",
+        "test/research-recovery-fallback-composition.test.mjs"
+      ],
+      "environment": {
+        "V124_NODE": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+        "V124_PG_BIN": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/@embedded-postgres/linux-x64/native/bin",
+        "V124_PORT": "55438"
+      },
+      "cwd": "/workspace/scratch/f02e7d6d035d/composed-20261203",
+      "exitCode": 0,
+      "durationSeconds": 5.386,
+      "log": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/fallback-postgres-shared.tap",
+      "sha256": "4ea8b3b668487b8af488e5a01d007450fbcd8e9d72d71ef77e06006a539a8265",
+      "tapTotals": [
+        "# tests 2",
+        "# pass 2",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "publicReceipt": "fallback-postgres-shared.json",
+      "publicTap": "fallback-postgres-shared.tap"
+    }
+  ],
+  "sharedTotals": {
+    "tests": 7,
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "financialCliCommands": 11,
+    "financialCliExitsAllZero": true,
+    "qualityFixedDenominator": 4,
+    "qualityPassed": 4
+  },
+  "financial": {
+    "receipt": "financial/receipt.json",
+    "commands": "financial/commands.json",
+    "datasetSha256": "22c9cc616da6996c0b17002ea24e1862c60c914db419988bb269101b547f70a1",
+    "manifestSha256": "75f8bc6abab89379f0a528c24142fd961c8896d7ca6ccfc6e12b1047eb4d048e",
+    "bundleMembersByteIdentical": 14,
+    "sameDatasetReportAndChart": true,
+    "nativeOfficialNetworkRetried": false
+  },
+  "quality": {
+    "receiptId": "quality-decision:5788dbb2b986d803c4b3162246d1bf24165ac1d3ac8e00c0cae9060ffd6ac055",
+    "schemaVersion": "release-quality-decision@1",
+    "decision": "pass",
+    "denominator": 4,
+    "executed": 4,
+    "passed": 4,
+    "blocked": 0,
+    "review": 0,
+    "categories": {
+      "runtimeFailures": 0,
+      "expectedDegradations": 0,
+      "contentDifferences": 0,
+      "inputContamination": 0,
+      "artifactRegressions": 0,
+      "notRun": 0
+    },
+    "baseline": {
+      "lockId": "quality-lock:88117abe8997563b4c1300a110b62a8dedf4d06aed50bc9ba9fe0ea4c9bac6d3",
+      "sourceCommit": "bb6649f7f788eabe4220e4e893e89d211b20b4ef",
+      "sourceTree": "313f5e39c968771ff3c36a40a538f707e766ec1e",
+      "buildSha256": "c455c8150604524758b8dfe3188031f94b3f466dc3d0098b72a1215493f58bc9"
+    },
+    "candidate": {
+      "lockId": "quality-lock:bf55b89fda48017e6631b2fb40ce8cc6b80b28429be2f87df6f18fc58ef0160b",
+      "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+      "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+      "buildSha256": "bdfe0dc261f856b0015ccb1ba0c3a61dbc683fc374239f64a80e16135485476f"
+    },
+    "cohortSha256": "a525cdbe0bc754ca87708b250340861a5d799dfd0def47287bb849af3792bbc3",
+    "policySha256": "c2e2475d8e31f7a691a8edd91a10793a230a9a54f65ff23e5c988a3a9ca83185",
+    "modelCalls": 0,
+    "semanticQuality": "unreviewed",
+    "automaticRelease": false,
+    "scope": "locked public fixture cohort; runtime/artifact regression decision only",
+    "cases": [
+      {
+        "caseId": "T1",
+        "decision": "pass",
+        "category": "passed",
+        "evidence": "cases/T1.json",
+        "sha256": "3f381c7b1aaa125629651fe18c28105bd49d38746bd213944af6e2fc983a282e"
+      },
+      {
+        "caseId": "T2",
+        "decision": "pass",
+        "category": "passed",
+        "evidence": "cases/T2.json",
+        "sha256": "ad0aafd8b9d2cd89006ab2bc21c482a018c44b144d6170f034c0fd5502278829"
+      },
+      {
+        "caseId": "T3",
+        "decision": "pass",
+        "category": "passed",
+        "evidence": "cases/T3.json",
+        "sha256": "0105bf885194a626b07f3c097b27888707e80b72fc95f11101c69b93791d1bb1"
+      },
+      {
+        "caseId": "T4",
+        "decision": "pass",
+        "category": "passed",
+        "evidence": "cases/T4.json",
+        "sha256": "1028bfaaacb0ee54a42a2a66df4ab9468623e41a75ec0ad219d056b283a60865"
+      }
+    ]
+  },
+  "historicalBuildAccepted": {
+    "status": "locked",
+    "lockId": "quality-lock:88117abe8997563b4c1300a110b62a8dedf4d06aed50bc9ba9fe0ea4c9bac6d3",
+    "directory": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/baseline-lock",
+    "sourceCommit": "bb6649f7f788eabe4220e4e893e89d211b20b4ef",
+    "sourceTree": "313f5e39c968771ff3c36a40a538f707e766ec1e",
+    "buildSha256": "c455c8150604524758b8dfe3188031f94b3f466dc3d0098b72a1215493f58bc9",
+    "denominator": 4,
+    "inputIssues": [],
+    "files": 278
+  },
+  "untrackedAllowlistedAssetRefused": {
+    "expectedRefusal": true,
+    "code": "QUALITY_BUILD_SOURCE_SET_MISMATCH",
+    "source": "bb6649f7f788eabe4220e4e893e89d211b20b4ef",
+    "asset": "scripts/deploy/postgres-research-delivery.sql",
+    "scope": "Allowed name does not authorize a file absent from fixed Git source"
+  },
+  "evidenceReuse": {
+    "fullLaneSuitesRerun": false,
+    "v124": "Existing process suite plus targeted stable migration and optional-role receipts; final fallback is freshly executed in this composition because .25 changes snapshot parser provenance",
+    "v125": "Original 14-case and four official retained-PDF receipts remain historical; new 2-case acquire suite is independent; composed cold path executed once",
+    "v126": "Original 18-case qualification reused with owned-source hashes unchanged; new stable packaged CLI lifecycle is 14 commands, not a full-suite rerun",
+    "v127": "Unchanged queue business code reuses previous isolated suite; real native Project/PG composition was executed on its lane and then once on final shared tree",
+    "v128": "Original 12-case classification suite reused; 3 affected build/cold-lifecycle cases executed; old build compatibility and final four-case decision executed separately"
+  },
+  "remainingUnverified": [
+    "Live official acquire remains blocked by WEB_DNS_UNAVAILABLE / WEB_PLATFORM_DNS_INVALID; synthetic transport is not live download success",
+    "Live model/provider failure behavior and production runtime roles or migrations",
+    "OCR and automatic accounting interpretation; official retained sample qualification is historical and explicitly scoped",
+    "Private GUI/session authentication and real portfolio accounts, holdings or uploads",
+    "Production scheduler wake ownership, real SMTP or recipient inbox delivery",
+    "Real financial semantic quality, arbitrary/private cohorts and hidden training-data contamination"
+  ],
+  "productionTouched": false,
+  "realMailSent": false,
+  "automaticRelease": false,
+  "mainPushed": false,
+  "merges": 0,
+  "tags": 0,
+  "releases": 0,
+  "deployments": 0,
+  "publicEvidenceScope": "Synthetic receipts, source/build/input digests, commands and original TAP only. No private holdings, account files, official PDF originals, credentials or complete runtime databases. Full locked build/artifact directories are execution artifacts outside this public evidence subset."
+}

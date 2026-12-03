@@ -1,0 +1,28 @@
+{
+  "scope": "one final composed shared-interface qualification; no full lane rerun",
+  "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+  "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+  "command": [
+    "bash",
+    "scripts/acceptance/v124-postgres.sh",
+    "test/research-recovery-fallback-composition.test.mjs"
+  ],
+  "environment": {
+    "V124_NODE": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+    "V124_PG_BIN": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/@embedded-postgres/linux-x64/native/bin",
+    "V124_PORT": "55438"
+  },
+  "cwd": "/workspace/scratch/f02e7d6d035d/composed-20261203",
+  "exitCode": 0,
+  "durationSeconds": 5.386,
+  "log": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/fallback-postgres-shared.tap",
+  "sha256": "4ea8b3b668487b8af488e5a01d007450fbcd8e9d72d71ef77e06006a539a8265",
+  "tapTotals": [
+    "# tests 2",
+    "# pass 2",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# todo 0"
+  ]
+}

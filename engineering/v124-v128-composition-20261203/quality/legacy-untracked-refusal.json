@@ -1,0 +1,7 @@
+{
+  "expectedRefusal": true,
+  "code": "QUALITY_BUILD_SOURCE_SET_MISMATCH",
+  "source": "bb6649f7f788eabe4220e4e893e89d211b20b4ef",
+  "asset": "scripts/deploy/postgres-research-delivery.sql",
+  "scope": "Allowed name does not authorize a file absent from fixed Git source"
+}

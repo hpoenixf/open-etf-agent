@@ -1,5 +1,13 @@
 # v1.0.28 candidate handoff
 
+## 2026-12-03 stable-main continuation
+
+The current stable dependency is `4f4b479279faed343520117fd4adef85d4c8119d` (1.0.18). The exact native-build contract now includes reviewed PostgreSQL migration assets while retaining the fixed Git path/blob equality check. Three affected lifecycle/migration cases passed; the historical 12-case classification result below was not rerun or inflated.
+
+The final five-candidate plus .23 local composition passed seven shared-interface tests, eleven financial CLI commands, and a fixed four-case quality comparison. Its committed source, exact reconstruction recipe, original TAP, retained inputs, individual case evidence and limits are in [the dated composition handoff](v124-v128-composition-20261203/README.md). The final candidate build digest is `bdfe0dc261f856b0015ccb1ba0c3a61dbc683fc374239f64a80e16135485476f`; semantic quality remains unreviewed and automatic release remains false. This handoff follow-up changes engineering evidence only, not the qualified product or tests.
+
+## Original candidate and retained evidence
+
 Branch: `wip/main-agent-v128-release-quality`. Common base: `7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57`; original replay dependency: `bb4d0b88298d6234878def0bbc736a77fcc5844a`.
 
 Entry: `node src/release-quality/cli.mjs help`, or `node dist/src/release-quality/cli.mjs` after build. `docs/release-quality.md` provides the exact source/build/capture/lock/policy/evaluate path. A default policy is in `fixtures/release-quality/policy.json`. Save actual returned lock IDs and keep the same reviewed policy on both sides.

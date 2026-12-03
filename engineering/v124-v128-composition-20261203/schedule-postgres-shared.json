@@ -1,0 +1,27 @@
+{
+  "scope": "one final composed shared-interface qualification; no full lane rerun",
+  "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+  "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+  "command": [
+    "bash",
+    "scripts/acceptance/v127-project-postgres.sh"
+  ],
+  "environment": {
+    "V127_NODE": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+    "V127_PG_BIN": "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/@embedded-postgres/linux-x64/native/bin",
+    "V127_PORT": "55437"
+  },
+  "cwd": "/workspace/scratch/f02e7d6d035d/composed-20261203",
+  "exitCode": 0,
+  "durationSeconds": 14.211,
+  "log": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/schedule-postgres-shared.tap",
+  "sha256": "d12122be418bbad4f76760c006e59014f5cbe7b3a8a6a2178622706434790422",
+  "tapTotals": [
+    "# tests 1",
+    "# pass 1",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# todo 0"
+  ]
+}

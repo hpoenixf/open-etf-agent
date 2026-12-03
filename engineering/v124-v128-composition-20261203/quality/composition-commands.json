@@ -1,0 +1,64 @@
+[
+  {
+    "name": "candidate-capture",
+    "command": [
+      "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203/dist/src/release-quality/cli.mjs",
+      "capture",
+      "--source",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203",
+      "--build",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203/dist",
+      "--out",
+      "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/candidate-capture"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 1.226,
+    "stdoutSha256": "8dad401a30b6370d79528c27f4641063420d178d93fd0e816bf1415094682b83",
+    "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "candidate-lock",
+    "command": [
+      "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203/dist/src/release-quality/cli.mjs",
+      "lock",
+      "--source",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203",
+      "--build",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203/dist",
+      "--capture",
+      "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/candidate-capture",
+      "--policy",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203/fixtures/release-quality/policy.json",
+      "--out",
+      "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/candidate-lock"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 2.74,
+    "stdoutSha256": "de3e474310c9505be8a3b53c1eb41d958f1960b341722b63cf46ccf2b2ee4ed8",
+    "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "decision",
+    "command": [
+      "/workspace/scratch/f02e7d6d035d/toolchain/node_modules/node-linux-x64/bin/node",
+      "/workspace/scratch/f02e7d6d035d/composed-20261203/dist/src/release-quality/cli.mjs",
+      "evaluate",
+      "--baseline",
+      "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/baseline-lock",
+      "--baseline-id",
+      "quality-lock:88117abe8997563b4c1300a110b62a8dedf4d06aed50bc9ba9fe0ea4c9bac6d3",
+      "--candidate",
+      "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/candidate-lock",
+      "--candidate-id",
+      "quality-lock:bf55b89fda48017e6631b2fb40ce8cc6b80b28429be2f87df6f18fc58ef0160b",
+      "--out",
+      "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/decision"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 0.683,
+    "stdoutSha256": "d69998f7f6ff53827c615e0095676656c356fd0d9a808240b2b6e9e352b93698",
+    "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

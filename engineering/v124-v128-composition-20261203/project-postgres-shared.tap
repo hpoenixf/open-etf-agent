@@ -1,0 +1,26 @@
+waiting for server to start.... done
+server started
+v26.11.1
+postgres (PostgreSQL) 17.12
+TAP version 13
+# Subtest: ordinary schema v1 remains usable; additive migration preserves the original Run, Publication and Admission history
+ok 1 - ordinary schema v1 remains usable; additive migration preserves the original Run, Publication and Admission history
+  ---
+  duration_ms: 934.572021
+  type: 'test'
+  ...
+# Subtest: public Project CLI reads and resumes ordered delivery through the selected PostgreSQL scope without local fallback
+ok 2 - public Project CLI reads and resumes ordered delivery through the selected PostgreSQL scope without local fallback
+  ---
+  duration_ms: 10046.204113
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11226.72435

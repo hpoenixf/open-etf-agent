@@ -1,0 +1,11 @@
+{
+  "status": "locked",
+  "lockId": "quality-lock:88117abe8997563b4c1300a110b62a8dedf4d06aed50bc9ba9fe0ea4c9bac6d3",
+  "directory": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/baseline-lock",
+  "sourceCommit": "bb6649f7f788eabe4220e4e893e89d211b20b4ef",
+  "sourceTree": "313f5e39c968771ff3c36a40a538f707e766ec1e",
+  "buildSha256": "c455c8150604524758b8dfe3188031f94b3f466dc3d0098b72a1215493f58bc9",
+  "denominator": 4,
+  "inputIssues": [],
+  "files": 278
+}

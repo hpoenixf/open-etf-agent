@@ -1,0 +1,187 @@
+{
+  "schemaVersion": "financial-composed-packaged-receipt@1",
+  "status": "passed",
+  "startedAt": "2026-12-03T00:05:13.468Z",
+  "completedAt": "2026-12-03T00:05:16.905Z",
+  "candidateHead": "04e3f57026257df138c643106dc579aba703e601",
+  "candidateTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+  "node": "v26.11.1",
+  "entrypoint": "/workspace/scratch/f02e7d6d035d/composed-20261203/dist/src/financial-report-cli.mjs",
+  "entrypointSha256": "4ba79c22378c5c100ef4e2e30fd201ef75b777be18f69fec766c3b068a72cddd",
+  "dependencyLockSha256": "554ab67c6e8b91916943de8cbf6244a65179eb39adcc57e43db5f3a3ff36c758",
+  "build": {
+    "definition": "sha256 of JSON.stringify(sorted [{path,bytes,sha256}] under dist)",
+    "digest": "f29c237e1df3ef4f43b5413107ec9eece3c7a7954d0fa0e0328b77afb2c05d96",
+    "files": 281,
+    "membersPath": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/financial/build-members.json",
+    "unchanged": true
+  },
+  "scope": "One composed packaged CLI path; synthetic acquisition and licensed local import; no live official network qualification",
+  "commandCount": 11,
+  "commandExits": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "commandsPath": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/financial/commands.json",
+  "sourcePins": {
+    "orion-fy2024": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d",
+    "orion-fy2025": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0"
+  },
+  "origins": [
+    {
+      "id": "orion-fy2024",
+      "originalSha256": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d",
+      "origin": {
+        "finalUrl": "https://example.com/orion-fy2024.pdf",
+        "kind": "approved-web-pdf",
+        "networkProfile": "system-direct@1",
+        "receivedBytes": 1918,
+        "requestCount": 2,
+        "requestedUrl": "https://example.com/orion-fy2024.pdf",
+        "retrievedAt": "2026-12-03T00:05:14.516Z"
+      }
+    },
+    {
+      "id": "orion-fy2025",
+      "originalSha256": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0",
+      "origin": {
+        "kind": "current-material",
+        "manifestSha256": "55987b72796bf3e9cb5b9e139e9d1fa7481ea35b85cce88cff734a882262e3bd",
+        "materialId": "orion-fy2025",
+        "materialRevision": 1
+      }
+    }
+  ],
+  "pageEvidence": [
+    {
+      "id": "orion-fy2024",
+      "page": 1,
+      "sourceRef": "pdf:0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d:p1",
+      "originalSha256": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d",
+      "pageSha256": "1069f5b15a1f6c39a1bd34ce0ec617736e37653bbe67033cfe3d48e0396af89f",
+      "readOutcome": {
+        "citation": "original-read",
+        "coverage": {
+          "complete": true,
+          "format": "pdf-text-layer",
+          "page": 1,
+          "retainedPages": 1
+        },
+        "schemaVersion": "original-read-outcome@1",
+        "status": "verified"
+      }
+    },
+    {
+      "id": "orion-fy2025",
+      "page": 1,
+      "sourceRef": "orion-fy2025@55987b72796bf3e9cb5b9e139e9d1fa7481ea35b85cce88cff734a882262e3bd:p1",
+      "originalSha256": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0",
+      "pageSha256": "c6256b8258b417579dfb8e6340f30433be2bfca830375df3bbbc348ef82a8856",
+      "readOutcome": {
+        "citation": "original-read",
+        "coverage": {
+          "complete": true,
+          "format": "pdf-text-layer",
+          "page": 1,
+          "retainedPages": 1
+        },
+        "schemaVersion": "original-read-outcome@1",
+        "status": "verified"
+      }
+    }
+  ],
+  "syntheticNetwork": {
+    "liveNetwork": false,
+    "profile": "system-direct@1",
+    "requests": 2,
+    "receiptPath": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/financial/logs/03-acquire.network.json"
+  },
+  "output": {
+    "datasetSha256": "22c9cc616da6996c0b17002ea24e1862c60c914db419988bb269101b547f70a1",
+    "lockSha256": "d4c602e12313b8154f17d20d6b86c3d620fefa28c28dddc602ad101f2071aa36",
+    "manifestSha256": "75f8bc6abab89379f0a528c24142fd961c8896d7ca6ccfc6e12b1047eb4d048e",
+    "logicalReportCount": 1,
+    "recomputedCopies": 1,
+    "charts": 1,
+    "metrics": 2,
+    "comparisons": 1,
+    "normalizedUnit": "USD million",
+    "values": [
+      1000,
+      1200
+    ],
+    "difference": 200,
+    "growthPercent": 20,
+    "chartReceiptId": "chart-evidence:sha256:45da7fdce7fe3dc18c2331ad5ad2d5612665a6df9dc8634db4b997118d2b47ee",
+    "reportDirectory": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/financial/report",
+    "recomputedDirectory": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/financial/recomputed",
+    "allMembersByteIdentical": true,
+    "members": 14,
+    "membersPath": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/financial/report-members.json",
+    "coreHashes": [
+      {
+        "path": "charts.json",
+        "bytes": 1959,
+        "sha256": "73fbb09981bba6fa45328195af5b4edfd28663795a41412dd38d3dc2be806aff"
+      },
+      {
+        "path": "charts/revenue.svg",
+        "bytes": 1013,
+        "sha256": "f39c9e22f7730355b08157ac67ed7e5c79f2ffd0d027a46d72e7ff201b154bc3"
+      },
+      {
+        "path": "dataset.json",
+        "bytes": 6697,
+        "sha256": "deb1157bd50d148d1bc889832d16d879701c03a56db24b995cc95e734f714542"
+      },
+      {
+        "path": "lock.json",
+        "bytes": 2296,
+        "sha256": "d4c602e12313b8154f17d20d6b86c3d620fefa28c28dddc602ad101f2071aa36"
+      },
+      {
+        "path": "manifest.json",
+        "bytes": 2013,
+        "sha256": "75f8bc6abab89379f0a528c24142fd961c8896d7ca6ccfc6e12b1047eb4d048e"
+      },
+      {
+        "path": "report.html",
+        "bytes": 4962,
+        "sha256": "a5932fd54b40b3a95ddc1ea5aa35db6f286f163143b7793255b219b3ddda6e58"
+      },
+      {
+        "path": "report.md",
+        "bytes": 1571,
+        "sha256": "7de10bae1d6dae66b8ce1703e3b78d90cf6cae01fbc08c0c2b7543c5381b8713"
+      },
+      {
+        "path": "trace.json",
+        "bytes": 3449,
+        "sha256": "a40990f26c9838654fe9beac401f8efcd5706e77836f8dd0df2867690adcf788"
+      }
+    ]
+  },
+  "offline": {
+    "freshProcesses": 3,
+    "guard": "/workspace/scratch/f02e7d6d035d/composed-20261203/scripts/financial-report-offline-guard.mjs",
+    "networkRequests": 0,
+    "parserInvocations": 0,
+    "guardLimitation": "Audit instrumentation, not an operating-system network sandbox"
+  },
+  "trackedCandidateUnchanged": true,
+  "unverified": [
+    "Live official native download success (not retried)",
+    "Live provider, production, private GUI or actual account data",
+    "OCR and independent accounting interpretation",
+    "Platform network profile and full historical financial suite were not rerun in this composed check"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "financial-composition-acceptance@1",
+  "candidateHead": "04e3f57026257df138c643106dc579aba703e601",
+  "candidateTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+  "scope": "One cold packaged CLI interface path on original MIT synthetic fixtures only",
+  "entrypoint": "dist/src/financial-report-cli.mjs",
+  "steps": ["init", "catalog", "acquire Orion FY2024 through existing synthetic approved transport", "import Orion FY2025 through current material lifecycle", "read both physical first pages", "lock source pins and explicit unit interpretation", "render one report and one chart", "offline verify", "offline recompute in a new process", "offline trace"],
+  "checks": ["two exact original PDF hashes", "page text hashes and original-read outcomes", "normalized revenues 1000 and 1200 USD million", "difference 200 and growth 20 percent", "chart values and receipt rows equal the dataset", "all original and recomputed bundle members byte-identical", "tracked candidate files unchanged"],
+  "constraints": ["No edits under composed tracked files", "No official network retry", "No real-company PDF or private material", "No remote git or deployment", "Do not rerun the financial full suite or shared foundation tests"],
+  "unverified": ["Live official native download success", "Live provider or production integration", "Real scanning OCR", "New dynamic coverage beyond this one composed interface path"]
+}

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "continuation-final-remote-readback@1",
+  "repository": "hpoenixf/open-etf-agent",
+  "checkedAt": "2026-12-03T00:05:18.691Z",
+  "main": "4f4b479279faed343520117fd4adef85d4c8119d",
+  "candidate": 124,
+  "branch": "wip/main-agent-v124-research-recovery",
+  "remoteCommit": "8c954872e758b2b3cceda146f69f1dc7efb6b955",
+  "tree": "dd8a8a31921736b4909ed383ee39ef0b29e58ff2",
+  "parent": [
+    "c164a5ebb5ac12f93dd20c77a8918da8ca19a442"
+  ],
+  "workingTreeClean": true,
+  "files": [
+    {
+      "path": "src/postgres-client-worker.mjs",
+      "blobSha": "3121ac9d8d9fd9e03ec3c4eae23518c90880579b",
+      "sha256": "7858f2bce824257cef1f8b7aee5bf87b2558109c0cd2c9001b037996435c9bf0",
+      "bytes": 3967,
+      "remoteBlobBytesMatchPinned": true
+    },
+    {
+      "path": "engineering/v124-optional-role-20261203.json",
+      "blobSha": "700f77995f913a94cd4149d4eae16295affb618c",
+      "sha256": "b507682831ea7f76fcc156d8b55f7ca121e0fb97a91f6bbaa5c513815509a042",
+      "bytes": 3730,
+      "remoteBlobBytesMatchPinned": true
+    },
+    {
+      "path": "engineering/v124-fallback-20261203.json",
+      "blobSha": "1dc23c824a02c7d3bca095760f9c5eb019ee3243",
+      "sha256": "f8fb1a21b761536fff18c953893bb13278d330aa9bba3a421a8226c2567f3e6a",
+      "bytes": 6861,
+      "remoteBlobBytesMatchPinned": true
+    },
+    {
+      "path": "engineering/v124-fallback-v118-resolved.patch",
+      "blobSha": "91ecdcdee8f5da1f6abc06a041cb6bdd83bf65e9",
+      "sha256": "a5227830cdc6ed406605f54ed7d6144ea75c52636cc1639127e308aae6545017",
+      "bytes": 52130,
+      "remoteBlobBytesMatchPinned": true
+    }
+  ],
+  "allMatched": true,
+  "testsRun": 0,
+  "remoteMutations": 0,
+  "scope": "Final optional-role implementation and final qualification attachment blobs; exact UTF-8 byte-equivalent content compared to fixed git objects."
+}

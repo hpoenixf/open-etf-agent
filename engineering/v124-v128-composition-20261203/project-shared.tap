@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: public CLI cold start searches mixed text/PDF sources, preserves a stopped part and finishes with the same Admission history
+ok 1 - public CLI cold start searches mixed text/PDF sources, preserves a stopped part and finishes with the same Admission history
+  ---
+  duration_ms: 3663.831113
+  type: 'test'
+  ...
+# Subtest: Deep Project follows the real search/read-PDF/chart/part/final path and preserves its committed content across assembly restart
+ok 2 - Deep Project follows the real search/read-PDF/chart/part/final path and preserves its committed content across assembly restart
+  ---
+  duration_ms: 885.071409
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4810.534181

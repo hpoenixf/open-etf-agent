@@ -1,0 +1,3352 @@
+{
+  "schemaVersion": "composition-source-review@1",
+  "reviewedAt": "2026-12-03T00:08:04.913304Z",
+  "repository": "hpoenixf/open-etf-agent",
+  "reviewMode": "Read-only source/interface provenance review; only this independent data receipt is written.",
+  "reviewer": "continue_schedule",
+  "result": "source-provenance-verified-with-explicit-validation-reuse-boundaries",
+  "composition": {
+    "path": "/workspace/scratch/f02e7d6d035d/composed-20261203",
+    "commit": "04e3f57026257df138c643106dc579aba703e601",
+    "tree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+    "parent": "4f4b479279faed343520117fd4adef85d4c8119d",
+    "expectedParent": "4f4b479279faed343520117fd4adef85d4c8119d",
+    "workingTreeClean": true
+  },
+  "candidatePins": [
+    {
+      "version": 125,
+      "sha": "7f139e7898dc0f150c7086920601f975f7ba3260",
+      "applyExit": 0,
+      "conflicts": []
+    },
+    {
+      "version": 124,
+      "sha": "c164a5ebb5ac12f93dd20c77a8918da8ca19a442",
+      "applyExit": 0,
+      "conflicts": [],
+      "priorCheckpoint": "bca5e40266d9e507fa67018fecfd39c1d5bfbb5a",
+      "sourceCommit": "cc1f247e91472ef91cb8d0bb169684b95442fbbe",
+      "sourceTree": "0d4260ea3b61b97fe4ca1e086dc40118a44119c9"
+    },
+    {
+      "version": 126,
+      "sha": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621",
+      "applyExit": 0,
+      "conflicts": []
+    },
+    {
+      "version": 127,
+      "sha": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+      "applyExit": 0,
+      "conflicts": []
+    },
+    {
+      "version": 128,
+      "sha": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c",
+      "applyExit": 0,
+      "conflicts": []
+    }
+  ],
+  "main": {
+    "commit": "4f4b479279faed343520117fd4adef85d4c8119d",
+    "priorCommonBase": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57"
+  },
+  "inputManifests": [
+    {
+      "path": "data/continuation-20261203/composition-inputs.json",
+      "bytes": 816,
+      "sha256": "d4d65809967a2c6835053acf7b76eeb475e90928110fcdb3c7184fc0a62832ce"
+    },
+    {
+      "path": "data/continuation-20261203/baseline-freeze.json",
+      "bytes": 4021,
+      "sha256": "c0907cd5b92dfaf4c49a7173df1a2f1018fe31d91492d87e2e48da27291e767c"
+    },
+    {
+      "path": "data/continuation-20261203/fallback-overlay.json",
+      "bytes": 331,
+      "sha256": "32d6cb0af59439b24e8ee66ff701132834bcfec403a129fb85ce0e8df12ce830"
+    },
+    {
+      "path": "v124/engineering/v124-fallback-v118-resolved.patch",
+      "bytes": 52130,
+      "sha256": "a5227830cdc6ed406605f54ed7d6144ea75c52636cc1639127e308aae6545017"
+    },
+    {
+      "path": "v124/engineering/v124-fallback-20261203.json",
+      "bytes": 6861,
+      "sha256": "f8fb1a21b761536fff18c953893bb13278d330aa9bba3a421a8226c2567f3e6a"
+    }
+  ],
+  "inputManifestScope": "composition-inputs.json contains the five candidate pins only. Main is independently verified as the frozen composition commit parent; .23 provenance is in fallback-overlay.json and the hash-verified resolved patch.",
+  "inputDeltaUnion": {
+    "perInputChangedPaths": {
+      "125": 45,
+      "124": 31,
+      "126": 18,
+      "127": 25,
+      "128": 36,
+      "fallback-overlay": 8
+    },
+    "sumBeforeDeduplication": 163,
+    "uniqueExpectedPaths": 162,
+    "actualChangedPaths": 162,
+    "missingPaths": [],
+    "unexpectedPaths": [],
+    "exactInputBlobs": 161,
+    "overlappingPaths": [
+      "src/research-project.mjs"
+    ],
+    "allChangesAccountedFor": true
+  },
+  "mainPreservation": {
+    "unchangedMainPaths": 1452,
+    "drift": [],
+    "stableDeltaPaths": 60,
+    "stableDeltaExactMainInComposition": 52,
+    "stableDeltaIntentionallyExtended": [
+      "scripts/build.mjs",
+      "src/admission.mjs",
+      "src/postgres-client-worker.mjs",
+      "src/postgres-rows.mjs",
+      "src/postgres-schema.mjs",
+      "src/research-cli.mjs",
+      "src/research-project.mjs",
+      "src/session.mjs"
+    ],
+    "interpretation": "All main paths outside the reviewed input delta are byte/mode identical. The combined path union has one intentional shared path, not five repeated copies of the base."
+  },
+  "sharedInterfaceManifest": [
+    {
+      "path": "package.json",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "79052e9dfe11dbfe53566438fa26cec9baa687ed",
+      "sha256": "38e967fc653ea21070682847624196e8342619e50f1eead49130ce50e9ef3ee2",
+      "bytes": 1027,
+      "exactInputMatches": [
+        "main",
+        "fallback",
+        "125",
+        "124",
+        "126",
+        "127",
+        "128"
+      ]
+    },
+    {
+      "path": "package-lock.json",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "510df8827cbd2427fc8e8d06d6e91837aa4c4c0d",
+      "sha256": "554ab67c6e8b91916943de8cbf6244a65179eb39adcc57e43db5f3a3ff36c758",
+      "bytes": 50564,
+      "exactInputMatches": [
+        "main",
+        "fallback",
+        "125",
+        "124",
+        "126",
+        "127",
+        "128"
+      ]
+    },
+    {
+      "path": "scripts/build.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "837096fa867831af677c23ac52edfa5be6281758",
+      "sha256": "99dfe9c0fdfff332a7f5ad4fe7093d532fdffa198c66d7e9c46a0e95796a8502",
+      "bytes": 3735,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "scripts/deploy/postgres-runtime.sql",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4f417ea1d392efab1752d90d4ecea6a91bd31809",
+      "sha256": "efe11fa471e9848ab6c03b4b63752da0fad206ac50984f65c4d69007bfe3e0ec",
+      "bytes": 11030,
+      "exactInputMatches": [
+        "main",
+        "fallback",
+        "125",
+        "124",
+        "126",
+        "127",
+        "128"
+      ]
+    },
+    {
+      "path": "scripts/deploy/postgres-research-delivery.sql",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "de0c2d4494e31cf7b214e2dcf40581c75d4a4406",
+      "sha256": "f7e7a776d885c70cd892bd7df385a827839058e9cb68f64e0ca90996c9c91648",
+      "bytes": 1598,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/session.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "397fd5374e37466f6c598841aff20711639b8bb9",
+      "sha256": "4c5d153530a2a6aaa6aa32293682cd782534271e94c0be76f23e4c7f211bcaed",
+      "bytes": 114255,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/admission.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "a4c99326cc548743dd5b50122770d6b650ef6994",
+      "sha256": "103d2e7f9b241d02bec3948763502863404818ae6c9945f3ec08ec791a8d9f5d",
+      "bytes": 45039,
+      "exactInputMatches": [
+        "fallback"
+      ]
+    },
+    {
+      "path": "src/gateway.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "7bc45f2ca53410ac322d389559be92154cc9cc54",
+      "sha256": "49c4a4f61cb795174c0a99960cb37a547196bdc44d60a30f07a7407e931b92a0",
+      "bytes": 22651,
+      "exactInputMatches": [
+        "fallback"
+      ]
+    },
+    {
+      "path": "src/stream.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e559ddafb5a12ecbb27e79d86dc1e6155eb15b30",
+      "sha256": "990875a29448a9171d5f88181f169daefbe200248761083b2dce822e72c651d0",
+      "bytes": 7613,
+      "exactInputMatches": [
+        "fallback"
+      ]
+    },
+    {
+      "path": "src/runtime.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "d3c34930f743374d48c099f24dc41ac299e81f29",
+      "sha256": "7b67625cea3e9a89d2a6d9f3f5f33b5cf7c6a30f372fef1ed67d09a06c3cb6c2",
+      "bytes": 101554,
+      "exactInputMatches": [
+        "fallback"
+      ]
+    },
+    {
+      "path": "src/observe.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e8de685b9d32eb859ba300a4bf11f7edfa4cb097",
+      "sha256": "3be16b9b1555af73e96c2851af4770eab11525f25568922d433911b5c4dcb0f8",
+      "bytes": 6580,
+      "exactInputMatches": [
+        "fallback"
+      ]
+    },
+    {
+      "path": "src/postgres-client-worker.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "3121ac9d8d9fd9e03ec3c4eae23518c90880579b",
+      "sha256": "7858f2bce824257cef1f8b7aee5bf87b2558109c0cd2c9001b037996435c9bf0",
+      "bytes": 3967,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/postgres-schema.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e46602a65afe5beba7e80ae9077052854d80b48a",
+      "sha256": "ba7b8e60bd30ecf796c45d8bfb3614c3cf8100e1fec83c3f98ee43c2ed0f737a",
+      "bytes": 1229,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/postgres-rows.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4e9ff3862a7f216c3c5cc9fee3fc13761853f9f0",
+      "sha256": "4ab18cb31598b80858738eae90b1eee9ddab9012b600183121f460057cf29875",
+      "bytes": 9265,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/project-persistence.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "fafca7ec64b6bc040fc55ac9763e598b04dac408",
+      "sha256": "91b3f916edec7a0a17c22fee4720877eb8713a2946e313d24c3eebe9d5500412",
+      "bytes": 1701,
+      "exactInputMatches": [
+        "main",
+        "fallback",
+        "125",
+        "124",
+        "126",
+        "127",
+        "128"
+      ]
+    },
+    {
+      "path": "src/research-project.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "b4cbd916ca7365798c0a9e9acf7acebb0ac8cb52",
+      "sha256": "b6efbebe90b6fdf1fd97ce11b5164d313589dc2623ef607186f72bef5cb57dac",
+      "bytes": 107615,
+      "exactInputMatches": []
+    },
+    {
+      "path": "src/research-control-policy.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "df11fbe565408d97fa948d5a25c4f14802dc0ef5",
+      "sha256": "2589f6b047ad503c27be1f98a15d861bfce2065af112954212304b7968f3cef5",
+      "bytes": 8351,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/research-delivery-parts.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "cf6c8c3c0ee6f6165828dee3ee598bf84f2d04b4",
+      "sha256": "6ca552560a3d1274768656dee1adc2e4e762f63458fad0586c7919510b5fb631",
+      "bytes": 17641,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/research-recovery.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "cd77fb8a32f726e622fa1ab786426a4e58c67955",
+      "sha256": "c163197ed98fbd8a7cf8e089c8053b5179956c8963c0a844346ad83376a687ad",
+      "bytes": 4682,
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ]
+    },
+    {
+      "path": "src/action-confirmation.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "09096f9376e5879291baf1e05facf2e776196d25",
+      "sha256": "726e62af120db5444a3c97e00edadb3540187b4d27bc7e99aef1937dd6ced8aa",
+      "bytes": 8089,
+      "exactInputMatches": [
+        "main",
+        "fallback",
+        "125",
+        "124",
+        "126",
+        "127",
+        "128"
+      ]
+    },
+    {
+      "path": "src/schedule-once-native.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "59bc2aa920a37f86b8c506146aec272fbbf66d1c",
+      "sha256": "afd6d66800b02ac28aedc6655d00b01a90c0f04bb013407bf51de32d90cedee6",
+      "bytes": 1491,
+      "exactInputMatches": [
+        "main",
+        "fallback",
+        "125",
+        "124",
+        "126",
+        "127",
+        "128"
+      ]
+    },
+    {
+      "path": "src/schedule-draft-confirm.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "b1dd30789d65960208f018e3618728093448214f",
+      "sha256": "ccba91ca089564c3a04b7abe3ade63be54e35c85c093d8af06c7b0b45784cf1c",
+      "bytes": 2477,
+      "exactInputMatches": [
+        "main",
+        "fallback",
+        "125",
+        "124",
+        "126",
+        "127",
+        "128"
+      ]
+    },
+    {
+      "path": "src/schedule-delivery/native.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4dd55460bff086897b45bd3a05053aa18c68b19d",
+      "sha256": "4aa40441c9cc65b6462c507e4fe0e90d998ba88920257a632a3193b4528a1d5d",
+      "bytes": 5528,
+      "exactInputMatches": [
+        "127"
+      ]
+    },
+    {
+      "path": "src/release-quality/lock.mjs",
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "f7f5e87da9cfa16dd093ecff084765e5b4a83584",
+      "sha256": "f0bdaa87511c4f5142cdef69f5b03e67892d5f454d5236e48777eebfa079d8b2",
+      "bytes": 12624,
+      "exactInputMatches": [
+        "128"
+      ]
+    }
+  ],
+  "researchProjectComposition": {
+    "path": "src/research-project.mjs",
+    "overlap": [],
+    "exactUnionMatches": true,
+    "composedSha256": "b6efbebe90b6fdf1fd97ce11b5164d313589dc2623ef607186f72bef5cb57dac",
+    "expectedSha256": "b6efbebe90b6fdf1fd97ce11b5164d313589dc2623ef607186f72bef5cb57dac",
+    "operations": [
+      {
+        "owner": "124",
+        "kind": "insert",
+        "from": 0,
+        "to": 0,
+        "newLineCount": 1
+      },
+      {
+        "owner": "125",
+        "kind": "insert",
+        "from": 28,
+        "to": 28,
+        "newLineCount": 2
+      },
+      {
+        "owner": "124",
+        "kind": "replace",
+        "from": 186,
+        "to": 187,
+        "newLineCount": 1
+      },
+      {
+        "owner": "124",
+        "kind": "insert",
+        "from": 190,
+        "to": 190,
+        "newLineCount": 1
+      },
+      {
+        "owner": "125",
+        "kind": "replace",
+        "from": 215,
+        "to": 216,
+        "newLineCount": 1
+      },
+      {
+        "owner": "125",
+        "kind": "insert",
+        "from": 218,
+        "to": 218,
+        "newLineCount": 1
+      },
+      {
+        "owner": "125",
+        "kind": "replace",
+        "from": 352,
+        "to": 353,
+        "newLineCount": 3
+      },
+      {
+        "owner": "125",
+        "kind": "insert",
+        "from": 385,
+        "to": 385,
+        "newLineCount": 1
+      },
+      {
+        "owner": "124",
+        "kind": "replace",
+        "from": 390,
+        "to": 391,
+        "newLineCount": 1
+      },
+      {
+        "owner": "124",
+        "kind": "insert",
+        "from": 471,
+        "to": 471,
+        "newLineCount": 4
+      },
+      {
+        "owner": "124",
+        "kind": "replace",
+        "from": 481,
+        "to": 482,
+        "newLineCount": 1
+      },
+      {
+        "owner": "125",
+        "kind": "replace",
+        "from": 509,
+        "to": 510,
+        "newLineCount": 2
+      },
+      {
+        "owner": "124",
+        "kind": "replace",
+        "from": 555,
+        "to": 556,
+        "newLineCount": 1
+      },
+      {
+        "owner": "125",
+        "kind": "replace",
+        "from": 608,
+        "to": 609,
+        "newLineCount": 2
+      },
+      {
+        "owner": "125",
+        "kind": "insert",
+        "from": 615,
+        "to": 615,
+        "newLineCount": 1
+      },
+      {
+        "owner": "124",
+        "kind": "insert",
+        "from": 770,
+        "to": 770,
+        "newLineCount": 7
+      },
+      {
+        "owner": "124",
+        "kind": "insert",
+        "from": 771,
+        "to": 771,
+        "newLineCount": 10
+      },
+      {
+        "owner": "125",
+        "kind": "replace",
+        "from": 777,
+        "to": 778,
+        "newLineCount": 6
+      },
+      {
+        "owner": "125",
+        "kind": "replace",
+        "from": 779,
+        "to": 780,
+        "newLineCount": 1
+      }
+    ]
+  },
+  "late124AttachmentBoundary": {
+    "coreCommit": "c164a5ebb5ac12f93dd20c77a8918da8ca19a442",
+    "localLatestCommit": "8c954872e758b2b3cceda146f69f1dc7efb6b955",
+    "changedPaths": [
+      "docs/research-recovery.md",
+      "engineering/v124-fallback-20261203.json",
+      "engineering/v124-fallback-20261203.md",
+      "engineering/v124-fallback-final.tap",
+      "engineering/v124-fallback-first.tap",
+      "engineering/v124-fallback-v118-resolved.patch",
+      "engineering/v124-handoff.md",
+      "engineering/v124-integration-20261203.md"
+    ],
+    "sourceChanges": [],
+    "codeMatchesCore": true,
+    "interpretation": "The final 124 WIP attachment changes docs/engineering only. The composition intentionally pins core c164; these later documentary attachments are not treated as added product code."
+  },
+  "fallbackOverlay": {
+    "upstreamCommit": "359e19bf4b640c3e5610c570ece4ce68f8ac2808",
+    "upstreamParent": "0138a73d9b6643bbdb3f4f3416bb73119c234536",
+    "qualifiedLocalCommit": "4aae47ccf3cf4da0f8fc664c8df7e3c81e9065b6",
+    "qualifiedLocalTree": "5dec31c25aba7cbba3a08aa1eb83969db5633904",
+    "resolvedPatchSha256": "a5227830cdc6ed406605f54ed7d6144ea75c52636cc1639127e308aae6545017",
+    "exactGitDiffFrom124Core": true,
+    "paths": [
+      "docs/provider-failover-design.md",
+      "src/admission.mjs",
+      "src/gateway.mjs",
+      "src/observe.mjs",
+      "src/runtime.mjs",
+      "src/stream.mjs",
+      "test/model-fallback-boundary.test.mjs",
+      "test/provider-failover-runtime.test.mjs"
+    ],
+    "wholeOldBranchApplied": false
+  },
+  "fallbackQualificationSourceComparison": {
+    "manifest": [
+      {
+        "path": "src/admission.mjs",
+        "recordedSha256": "103d2e7f9b241d02bec3948763502863404818ae6c9945f3ec08ec791a8d9f5d",
+        "qualifiedSha256": "103d2e7f9b241d02bec3948763502863404818ae6c9945f3ec08ec791a8d9f5d",
+        "composedSha256": "103d2e7f9b241d02bec3948763502863404818ae6c9945f3ec08ec791a8d9f5d",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/gateway.mjs",
+        "recordedSha256": "49c4a4f61cb795174c0a99960cb37a547196bdc44d60a30f07a7407e931b92a0",
+        "qualifiedSha256": "49c4a4f61cb795174c0a99960cb37a547196bdc44d60a30f07a7407e931b92a0",
+        "composedSha256": "49c4a4f61cb795174c0a99960cb37a547196bdc44d60a30f07a7407e931b92a0",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/observe.mjs",
+        "recordedSha256": "3be16b9b1555af73e96c2851af4770eab11525f25568922d433911b5c4dcb0f8",
+        "qualifiedSha256": "3be16b9b1555af73e96c2851af4770eab11525f25568922d433911b5c4dcb0f8",
+        "composedSha256": "3be16b9b1555af73e96c2851af4770eab11525f25568922d433911b5c4dcb0f8",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/runtime.mjs",
+        "recordedSha256": "7b67625cea3e9a89d2a6d9f3f5f33b5cf7c6a30f372fef1ed67d09a06c3cb6c2",
+        "qualifiedSha256": "7b67625cea3e9a89d2a6d9f3f5f33b5cf7c6a30f372fef1ed67d09a06c3cb6c2",
+        "composedSha256": "7b67625cea3e9a89d2a6d9f3f5f33b5cf7c6a30f372fef1ed67d09a06c3cb6c2",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/stream.mjs",
+        "recordedSha256": "990875a29448a9171d5f88181f169daefbe200248761083b2dce822e72c651d0",
+        "qualifiedSha256": "990875a29448a9171d5f88181f169daefbe200248761083b2dce822e72c651d0",
+        "composedSha256": "990875a29448a9171d5f88181f169daefbe200248761083b2dce822e72c651d0",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/session.mjs",
+        "recordedSha256": "4c5d153530a2a6aaa6aa32293682cd782534271e94c0be76f23e4c7f211bcaed",
+        "qualifiedSha256": "4c5d153530a2a6aaa6aa32293682cd782534271e94c0be76f23e4c7f211bcaed",
+        "composedSha256": "4c5d153530a2a6aaa6aa32293682cd782534271e94c0be76f23e4c7f211bcaed",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/research-project.mjs",
+        "recordedSha256": "839fe06815bccffe2ad4369225a5b4b27026e5c73cf7f846f01420c4c40bb3ea",
+        "qualifiedSha256": "839fe06815bccffe2ad4369225a5b4b27026e5c73cf7f846f01420c4c40bb3ea",
+        "composedSha256": "b6efbebe90b6fdf1fd97ce11b5164d313589dc2623ef607186f72bef5cb57dac",
+        "receiptMatchesQualified": true,
+        "sameBytes": false
+      },
+      {
+        "path": "src/research-delivery-parts.mjs",
+        "recordedSha256": "6ca552560a3d1274768656dee1adc2e4e762f63458fad0586c7919510b5fb631",
+        "qualifiedSha256": "6ca552560a3d1274768656dee1adc2e4e762f63458fad0586c7919510b5fb631",
+        "composedSha256": "6ca552560a3d1274768656dee1adc2e4e762f63458fad0586c7919510b5fb631",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/research-recovery.mjs",
+        "recordedSha256": "c163197ed98fbd8a7cf8e089c8053b5179956c8963c0a844346ad83376a687ad",
+        "qualifiedSha256": "c163197ed98fbd8a7cf8e089c8053b5179956c8963c0a844346ad83376a687ad",
+        "composedSha256": "c163197ed98fbd8a7cf8e089c8053b5179956c8963c0a844346ad83376a687ad",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/postgres-client-worker.mjs",
+        "recordedSha256": "7858f2bce824257cef1f8b7aee5bf87b2558109c0cd2c9001b037996435c9bf0",
+        "qualifiedSha256": "7858f2bce824257cef1f8b7aee5bf87b2558109c0cd2c9001b037996435c9bf0",
+        "composedSha256": "7858f2bce824257cef1f8b7aee5bf87b2558109c0cd2c9001b037996435c9bf0",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/postgres-schema.mjs",
+        "recordedSha256": "ba7b8e60bd30ecf796c45d8bfb3614c3cf8100e1fec83c3f98ee43c2ed0f737a",
+        "qualifiedSha256": "ba7b8e60bd30ecf796c45d8bfb3614c3cf8100e1fec83c3f98ee43c2ed0f737a",
+        "composedSha256": "ba7b8e60bd30ecf796c45d8bfb3614c3cf8100e1fec83c3f98ee43c2ed0f737a",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "src/postgres-rows.mjs",
+        "recordedSha256": "4ab18cb31598b80858738eae90b1eee9ddab9012b600183121f460057cf29875",
+        "qualifiedSha256": "4ab18cb31598b80858738eae90b1eee9ddab9012b600183121f460057cf29875",
+        "composedSha256": "4ab18cb31598b80858738eae90b1eee9ddab9012b600183121f460057cf29875",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "scripts/deploy/postgres-runtime.sql",
+        "recordedSha256": "efe11fa471e9848ab6c03b4b63752da0fad206ac50984f65c4d69007bfe3e0ec",
+        "qualifiedSha256": "efe11fa471e9848ab6c03b4b63752da0fad206ac50984f65c4d69007bfe3e0ec",
+        "composedSha256": "efe11fa471e9848ab6c03b4b63752da0fad206ac50984f65c4d69007bfe3e0ec",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "scripts/deploy/postgres-research-delivery.sql",
+        "recordedSha256": "f7e7a776d885c70cd892bd7df385a827839058e9cb68f64e0ca90996c9c91648",
+        "qualifiedSha256": "f7e7a776d885c70cd892bd7df385a827839058e9cb68f64e0ca90996c9c91648",
+        "composedSha256": "f7e7a776d885c70cd892bd7df385a827839058e9cb68f64e0ca90996c9c91648",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "scripts/acceptance/v124-postgres.sh",
+        "recordedSha256": "5481ace716864579c72382f719745db31ef5456ff6d28b2956a52e8e49166ac3",
+        "qualifiedSha256": "5481ace716864579c72382f719745db31ef5456ff6d28b2956a52e8e49166ac3",
+        "composedSha256": "5481ace716864579c72382f719745db31ef5456ff6d28b2956a52e8e49166ac3",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "test/fixtures/research-recovery-worker.mjs",
+        "recordedSha256": "038814676318349a0a46d818bfe5793c6b1f7e348a119f32c11bb059c3869c3c",
+        "qualifiedSha256": "038814676318349a0a46d818bfe5793c6b1f7e348a119f32c11bb059c3869c3c",
+        "composedSha256": "038814676318349a0a46d818bfe5793c6b1f7e348a119f32c11bb059c3869c3c",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      },
+      {
+        "path": "test/research-recovery-fallback-composition.test.mjs",
+        "recordedSha256": "c105793e0334335a0f1879f8b1b5bcae78666e0d8a4eac91301da1757a84f23c",
+        "qualifiedSha256": "c105793e0334335a0f1879f8b1b5bcae78666e0d8a4eac91301da1757a84f23c",
+        "composedSha256": "c105793e0334335a0f1879f8b1b5bcae78666e0d8a4eac91301da1757a84f23c",
+        "receiptMatchesQualified": true,
+        "sameBytes": true
+      }
+    ],
+    "packageLockSame": true
+  },
+  "fallbackLiteralReferenceClosure": {
+    "method": "Union closure of literal relative import/export and new URL references from qualified fallback test, fixture, runner and migrations. Variable imports/files are outside static inference.",
+    "roots": [
+      "test/research-recovery-fallback-composition.test.mjs",
+      "test/fixtures/research-recovery-worker.mjs",
+      "scripts/acceptance/v124-postgres.sh",
+      "scripts/deploy/postgres-runtime.sql",
+      "scripts/deploy/postgres-research-delivery.sql"
+    ],
+    "files": 110,
+    "same": 100,
+    "differences": [
+      {
+        "path": "src/conversation-owner-read-sources.mjs",
+        "fallbackSha256": "9bac65404f9303424dc55cadf6fc584b0d2be093efd88e76aa4293fc3f288c71",
+        "composedSha256": "5fd4f8cb14f2e43525ed4ae8779c73ff7caec1b2998fa0b2e4d96e8f9fdfbb17"
+      },
+      {
+        "path": "src/gui-owner-web.mjs",
+        "fallbackSha256": "864e916eb3124e154a60fb383c901ae6c570e7b278114e8e86367223aee65876",
+        "composedSha256": "6c643dd8a2e340ebc51c0c90680a6749f5d2ab5c06963adf05712e66f0ddb47b"
+      },
+      {
+        "path": "src/knowledge-vectors.mjs",
+        "fallbackSha256": "e5356641c52e4bcd6a2db1968ac4dc201f6c62f0dd3da892ee3d958f701b6273",
+        "composedSha256": "016ae004aef873a6b5fe253b0651f3e0a612054257408d81f924ea2e25fba2d3"
+      },
+      {
+        "path": "src/original-read-outcome.mjs",
+        "onlyIn": "composed"
+      },
+      {
+        "path": "src/pdf-input.mjs",
+        "fallbackSha256": "187cd6e8d9a3dd25de308a9dbcfa253671c8c9f95f637f0e01472c830c8bfbcb",
+        "composedSha256": "daf262e11e0751a2b7a237ff26a0e2cf1f732aa41af29d93afce7cb1d8eb03c4"
+      },
+      {
+        "path": "src/pdf-parser-worker.mjs",
+        "fallbackSha256": "25c4fa6155123cb1c65a0745ed56ecc6feda040ba7eece6013dcbc6faba11124",
+        "composedSha256": "bead9a3f9ca2ab33707d402b50fc9d9dafff00e33be9d6f5b3d7b35bb1fbf991"
+      },
+      {
+        "path": "src/research-project.mjs",
+        "fallbackSha256": "839fe06815bccffe2ad4369225a5b4b27026e5c73cf7f846f01420c4c40bb3ea",
+        "composedSha256": "b6efbebe90b6fdf1fd97ce11b5164d313589dc2623ef607186f72bef5cb57dac"
+      },
+      {
+        "path": "src/web-acquisition.mjs",
+        "fallbackSha256": "c516e99ceee574f13b50855cdd5cf2caf9248ba3c1e68e2a2bac4ac59d2f18b9",
+        "composedSha256": "c9c559460dcac5321b8ce81f14bb06b81f95808f997a186b13b3b29c7a669721"
+      },
+      {
+        "path": "src/web-linked-pdf.mjs",
+        "fallbackSha256": "435029f24f3a51b62a6dd6f497ac956291ccdfdb5220104e9e6a16431dc4ede2",
+        "composedSha256": "32780f64856909b5b1582fd2fcb1166b36113836dd3b0c6130c2b759dcbd1791"
+      },
+      {
+        "path": "src/web-transport.mjs",
+        "fallbackSha256": "a7a300050a6cab3f904bb524a41766d86c47e4cce1782decbc8186ef46114ede",
+        "composedSha256": "22f10f74cd1652710c3c533baee1481aec3835bf91051b988d9f0a917502a762"
+      }
+    ]
+  },
+  "interfaceReviewObservations": [
+    {
+      "scope": "Original engine and persistence",
+      "observation": "Runtime, Admission, gateway, stream, Session, optional PostgreSQL rows/schema/worker, delivery tool and recovery classifier match the qualified 4aae47 source. Project is the sole merged source and exactly preserves both candidate edit sets."
+    },
+    {
+      "scope": "124/125 Project wiring",
+      "observation": "124 adds the existing Session delivery binding, ordered-delivery extension and readResearchDelivery on openProjectSession. 125 adds the explicitly gated original-read revision and evidence projection. The disjoint 19 edit segments reconstruct the combined Project bytes exactly."
+    },
+    {
+      "scope": "127 native integration",
+      "observation": "schedule-delivery/native.mjs matches the qualified 127 pin. The stable action-confirmation, schedule-once-native, schedule-draft-confirm and project-persistence files match main; no competing native owner was introduced by composition."
+    },
+    {
+      "scope": "Build and release-quality assets",
+      "observation": "scripts/build.mjs is the 124 blob; release-quality/lock.mjs is the 128 blob. The original and optional SQL paths are accounted for by their pinned owners, and package.json/package-lock.json match main."
+    },
+    {
+      "scope": "Fallback reuse boundary",
+      "observation": "The 17-entry qualified fallback source manifest matches its own fixed 4aae47 objects. Sixteen entries also match the composition; research-project.mjs is the intentional 124/125 combination. The broader literal reference graph has 110 files, with 100 byte-identical and 10 changed/new paths."
+    },
+    {
+      "scope": "PDF input identity",
+      "observation": "The fallback worker calls preparePdfSnapshot(). The 125 pdf-parser-worker.mjs change is incorporated into snapshot.parserWorkerSha256 by pdf-input.mjs; therefore the old fallback run cannot certify byte-identical inputs or execution of this final composition. Static inspection retains the non-prefix parsing route, but that is not dynamic evidence."
+    },
+    {
+      "scope": "Inactive changed branches in the old fallback fixture",
+      "observation": "The fixture selects KNOWLEDGE_VERSION lexical v2, so the changed optional vector freeze branch is not selected. It invokes submitRun/workRun directly, not Project owner-web orchestration; this narrows which changed paths are exercised but does not restore exact input identity."
+    }
+  ],
+  "findings": [],
+  "validationReuse": {
+    "reusePermitted": "Prior 4aae47 evidence supports unchanged fallback settlement/recovery protocol code, with exact hashes recorded here.",
+    "reuseNotPermitted": "Do not label the old two-case receipt a fresh final-tree run or claim every fallback input/dependency is byte-identical.",
+    "coordinatorFollowup": {
+      "reportedBy": "root",
+      "reason": "Changed PDF parser affects frozen snapshot identity",
+      "action": "Fresh two-case fallback gate on exact composed 04e3f570, isolated PostgreSQL port 55438",
+      "statusAtReview": "completed: fresh final-tree 2/2 passed, 0 failed, 0 skipped, exit 0; reviewer read the coordinator receipt and hashed the original TAP without running tests",
+      "testsRunByThisReviewer": 0,
+      "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+      "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+      "exitCode": 0,
+      "tapTotals": [
+        "# tests 2",
+        "# pass 2",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0"
+      ],
+      "receipt": {
+        "path": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/fallback-postgres-shared.json",
+        "sha256": "4c840fbd67bafc069fce8ec2cb31a493bd77928ba5aaa025f2661a0bd650beb1"
+      },
+      "tap": {
+        "path": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/fallback-postgres-shared.tap",
+        "sha256": "4ea8b3b668487b8af488e5a01d007450fbcd8e9d72d71ef77e06006a539a8265"
+      },
+      "consequence": "The earlier static identity finding prompted this exact-final-tree gate. Current fallback validation now uses fresh dynamic evidence, not inferred full-build equivalence."
+    },
+    "currentFinalTreeEvidence": "Use the coordinator fresh fallback-postgres-shared receipt; the prior 4aae47 receipt remains historical protocol evidence."
+  },
+  "limitations": [
+    "This is static local provenance/interface review. It makes no independent runtime, live-provider, production, deployment or private-GUI claim.",
+    "The literal import/export/new-URL closure is a conservative static file graph; computed module names, generated files, environment choices and external packages are not fully modeled.",
+    "Existing inherited engineering/v124-v128-composition attachments describe their own older fixed run. They must remain distinct from the coordinator current frozen-tree receipt.",
+    "The final 124/128 remote attachment readbacks are owned by the coordinator. No remote request or mutation was performed in this review."
+  ],
+  "testsRun": 0,
+  "remoteCalls": 0,
+  "remoteMutations": 0,
+  "repositoryWrites": 0,
+  "sourcePathLedger": [
+    {
+      "path": "docs/current-local-knowledge.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "c73be1bf7dfad5952fe1691d530da863d5af9ca5",
+      "sha256": "ca90cde8ab7879f34d6b0512b3b43aecb5ff134170671ff883e5ec47a99e691c",
+      "bytes": 5535,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/evaluation-cli.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "c966f751a416943be852eeb11f2a77705a193078",
+      "sha256": "49e939844dc3e7697171b0dadcacec6c5ef08a87fb8df93f211c4c41dd584a0d",
+      "bytes": 7995,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/financial-report.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "88375ea223598438c5a78125c60c3354fe099fd0",
+      "sha256": "50a7634dee74b28e85ce233cf4dccd094ddb6df9530c9fb935cf7327e0aaedef",
+      "bytes": 16255,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/local-knowledge.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "52439b08e25b23262322d07f38be30d0844265c9",
+      "sha256": "7ec06e4f8ee688858a005f03955aa431b95b5408dbf2e7ba62dc8e63d318d267",
+      "bytes": 3740,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/local-knowledge.zh-CN.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "1e77ecf00d8bd5a3afb8684a6421c92a6acd42ff",
+      "sha256": "557d105b18de1773485ec83b8583dfab9534b47be93ad2ffeb8b4fb741f15914",
+      "bytes": 3693,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/portfolio-ledger.md",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4f8e47bf0bbfc2b5d9ee3588dc43fe5b5f691127",
+      "sha256": "dd83de477ceb4f1a6de5761363cd0c69a91df79689e641f5de817941d9786771",
+      "bytes": 6813,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/provider-failover-design.md",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "54860323bb61aae6369a2a5b55b830a01d964407",
+      "sha256": "fc64042082af24acde577de9192962c62aa500b885310a5809771d9c7747957f",
+      "bytes": 9704,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/release-quality.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "52f860a6b4a2a24529b7163eb10b8f35f3ac1507",
+      "sha256": "2ec48c65d4ff31152cdfbc8fc993d8e2adcc22db14dccd9e4cfde5fad01e9de6",
+      "bytes": 8094,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/research-recovery.md",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "27e66edfe74cd0dbff6f016c2c1170973751be82",
+      "sha256": "23902bb6b7892302bba88bdc9821afe6cf2c7b16ac5a87c901742031db14851c",
+      "bytes": 13671,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "docs/schedule-delivery.md",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "025ad888292c0c8513eb5f2e2b5e1dea92558d14",
+      "sha256": "c855a6da64c47c7c47f42fa3981abd541e1856415085741a9d2c4398b181fcda",
+      "bytes": 15148,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v121-original-read-outcomes.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "7cee11c210bf1e2dd0895cdde2a90ecff5445d2a",
+      "sha256": "a32707886abbaa5eba376d5a44d7569bfff7a2c0964d1c947cc01be36ac6ab5f",
+      "bytes": 4118,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-acceptance.md",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "1210af9f0fff2eb8b4f3360ffc6f6d779e63f8ce",
+      "sha256": "29e99fdfe5f38a41a97649ab9f2019f11ff5cd4df4bd3e8baa74e999b0082eeb",
+      "bytes": 4628,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-fallback-independent-gate.tap",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "47e0b3646c5ee28b7935d3f6ec551c4b10657583",
+      "sha256": "3a746cf6f51e72eedd04b3b5d03408a8198cd8b802fa9dfb91149c9d6fd88973",
+      "bytes": 735,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-handoff.md",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "7d8a38b1a39ffa3d51614c0b8b9d79ef79a0391d",
+      "sha256": "6737462de02cb2cda3afceede571a870b12f9fd7f1f358884ab040e8a7832c65",
+      "bytes": 5371,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-integration-20261203.json",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "cbc533cc284d2f4d084f457ca25fbae7135f0368",
+      "sha256": "71c3593dd4a2dea557b9a6012c005f1b3d34aeaff9c7ef73ae5be4deb6f5ef99",
+      "bytes": 4509,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-integration-20261203.md",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "5a70c8a42d36f0372ceac0810c73748bbf1a49ec",
+      "sha256": "3cd867b19dcee4869388b5af94942aef4e6649d5db6249cbff2a19bad08452fd",
+      "bytes": 6118,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-integration-local.tap",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "ed0563ac5bdabf2d6a0985be02011204f332fbad",
+      "sha256": "0cb27937c01c30d486fdd2b6ee132fb945f372da888ec3258a3acbad02e2df3a",
+      "bytes": 1645,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-integration-postgres.tap",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "75ec916b3fae3780b18e8d9117b59b6ec44ab451",
+      "sha256": "afe7085b9d5447bf7d7347bd6374ee9bd72b78e7b88d957bfe6f3c49fa7ad814",
+      "bytes": 1447,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-investigation.md",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "191355581879bbfad4e8d173a73cae224c2499f6",
+      "sha256": "c616966e0d57a6fe059b7a78b38719161f51ef8730ee9bf7c3e6c32da2948874",
+      "bytes": 4127,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-optional-role-20261203.json",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "700f77995f913a94cd4149d4eae16295affb618c",
+      "sha256": "b507682831ea7f76fcc156d8b55f7ca121e0fb97a91f6bbaa5c513815509a042",
+      "bytes": 3730,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-optional-role-postgres.tap",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "7954121e4afd569dc8f946a344c5f67d5d2f9f76",
+      "sha256": "653972dae5b2df64be6bc889ff2dce03ed1f6f3e515f31c843d493a4c5355f75",
+      "bytes": 1447,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-qualification.tap",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "9b14eea8124965fdd870874dfe3a69cacee10342",
+      "sha256": "832e9c8cb93e4278e916177df1f676dc527072952cc1c153c1c3273648ecc124",
+      "bytes": 4417,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/README.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "73e0407d99bc33c483bf637a8a25f71eeed572f0",
+      "sha256": "4d68ad78582f0f517b21b8a6a2b5036ef08188d9235fcc3af054f1adfaa1958c",
+      "bytes": 6858,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/composition-commit.txt",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "6a503f1633dbea50a5eb55b7b7ed34af907aa8cc",
+      "sha256": "acde6b6a00808294a4784548bd428b8f38870d43cac55d79ae9fa482e3783a2b",
+      "bytes": 275,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/financial-interface.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "bf88ff0a676d51d0cc1ba7311c352ecf60a045ce",
+      "sha256": "a0b57972988f5b7f388610ed8989fce5746f732c2f30faf3a0ad0340c6ea4609",
+      "bytes": 14180,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/cases/T1.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "849ac0c19607857d772241783ffe99da0860b313",
+      "sha256": "c21d7fa791d8af4627829c5dd322ca0f32f85d26960a7c131dc2be0d50df0461",
+      "bytes": 3465,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/cases/T2.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "8f1b485914250a899d1da2e0e5849a5c0c846e43",
+      "sha256": "10d5004a66d815afec58c3b70c6e27e232cd8b712d623917c519da80e07c2544",
+      "bytes": 3465,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/cases/T3.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "5170191fa20ee4a4723c39b92a3b7c99b60aac07",
+      "sha256": "eb5339fe83c4d5a9549d2a9ebe26b8790e418dc0b1a535c786f8d3f972dc6746",
+      "bytes": 3469,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/cases/T4.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "863a6264b41f487e0de114169c58ad5ceaac1ebb",
+      "sha256": "71a900f80356eea2c69a137f021281af196e615f420e973c8885982604ba6eed",
+      "bytes": 3465,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/comparison.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "f8b25d339d55098a3721fa8b60048a4dfea7e23e",
+      "sha256": "dd45389d458e4811f9b13b4d2dbe00da162499386d7fe238eb8188e16d0bcdeb",
+      "bytes": 4895,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/decision.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "2e846f5eeeed1a6bcc53b395e098388a802edccf",
+      "sha256": "890f79fdaa6b9f8a7293961613cbee757b8f4d2e5e16df54e2eedeebe2069f11",
+      "bytes": 1915,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/replay-baseline.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e96c301253bf6848465419b1a2974e85ebae2710",
+      "sha256": "b989af81c916fcc33224c19228b77864ef912604c84f92def4e1b96d4ef393c1",
+      "bytes": 2050,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/replay-candidate.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "de5422698812b656f400dd71a74bb00025e2b4fc",
+      "sha256": "1538fa3d9aedb47d14520ba3052c876f3d63c482eea8d531817fe386270690ba",
+      "bytes": 2050,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/quality/report.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "48dfc9690bf2bb1f44c592bf588fa148cef69f6e",
+      "sha256": "f9d9a73147a992e87840ddca17a665ff1c96da595d59afe08c442abc369af1a3",
+      "bytes": 1482,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/receipt.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "bb96dd3b6dc8220ea8dd75f7527ce1a7bfa0e00c",
+      "sha256": "f89029474730dc531fc287e87d28dd2da1a305399e0f275b478e2b79aa2b8dab",
+      "bytes": 9455,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/remote-readback.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "aa9e1f24bc5e41a5897b77b08ba3de410ef24a8d",
+      "sha256": "34f8cbb906cbfcfc836ba52e559075b45570105755800f11e9341646a8fcbda5",
+      "bytes": 16437,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/research-interface.tap",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "83455203cf70c600221c7e0db2fed2983d5d23d6",
+      "sha256": "5a7733454a618dcd14e37649297d592fa693e6bd37488a3a10dc46f86db42ec1",
+      "bytes": 409,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-v128-composition/schedule-interface.tap",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "6952e76d400b96fd5ac563f62755843f4272d060",
+      "sha256": "5e56dba4303a46ea7538ad143081a02aa73178b91a985887e0c562d2e49978eb",
+      "bytes": 337,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v124-verification.json",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "c9ed06487c303a4b060a4a84c0308ef8594cbf0b",
+      "sha256": "61a36d315a0af18e5192da96aa543cbde45eb51d796244d695f9e548ad8ab828",
+      "bytes": 4629,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v125-20261203-acquisition.json",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "682ac9330884e229aed9ba1a3cc38e7ace0f16d2",
+      "sha256": "b0e74b1ef84a9e89002289b52d6693eb720fdd4124b2802bbf07d42990af31f1",
+      "bytes": 5352,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v125-20261203-acquisition.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e340b01718e4fe7e472cb115080f9c23d1d44fd2",
+      "sha256": "9b100b9e581c732b54038fdedb48a769e4e3dbb817a5f749e2f8f356c7aaebf5",
+      "bytes": 4813,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v125-20261203-acquisition.tap",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "866c254fb26b5ea7188c7af0517d4738a823d42b",
+      "sha256": "7f0c18f19712969feac4ba4407ff63822592707856375cdf6d6268ae4b861bc1",
+      "bytes": 1245,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v125-acceptance.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "562a70663175185e53aebf3a4ab820f05a091e9b",
+      "sha256": "e77a63335bb0db7d0c16ba018b1df0c51e694ace1a051532c7b47ef95faa98ef",
+      "bytes": 6933,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v125-handoff.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "91f0a1f83292d48fdf984b403e17a8fafcfd1bee",
+      "sha256": "fac97a1aa988626eca7ab4b7f3a2c77273ecfcbe1f01256bd3130a18f6e2e226",
+      "bytes": 4993,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v125-tests.txt",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "da9c0fec68b1788dc7769f1a5af624953f11e7b2",
+      "sha256": "3c8462ddb836e81bc8e1422868c19a6af92f76ce218009a29130cc5a3169d038",
+      "bytes": 1609,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v125-verification.json",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "bf5245837425196c104054bf7740bb11c7168476",
+      "sha256": "4b9987573d7c806863d05b332436c10cd04ea61608626854fd9b349a5e5fbcb4",
+      "bytes": 18388,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v126-acceptance.md",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "53bf7830c33bac6330a777a95a8678e9eda88a6b",
+      "sha256": "0bfa7d3a05f5fe14735cc27764578d444ba25dc731972a569b97cade4dfd96fe",
+      "bytes": 5048,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v126-handoff.md",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "8149ed953a47af8710e8275096268bf22e1e4cc9",
+      "sha256": "cd4ecf6c7df79ee88312b2c9716a98a4fd503fc2a4687c39ec692d720915003b",
+      "bytes": 2162,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v126-receipt.safe.json",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "ac983f03c4eaa53b506f530678d47e31fc16a027",
+      "sha256": "7c921a4fa1208c923563a31c61ca090ea19161184505e5cdccac2570cfa73873",
+      "bytes": 1849,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v126-stable-integration-20261203.json",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "2ee3123da226a68a07d733b94b843cf774e5b523",
+      "sha256": "0c9d3cdb215a3fecd2fba8c0ec3914e5b817d7681d1f49f5321a904c86243fc4",
+      "bytes": 13736,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v126-stable-integration-20261203.md",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "f45e57dc71209d6d04d9e849c82f154941359117",
+      "sha256": "a0da725a5b253b3c600e165bc48f4ae91abf343aff2800fe1c79e820a820efa8",
+      "bytes": 2661,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v127-acceptance-receipt.json",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "c76c1e04dc004eaab70fb9c84dedfc36aa4d64a4",
+      "sha256": "491560f833fc766edc1a636e97195e191f2fc8eeb1dd0785c938f9987fddc0d6",
+      "bytes": 3687,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v127-acceptance.md",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "b0a43ff6262694061c89731e6ab94f4b5ab9dbfa",
+      "sha256": "0fed092b4fdfa7b97f5d9c6d4576b9bf9b9d727aea0d9d53a94c3b9cb5380590",
+      "bytes": 3540,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v127-postgres-integration-20261203.json",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "203241a4f328d2c069fe92a0f461b66d84660ab2",
+      "sha256": "a206f74927ab530a4518f2777c0f014fd97750d3252d0ec7763dd08f9c9b2c5d",
+      "bytes": 5401,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v127-postgres-integration-20261203.md",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "818eaf6b2fe9506bb5e92e879ec5f5fb4f3133a2",
+      "sha256": "80e884a1e24ba8cb3becbdee8d02478dd8594b0a2b7e80a1fb8fdbacf54113fb",
+      "bytes": 5673,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v127-postgres-integration-20261203.tap",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "f9791eb389afd5639e400da3c4ffde7c906590ee",
+      "sha256": "907e753fbd0870afeec1aa28c81596f0806610fbbf3f78b7c827e629e9d33ebe",
+      "bytes": 1588,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v128-acceptance.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "5b151adde2df284628df0f95f5e664819735dee1",
+      "sha256": "9c4bff487d5f71a0037138c9ad24fd79bea246fd9c98846ed1ccb748bf76007a",
+      "bytes": 4338,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v128-handoff.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "23eaa177928a5cd3de35a20d30db897253c46c0f",
+      "sha256": "24c439eca0e81a9b2fa0be011e335d00b7b0cee7d891efc2162b06f83f9224b3",
+      "bytes": 2532,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v128-receipt.safe.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "ebd0e377eb958f29cef49071789148891eafd4f4",
+      "sha256": "2617dc7ee56d5bb94ddb93da9d0da9d59bf8091a13d7abbca0f0a8c9d795b7e2",
+      "bytes": 1679,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v128-stable-integration-20261203.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "75884f1e387fe15105fd1a4dd4984b0674656c65",
+      "sha256": "a0ee456315fb28c50164ce2261aa9ede19545dcbdb5441c178d66b089756d3dc",
+      "bytes": 2120,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v128-stable-integration-20261203.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "94327c5312e9d7fdc41818b3bafd3b6de0f209bd",
+      "sha256": "ead7ebdde7fe7a93794b2b113cc1da52af668a339fd4f6cfed364c4abcc0cead",
+      "bytes": 3428,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/v128-stable-integration-20261203.tap",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "9515c6408cb3286525f1df331a4026a023eed0ed",
+      "sha256": "a14e725cf6e7fcf1619643f94d6df0fabd344342a49322d59cfc0e32925ba0e9",
+      "bytes": 916,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "engineering/wip-main-agent/v127-delivery.md",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "77c4c8b6576252d012e6cc5d919b6d76d3bea30e",
+      "sha256": "ecefa551521c189fe067d658b80a9b969ac06e1aae35aadafefdb73e10211c77",
+      "bytes": 9111,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/README.md",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "a50c22daf39384940cac991e55f74f67c55d0487",
+      "sha256": "0ef4514d5ee1140decdad916da2bd74676e69df45f9539c57b506ab2c700e8fd",
+      "bytes": 952,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/generate.py",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "3d0e2f0d1f0a27eff90cebb0050405092c52d929",
+      "sha256": "37aa61b4459d6de0c3da988336c43301957abd0339d1579933569ee535c2bacb",
+      "bytes": 3181,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/lyra-fy2024.pdf",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "0887274a8afb9f890b45a5642964656a8fa450ef",
+      "sha256": "72dba981f4c903ce7a927b6037241d7db3703115220cdd057ae893b64a967a18",
+      "bytes": 2519,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/lyra-fy2025.pdf",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "aced49fe511683b248b062fff20045540ed636b6",
+      "sha256": "b2548b466ebb77cd965e29d605a7b0bf84e3eadde7958dcadde7132519e96e8e",
+      "bytes": 1875,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/official-catalog.json",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "5e714746deadefbb6d45fc3ad7e9df1c0e5e0ff9",
+      "sha256": "8dae07e17fa53022e7b6c4c3cd17c394f7f859eea472e7ba890e006e3bdb7439",
+      "bytes": 2465,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/orion-fy2024.pdf",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "cff0058c8084c368c3f164cd41fb59d4e1e9886b",
+      "sha256": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d",
+      "bytes": 1895,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/orion-fy2025.pdf",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "49b238e130f9d9432368cdbe260fdd5d11a9c157",
+      "sha256": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0",
+      "bytes": 1908,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/financial-report/scan-image-only.pdf",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "facbe82560bb3cc1a3fca6b456c85fc72d3a86ed",
+      "sha256": "cb4f937ae8780284e0ebc57f26eb946b56a5bb97c35fe3e590a94fa50d0e00a4",
+      "bytes": 30356,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/portfolio-ledger/README.md",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "acb3bd213abb2fa2d02ad004a90586ae8f0cf46d",
+      "sha256": "77a38161e1cd69bdfc99454a24ad24b9540febdba051a5605cc1efff9acd537e",
+      "bytes": 524,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/portfolio-ledger/compositions.json",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "74a94dc4db0eb152771e5eee6b9fe45eac9f3805",
+      "sha256": "fa81ffc67fa0f77a5f71b05d273499330bed3f2816c03353e545be46a048edef",
+      "bytes": 1035,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/portfolio-ledger/february.json",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "1dfc37bd7005ec360ea91f216a1d74a1ec5fa14a",
+      "sha256": "e2faf1a08e4d82dffbe8046a442a54bac633e256ebb97cb03b642051e3f1ff82",
+      "bytes": 1189,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/portfolio-ledger/january.json",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "d3d4eaa72488f5e4ff53ba836425e5ea2212af06",
+      "sha256": "70da53c39d520326f656236d31c69bff100070aa8ade7bae026e5ffb86f8b576",
+      "bytes": 1182,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/portfolio-ledger/missing-nav.json",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "5ccabd056a353c8e5066debc0e3cad1455bd2501",
+      "sha256": "265867a6198fcd1dcd74b89ba1d523d8d3ceee6afe1a4f62066e38eef9968fe8",
+      "bytes": 1180,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/release-quality/README.md",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "f57bf21b574c961785b8d2056f20dcbb0801cd5d",
+      "sha256": "39f61f820500b7639610976b329a89f3bc36707d25ec48610e24a85c4adb896e",
+      "bytes": 353,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "fixtures/release-quality/policy.json",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "688e943e80c934f2711143896951666deae20567",
+      "sha256": "91633f30c7c0113eeb4507202d382b0e056544762c6211467ca76e333a38ffac",
+      "bytes": 196,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/acceptance/v124-postgres.sh",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100755",
+      "type": "blob",
+      "blobSha": "55c8401e1902d3f04a811a65e93437f67702ef4f",
+      "sha256": "5481ace716864579c72382f719745db31ef5456ff6d28b2956a52e8e49166ac3",
+      "bytes": 1997,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/acceptance/v127-postgres.sh",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100755",
+      "type": "blob",
+      "blobSha": "38b7e48f155ab774209d75ac35b0fa77cfd0c8ea",
+      "sha256": "42da9ad84918b59ff1d68013d92731d25a8d39f0213aec289c30745019caba17",
+      "bytes": 1627,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/acceptance/v127-project-postgres.sh",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100755",
+      "type": "blob",
+      "blobSha": "6108d6bd23487666dad2dca7676e87831aa0a3e8",
+      "sha256": "cdea0b5c44673ab07795baf17002859dbfe4a2f9e02cb0447783dc5317b08871",
+      "bytes": 4544,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/build.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "837096fa867831af677c23ac52edfa5be6281758",
+      "sha256": "99dfe9c0fdfff332a7f5ad4fe7093d532fdffa198c66d7e9c46a0e95796a8502",
+      "bytes": 3735,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/deploy/postgres-research-delivery.sql",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "de0c2d4494e31cf7b214e2dcf40581c75d4a4406",
+      "sha256": "f7e7a776d885c70cd892bd7df385a827839058e9cb68f64e0ca90996c9c91648",
+      "bytes": 1598,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/financial-report-demo.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "af6b6854956527f14b4304bdedcd64a4f8bf3595",
+      "sha256": "01824acd40a744a799d96d245539a6714b197a3d1c510be025f4d314f73fa8dd",
+      "bytes": 7018,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/financial-report-official.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "95e3b3926fb34971563f48c42c37fdd9f0fb89ec",
+      "sha256": "6586afc7420df1c5c7ec29c7ac929165cce1aeaae82f4b136251ebc9c9dcc2da",
+      "bytes": 6722,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "scripts/financial-report-offline-guard.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "fe65fa628b639baae8ae55bbe10a2a36aa628cea",
+      "sha256": "7b7f6ef9ef0c514bbaf6e03023e2385f1a2ca793f94447030e30dbc8dc958811",
+      "bytes": 1221,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/admission.mjs",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "a4c99326cc548743dd5b50122770d6b650ef6994",
+      "sha256": "103d2e7f9b241d02bec3948763502863404818ae6c9945f3ec08ec791a8d9f5d",
+      "bytes": 45039,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/cli.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "6b9f21110f1d20db9ed76fa65719cdb7087951d0",
+      "sha256": "794ca1b590ea480e41b9cf1718b16813cab0b9c7461b2676656e5e3ab401bf1d",
+      "bytes": 11613,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/conversation-owner-read-sources.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "d14de603b9367d363f7db9e59f52e439d9a680a9",
+      "sha256": "5fd4f8cb14f2e43525ed4ae8779c73ff7caec1b2998fa0b2e4d96e8f9fdfbb17",
+      "bytes": 10141,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/current-knowledge.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e1d7245e43646dfc65992d92bf6f73feb45ff139",
+      "sha256": "2962e37023da7e73f69e756587d903a61eb69e59fbb728913bce9a5f186e8f26",
+      "bytes": 13002,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/eval-observation.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "1c6457384b6f186c7e736f5be49b60fbabbeebc2",
+      "sha256": "30bc0531c0676a62ba17ad18212cd50f94209599b7d09f632e1cb2533d0ba3e6",
+      "bytes": 4556,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/eval-replay.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "bc6f6706941e311a1a9ea62a15c63d219fbb790d",
+      "sha256": "01e09d03c17b7929ddcf3312452cfd62cdcdc037113454c95dd8dc86d3032d56",
+      "bytes": 19777,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/financial-report-cli.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "b2a7312393f8bbf8dbe9761841176374465ac6d4",
+      "sha256": "4ba79c22378c5c100ef4e2e30fd201ef75b777be18f69fec766c3b068a72cddd",
+      "bytes": 6614,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/financial-report-evidence.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "1fb18591e8a618692a9cc380b228e25d96763262",
+      "sha256": "3a1473f19ae941281b2fe5fbebd5e7f47f0d15acfff11922013a402c4a637e51",
+      "bytes": 20297,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/financial-report-metrics.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "87da0a45dada306f0af7099c6c64349a8758eac3",
+      "sha256": "4cfdd2859d22253c92b7e218913185e674db9b2a521e5d761bb9401df425ca95",
+      "bytes": 18827,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/financial-report-report.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4554008686b2ca2562ec598bfd675ebb13c41b6d",
+      "sha256": "ce58403891b43dad1cd4d82a5888a71d293bcb4d17306cfc4651d530eec54e82",
+      "bytes": 27241,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/gateway.mjs",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "7bc45f2ca53410ac322d389559be92154cc9cc54",
+      "sha256": "49c4a4f61cb795174c0a99960cb37a547196bdc44d60a30f07a7407e931b92a0",
+      "bytes": 22651,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/gui-owner-web.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "14e200dc2ea89768989a9d1deb302f3f9b26eaf3",
+      "sha256": "6c643dd8a2e340ebc51c0c90680a6749f5d2ab5c06963adf05712e66f0ddb47b",
+      "bytes": 42178,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/knowledge-vectors.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "a7910c76e5faee15a109076a8b2285d320fe2864",
+      "sha256": "016ae004aef873a6b5fe253b0651f3e0a612054257408d81f924ea2e25fba2d3",
+      "bytes": 4192,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/observe.mjs",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e8de685b9d32eb859ba300a4bf11f7edfa4cb097",
+      "sha256": "3be16b9b1555af73e96c2851af4770eab11525f25568922d433911b5c4dcb0f8",
+      "bytes": 6580,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/original-read-outcome.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "1120abf88563f1d102a184c47e8c01767438df25",
+      "sha256": "c68ec62113b6779d5a2700d7ff081eadf4f3de730499fd8fffb77e77568c39d3",
+      "bytes": 4288,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/pdf-input.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e5d55af0ec776caabd66e00da8f68eb2bc917703",
+      "sha256": "daf262e11e0751a2b7a237ff26a0e2cf1f732aa41af29d93afce7cb1d8eb03c4",
+      "bytes": 14062,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/pdf-parser-worker.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "eed75892068670a62109adff7fdb6b47e27fabea",
+      "sha256": "bead9a3f9ca2ab33707d402b50fc9d9dafff00e33be9d6f5b3d7b35bb1fbf991",
+      "bytes": 3387,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/portfolio-ledger/cli.mjs",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "eededa1f3293f310fe11e3d9013168720a2c77f5",
+      "sha256": "5b3685db8aa285d243042b18bcc81f24e676b2faee823d3dc0f06738c33aecac",
+      "bytes": 5238,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/portfolio-ledger/model.mjs",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "1a4da60b4ae6c0c68e8a526a9b939917fe22cf64",
+      "sha256": "3d27ca7aee7f8343883192d7b1526d3791d51b990c4581fedf7505a7b917a916",
+      "bytes": 15821,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/portfolio-ledger/query.mjs",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "0ee37ca93a210c7a3c650946a71e6e6415d934a2",
+      "sha256": "638d0fa10ad065d3fc78fa8e8acbfa86f1d68712c378a1579efc9b930086587a",
+      "bytes": 4879,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/portfolio-ledger/store.mjs",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e05babd84e3210358f8e381e0ddba2e512d8cf6b",
+      "sha256": "175b43fe8a226f36420146718390fdfbcf0f37a278dcd70e76e9f0c165558f8c",
+      "bytes": 13184,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/postgres-client-worker.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "3121ac9d8d9fd9e03ec3c4eae23518c90880579b",
+      "sha256": "7858f2bce824257cef1f8b7aee5bf87b2558109c0cd2c9001b037996435c9bf0",
+      "bytes": 3967,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/postgres-rows.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4e9ff3862a7f216c3c5cc9fee3fc13761853f9f0",
+      "sha256": "4ab18cb31598b80858738eae90b1eee9ddab9012b600183121f460057cf29875",
+      "bytes": 9265,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/postgres-schema.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e46602a65afe5beba7e80ae9077052854d80b48a",
+      "sha256": "ba7b8e60bd30ecf796c45d8bfb3614c3cf8100e1fec83c3f98ee43c2ed0f737a",
+      "bytes": 1229,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/public-eval-cli.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "68c21d938426000037dcb922c29d6d1b368918d6",
+      "sha256": "8b52b11186c7ab8381e1b00474eb3fa7de79721c71d0e666c254340817fb0b2e",
+      "bytes": 7378,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/release-quality/cli.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "31541b22419fbc435944e30203b64813b8078640",
+      "sha256": "833ccd94f2843f953e91e89142beaf70d48599c83184fe7ce6d044f7a4f79ecb",
+      "bytes": 3384,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/release-quality/files.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "92d27b927b9a8932243cf60d07ee3cbb7453a837",
+      "sha256": "b403c577c7eb7ad9e4281cc7cd45730b61aecd2e861487e8249fae7434b659e4",
+      "bytes": 3410,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/release-quality/gate.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "6678cb1874fb51c17a7c5c5c243168e5f72b65bc",
+      "sha256": "e4a00abf55d4a1da8a96758c53e338e7209e4a90af6cd1751e339058b732dc73",
+      "bytes": 11678,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/release-quality/lock.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "f7f5e87da9cfa16dd093ecff084765e5b4a83584",
+      "sha256": "f0bdaa87511c4f5142cdef69f5b03e67892d5f454d5236e48777eebfa079d8b2",
+      "bytes": 12624,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/research-cli.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "958c47ad6e488eeb4386334327e8654375348b80",
+      "sha256": "4711113585fa8cf403aa939e0ab70f34af8c9ba44ad85ceb1244acf4fa671c72",
+      "bytes": 31258,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/research-control-policy.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "df11fbe565408d97fa948d5a25c4f14802dc0ef5",
+      "sha256": "2589f6b047ad503c27be1f98a15d861bfce2065af112954212304b7968f3cef5",
+      "bytes": 8351,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/research-delivery-parts.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "cf6c8c3c0ee6f6165828dee3ee598bf84f2d04b4",
+      "sha256": "6ca552560a3d1274768656dee1adc2e4e762f63458fad0586c7919510b5fb631",
+      "bytes": 17641,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/research-materials.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4361e2be21d56b62c90bc6654a0e06c86fa792bc",
+      "sha256": "79eedfa734600c5606b9cf474be156772d11a1825d0fb40364c0f76ff320c01f",
+      "bytes": 12657,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/research-project.mjs",
+      "owners": [
+        "125",
+        "124"
+      ],
+      "exactInputMatches": [],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "b4cbd916ca7365798c0a9e9acf7acebb0ac8cb52",
+      "sha256": "b6efbebe90b6fdf1fd97ce11b5164d313589dc2623ef607186f72bef5cb57dac",
+      "bytes": 107615,
+      "derivation": "disjoint union of 124 and 125 edits against main"
+    },
+    {
+      "path": "src/research-recovery-cli.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "263b426e52a5288dba91033e6d3d806c215960c9",
+      "sha256": "5293d4e7d9453dd2335ac6ded2c002812ea31356ba22ca5f1fdee3c380f5678d",
+      "bytes": 6331,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/research-recovery-demo.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "0a5de2fa4e6001428df0d208396227f62638feb4",
+      "sha256": "d6aef952f7334d141c840493365ebbaf6659e133cdde7f240f65ba19f29a8c9e",
+      "bytes": 5754,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/research-recovery.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "cd77fb8a32f726e622fa1ab786426a4e58c67955",
+      "sha256": "c163197ed98fbd8a7cf8e089c8053b5179956c8963c0a844346ad83376a687ad",
+      "bytes": 4682,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/runtime.mjs",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "d3c34930f743374d48c099f24dc41ac299e81f29",
+      "sha256": "7b67625cea3e9a89d2a6d9f3f5f33b5cf7c6a30f372fef1ed67d09a06c3cb6c2",
+      "bytes": 101554,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/schedule-delivery/cli.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "8baa5853c71859f271f5ce7f666ad2950b5d4049",
+      "sha256": "db6f1dc6eeb88464742d51a28668382139d3518ae792ed91218aeaf84f6c906a",
+      "bytes": 7749,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/schedule-delivery/http.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "bfad5adafb00a9554dd64fe7c08186c03504a2e8",
+      "sha256": "16427ce66f474f7158af943fba0e281dab34a2094add69d207c381a4474bc753",
+      "bytes": 3992,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/schedule-delivery/model.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "154a7eb614069f560b448f3e8ba58141dc9a83fb",
+      "sha256": "3533aef3c8a734b5a891ced67318b258ecee09ab6a48601a9fa808b8cee34407",
+      "bytes": 7998,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/schedule-delivery/native.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "4dd55460bff086897b45bd3a05053aa18c68b19d",
+      "sha256": "4aa40441c9cc65b6462c507e4fe0e90d998ba88920257a632a3193b4528a1d5d",
+      "bytes": 5528,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/schedule-delivery/postgres.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "348c31e8b59637f9caddf4035d5872a7f36b7ad4",
+      "sha256": "782c68c2db8136fba2c0758deb2ea04b5b17f4468b69fe1844613e7b8d5f3722",
+      "bytes": 31468,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/schedule-delivery/service.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "399c96063f51e29eb041e9dd02a9b657ee655904",
+      "sha256": "23607d709b36c90c92aff920901f6c7b027a0b833372c95f9c43f0843f66be6e",
+      "bytes": 10522,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/schedule-delivery/smtp.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "55e5227d5f9a9378b6cd9601785280008ada06cc",
+      "sha256": "5c1f4dd62351c872015ced8dd3ddf5024bf3253a3f13476a9c6408c7a618a540",
+      "bytes": 1223,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/session.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "397fd5374e37466f6c598841aff20711639b8bb9",
+      "sha256": "4c5d153530a2a6aaa6aa32293682cd782534271e94c0be76f23e4c7f211bcaed",
+      "bytes": 114255,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/stream.mjs",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e559ddafb5a12ecbb27e79d86dc1e6155eb15b30",
+      "sha256": "990875a29448a9171d5f88181f169daefbe200248761083b2dce822e72c651d0",
+      "bytes": 7613,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/web-acquisition.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "78f29c6a4828eb0f5d16e751489d6aac39265b97",
+      "sha256": "c9c559460dcac5321b8ce81f14bb06b81f95808f997a186b13b3b29c7a669721",
+      "bytes": 8824,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/web-linked-pdf.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e14cb5768120fc2bb1460269b378d1a53a21df6c",
+      "sha256": "32780f64856909b5b1582fd2fcb1166b36113836dd3b0c6130c2b759dcbd1791",
+      "bytes": 16498,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "src/web-transport.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "fcd7980ca41bf6b49dc982618f1ca6969231acf2",
+      "sha256": "22f10f74cd1652710c3c533baee1481aec3835bf91051b988d9f0a917502a762",
+      "bytes": 13058,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/current-knowledge-cli.test.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "bf51b50261d4869c83baf5f27ca8dcbcff43dfd8",
+      "sha256": "24f4c63909044da59dc8ebc06f82f0b06ad04cf2b054fe6dcf2a81934cfb8c7e",
+      "bytes": 13346,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/eval-replay.test.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "0f9345184be6b77f0e81b42e00150331271b9ec2",
+      "sha256": "6464d59616568593dd55cfd201642efdabbb0a46f4d2211bacb37344c440d1df",
+      "bytes": 10107,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/financial-report-acquire.test.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "888e8f446db90d5f7aee4ea2df51470145492bab",
+      "sha256": "f0a835496dfeaf37f96240a8e50da26e9c4114b42c7eff4532877efcfdf03bc3",
+      "bytes": 9576,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/financial-report-cli.test.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "b7d3f05a2d16ec9f1235fa93f20def53f1de4a2b",
+      "sha256": "e1f113c005629dcffd24c1079c5ceb1054a208f203241e9e47379b94a7e0e3da",
+      "bytes": 19195,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/fixtures/financial-report-network.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "36fc4926ea832fb06808ff44fb9a9fc950fb3884",
+      "sha256": "47760d01293f7911ae59e3f578585dff699c062a99591fafd1f73d3305f0bfb2",
+      "bytes": 2304,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/fixtures/research-recovery-worker.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "7a8df424e21a71a40882fdb911040be8fe2ddadd",
+      "sha256": "038814676318349a0a46d818bfe5793c6b1f7e348a119f32c11bb059c3869c3c",
+      "bytes": 12616,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/fixtures/schedule-delivery-harness.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "fd6824fd474c2c851b8b915a7713d0b5eca22fc2",
+      "sha256": "51bf221e7fac5d94910c67d2f912aa694a7e5063ceeecc35a54e24827487bdad",
+      "bytes": 3277,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/fixtures/schedule-delivery-host.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "05e72252fc97c57b1ccd039a18ac4da549c062fb",
+      "sha256": "7057b181f7e8023770756d53bac38b7f919dfe3c7a0b1c7ff832627da1ac3759",
+      "bytes": 2369,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/fixtures/schedule-delivery-project-postgres.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "55b27d74c2e3ea90dcaefb2028fe214bab34a09d",
+      "sha256": "d3abd8c7177976b9e6db046d640a95b7267f1fa8a8ea8a6595d750c162476fb0",
+      "bytes": 5019,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/model-fallback-boundary.test.mjs",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "6740ef510254833f80e7a88799b886de3b4944d2",
+      "sha256": "bc1d01c257a969eccd036d5c88da4ca0a88cf2bbc432f781723aa5239084862f",
+      "bytes": 16371,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/original-read-outcome.test.mjs",
+      "owners": [
+        "125"
+      ],
+      "exactInputMatches": [
+        "125"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "3f11020b58ceaf2d24fdabe0ed85b76898d9f817",
+      "sha256": "52dd3fa37e8f105e9d3b02375ddc1a20b1a5d696fda574743e81b91073f3ed17",
+      "bytes": 14212,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/portfolio-ledger-cli.test.mjs",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "638e207645f58132ac0882501a605a1ede2260a7",
+      "sha256": "1d0a926974e5a90a54f5691094d44a5b56946834be80d9c428090c6e4341be83",
+      "bytes": 3856,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/portfolio-ledger-lifecycle.test.mjs",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "c4e6470584f5b5cd1b3bd0b177a8cea334741cd1",
+      "sha256": "8ff6da1d99b1e21e23a487ffa5f9476c693ca3e26bf09da57bfc63b337fef958",
+      "bytes": 11337,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/portfolio-ledger-model.test.mjs",
+      "owners": [
+        "126"
+      ],
+      "exactInputMatches": [
+        "126"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "741aefb8c2ff8b23af0d4f5581ccdeac420f6fa4",
+      "sha256": "fe23a3d96f3364b7a68a6ea05439ee5835fc2ce65da0144e8e44a28766763128",
+      "bytes": 4672,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/provider-failover-runtime.test.mjs",
+      "owners": [
+        "fallback-overlay"
+      ],
+      "exactInputMatches": [
+        "fallback"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "3cd6322814477757d7222fe27016f2a87a1cf87c",
+      "sha256": "fc146c39cec37bc873e93aaa3be3963e0cb949dcbfc8839812954db71c3c362d",
+      "bytes": 18056,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/release-quality-lifecycle.test.mjs",
+      "owners": [
+        "128"
+      ],
+      "exactInputMatches": [
+        "128"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "7a04f8653f5306e2d23ddf6370c6b964b23410f7",
+      "sha256": "26b531dfdae0ad0a568dd9502e27b54c85553b0c7e81ba9062ea2371efe96813",
+      "bytes": 16589,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/research-recovery-fallback-composition.test.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "195fe9954a433e77a5b20f09060a8c7efc6bbea5",
+      "sha256": "c105793e0334335a0f1879f8b1b5bcae78666e0d8a4eac91301da1757a84f23c",
+      "bytes": 3963,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/research-recovery-postgres.test.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "b05606c3804b82f9b1b1416610da64b88ec78d7e",
+      "sha256": "fdb8c79d45cf44e49d76f320106ba25ec4b6653bd6ce9bc2eb58864095352a75",
+      "bytes": 13650,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/research-recovery-process.test.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "90e9028d25d9e4b43fa03980212f012a34ea2ddd",
+      "sha256": "bb1c2a5fc8ac338718362ae7f963e6ae357fa05a2c979ee12519a18c3c62aa1a",
+      "bytes": 14790,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/research-recovery-project.test.mjs",
+      "owners": [
+        "124"
+      ],
+      "exactInputMatches": [
+        "fallback",
+        "124"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "646d2327cea751c21fe63bacc296c3afbb2e5728",
+      "sha256": "7aecacb3b792129199e2ac498064f0b96ad2d0741920f4f9e6f05c7a1d0c2896",
+      "bytes": 12511,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/schedule-delivery-model.test.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "d369cc54c7475470d14aba3f11259f0b191da4aa",
+      "sha256": "4d55c9cfcc9ff345f17cf649125c4a4771844dd4e378852ae1c5d40ff71d8a6d",
+      "bytes": 3944,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/schedule-delivery-native.test.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "fe5688adcdf7cd026ea6a93055ae0311df31b7fd",
+      "sha256": "2071161d298c00a030442a8d132aa2ee65d6a8084232ee25090a1e03e84a01c8",
+      "bytes": 7991,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/schedule-delivery-postgres.test.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "cd84d9caf8fcda21c5dffe805ffa460ad33415a9",
+      "sha256": "283bdeb93b85721b1b9ec49490103fb2e44bc71a0d7aabbe9817e058cca008fe",
+      "bytes": 13567,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/schedule-delivery-process.test.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "2eef617017ce18a794a5b83acb42bbf6188c31f5",
+      "sha256": "97a8ddd916afe032b6cd3b001b50487dadcdeaf2629cf8a2284494fb25e5800e",
+      "bytes": 7750,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/schedule-delivery-project-postgres.test.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "e37189e1ae8ede936303163a6ffd3a257dc46eee",
+      "sha256": "08e544e8c0c0e0ff5775ef1c4f014264aaf21c3da86faf113f48596f1dbaf2a3",
+      "bytes": 8653,
+      "derivation": "exact pinned input blob"
+    },
+    {
+      "path": "test/schedule-delivery-smtp.test.mjs",
+      "owners": [
+        "127"
+      ],
+      "exactInputMatches": [
+        "127"
+      ],
+      "mode": "100644",
+      "type": "blob",
+      "blobSha": "33ec84fc23b51c92ab2a4b21428b198f409525c7",
+      "sha256": "4913386b73853fc6caf787b0594a69d8366b16fde6d6a41d6f7f9e7e27150cff",
+      "bytes": 2621,
+      "derivation": "exact pinned input blob"
+    }
+  ],
+  "updatedAt": "2026-12-03T00:08:34.396514Z"
+}

@@ -1,0 +1,18 @@
+{
+  "status": "captured",
+  "directory": "/workspace/scratch/f02e7d6d035d/data/continuation-20261203/quality/candidate-capture",
+  "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+  "sourceTree": "34f141b0360aa76d84407dc5f79007fa59922cad",
+  "buildSha256": "bdfe0dc261f856b0015ccb1ba0c3a61dbc683fc374239f64a80e16135485476f",
+  "recordingSha256": "8674bcd11995adf14fb16944d9d8b42571a7686c7fcd071901b465db9f28134e",
+  "command": [
+    "node",
+    "${BUILD}/src/cli.mjs",
+    "--case",
+    "document-compare",
+    "--output",
+    "${CAPTURE}/artifacts"
+  ],
+  "exitCode": 0,
+  "denominator": 4
+}

@@ -1,0 +1,23 @@
+waiting for server to start.... done
+server started
+{"migration":"scripts/deploy/postgres-runtime.sql","sha256":"efe11fa471e9848ab6c03b4b63752da0fad206ac50984f65c4d69007bfe3e0ec","originalSchema":true}
+{"schema":"scheduled-delivery@1","initialized":true}
+v26.11.1
+postgres (PostgreSQL) 17.12
+TAP version 13
+# Subtest: restricted PostgreSQL Project and scheduled delivery recover committed native report through new CLI after kill and database restart
+ok 1 - restricted PostgreSQL Project and scheduled delivery recover committed native report through new CLI after kill and database restart
+  ---
+  duration_ms: 12005.936432
+  type: 'test'
+  ...
+# {"schemaVersion":"schedule-delivery-postgres-integration@1","persistence":"postgres@1","originalRunId":"schedule-a135656f732d00794fc24b796abb074e72037d3755cdb17951408229a078dc5c","reportSha256":"f131f8a3aed99c9da8ba9be8a8c099ea35d8a3d2a048f101be10bb503f619c8d","reportBytes":624,"usage":{"model":3,"tool":2},"admissionTickets":3,"providerCalls":3,"mailAttempts":1,"deliveryStatus":"relay_accepted","delivered":false,"actualSigkill":true,"actualPostgresRestart":true,"coldPidsDistinct":true,"unchangedReportAndAccounting":true,"sqliteFiles":0,"restrictedRoles":2,"guestDeniedBeforeStorage":true,"workerWakeOwner":"scheduled-delivery tick delegates original native occurrence/Worker; no parallel original scheduler loop installed","liveModelCalls":0,"realRecipients":0}
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12185.800582

@@ -1,0 +1,243 @@
+{
+  "schemaVersion": "continuation-remote-readback@1",
+  "checkedAt": "2026-12-02T23:55:22.234Z",
+  "repository": "hpoenixf/open-etf-agent",
+  "method": "GitHub ref -> immutable commit/tree; local fixed commit tree/path blob IDs; GitHub fetch_blob complete UTF-8 content compared exactly with fixed commit bytes, preserving all whitespace/newlines. Local worktree matches are separate observations.",
+  "refsVerified": 5,
+  "treesVerified": 5,
+  "remoteBlobsVerified": 17,
+  "allPinnedObjectsMatched": true,
+  "records": [
+    {
+      "candidate": 124,
+      "branch": "wip/main-agent-v124-research-recovery",
+      "expectedRemoteCommit": "bca5e40266d9e507fa67018fecfd39c1d5bfbb5a",
+      "remoteTrackingCommit": "bca5e40266d9e507fa67018fecfd39c1d5bfbb5a",
+      "pinnedLocalTree": "a9d8e1f138c6dc83954b4991f0703cd165c65627",
+      "localHead": "bca5e40266d9e507fa67018fecfd39c1d5bfbb5a",
+      "localHeadTree": "a9d8e1f138c6dc83954b4991f0703cd165c65627",
+      "workingTreeClean": false,
+      "files": [
+        {
+          "path": "src/postgres-client-worker.mjs",
+          "blobSha": "4d5bd17d8a8fa757fe986a0a373a8754d8c09703",
+          "sha256": "8501cb78f620d848220d08450e23882ea846ba0f491f12d073c33993b5a4d5c0",
+          "bytes": 3931,
+          "workingFileMatchesPinned": false,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "scripts/deploy/postgres-research-delivery.sql",
+          "blobSha": "de0c2d4494e31cf7b214e2dcf40581c75d4a4406",
+          "sha256": "f7e7a776d885c70cd892bd7df385a827839058e9cb68f64e0ca90996c9c91648",
+          "bytes": 1598,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "engineering/v124-integration-20261203.json",
+          "blobSha": "cbc533cc284d2f4d084f457ca25fbae7135f0368",
+          "sha256": "71c3593dd4a2dea557b9a6012c005f1b3d34aeaff9c7ef73ae5be4deb6f5ef99",
+          "bytes": 4509,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        }
+      ],
+      "remoteCommit": "bca5e40266d9e507fa67018fecfd39c1d5bfbb5a",
+      "remoteTree": "a9d8e1f138c6dc83954b4991f0703cd165c65627",
+      "remoteTreeMatchesPin": true,
+      "observedRemoteRef": "refs/heads/wip/main-agent-v124-research-recovery",
+      "observedRemoteRefSha": "bca5e40266d9e507fa67018fecfd39c1d5bfbb5a"
+    },
+    {
+      "candidate": 125,
+      "branch": "wip/main-agent-v125-financial-report",
+      "expectedRemoteCommit": "7f139e7898dc0f150c7086920601f975f7ba3260",
+      "remoteTrackingCommit": "7f139e7898dc0f150c7086920601f975f7ba3260",
+      "pinnedLocalTree": "99a338a82ca543f9c43d61c0af6e7eeda5381ff8",
+      "localHead": "7f139e7898dc0f150c7086920601f975f7ba3260",
+      "localHeadTree": "99a338a82ca543f9c43d61c0af6e7eeda5381ff8",
+      "workingTreeClean": true,
+      "files": [
+        {
+          "path": "test/financial-report-acquire.test.mjs",
+          "blobSha": "888e8f446db90d5f7aee4ea2df51470145492bab",
+          "sha256": "f0a835496dfeaf37f96240a8e50da26e9c4114b42c7eff4532877efcfdf03bc3",
+          "bytes": 9576,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "test/fixtures/financial-report-network.mjs",
+          "blobSha": "36fc4926ea832fb06808ff44fb9a9fc950fb3884",
+          "sha256": "47760d01293f7911ae59e3f578585dff699c062a99591fafd1f73d3305f0bfb2",
+          "bytes": 2304,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "engineering/v125-20261203-acquisition.json",
+          "blobSha": "682ac9330884e229aed9ba1a3cc38e7ace0f16d2",
+          "sha256": "b0e74b1ef84a9e89002289b52d6693eb720fdd4124b2802bbf07d42990af31f1",
+          "bytes": 5352,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        }
+      ],
+      "remoteCommit": "7f139e7898dc0f150c7086920601f975f7ba3260",
+      "remoteTree": "99a338a82ca543f9c43d61c0af6e7eeda5381ff8",
+      "remoteTreeMatchesPin": true,
+      "observedRemoteRef": "refs/heads/wip/main-agent-v125-financial-report",
+      "observedRemoteRefSha": "7f139e7898dc0f150c7086920601f975f7ba3260"
+    },
+    {
+      "candidate": 127,
+      "branch": "wip/main-agent-v127-schedule-delivery",
+      "expectedRemoteCommit": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+      "remoteTrackingCommit": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+      "pinnedLocalTree": "f5db123c23f1289400a53f253e608369f2719b4f",
+      "localHead": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+      "localHeadTree": "f5db123c23f1289400a53f253e608369f2719b4f",
+      "workingTreeClean": true,
+      "files": [
+        {
+          "path": "src/schedule-delivery/native.mjs",
+          "blobSha": "4dd55460bff086897b45bd3a05053aa18c68b19d",
+          "sha256": "4aa40441c9cc65b6462c507e4fe0e90d998ba88920257a632a3193b4528a1d5d",
+          "bytes": 5528,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "test/schedule-delivery-project-postgres.test.mjs",
+          "blobSha": "e37189e1ae8ede936303163a6ffd3a257dc46eee",
+          "sha256": "08e544e8c0c0e0ff5775ef1c4f014264aaf21c3da86faf113f48596f1dbaf2a3",
+          "bytes": 8653,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "engineering/v127-postgres-integration-20261203.json",
+          "blobSha": "203241a4f328d2c069fe92a0f461b66d84660ab2",
+          "sha256": "a206f74927ab530a4518f2777c0f014fd97750d3252d0ec7763dd08f9c9b2c5d",
+          "bytes": 5401,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        }
+      ],
+      "remoteCommit": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+      "remoteTree": "f5db123c23f1289400a53f253e608369f2719b4f",
+      "remoteTreeMatchesPin": true,
+      "observedRemoteRef": "refs/heads/wip/main-agent-v127-schedule-delivery",
+      "observedRemoteRefSha": "051b2818a8dd803fe0f52e4c58eb9409888945ce"
+    },
+    {
+      "candidate": 126,
+      "branch": "wip/main-agent-v126-portfolio-ledger",
+      "expectedRemoteCommit": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621",
+      "remoteTrackingCommit": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621",
+      "pinnedLocalTree": "d7b255e3193227c11dc993f475f7d55d273e1e6c",
+      "localHead": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621",
+      "localHeadTree": "d7b255e3193227c11dc993f475f7d55d273e1e6c",
+      "workingTreeClean": true,
+      "files": [
+        {
+          "path": "src/portfolio-ledger/cli.mjs",
+          "blobSha": "eededa1f3293f310fe11e3d9013168720a2c77f5",
+          "sha256": "5b3685db8aa285d243042b18bcc81f24e676b2faee823d3dc0f06738c33aecac",
+          "bytes": 5238,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "src/portfolio-ledger/model.mjs",
+          "blobSha": "1a4da60b4ae6c0c68e8a526a9b939917fe22cf64",
+          "sha256": "3d27ca7aee7f8343883192d7b1526d3791d51b990c4581fedf7505a7b917a916",
+          "bytes": 15821,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "src/portfolio-ledger/query.mjs",
+          "blobSha": "0ee37ca93a210c7a3c650946a71e6e6415d934a2",
+          "sha256": "638d0fa10ad065d3fc78fa8e8acbfa86f1d68712c378a1579efc9b930086587a",
+          "bytes": 4879,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "src/portfolio-ledger/store.mjs",
+          "blobSha": "e05babd84e3210358f8e381e0ddba2e512d8cf6b",
+          "sha256": "175b43fe8a226f36420146718390fdfbcf0f37a278dcd70e76e9f0c165558f8c",
+          "bytes": 13184,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "engineering/v126-stable-integration-20261203.json",
+          "blobSha": "2ee3123da226a68a07d733b94b843cf774e5b523",
+          "sha256": "0c9d3cdb215a3fecd2fba8c0ec3914e5b817d7681d1f49f5321a904c86243fc4",
+          "bytes": 13736,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        }
+      ],
+      "remoteCommit": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621",
+      "remoteTree": "d7b255e3193227c11dc993f475f7d55d273e1e6c",
+      "remoteTreeMatchesPin": true,
+      "observedRemoteRef": "refs/heads/wip/main-agent-v126-portfolio-ledger",
+      "observedRemoteRefSha": "4c2ae1afb1a98d71944fe0b43b289113ec3b2621"
+    },
+    {
+      "candidate": 128,
+      "branch": "wip/main-agent-v128-release-quality",
+      "expectedRemoteCommit": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c",
+      "remoteTrackingCommit": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c",
+      "pinnedLocalTree": "aae5efb0b8dfce63baab938805609221b2b45edf",
+      "localHead": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c",
+      "localHeadTree": "aae5efb0b8dfce63baab938805609221b2b45edf",
+      "workingTreeClean": true,
+      "files": [
+        {
+          "path": "src/release-quality/lock.mjs",
+          "blobSha": "f7f5e87da9cfa16dd093ecff084765e5b4a83584",
+          "sha256": "f0bdaa87511c4f5142cdef69f5b03e67892d5f454d5236e48777eebfa079d8b2",
+          "bytes": 12624,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "test/release-quality-lifecycle.test.mjs",
+          "blobSha": "7a04f8653f5306e2d23ddf6370c6b964b23410f7",
+          "sha256": "26b531dfdae0ad0a568dd9502e27b54c85553b0c7e81ba9062ea2371efe96813",
+          "bytes": 16589,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        },
+        {
+          "path": "engineering/v128-stable-integration-20261203.json",
+          "blobSha": "75884f1e387fe15105fd1a4dd4984b0674656c65",
+          "sha256": "a0ee456315fb28c50164ce2261aa9ede19545dcbdb5441c178d66b089756d3dc",
+          "bytes": 2120,
+          "workingFileMatchesPinned": true,
+          "remoteBlobBytesMatchPinned": true
+        }
+      ],
+      "remoteCommit": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c",
+      "remoteTree": "aae5efb0b8dfce63baab938805609221b2b45edf",
+      "remoteTreeMatchesPin": true,
+      "observedRemoteRef": "refs/heads/wip/main-agent-v128-release-quality",
+      "observedRemoteRefSha": "25c1b95ba7e429c53968036e0e5693a75c1f1a2c"
+    }
+  ],
+  "scope": "124 is the pre-followup bca5e402 pin; its active writer already changed postgres-client-worker.mjs. That working file is intentionally not certified here; the coordinator will verify the later 124 commit. 125 and 127 worktrees were clean. Second batch appended 126 at 4c2ae1af and 128 at 25c1b95b: both local worktrees were clean and all selected source and dated receipt blobs matched. The coordinator will independently verify the later 128 evidence-only followup commit; this record certifies only these fixed pins. Earlier 124/125/127 observations were preserved without re-querying.",
+  "v127Alignment": {
+    "head": "051b2818a8dd803fe0f52e4c58eb9409888945ce",
+    "tree": "f5db123c23f1289400a53f253e608369f2719b4f",
+    "clean": true,
+    "method": "Fetched remote; checked identical tree and diff; soft-aligned own WIP."
+  },
+  "testsRun": 0,
+  "remoteMutations": 0,
+  "secondBatchCheckedAt": "2026-12-02T23:59:03.039413Z"
+}

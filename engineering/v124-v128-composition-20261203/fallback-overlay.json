@@ -1,0 +1,7 @@
+{
+  "source": "359e19bf4b640c3e5610c570ece4ce68f8ac2808",
+  "resolvedPatchSha256": "a5227830cdc6ed406605f54ed7d6144ea75c52636cc1639127e308aae6545017",
+  "files": 8,
+  "admissionConflictResolution": "Retain stable v1.0.18 rows and occupiedStates; original v1.0.23 rejection proof logic unchanged",
+  "remoteBranchModified": false
+}

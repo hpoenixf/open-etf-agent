@@ -1,0 +1,257 @@
+{
+  "schemaVersion": "composition-public-evidence-inventory@1",
+  "sourceCommit": "04e3f57026257df138c643106dc579aba703e601",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 11063,
+      "sha256": "84f6e05703de8496cf296655e9960c3f46b43d487bda1a8fd7a4863659a8f305"
+    },
+    {
+      "path": "assemble.py",
+      "bytes": 3959,
+      "sha256": "a821da8c78313a9c0d7d1154997600643fa77d2493224249d4d59b0362e5cbec"
+    },
+    {
+      "path": "assembly-verification.json",
+      "bytes": 636,
+      "sha256": "5329b83638409cd48096bbe5c9ad322bbf04191719dc7c478a56fcb856b9e333"
+    },
+    {
+      "path": "composed-build.json",
+      "bytes": 131,
+      "sha256": "f82b1d61c655eae643ae46660bc88d178681282b3126e91706cbaffb4485086c"
+    },
+    {
+      "path": "composition-inputs.json",
+      "bytes": 816,
+      "sha256": "d4d65809967a2c6835053acf7b76eeb475e90928110fcdb3c7184fc0a62832ce"
+    },
+    {
+      "path": "composition-source-review.json",
+      "bytes": 100747,
+      "sha256": "234d646845b123254ded8a74956cff686bcbf7e6b7b941a1fb612944fe952414"
+    },
+    {
+      "path": "fallback-overlay.json",
+      "bytes": 331,
+      "sha256": "32d6cb0af59439b24e8ee66ff701132834bcfec403a129fb85ce0e8df12ce830"
+    },
+    {
+      "path": "fallback-postgres-shared.json",
+      "bytes": 1021,
+      "sha256": "4c840fbd67bafc069fce8ec2cb31a493bd77928ba5aaa025f2661a0bd650beb1"
+    },
+    {
+      "path": "fallback-postgres-shared.tap",
+      "bytes": 816,
+      "sha256": "4ea8b3b668487b8af488e5a01d007450fbcd8e9d72d71ef77e06006a539a8265"
+    },
+    {
+      "path": "financial/acceptance.json",
+      "bytes": 1435,
+      "sha256": "6e2aacd8b0702ea62426a1ed78a6e1f31b383e85d9c3c7a23949a1f11044d7ed"
+    },
+    {
+      "path": "financial/build-members.json",
+      "bytes": 42496,
+      "sha256": "800815695f41bad799cc16b78c4295ab8413e22ccd717960d6132d9eeeecac96"
+    },
+    {
+      "path": "financial/commands.json",
+      "bytes": 12999,
+      "sha256": "11c94e0875537eb76fc7cb6dbcba840a680e0156b2308f221d936a3f96705cb3"
+    },
+    {
+      "path": "financial/receipt.json",
+      "bytes": 6811,
+      "sha256": "f15da8d8c5d8acc14609f6f8e1bc59c10332c3dcce0f9d82bdd346a40ae7f755"
+    },
+    {
+      "path": "financial/receipt.md",
+      "bytes": 2365,
+      "sha256": "d629ace5f7f5e9247843d7c06e4e926111f3101187e7c57eb39539a999de4657"
+    },
+    {
+      "path": "financial/report-members.json",
+      "bytes": 2260,
+      "sha256": "fd1113bfb56a6f853caa292596cc2a982e09d530d774c8404881f2cc568d6519"
+    },
+    {
+      "path": "financial/run-packaged-financial.mjs",
+      "bytes": 15657,
+      "sha256": "3549e0180938b312ecc793c748a94c73841d3f2fdfcc79f8840a9deb20d8ac59"
+    },
+    {
+      "path": "project-postgres-shared.json",
+      "bytes": 1074,
+      "sha256": "3ebeb58fc178be3ed9368728b2c6e08cd1ca1ea278c73eac80f5e4dc21903365"
+    },
+    {
+      "path": "project-postgres-shared.tap",
+      "bytes": 815,
+      "sha256": "22329fd77b51f18ac5942a1e25ef692ca7adf2b16d261d7a46a474a331b45fc1"
+    },
+    {
+      "path": "project-shared.json",
+      "bytes": 924,
+      "sha256": "e5a0decdb91e60094f37d79ccf306be22e070430011342a62df67e5b47e4f5c6"
+    },
+    {
+      "path": "project-shared.tap",
+      "bytes": 769,
+      "sha256": "214e77c06250571d963c9da650ed3952e0079a433dd0a5d3062070b6320aa166"
+    },
+    {
+      "path": "quality/baseline/inputs/cohort.json",
+      "bytes": 1086,
+      "sha256": "3e676a7855a5a889d53ea8acb8cfb13ea87fa5f41a7db1e6849b9472b3eb27b0"
+    },
+    {
+      "path": "quality/baseline/inputs/execution.json",
+      "bytes": 710,
+      "sha256": "7a8a96e5345df6c658f8396496ae0fecd7b4d635d32429a18b95e57e4e955655"
+    },
+    {
+      "path": "quality/baseline/inputs/fixture-run.json",
+      "bytes": 5309,
+      "sha256": "adec855f86d2747455e6ba689c755390c36dd20cdd127ac1a7fe94c1b4be62b0"
+    },
+    {
+      "path": "quality/baseline/inputs/policy.json",
+      "bytes": 179,
+      "sha256": "e6a2536d8de71c9d9101f456e10277cad4e23b40370510366524ec834a17d324"
+    },
+    {
+      "path": "quality/baseline-capture.json",
+      "bytes": 603,
+      "sha256": "aa43f0e85874b2a2d453ba97950972a3afde24c2b0044faa2a9d0aa33e50b27b"
+    },
+    {
+      "path": "quality/baseline-lock.json",
+      "bytes": 481,
+      "sha256": "99609a880e23d73863dd5f44179f9aab98074cc43b0e0b26b3cafbafe7053847"
+    },
+    {
+      "path": "quality/candidate/inputs/cohort.json",
+      "bytes": 1086,
+      "sha256": "3e676a7855a5a889d53ea8acb8cfb13ea87fa5f41a7db1e6849b9472b3eb27b0"
+    },
+    {
+      "path": "quality/candidate/inputs/execution.json",
+      "bytes": 710,
+      "sha256": "9d7985a95825aa42882d1610ab292bf7468522072273172cd2207ce7b9217001"
+    },
+    {
+      "path": "quality/candidate/inputs/fixture-run.json",
+      "bytes": 5309,
+      "sha256": "fbcd634fdbc0f59eb2610a86d680fcf2b0f6ad770361b4abd501be759921207c"
+    },
+    {
+      "path": "quality/candidate/inputs/policy.json",
+      "bytes": 179,
+      "sha256": "e6a2536d8de71c9d9101f456e10277cad4e23b40370510366524ec834a17d324"
+    },
+    {
+      "path": "quality/candidate-capture.json",
+      "bytes": 604,
+      "sha256": "8dad401a30b6370d79528c27f4641063420d178d93fd0e816bf1415094682b83"
+    },
+    {
+      "path": "quality/candidate-lock.json",
+      "bytes": 482,
+      "sha256": "de3e474310c9505be8a3b53c1eb41d958f1960b341722b63cf46ccf2b2ee4ed8"
+    },
+    {
+      "path": "quality/cases/T1.json",
+      "bytes": 3465,
+      "sha256": "3f381c7b1aaa125629651fe18c28105bd49d38746bd213944af6e2fc983a282e"
+    },
+    {
+      "path": "quality/cases/T2.json",
+      "bytes": 3465,
+      "sha256": "ad0aafd8b9d2cd89006ab2bc21c482a018c44b144d6170f034c0fd5502278829"
+    },
+    {
+      "path": "quality/cases/T3.json",
+      "bytes": 3469,
+      "sha256": "0105bf885194a626b07f3c097b27888707e80b72fc95f11101c69b93791d1bb1"
+    },
+    {
+      "path": "quality/cases/T4.json",
+      "bytes": 3465,
+      "sha256": "1028bfaaacb0ee54a42a2a66df4ab9468623e41a75ec0ad219d056b283a60865"
+    },
+    {
+      "path": "quality/comparison.json",
+      "bytes": 4895,
+      "sha256": "5aa1efe640211df9f8cc85cce24334520c1ba6938c991fe320d5ef3458ba4ee1"
+    },
+    {
+      "path": "quality/composition-commands.json",
+      "bytes": 2747,
+      "sha256": "0f5843f9f91723b0efb6dccd2ae9e6ea299410f73386cb1b2383c0f3a50e1a13"
+    },
+    {
+      "path": "quality/decision.json",
+      "bytes": 1915,
+      "sha256": "8d27591484bf4478d22400078bdbdbe221c46927bfc10e66ef1d3bfea3214f8c"
+    },
+    {
+      "path": "quality/inputs/cohort.json",
+      "bytes": 1086,
+      "sha256": "3e676a7855a5a889d53ea8acb8cfb13ea87fa5f41a7db1e6849b9472b3eb27b0"
+    },
+    {
+      "path": "quality/inputs/policy.json",
+      "bytes": 179,
+      "sha256": "e6a2536d8de71c9d9101f456e10277cad4e23b40370510366524ec834a17d324"
+    },
+    {
+      "path": "quality/legacy-untracked-refusal.json",
+      "bytes": 275,
+      "sha256": "b7094e6777aa44e017b7591e054ca9b36722310e3e7779511a8af1a18642a24d"
+    },
+    {
+      "path": "quality/replay-baseline.json",
+      "bytes": 2050,
+      "sha256": "4753cadc04eaf4876b75d081f540f9effa947216c8b8b21e30d2bdf586edf0d2"
+    },
+    {
+      "path": "quality/replay-candidate.json",
+      "bytes": 2050,
+      "sha256": "609ab61c05d5ed93fc7fc707dfa7aa8e256adb1f8dc3cceb74a90640c235b53f"
+    },
+    {
+      "path": "quality/report.md",
+      "bytes": 1482,
+      "sha256": "5fc6ef82e5b92d4aad0f7aeca8430332b4dc4f2bf1990801629edac27936c9c0"
+    },
+    {
+      "path": "receipt.json",
+      "bytes": 13956,
+      "sha256": "0385aa09b494ee92e3c1827b4fba97e226d671847cd65ba9dcccc26889fb4177"
+    },
+    {
+      "path": "remote-readback-first.json",
+      "bytes": 11474,
+      "sha256": "2fa5d602ef88d285f452b3daed9344e7e58fbfb5ef036006879f2c5cc621959a"
+    },
+    {
+      "path": "remote-readback-v124-final.json",
+      "bytes": 1834,
+      "sha256": "fea04ce02c0987f7a77cba9ef63d0af54aee84c2d9a1435440444fffc7608a6c"
+    },
+    {
+      "path": "schedule-postgres-shared.json",
+      "bytes": 970,
+      "sha256": "af01160eae4172a0b382a8d2e1d62f1df19a45a3f8ccb274e5a702627ed30f2d"
+    },
+    {
+      "path": "schedule-postgres-shared.tap",
+      "bytes": 1522,
+      "sha256": "d12122be418bbad4f76760c006e59014f5cbe7b3a8a6a2178622706434790422"
+    }
+  ],
+  "scope": "Public evidence subset; full frozen lock builds and artifacts remain separately retained execution outputs."
+}
