@@ -105,6 +105,8 @@ Work uses only the environment variable named by gateway.apiKeyEnv. Fixture proj
 cannot be executed by this CLI. Repeat work to resume the SAME run; do not resubmit.
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
+--manifest none selects the existing source-free owner mode. It requires an
+owner-compatible Project and the same explicit live approvals as other runs.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file
 for submit --memory-intents. Memory mutations require an explicit one-time intent; revise/forget require revision.
 All options are single-use. Unknown options and positional arguments are rejected.
@@ -273,7 +275,7 @@ export async function runResearchCli(args,{stdout=process.stdout,stderr=process.
    const question=await textFile(o.question,16000),extra={...(o['skill']===undefined?{}:{skillId:o['skill']}),...(o['report-delivery']===undefined?{}:{reportDelivery:o['report-delivery']})};
    if(o['memory-mode']==='temporary'&&o['memory-intents'])fail('PROJECT_TEMPORARY_MEMORY_INTENTS');
    for(const [key,arg]of [['knowledgeVectorEvidence','knowledge-vectors'],['specialistSelection','specialists'],['memoryIntents','memory-intents'],['memoryEntryIds','memory-entries'],['taskTime','task-time'],['schedule','schedule']])if(o[arg])extra[key]=await readProjectJson(o[arg]);
-   await submitResearchTask({projectDir,runId,question,sourceManifestSha256:o.manifest,authorization:{providerApproved:o['approve-provider']===true,dataApproved:o['approve-data']===true,costApproved:o['approve-cost']===true},...('memory-mode' in o?{memoryMode:o['memory-mode']}:{}),...extra});emit(taskResult(await inspectResearchTask({projectDir,runId})));return 0;
+   await submitResearchTask({projectDir,runId,question,sourceManifestSha256:o.manifest==='none'?null:o.manifest,authorization:{providerApproved:o['approve-provider']===true,dataApproved:o['approve-data']===true,costApproved:o['approve-cost']===true},...('memory-mode' in o?{memoryMode:o['memory-mode']}:{}),...extra});emit(taskResult(await inspectResearchTask({projectDir,runId})));return 0;
   }
   if(command==='run work'){
    const {definition:{config}}=await inspectResearchTask({projectDir,runId});if(config.gateway.mode!=='live')fail('CLI_LIVE_WORK_REQUIRED');secret=process.env[config.gateway.apiKeyEnv];if(!secret)fail('CLI_API_KEY_ENV_REQUIRED');

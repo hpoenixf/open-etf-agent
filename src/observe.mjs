@@ -21,7 +21,7 @@ export async function readTimeline(directory) {
   const checks = {
     runId: identity, rootId: identity, taskId: value => value === null || identity(value),
     sequence: value => count(value) && value > 0,
-    type: value => ['run_started', 'run_resumed', 'run_yielded', 'model_proposal', 'summary_proposal', 'tool_proposal', 'tool_result', 'file_saved', 'run_finished','worker_interrupted','working_note','compaction_pressure','context_fit','validation_correction_offered','model_protocol_rejected','model_failover','filing_chart_composition_offered'].includes(value),
+    type: value => ['run_started', 'run_resumed', 'run_yielded', 'model_proposal', 'summary_proposal', 'tool_proposal', 'tool_result', 'file_saved', 'run_finished','worker_interrupted','working_note','compaction_pressure','context_fit','validation_correction_offered','model_protocol_rejected','model_failover','filing_chart_composition_offered'].includes(value) || ['model_tool_menu', 'model_tool_menu_rejected'].includes(value),
     settlementPhase: value => value==='pre-settlement', terminalAuthority: value => ['Session.finish','Runtime.return'].includes(value), remainingRounds: count,
     kind: value => ['calls', 'final'].includes(value), callId: identity,
     callIds: value => Array.isArray(value) && value.length <= 16 && value.every(identity),
@@ -43,6 +43,9 @@ export async function readTimeline(directory) {
       }
       entry.usage = Object.keys(usage).length ? usage : null;
       entry.cost = finite(event.cost) ? event.cost : null;
+    }
+    if (event.type === 'model_tool_menu' || event.type === 'model_tool_menu_rejected') {
+      for (const key of ['round', 'toolCount', 'schemaBytes']) if (count(event[key])) entry[key] = event[key];
     }
     if(event.type==='context_fit'){for(const key of ['beforeBytes','afterBytes','softProjectedResults'])if(count(event[key]))entry[key]=event[key];}
     if(event.type==='compaction_pressure'){for(const key of ['requestBytes','thresholdBytes','limitBytes'])if(event[key]===null||count(event[key]))entry[key]=event[key];}
