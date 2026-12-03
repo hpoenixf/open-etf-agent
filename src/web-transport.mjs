@@ -68,17 +68,22 @@ function requestBytes(url,address,signal,maximum,state,platformConfig,extraHeade
   }catch(error){done(error?.code?.startsWith('WEB_')?error:webFailure('WEB_NETWORK_UNAVAILABLE'));}
  });
 }
-function httpFailure(status){if(status===401||status===403)return webFailure('WEB_ACCESS_DENIED',{httpStatus:status});if(status===429)return webFailure('WEB_RATE_LIMITED',{httpStatus:status});return webFailure('WEB_HTTP_STATUS',{httpStatus:status});}
+function httpFailure(status,classifyTemporaryHttp){
+ if(status===401||status===403)return webFailure('WEB_ACCESS_DENIED',{httpStatus:status});
+ if(status===429)return webFailure('WEB_RATE_LIMITED',{httpStatus:status});
+ if(classifyTemporaryHttp===true&&(status===408||status>=500&&status<600))return webFailure('WEB_HTTP_TEMPORARY',{httpStatus:status});
+ return webFailure('WEB_HTTP_STATUS',{httpStatus:status});
+}
 /** Explicitly admitted pages only. This API accepts no transport/proxy injection. */
 export async function acquireWebPage(options){
  return acquirePublicDocument(options);
 }
 // This host-only entry point is never a model tool; caller owns exact link authorization.
 // One exact admitted URL, no redirects beyond the existing robot rules.
-export async function acquireApprovedWebPdf({url,signal,networkProfile,preparedNetworkProfile}={}){
- return acquirePublicDocument({url,allowedUrls:[url],signal,networkProfile,preparedNetworkProfile},true);
+export async function acquireApprovedWebPdf({url,signal,networkProfile,preparedNetworkProfile,recordLocalTimeoutClose=false,classifyTemporaryHttp=false}={}){
+ return acquirePublicDocument({url,allowedUrls:[url],signal,networkProfile,preparedNetworkProfile,recordLocalTimeoutClose,classifyTemporaryHttp},true);
 }
-async function acquirePublicDocument({url,allowedUrls,signal,limits:input,networkProfile='system-direct@1',preparedNetworkProfile,recordLocalTimeoutClose=false}={},pdf=false){
+async function acquirePublicDocument({url,allowedUrls,signal,limits:input,networkProfile='system-direct@1',preparedNetworkProfile,recordLocalTimeoutClose=false,classifyTemporaryHttp=false}={},pdf=false){
  if(!['system-direct@1',PLATFORM_PROFILE].includes(networkProfile))throw webFailure('WEB_NETWORK_PROFILE_INVALID');
  const platformConfig=readPreparedWebNetworkProfile(preparedNetworkProfile??prepareWebNetworkProfile(networkProfile),networkProfile);
  // Only the exact host-approved linked-PDF entry point gets the larger
@@ -98,7 +103,7 @@ async function acquirePublicDocument({url,allowedUrls,signal,limits:input,networ
   const origin=new URL(page).origin;if(cache.has(origin))return cache.get(origin);
   let href=origin+'/robots.txt',redirectCount=0;const hops=[];
   while(true){
-   const proof=recordLocalTimeoutClose===true&&!pdf&&!platformConfig&&page===requestedUrl&&redirectCount===0&&
+   const proof=recordLocalTimeoutClose===true&&!platformConfig&&page===requestedUrl&&redirectCount===0&&
     state.requests===0?'direct-original-robots-close@1':false;
    const response=await fetchOne(href,limits.robotsBytes,undefined,proof);hops.push({url:href,status:response.status});
    if(redirectCodes.has(response.status)){
@@ -107,7 +112,7 @@ async function acquirePublicDocument({url,allowedUrls,signal,limits:input,networ
     if(u.origin!==origin||u.pathname!=='/robots.txt'||u.search)throw webFailure('WEB_ROBOTS_REDIRECT');href=next;continue;
    }
    if(response.status===404||response.status===410){const fact={url:href,status:response.status,sha256:null,bytes:0,hops};robots.push(fact);cache.set(origin,null);return null;}
-   if(response.status!==200)throw httpFailure(response.status);
+   if(response.status!==200)throw httpFailure(response.status,classifyTemporaryHttp);
    let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(response.body);}catch{throw webFailure('WEB_ROBOTS_INVALID');}
    const normalized=boundedRobotsText(text),parser=robotsParser(href,normalized);
    const fact={url:href,status:200,sha256:digest(response.body),bytes:response.body.length,hops};robots.push(fact);cache.set(origin,parser);return parser;
@@ -118,14 +123,14 @@ async function acquirePublicDocument({url,allowedUrls,signal,limits:input,networ
   for(let i=0;;i++){
    const rules=await rulesFor(href);aborted(controller.signal);
    if(rules&&rules.isAllowed(normalizeRobotsOctets(href),WEB_USER_AGENT)!==true)throw webFailure('WEB_ROBOTS_DISALLOWED');
-   const proveClose=recordLocalTimeoutClose===true&&!pdf&&!platformConfig&&i===0&&href===requestedUrl&&
+   const proveClose=recordLocalTimeoutClose===true&&!platformConfig&&i===0&&href===requestedUrl&&
     state.requests===1&&state.responses===1?'direct-original-get-close@1':false;
    const response=await fetchOne(href,limits.bodyBytes,pdf?{'Accept':'application/pdf'}:undefined,proveClose);
    if(redirectCodes.has(response.status)){
     if(i>=limits.redirects||typeof response.location!=='string')throw webFailure('WEB_REDIRECT_LIMIT');
     const next=normalizeWebUrl(new URL(response.location,href).href);if(!allowed.has(next))throw webFailure('WEB_REDIRECT_NOT_ADMITTED');redirects.push({url:href,status:response.status,location:next});href=next;continue;
    }
-   if(response.status!==200)throw httpFailure(response.status);
+   if(response.status!==200)throw httpFailure(response.status,classifyTemporaryHttp);
    aborted(controller.signal);
    const extraction=pdf?{}:extractWebText(response.body,response.contentType,{limits});
    if(pdf&&(typeof response.contentType!=='string'||response.contentType.trim().toLowerCase()!=='application/pdf'))throw webFailure('WEB_PDF_CONTENT_TYPE');

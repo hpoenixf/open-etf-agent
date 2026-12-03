@@ -16,6 +16,7 @@ import {reminderConfirmationAdapter} from './reminder-confirmation.mjs';
 import {openMemoryLibrary} from './memory.mjs';
 import {startReader} from './reader.mjs';
 import {acquireProjectWebSources,inspectWebAcquisition} from './web-acquisition.mjs';
+import {OWNER_LINKED_PDF_REVISION} from './gui-owner-web.mjs';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 export const RESEARCH_HELP=`Local single-user research application (JSON output; no .env loading).
 Usage: node src/research-cli.mjs <group> <command> [options]
@@ -41,7 +42,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   source acquire --project DIR --acquisition ID --urls JSON_FILE --approve-public-fetch
       [--redirects JSON_FILE] [--base-manifest SHA256] [--network-profile platform-doh-pinned@1]
   source acquisition --project DIR --acquisition ID
-  run submit --project DIR --run ID --question TEXT_FILE --manifest SHA256 [--skill ID]
+  run submit --project DIR --run ID --question TEXT_FILE (--manifest SHA256 | --approve-public-fetch) [--skill ID]
       [--approve-provider --approve-data --approve-cost]
       [--knowledge-vectors JSON_FILE] [--report-delivery artifact-required@1] [--specialists JSON_FILE] [--memory-mode temporary | --memory-mode selected --memory-entries JSON_FILE | --memory-intents JSON_FILE] [--task-time JSON_FILE] [--schedule JSON_FILE]
   schedule confirm --project DIR --run ID --question TEXT_FILE --manifest SHA256 --schedule JSON_FILE --confirm-once
@@ -152,7 +153,7 @@ const specifications={
  'source import':['project','files'], 'source list':['project','manifest'],
  'source acquire':['project','acquisition','urls','approve-public-fetch','redirects?','base-manifest?','network-profile?'],
  'source acquisition':['project','acquisition'],
- 'run submit':['project','run','question','manifest','approve-provider?','approve-data?','approve-cost?','memory-mode?','memory-entries?','memory-intents?','task-time?','schedule?','specialists?','report-delivery?','knowledge-vectors?','skill?'],
+ 'run submit':['project','run','question','manifest?','approve-public-fetch?','approve-provider?','approve-data?','approve-cost?','memory-mode?','memory-entries?','memory-intents?','task-time?','schedule?','specialists?','report-delivery?','knowledge-vectors?','skill?'],
  'run work':['project','run','embedding-runtime?'], 'run inspect':['project','run'], 'run memory':['project','run'], 'run cancel':['project','run'],
  'run respond':['project','run','question-id','response-id','text'],
  'run report':['project','run'], 'run serve':['project','run','port?'],
@@ -181,6 +182,7 @@ export function parseResearchArguments(args){
    const {store, ...parameters} = parsed.options;
    return {command, options, intent: {command: proposed[1], options: parameters}};
  }
+ if(command==='run submit'&&Boolean(options.manifest)===Boolean(options['approve-public-fetch']))fail(options.manifest?'CLI_SOURCE_SCOPE_CONFLICT':'CLI_REQUIRED_OPTION');
  return {command,options};
 }
 async function textFile(path,limit){await safeDirectory(dirname(resolve(path)));const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const s=await file.stat();if(!s.isFile()||s.size>limit)fail('CLI_UNSAFE_TEXT_FILE');const bytes=Buffer.alloc(limit+1);let count=0;while(count<bytes.length){const{bytesRead}=await file.read(bytes,count,bytes.length-count);if(!bytesRead)break;count+=bytesRead;}if(count>limit)fail('CLI_UNSAFE_TEXT_FILE');let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,count));}catch{fail('CLI_INVALID_UTF8');}if(!text.trim()||text.includes('\0'))fail('CLI_EMPTY_OR_BINARY_TEXT');return text;}finally{await file.close();}}
@@ -297,6 +299,13 @@ export async function runResearchCli(args,{stdout=process.stdout,stderr=process.
   }
   if(command==='run submit'){
    const question=await textFile(o.question,16000),extra={...(o['skill']===undefined?{}:{skillId:o['skill']}),...(o['report-delivery']===undefined?{}:{reportDelivery:o['report-delivery']})};
+   if(o['approve-public-fetch']){
+    const {config,configSha256}=await inspectResearchProject({projectDir});
+    if(config.ownerConnectivity?.evidenceReadOutcomes!==true)fail('CLI_PUBLIC_EVIDENCE_NOT_ENABLED');
+    o.manifest=null;
+    extra.expectedConfigSha256=configSha256;
+    if(config.ownerConnectivity.linkedPdf===true)extra.ownerLinkedPdfRevision=OWNER_LINKED_PDF_REVISION;
+   }
    if(o['memory-mode']==='temporary'&&o['memory-intents'])fail('PROJECT_TEMPORARY_MEMORY_INTENTS');
    for(const [key,arg]of [['knowledgeVectorEvidence','knowledge-vectors'],['specialistSelection','specialists'],['memoryIntents','memory-intents'],['memoryEntryIds','memory-entries'],['taskTime','task-time'],['schedule','schedule']])if(o[arg])extra[key]=await readProjectJson(o[arg]);
    await submitResearchTask({projectDir,runId,question,sourceManifestSha256:o.manifest==='none'?null:o.manifest,authorization:{providerApproved:o['approve-provider']===true,dataApproved:o['approve-data']===true,costApproved:o['approve-cost']===true},...('memory-mode' in o?{memoryMode:o['memory-mode']}:{}),...extra});emit(taskResult(await inspectResearchTask({projectDir,runId})));return 0;

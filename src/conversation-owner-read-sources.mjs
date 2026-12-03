@@ -5,6 +5,7 @@ import {LINKED_PDF_LIMITS} from './pdf-parse-limits.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
 import {normalizeWebUrl} from './web-policy.mjs';
 import {WEB_TEXT_MAX_PAGES,WEB_TEXT_PAGE_BYTES} from './web-text-pages.mjs';
+import {ORIGINAL_READ_OUTCOME,pairedOriginalReads} from './original-read-outcome.mjs';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const isHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -79,7 +80,8 @@ export async function readOwnerWebSources({projectDir,definition,run,publication
  }
  const deny=()=>{throw new Error('OWNER_SOURCE_READ_ONLY');};
  const tools=openOwnerWeb({profile:{web:true,...(linkedPdf?{linkedPdf:true}:{})},projectDir,projectId:definition.projectId,runId:run.runId,
-  excerptRevision:definition.ownerWebExcerptRevision,linkedPdfRevision:definition.ownerLinkedPdfRevision,readRun:()=>run,transport:{acquire:deny,searchFetch:deny,fetchPdf:deny}});
+  excerptRevision:definition.ownerWebExcerptRevision,linkedPdfRevision:definition.ownerLinkedPdfRevision,
+  evidenceReadRevision:definition.ownerEvidenceReadRevision,readRun:()=>run,transport:{acquire:deny,searchFetch:deny,fetchPdf:deny}});
  const verifiedMarkers=new Set(),verifiedWebMarkers=new Set();
  const withExcerpts=[OWNER_WEB_EXCERPTS,OWNER_WEB_EXCERPTS_LOCAL_MISS,OWNER_WEB_EXCERPTS_URL_MISS].includes(definition.ownerWebExcerptRevision);
  // Retained-row limits prioritize explicitly cited pages over uncited reading.
@@ -93,6 +95,7 @@ export async function readOwnerWebSources({projectDir,definition,run,publication
   let row;
   try{row=isPdf?readPdfRow(value,markers,{cell}):readRow({projectId:definition.projectId,runId:run.runId},value,webMarkers);}catch{omitted=true;continue;}
   if(!row){omitted=true;continue;}
+  if(definition.ownerEvidenceReadRevision===ORIGINAL_READ_OUTCOME)row.readOutcome=value.readOutcome;
   const {id}=row;
   if(ids.has(id))continue;
   const size=Buffer.byteLength(JSON.stringify(row))+1;
@@ -109,4 +112,29 @@ export async function readOwnerWebSources({projectDir,definition,run,publication
  }
  if(verifiedMarkers.size!==markers.size||verifiedWebMarkers.size!==webMarkers.size)omitted=true;
  return output(omitted?(readSources.length?'partial':'unavailable'):(readSources.length?'available':'none'),readSources);
+}
+
+// Original references require verified, paired reads. Plain answer links
+// remain navigation, even where the same URL also has a verified marker.
+export async function readOriginalEvidence({projectDir,definition,run,publication}){
+ const verified=await readOwnerWebSources({projectDir,definition,run,publication});
+ const sources=verified.readSources.filter(row=>row.cited===true).map(row=>({
+  reference:row.citationRef??'PDF:'+row.id,url:row.url,classification:'original-read',
+  status:row.readOutcome.status,coverage:row.readOutcome.coverage,
+ }));
+ const count={verified:0,partial:0,'temporary-failure':0,'rule-blocked':0};
+ for(const {value} of pairedOriginalReads(run.snapshot?.messages??[])){
+  const status=value.readOutcome.status;
+  if(Object.hasOwn(count,status))count[status]++;
+ }
+ const links=new Set();
+ for(const match of publication.content.text.matchAll(/https:\/\/[^\s<>\[\](){}"`\\]+/gu)){
+  try{
+   const link=match[0].replace(/[.,;:!?，。；：！？]+$/u,'');
+   const url=normalizeWebUrl(link);
+   if(links.size<24)links.add(url);
+  }catch{/* Ineligible URL text has no citation metadata. */}
+ }
+ return {schemaVersion:ORIGINAL_READ_OUTCOME,availability:verified.availability,counts:count,
+  citations:[...sources,...[...links].map(url=>({url,classification:'link-only'}))]};
 }
