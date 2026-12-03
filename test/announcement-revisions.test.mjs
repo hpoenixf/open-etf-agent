@@ -102,6 +102,16 @@ test('crash after binding before task admission resumes the same Run; repeated s
   const task = await inspectResearchTask({ projectDir, runId });
   assert.deepEqual(task.run.rootUsage, { model: 0, tool: 0 });
 });
+test('late A/C mirror provenance cannot change prepared source bytes after interruption before binding', async t => {
+  const projectDir = await setup(t); await pollAnnouncementInput({ projectDir, events: input.events });
+  const { revisionId } = await onlyReview(projectDir); let manifest;
+  await assert.rejects(submitAnnouncementReview({ projectDir, revisionId, onFactsPrepared(value) { manifest = value.sourceManifestSha256; throw new Error('synthetic-before-binding'); } }), /synthetic-before-binding/);
+  const mirror = clone(input.events[4]); mirror.eventId = 'synthetic-late-mirror';
+  mirror.document.url = 'https://a.example.invalid/synthetic-corrected.pdf';
+  await pollAnnouncementInput({ projectDir, events: [mirror] });
+  const submitted = await submitAnnouncementReview({ projectDir, revisionId });
+  assert.equal(submitted.sourceManifestSha256, manifest); await onlyReview(projectDir);
+});
 test('submitting two independent callers preserves one native task and frozen evidence binding', async t => {
   const projectDir = await setup(t); await pollAnnouncementInput({ projectDir, events: input.events });
   const { revisionId } = await onlyReview(projectDir);

@@ -164,8 +164,11 @@ async function reviewRecord(projectDir, revisionId) {
     const original = JSON.parse(db.prepare('SELECT value FROM revisions WHERE report_id=? AND content_sha=?').get(revised.reportId, revised.previousContentSha256).value);
     const subject = JSON.parse(db.prepare('SELECT value FROM subjects WHERE id=?').get(revised.subjectId).value);
     const sources = [original, revised].map(rev => {
-      const urls = [...new Set(db.prepare('SELECT value FROM observations WHERE revision_id=?').all(rev.revisionId).map(o => JSON.parse(o.value).document.url))].sort();
-      return { ...rev, url: urls[0] };
+      // Freeze the first committed provenance, not a minimum over an expanding
+      // alias set. A late mirror URL must not rewrite already selected bytes
+      // after a crash between source import and research-binding commit.
+      const first = db.prepare('SELECT value FROM observations WHERE revision_id=? ORDER BY rowid LIMIT 1').get(rev.revisionId);
+      return { ...rev, url: JSON.parse(first.value).document.url };
     });
     return { project, subject, sources, runId: row.run_id, binding: row.binding ? JSON.parse(row.binding) : null };
   });
@@ -173,7 +176,7 @@ async function reviewRecord(projectDir, revisionId) {
 
 /** Bind one verified revision to the existing Project/Session task. A crash
  * before/after admission resumes the same immutable runId; there is no queue. */
-export async function submitAnnouncementReview({ projectDir, revisionId, authorization, onBound }) {
+export async function submitAnnouncementReview({ projectDir, revisionId, authorization, onFactsPrepared, onBound }) {
   let record = await reviewRecord(projectDir, revisionId);
   const { project, runId, subject } = record;
   if (project.config.capabilities.includes('schedule')) fail('ANNOUNCEMENT_USE_UNSCHEDULED_PROJECT');
@@ -191,6 +194,7 @@ export async function submitAnnouncementReview({ projectDir, revisionId, authori
       files.push(join(directory, name));
     }
     const source = await importProjectSources({ projectDir, files });
+    if (onFactsPrepared) await onFactsPrepared({ revisionId, runId, sourceManifestSha256: source.manifestSha256 });
     const binding = { schemaVersion: 'announcement-research-binding@1', runId, revisionId, sourceManifestSha256: source.manifestSha256,
       configSha256: project.configSha256, question: '复核这次公告修订。资料为已提取的最小事实，仅比较已提供字段，保留出处与物理页，说明缺失范围；不要把公告日期当修订身份。基金主体：' + subject.id + '；修订：' + revisionId + '。不执行交易或外发。' };
     await withStore(projectDir, db => transaction(db, () => {
