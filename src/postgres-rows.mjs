@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { requiredTables } from './postgres-schema.mjs';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
 
 const handles = new Map();
@@ -31,7 +30,7 @@ async function connect(connectionString) {
       worker.off('exit', error);
       resolve(result);
     };
-    const message = msg => finish(msg.ready === true);
+    const message = msg => finish(msg.ready === true && Array.isArray(msg.tables) ? msg.tables : null);
     const error = () => finish(false);
     const timer = setTimeout(error, 8000);
     worker.once('message', message);
@@ -69,7 +68,7 @@ async function connect(connectionString) {
     return reply;
   }
   return {
-    request, active: [], scope: null, users: 0,
+    request, tables: Object.freeze(ready), active: [], scope: null, users: 0,
     get usable() { return !dead && Atomics.load(status, 1) === 0; },
     close() {
       try { if (this.usable) request('', [], true); }
@@ -202,7 +201,7 @@ export async function openPostgresRows(binding, {kind, profileVersion, readOnly 
       row(sql, ...params) { return execute(sql, params).rows[0]; },
       rows(sql, ...params) { return execute(sql, params).rows; },
       scan(sql, ...params) { return execute(sql, params).rows; },
-      hasTable(name) { return requiredTables.includes(name); },
+      hasTable(name) { return connection.tables.includes(name); },
       change(sql, ...params) {
         if (readOnly) fail('POSTGRES_READ_ONLY');
         return execute(sql, params).count;

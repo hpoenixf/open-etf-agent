@@ -9,7 +9,7 @@ const toolPolicies=new Map([
   'memory_search','memory_read'].map(name=>[name,evidence]),
  ...['compute_chart_formula','calculate_change','update_research_needs','select_research_intent',
   'request_deep_research','read_research_skill'].map(name=>[name,local]),
- ...['render_financial_chart','save_report'].map(name=>[name,delivery]),
+ ...['render_financial_chart','save_report','send_answer_part'].map(name=>[name,delivery]),
  ...['read_result','read_note','read_skill','read_skill_resource','list_skills','ask_response','create_csv'].map(name=>[name,metered]),
 ]);
 export const researchToolPolicy=name=>toolPolicies.get(name)??metered;

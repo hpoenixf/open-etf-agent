@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import pg from 'pg';
-import { mutableTables, requiredTables } from './postgres-schema.mjs';
+import { mutableTables, requiredTables, optionalTables } from './postgres-schema.mjs';
 
 // pg returns BIGINT (including COUNT) as text. Runtime fences, clocks and
 // counters must stay exact when crossing the existing JavaScript interface.
@@ -46,11 +46,15 @@ try {
     AND has_table_privilege(current_user, c.oid, 'SELECT') AND has_table_privilege(current_user, c.oid, 'INSERT')
     AND has_table_privilege(current_user, c.oid, 'UPDATE') = (c.relname = ANY($2::text[]))
     AND NOT has_table_privilege(current_user, c.oid, 'DELETE') AND NOT has_table_privilege(current_user, c.oid, 'TRUNCATE')
-    AND c.relname = ANY($1::text[])`, [requiredTables, mutableTables]);
-  if (catalog.rowCount !== requiredTables.length) throw new Error('POSTGRES_RUNTIME_SCHEMA');
+    AND c.relname = ANY($1::text[])`, [[...requiredTables, ...optionalTables], mutableTables]);
+  const tables = catalog.rows.map(row => row.relname);
+  if (requiredTables.some(table => !tables.includes(table))) throw new Error('POSTGRES_RUNTIME_SCHEMA');
+  // A separate runtime role may still use ordinary schema-v1 projects when
+  // another role installed an addon. Advertise only proved optional capabilities.
+  // Its feature owner rejects a declared Run when the capability is absent.
   const sequence = await client.query("SELECT has_sequence_privilege(current_user, pg_get_serial_sequence('open_etf_runtime.requests', 'sequence'), 'USAGE') AS allowed");
   if (sequence.rows[0]?.allowed !== true) throw new Error('POSTGRES_RUNTIME_SEQUENCE');
-  parentPort.postMessage({ready: true});
+  parentPort.postMessage({ready: true, tables});
 } catch {
   await client.end().catch(() => {});
   parentPort.postMessage({ready: false});
