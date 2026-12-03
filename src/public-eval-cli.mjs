@@ -15,8 +15,10 @@ const help = [
   'npm run -s eval -- compare <baseline/http-evaluation.json> <candidate/http-evaluation.json>',
   'npm run -s eval -- replay <fixture-run.json> [--artifact-root <directory>]',
   'npm run -s eval -- compare-replay <baseline.json> <candidate.json>',
+  'npm run -s eval -- freeze-samples --recording FILE --output FILE --approve-samples',
+  'npm run -s eval -- semantic --samples FILE --sha256 DIGEST --judge fixture|openai-compatible [options]',
   'npm run -s eval -- export-live <campaign.json> <receipt-directory> <candidate-commit>',
-  'Local fixture checks or read-only receipt export; no model calls, keys or GUI.',
+  'Replay and fixture checks make no model calls. Semantic evaluation is an optional isolated judge process.',
 ].join('\n');
 const invalid = () => { throw new Error('INVALID_ARGUMENT: run with --help'); };
 const print = value => process.stdout.write(JSON.stringify(value, null, 2) + '\n');
@@ -109,6 +111,10 @@ try {
   const [command, ...args] = process.argv.slice(2);
   if ((!command || command === '--help') && !args.length) process.stdout.write(help + '\n');
   else if (command === 'run') await run(args);
+  else if (command === 'freeze-samples' || command === 'semantic') {
+    const { runSemanticCli } = await import('./semantic-eval-cli.mjs');
+    await runSemanticCli([command === 'freeze-samples' ? 'freeze' : 'evaluate', ...args]);
+  }
   else if (command === 'compare') await compare(args);
   else if (command === 'replay') {
     if (![1, 3].includes(args.length) || !args[0] || args[0].startsWith('--')

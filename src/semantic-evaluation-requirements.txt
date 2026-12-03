@@ -1,0 +1,2 @@
+# Optional evaluator process only. Never install in the Agent runtime.
+deepeval==4.3.7
