@@ -32,6 +32,37 @@ Exit codes: **0** successful command (for comparison: no comparable regression),
 
 Compare three independent fields for each case: `runtime.status` tells whether the producer completed; `evaluation.status` tells whether the published report and evidence could be read back; `timeline.status` tells whether a matching local lifecycle log was observed. A report can pass even if the timeline is unavailable: observing it is not a prerequisite for delivery. `not-run`, `unavailable`, `incomplete` and `mismatch` are kept distinct. Timeline entries are observations before settlement, not an independent terminal decision. For diagnosis, the sidecar counts scripted fixture proposals and tool results; those counts are not live model calls or billed usage. The sidecar does not carry prompt text, source content, report body, paths, web URLs, or credentials and is not sent anywhere. This CLI does not configure or verify Langfuse.
 
+## Replay and compare saved fixture runs
+
+Pass the same local `fixture-run.json` produced by `eval run` or accepted by `evaluate --input`. The replay command reads saved Run artifacts directly. A listener is unnecessary, so an existing fixture capture can be replayed in an offline environment. To make a new synthetic capture without the HTTP check, use the original scripted fixture runner:
+
+```sh
+mkdir -p runs
+sample="$(mktemp -d "$(pwd)/runs/eval-replay.XXXXXXXX")"
+npm run -s demo -- --case document-compare --output "$sample/artifacts" > "$sample/fixture-run.json"
+npm run -s eval -- replay "$sample/fixture-run.json" > "$sample/baseline.json"
+npm run -s eval -- replay "$sample/fixture-run.json" > "$sample/candidate.json"
+cmp "$sample/baseline.json" "$sample/candidate.json"
+npm run -s eval -- compare-replay "$sample/baseline.json" "$sample/candidate.json"
+```
+
+By default the command reads the `artifacts` sibling of the capture. For a moved recording, pass `--artifact-root <directory>` and keep the individual Run directory names. For comparisons, provide two replay bundles covering the same checked-in fixture definitions. Only the bundles are needed after replay. Neither command executes a model, tool call, or semantic review.
+
+| Per-case field | Recorded evidence and judgement |
+| --- | --- |
+| `body` | Saved Markdown byte length and exact match to its original report receipt. |
+| `charts` | Verified registered SVG attachment count and byte integrity. Fixtures without registered SVGs are `not-requested`. |
+| `citations` | Revision-bound snapshots matched to the original public fixture pages, plus their references in saved Markdown. A missing body keeps verified snapshot counts and leaves body binding unavailable. |
+| `toolResults` | Counted tool outcomes from the Run-bound local timeline. Missing or incomplete observations retain their own status. |
+| `timing` | Recorded case wall time where supplied by the CLI, with separately labeled model and tool spans. Older captures retain available step timings and leave wall time null. |
+| `failure` | A fixed runtime category and a separate primary replay failure category. Independent field judgements keep additional failures visible. |
+
+The versioned `open-etf-eval-replay@1` projection includes only fixed case IDs, result categories, counts and timings. It excludes prompts, answer text, chart data, source content, URLs, local paths, private Run identifiers, content hashes and raw logs. `caseSetSha256` identifies the public fixture definitions and their original documents. The comparison checks each field independently and preserves the denominator of four. A skipped case stays `not-run`, and the result shows whether comparable coverage is complete, partial or absent.
+
+The local replay verdicts are `success`, `partial`, `missing-evidence`, `failed`, and `not-run`. A missing or mismatched saved body yields `failed`; a verified body with a missing citation check yields `missing-evidence` for a completed Run. Other unresolved checks or a failed Run with usable body yield `partial`. A valid bundle prints all verdicts and exits 0. Comparison exits 1 on a comparable regression or zero comparable cases, and 2 on invalid input. Timing variation appears in the dimension comparison without gating the verdict.
+
+To reproduce the four outcome classes with fixed local fault conditions, run `node --test test/eval-replay.test.mjs`. This contract covers the public synthetic Eval cohort and its stored SVG attachments. Live qualification export, hosted chart views, chart rendering, and model-answer scoring are outside the replay contract.
+
 ## Export a recorded live qualification campaign
 
 ```sh
