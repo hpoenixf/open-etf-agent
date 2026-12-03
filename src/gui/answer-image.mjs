@@ -3,13 +3,21 @@ import {drawBrandMark} from './brand-mark.mjs';
 // HTML/SVG deserialization, network access or provider calls.
 const fontFamily='"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif';
 const width=960, padding=56, contentWidth=width-2*padding, maxHeight=14000, footerHeight=88;
-const styles={
+const compactStyles={
  paragraph:{size:28,step:41,after:14,color:'#162b3d'},
  heading:{size:34,step:48,after:14,color:'#112337',bold:true},
  code:{size:24,step:36,after:16,color:'#1e3a50',mono:true},
  table:{size:23,step:33,after:0,color:'#1e3a50'},
  caption:{size:28,step:39,after:4,color:'#112337',bold:true},
  note:{size:20,step:29,after:8,color:'#536b80'},
+};
+const styles={
+ paragraph:{...compactStyles.paragraph,size:34,step:52,after:26},
+ heading:{...compactStyles.heading,size:42,step:58,after:24},
+ code:{...compactStyles.code,size:28,step:43,after:24},
+ table:{...compactStyles.table,size:27,step:40},
+ caption:{...compactStyles.caption,size:34,step:48},
+ note:{...compactStyles.note,size:24,step:35},
 };
 function inline(node,style={}){
  if(node.nodeType===3)return [{text:node.textContent??'',...style}];
@@ -138,12 +146,12 @@ function drawChartSvg(ctx,svg,Path){
   }
  }
 }
-function appendChart(doc,figure,rect,place,measure){
+function appendChart(doc,figure,rect,place,measure,styles){
  const svg=Array.from(figure.children).find(node=>node.localName==='svg');
  const caption=figure.querySelector('figcaption')?.textContent??'图表';
  // Keep static interpretation notes (including an offset axis baseline), not the live hover readout.
  const notes=Array.from(figure.children).filter(node=>node.localName==='p'&&!node.hasAttribute('aria-live')).map(node=>node.textContent).filter(Boolean);
- const textLines=(text,style)=>wrapRuns([{text}],contentWidth-32,measure,style).map(line=>({line,style}));
+ const textLines=(text,style,maxWidth=contentWidth-32)=>wrapRuns([{text}],maxWidth,measure,style).map(line=>({line,style}));
  const headings=[...textLines(caption,styles.caption),...notes.flatMap(note=>textLines(note,styles.note))];
  const legend=Array.from(figure.querySelectorAll('.financial-chart-legend > span'),item=>({
   color:item.querySelector('rect')?.getAttribute('fill')??'#536b80',label:item.textContent,
@@ -151,8 +159,9 @@ function appendChart(doc,figure,rect,place,measure){
  const legends=[];
  for(const {color,label} of legend){
   const style=styles.note, font=fontFor(style,{});
-  for(const line of textLines(label,style).map(o=>o.line)){
-   const runs=[{text:'■ ',width:measure(font,'■ '),font,color},...line];
+  const swatchWidth=measure(font,'■ ');
+  for(const line of textLines(label,style,contentWidth-32-swatchWidth).map(o=>o.line)){
+   const runs=[{text:'■ ',width:swatchWidth,font,color},...line];
    const last=legends.at(-1), span=runs.reduce((a,r)=>a+r.width,0);
    if(last&&last.width+span+18<contentWidth-32){last.runs.push({text:'',width:18},...runs);last.width+=span+18;}
    else legends.push({runs,width:span});
@@ -186,8 +195,11 @@ function drawLine(ctx,line,x,y){
   x+=run.width;
  }
 }
-export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
- const blocks=answerImageBlocks(articles,charts);
+export function downloadAnswerImage(doc,articles,messageId,charts=[]){
+ return paintAnswerImage(doc,answerImageBlocks(articles,charts),messageId,styles);
+}
+async function paintAnswerImage(doc,blocks,messageId,styles){
+ const roomy=styles!==compactStyles;
  if(!blocks.length)throw Error('EMPTY_ANSWER_IMAGE');
  if(blocks.reduce((sum,b)=>sum+b.text.length,0)>40000)throw Error('ANSWER_IMAGE_TOO_LONG');
  const canvas=doc.createElement('canvas'), context=canvas.getContext('2d');
@@ -204,7 +216,7 @@ export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
  for(const b of blocks){
   if(b.kind==='chart')continue;
   const startY=y,start=draw.length;
-  const inset=Math.min(b.indent*34+b.quote*22,224), x=padding+inset;
+  const inset=Math.min(b.indent*(roomy?42:34)+b.quote*22,224), x=padding+inset;
   const w=contentWidth-inset;
   let ok;
   if(b.kind==='rule')ok=place(22,(ctx,y)=>rect(ctx,'#dce6ef',x,y+7,w,2));
@@ -213,22 +225,23 @@ export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
    ok=columns>0&&cellWidth>=28;
    for(const [i,row] of b.cells.entries()){
     if(!ok)break;
-    const cells=row.map(cell=>wrapRuns(cell.runs,cellWidth-20,measure,{...style,bold:cell.head}));
-    const h=Math.max(1,...cells.map(c=>c.length))*style.step+18;
+    const cellPadding=roomy?12:10;
+    const cells=row.map(cell=>wrapRuns(cell.runs,cellWidth-2*cellPadding,measure,{...style,bold:cell.head}));
+    const h=Math.max(1,...cells.map(c=>c.length))*style.step+(roomy?24:18);
     ok=place(h,(ctx,y)=>{
      const rowColor=row.every(cell=>cell.head)?'#e7f0f7':i%2===0?'#f3f7fb':'#fff';
      rect(ctx,'#dce6ef',x,y,w,h);
      for(let j=0;j<columns;j++){
       const cx=x+j*cellWidth;
       rect(ctx,rowColor,cx+1,y+1,cellWidth-1,h-1);
-      cells[j]?.forEach((line,k)=>drawLine(ctx,line,cx+10,y+style.size+8+k*style.step));
+      cells[j]?.forEach((line,k)=>drawLine(ctx,line,cx+cellPadding,y+style.size+(roomy?11:8)+k*style.step));
      }
     });
    }
-   if(ok)ok=place(18,()=>{});
+   if(ok)ok=place(roomy?28:18,()=>{});
   }else{
    let style=styles[b.kind];
-   if(b.kind==='heading'&&b.level>2)style={...style,size:b.level===3?30:27,step:b.level===3?43:39};
+   if(b.kind==='heading'&&b.level>2)style={...style,size:roomy?(b.level===3?37:34):(b.level===3?30:27),step:roomy?(b.level===3?52:48):(b.level===3?43:39)};
    const insetCode=b.kind==='code'?14:0;
    const lines=wrapRuns(b.runs,w-2*insetCode,measure,style);
    const h=lines.length*style.step+style.after;
@@ -239,7 +252,11 @@ export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
     lines.forEach((line,k)=>drawLine(ctx,line,x+insetCode,y+style.size+k*style.step));
    });
   }
-  if(!ok)throw Error('ANSWER_IMAGE_TOO_LONG');
+  if(!ok){
+   // Keep the existing canvas safety cap without regressing previously exportable long answers.
+   if(roomy)return paintAnswerImage(doc,blocks,messageId,compactStyles);
+   throw Error('ANSWER_IMAGE_TOO_LONG');
+  }
   textLayouts.set(b,{height:y-startY,paints:draw.slice(start).map(p=>({...p,y:p.y-startY}))});
  }
  // Reserve all text first. An oversized/unsupported chart must not displace
@@ -250,7 +267,12 @@ export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
  for(const b of blocks){
   if(b.kind==='chart'){
    if(++chartCount>16){omitted++;continue;}
-   try{if(!appendChart(doc,b.figure,rect,(h,p)=>place(h,p,true),measure))omitted++;}
+   try{
+    if(!appendChart(doc,b.figure,rect,(h,p)=>place(h,p,true),measure,styles)){
+     if(roomy)return paintAnswerImage(doc,blocks,messageId,compactStyles);
+     omitted++;
+    }
+   }
    catch{omitted++;}
    continue;
   }
@@ -262,7 +284,7 @@ export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
  canvas.width=width;canvas.height=footerY+footerHeight;
  rect(context,'#fbfdff',0,0,width,canvas.height);
  rect(context,'#173249',0,0,width,8);
- context.font='600 29px '+fontFamily;
+ context.font='600 '+(roomy?36:29)+'px '+fontFamily;
  context.fillText('Open ETF Agent · 研究回答',padding,65);
  rect(context,'#dce6ef',padding,91,contentWidth,1);
  for(const {paint,y,isChart} of draw){if(paint(context,y)===false&&isChart)omitted++;}
@@ -271,7 +293,7 @@ export async function downloadAnswerImage(doc,articles,messageId,charts=[]){
   context.fillText('未能纳入 '+omitted+' 张图表，请在原回答中查看。',padding,footerY-5);
  }
  rect(context,'#dce6ef',padding,footerY+13,contentWidth,1);
- context.font='500 20px '+fontFamily;
+ context.font='500 '+(roomy?24:20)+'px '+fontFamily;
  context.fillStyle='#536b80';context.textAlign='right';
  const watermark='来自 open-etf-agent',right=width-padding;
  if(doc.defaultView?.Path2D)drawBrandMark(context,doc.defaultView.Path2D,right-context.measureText(watermark).width-36,footerY+27,28);
