@@ -27,7 +27,7 @@ import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, document
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
 import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
 import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
-import { isSettledFinalRejection, isSettledEmptyFinalStop, isKnownAdmissionNonDispatch } from './admission.mjs';
+import { projectSettledModelRejection, isSettledEmptyFinalStop, isKnownAdmissionNonDispatch } from './admission.mjs';
 
 const failure = code => Object.assign(new Error(code), { code });
 const modelReservations = new WeakSet();
@@ -587,11 +587,13 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             controller.signal.throwIfAborted();
             selected=gemini.gateway;
             await record('model_failover',{reason:'first-two-routes-unavailable-before-dispatch',target:gemini.model});
+            await record('model_route_boundary',{modelBoundary:'not-dispatched',modelReason:'first-two-routes-unavailable-before-dispatch',modelDecision:'switch-before-dispatch',priorDelivery:'none'});
           }else if(claim&&!state.openAISelected&&state.rounds===0&&!scheduleOperation&&!durable?.parentRunId&&gateway.shouldUseDirect&&
              await bounded(Promise.resolve().then(()=>gateway.shouldUseDirect(controller.signal)),controller.signal)){
             controller.signal.throwIfAborted();
             selected=gateway.directResponsesGateway;
             await record('model_failover',{reason:'primary-unavailable-before-dispatch',target:'gpt-6.1-terra'});
+            await record('model_route_boundary',{modelBoundary:'not-dispatched',modelReason:'primary-unavailable-before-dispatch',modelDecision:'switch-before-dispatch',priorDelivery:'none'});
           }
           if(!selected)throw failure('OPENAI_RESPONSES_ROUTE_UNAVAILABLE');
           for(;;){
@@ -617,29 +619,60 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
               // Only the original Gateway and Admission can prove a terminal outcome.
               // An arbitrary code, incomplete stream/body or cancelled late reply is not settlement.
               const diagnostic=projectProviderProtocolDiagnostic(error);
-              if(isKnownAdmissionNonDispatch(error)||isSettledFinalRejection(error)||!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body')gatewayUnsettled=false;
+              const notDispatched=isKnownAdmissionNonDispatch(error), rejection=projectSettledModelRejection(error);
+              const settledFinish=!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body';
+              if(notDispatched||rejection||settledFinish)gatewayUnsettled=false;
               if(reservation&&diagnostic)await record('model_protocol_rejected',{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,diagnostic}).catch(()=>{});
-              const fallback=reservation&&!controller.signal.aborted&&!scheduleOperation&&
-                !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&
+              const hasUncertainEffect=Boolean(state.inFlight||state.partialEffects.length||state.unknownEffects.length);
+              const hasToolEffect=hasUncertainEffect||state.messages.some(message=>message.role==='tool'&&message.result?.dispatched===true);
+              const priorDelivery=state.answer||state.publication?'answer':host.receipt?'report':hasToolEffect?'tool-effect':'none';
+              // A fresh route with a tool menu cannot repeat work already executed
+              // in this Run. The existing protected delivery phase has no tools.
+              const keepDelivery=priorDelivery==='answer'||priorDelivery==='report';
+              const effectsBlock=keepDelivery||hasUncertainEffect||hasToolEffect&&phase!=='deliver';
+              const fallback=reservation&&rejection&&!controller.signal.aborted&&!scheduleOperation&&!effectsBlock&&
                 !durable?.parentRunId&&gateway.admission==='shared-admission@1'
                 ? selected.takeModelFallback?.(error,reservation) : null;
               const hasSpareModel=state.rounds<budget.maxRounds&&rootBudget.snapshot().model<(durable?.rootLimits?.model??budget.maxRounds);
+              const fallbackBudget=fallback?.inputBudget;
+              let fitsFallback=true;
+              if(fallbackBudget){
+                try{fitsFallback=fallbackBudget.measure({messages:state.working.messages,tools:mainTools,finalOnly:phase==='deliver'})<=fallbackBudget.maxBytes;}
+                catch{fitsFallback=false;}
+              }
+              const modelBoundary=notDispatched?'not-dispatched':rejection?'provider-rejected':settledFinish?'settled-response':'outcome-unknown';
+              let modelReason=rejection??'remote-outcome-unknown';
+              if(notDispatched){
+                const code=controlErrorCode(error);
+                modelReason=code==='ADMISSION_PROVIDER_ATTEMPT_LIMIT'?'admission-attempt-limit':
+                  code==='ADMISSION_QUEUE_FULL'||code==='ADMISSION_QUEUE_TIMEOUT'?'admission-queue-rejected':'pre-dispatch-refused';
+              }else if(settledFinish)modelReason='provider-finish-rejected';
+              else if(!rejection){
+                if(controller.signal.reason===ownDeadline||error?.name==='TimeoutError'||isProviderIdleTransport(error))modelReason='transport-timeout';
+                else if(diagnostic?.outputObserved===true)modelReason='provider-output-unsealed';
+              }
+              const noteBoundary=modelDecision=>reservation&&record('model_route_boundary',{modelOrdinal:reservation.modelOrdinal,modelBoundary,modelReason,modelDecision,priorDelivery});
               if(phase==='deliver'&&isSettledEmptyFinalStop(error)&&!controller.signal.aborted&&!scheduleOperation&&
                  !durable?.parentRunId&&!hooks&&!requireReport&&!/\n\nDaily tracking for \d{4}-\d{2}-\d{2} \(Asia\/Shanghai\)\./.test(question)&&
-                 !state.answer&&!state.publication&&!state.inFlight&&!state.partialEffects.length&&!state.unknownEffects.length&&(!fallback||!hasSpareModel)){
+                 !effectsBlock&&(!fallback||!hasSpareModel||!fitsFallback)){
                 const recovered=finalizeFromOriginals(currentOwnerRequest(question),state.messages);
                 if(recovered){
                   proposal={kind:'final',text:recovered.text};
+                  await noteBoundary('recover-originals');
                   await record('protected_final_degraded',{reason:'empty-provider-final',excerptCount:recovered.excerptCount});
                   break;
                 }
               }
               if(fallback){
                 gatewayUnsettled=false;state.gatewayOutcome='settled';
-                if(!hasSpareModel){if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
+                if(!hasSpareModel){await noteBoundary('stop-budget');if(fallback.fallbackReason)throw error;throw failure('ROUND_LIMIT');}
+                if(!fitsFallback){await noteBoundary('stop-route-input-limit');throw error;}
+                await noteBoundary('switch-after-rejection');
                 await record('model_failover',{originalModelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash,reason:fallback.fallbackReason??'exact-model-not-found',target:fallback.directResponses?'gpt-6.1-terra':'mimo-v2.6-flash'});
                 selected=fallback;continue;
               }
+              await noteBoundary(keepDelivery?'keep-delivery':gatewayUnsettled?'stop-unknown':
+                notDispatched?'stop-not-dispatched':effectsBlock?'stop-existing-effects':'stop-route-policy');
               throw error;
             }
             break;

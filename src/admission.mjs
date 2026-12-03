@@ -15,11 +15,14 @@ const APP_ID = 0x4f454144;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
-const knownPredispatch=new WeakSet(), settledFinalRejections=new WeakSet(), settledEmptyFinalStops=new WeakSet(), directOwners=new WeakSet();
-export const isSettledFinalRejection=error=>settledFinalRejections.has(error);
+const knownPredispatch=new WeakSet(), settledEmptyFinalStops=new WeakSet(), directOwners=new WeakSet();
+const settledRejectionReasons=new WeakMap();
+export const isSettledFinalRejection=error=>finalOnlyFallback(settledRejectionReasons.get(error));
 export const isSettledEmptyFinalStop=error=>settledEmptyFinalStops.has(error);
+export const projectSettledModelRejection=error=>settledRejectionReasons.get(error)??null;
 const finalOnlyFallback=reason=>reason==='empty-final-stop'||reason==='tool-calls-on-final';
 export const isKnownAdmissionNonDispatch=error=>knownPredispatch.has(error);
+function nonDispatchError(code){const error=Object.assign(new Error(code),{code});knownPredispatch.add(error);return error;}
 const occupiedStates = ['admitted', 'dispatched', 'unknown'];
 const active = "('" + occupiedStates.join("','") + "')";
 const reservationId = ({ rootId, modelOrdinal }) => createHash('sha256').update(JSON.stringify([rootId, 'model', modelOrdinal])).digest('hex');
@@ -194,11 +197,8 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
     const identity = reservationId(reservation);
     const existing = db.row('SELECT request_id FROM requests WHERE reservation_id=$1', identity);
     if (existing) throw Object.assign(new Error('ADMISSION_ALREADY_RECORDED'), { code: 'ADMISSION_ALREADY_RECORDED', ticketId: existing.request_id });
-    if (maxAttempts!==undefined&&db.row("SELECT count(*) AS n FROM requests").n>=maxAttempts){
-      const error=Object.assign(new Error('ADMISSION_PROVIDER_ATTEMPT_LIMIT'),{code:'ADMISSION_PROVIDER_ATTEMPT_LIMIT'});
-      knownPredispatch.add(error);throw error;
-    }
-    if (db.row("SELECT count(*) AS n FROM requests WHERE state='queued'").n >= maxQueue) fail('ADMISSION_QUEUE_FULL');
+    if (maxAttempts!==undefined&&db.row("SELECT count(*) AS n FROM requests").n>=maxAttempts)throw nonDispatchError('ADMISSION_PROVIDER_ATTEMPT_LIMIT');
+    if (db.row("SELECT count(*) AS n FROM requests WHERE state='queued'").n >= maxQueue)throw nonDispatchError('ADMISSION_QUEUE_FULL');
     const requestId = randomUUID(); const now = Date.now();
     db.change("INSERT INTO requests(request_id,reservation_id,root_id,run_id,model_ordinal,round,input_hash,owner,fence,deadline_at,state,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12)", requestId, identity, reservation.rootId, reservation.runId, reservation.modelOrdinal, reservation.round, reservation.inputHash, reservation.owner, reservation.fence, now + queueTimeoutMs, now, now);
     if(modelRoute){
@@ -383,7 +383,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
             const current=projectModelReservation(input?.reservation);
             if(!current||finalRejection&&input.finalOnly!==true||current.runId!==runId||current.owner!==prior.owner||current.fence!==prior.fence||
                current.purpose!==undefined||current.inputHash!==prior.inputHash||
-               current.modelOrdinal!==prior.modelOrdinal+1||current.round!==prior.round+1)fail('ADMISSION_FALLBACK_RESERVATION_MISMATCH');
+               current.modelOrdinal!==prior.modelOrdinal+1||current.round!==prior.round+1)throw nonDispatchError('ADMISSION_FALLBACK_RESERVATION_MISMATCH');
             return toMiMo?dispatch(input,sameGroupFallback):independentFallback.next(input);
           }});
         }
@@ -416,10 +416,10 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
               if (acquire(requestId)) break;
               await delay(pollMs, undefined, { signal });
             }
-          } catch (error) { transition(requestId, reservation, 'queued', 'cancelled'); throw error; }
+          } catch (error) { transition(requestId, reservation, 'queued', 'cancelled'); if(error instanceof Error)knownPredispatch.add(error); throw error; }
           // Cancellation before dispatch is known not to have reached the provider.
           try { signal?.throwIfAborted(); currentFence(true); }
-          catch (error) { transition(requestId, reservation, 'admitted', 'cancelled'); throw error; }
+          catch (error) { transition(requestId, reservation, 'admitted', 'cancelled'); if(error instanceof Error)knownPredispatch.add(error); throw error; }
           if(beforeDispatch){
             try{
               await beforeDispatch(input,Object.freeze({ticketId:requestId,rootId:reservation.rootId,runId,modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
@@ -427,7 +427,7 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
             }catch(cause){
               transition(requestId, reservation, 'admitted', 'cancelled');
               const code=typeof cause?.code==='string'&&/^[A-Z][A-Z0-9_]{1,80}$/.test(cause.code)?cause.code:'ADMISSION_PRE_DISPATCH_REJECTED';
-              const error=Object.assign(new Error(code),{code});knownPredispatch.add(error);throw error;
+              throw nonDispatchError(code);
             }
           }
           if (postgres === undefined) {
@@ -485,23 +485,26 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
             // Only the original Gateway's branded complete finish or exact model denial is termination evidence.
             // A caller-invented error.code or local AbortSignal is never such evidence.
             const diagnostic = projectProviderProtocolDiagnostic(error);
-            const denial=(!alternate||independentFallback)&&!signal?.aborted?projectExactGoModelDenial(error):null;
-            const exactEmptyGlmFinal=glmFinalAlternate&&!alternate&&selectedRunId===runId&&input.finalOnly===true&&denial?.model===GO_GLM_MODEL&&denial.reason==='empty-final-stop';
-            const originalGoDenial=denial&&(!denial.reason?sameGroupFallback:finalOnlyFallback(denial.reason)&&!alternate&&input.finalOnly===true&&(sameGroupFallback||denial.reason==='tool-calls-on-final'))&&denial.model===(alternate?GO_MIMO_MODEL:GO_DEEPSEEK_MODEL);
-            const recognizedDenial=denial&&(originalGoDenial||exactEmptyGlmFinal)&&denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&denial.inputHash===reservation.inputHash;
+            const wireDenial=!signal?.aborted?projectExactGoModelDenial(error):null;
+            const denial=wireDenial?.rootId===reservation.rootId&&wireDenial.modelOrdinal===reservation.modelOrdinal&&
+              wireDenial.inputHash===reservation.inputHash?wireDenial:null;
+            const exactProviderRejection=denial?.reason==='exact-model-not-found'||denial?.reason==='provider-rate-limited';
+            const exactEmptyGlmFinal=glmFinalAlternate&&!alternate&&input.finalOnly===true&&denial?.model===GO_GLM_MODEL&&denial.reason==='empty-final-stop';
+            const modelUnavailable=denial?.reason==='exact-model-not-found'&&
+              (alternate?Boolean(independentFallback)&&denial.model===GO_MIMO_MODEL:Boolean(sameGroupFallback)&&denial.model===GO_DEEPSEEK_MODEL);
+            const protectedGoFinal=!alternate&&input.finalOnly===true&&denial?.model===GO_DEEPSEEK_MODEL&&
+              finalOnlyFallback(denial.reason)&&(sameGroupFallback||denial.reason==='tool-calls-on-final');
+            const recognizedDenial=selectedRunId===runId&&(modelUnavailable||protectedGoFinal||exactEmptyGlmFinal);
             const emptyFinalProof = !alternate&&selectedRunId===runId&&reservation.rootId===runId&&
               input.finalOnly===true&&denial?.reason==='empty-final-stop'&&
               [GO_GLM_MODEL,GO_DEEPSEEK_MODEL].includes(denial.model)&&
-              denial.rootId===reservation.rootId&&denial.modelOrdinal===reservation.modelOrdinal&&
-              denial.inputHash===reservation.inputHash&&diagnostic?.hashScope==='complete-body';
-            let terminal = recognizedDenial || emptyFinalProof || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
+              diagnostic?.hashScope==='complete-body';
+            let terminal = exactProviderRejection || recognizedDenial || emptyFinalProof || diagnostic?.reason === 'NON_SUCCESS_FINISH' && diagnostic.hashScope === 'complete-body';
             try { currentFence(); } catch { terminal = false; }
             transition(requestId, reservation, 'dispatched', terminal ? (diagnostic?.finishKind === 'aborted' ? 'cancelled' : 'completed') : 'unknown');
-            if(terminal&&emptyFinalProof){settledFinalRejections.add(error);settledEmptyFinalStops.add(error);}
-            if(terminal&&recognizedDenial){
-              settledDenials.set(error,denial);
-              if(denial.reason==='tool-calls-on-final'||exactEmptyGlmFinal)settledFinalRejections.add(error);
-            }
+            if(terminal&&(exactProviderRejection||recognizedDenial||emptyFinalProof))settledRejectionReasons.set(error,denial.reason);
+            if(terminal&&emptyFinalProof)settledEmptyFinalStops.add(error);
+            if(terminal&&recognizedDenial)settledDenials.set(error,denial);
             throw error;
           }finally{clearTimeout(expiryTimer);}
         }

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.22",
-  "reviewedSource": "bb4d0b88298d6234878def0bbc736a77fcc5844a",
+  "reviewedVersion": "1.0.23",
+  "reviewedSource": "359e19bf4b640c3e5610c570ece4ce68f8ac2808",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/evaluation-cli.md",
+  "evidence": "docs/provider-failover-design.md",
   "layers": [
     {
       "id": "L1",
@@ -530,14 +530,14 @@
       "group": "loop",
       "name": "Gateway",
       "summary": {
-        "zh": "编码与接收模型动作",
-        "en": "Encode / receive model actions"
+        "en": "Classify model route boundaries",
+        "zh": "区分模型切换与请求结果边界"
       },
       "boundary": {
-        "zh": "不完整响应不作动作",
-        "en": "Incomplete response is not action"
+        "en": "Do not replay unknown outcomes",
+        "zh": "结果未知时不重发"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/gateway.mjs",
       "kind": "module",
       "article": {
@@ -1137,7 +1137,7 @@
         "en": "Offline; not answer-quality scoring",
         "zh": "仅离线，不判断回答语义质量"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/public-eval-cli.mjs",
       "kind": "call-site",
       "article": {
