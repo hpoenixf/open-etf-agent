@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "workspace-backup-synthetic-scenario@1",
+  "reportRunId": "synthetic-report-with-attachments",
+  "chartRunId": "synthetic-chart-answer",
+  "activeRunId": "synthetic-active-excluded",
+  "sourceText": "SYNTHETIC: a research project has 12 observations in Q2 and 18 observations in Q3. These are not market data or real holdings.\n",
+  "reportText": "# Synthetic portable research\n\nThe original text and selected physical PDF page are retained with their source identities. The CSV attachment contains synthetic observations.\n",
+  "chartDataset": {
+    "kind": "financial-columns",
+    "keys": ["Q2", "Q3"],
+    "series": [{"label": "Synthetic observations", "values": [12, 18]}],
+    "asOf": "2026-09-30",
+    "unit": "count"
+  }
+}

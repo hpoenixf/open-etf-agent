@@ -681,6 +681,9 @@ export async function inspectResearchMemory({projectDir,runId}){
 export async function cancelResearchTask({projectDir,runId}){const d=await readTask(projectDir,runId),store=await openProjectSession(projectDir,runId,{...(taskProfile(d)?{profile:taskProfile(d)}:{})});try{if(d.schedule)return store.cancelSchedule(await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json')));return store.cancel(runId);}finally{store.close();}}
 export async function respondResearchTask({projectDir,runId,questionId,responseId,text}){const d=await readTask(projectDir,runId);if(!hasResponse(d))fail('PROJECT_RESPONSE_NOT_ENABLED');const store=await openProjectSession(projectDir,runId,{profile:taskProfile(d)});try{return store.receiveResponse({runId,questionId,responseId,text});}finally{store.close();}}
 export async function readResearchReport({projectDir,runId}){
+ const {findImportedResearchOutput}=await import('./workspace-backup.mjs');
+ const imported=await findImportedResearchOutput({projectDir,runId});
+ if(imported){if(!imported.report)fail('PROJECT_REPORT_NOT_READY');return imported;}
  const {definition,run}=await inspectResearchTask({projectDir,runId});
  const receipt=run?.snapshot?.publication?.receipt??run?.snapshot?.host?.receipt;
  if(!receipt)fail('PROJECT_REPORT_NOT_READY');
@@ -799,6 +802,9 @@ export async function readResearchDelivery({projectDir,runId}){
  finally{store.close();}
 }
 export async function readResearchOutput({projectDir,runId}){
+ const {findImportedResearchOutput}=await import('./workspace-backup.mjs');
+ const imported=await findImportedResearchOutput({projectDir,runId});
+ if(imported)return imported;
  const delivery=await readResearchDelivery({projectDir,runId});
  let output;
  try{output=await readResearchFinalOutput({projectDir,runId});}
