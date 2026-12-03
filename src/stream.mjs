@@ -13,7 +13,7 @@ export async function readChatStream(body, { signal, onProgress, maxBytes = DEFA
   let buffer = ''; let bytes = 0; let done = false; let finish = null; let content = ''; let usage = null;
   const calls = new Map();
   const hash = createHash('sha256'); let completeBody = false; let frames = 0; let fragments = 0;
-  const metrics = () => ({ bytes, frames, toolFragments: fragments, doneObserved: done, hashScope: completeBody ? 'complete-body' : 'consumed-prefix', bodySha256: hash.copy().digest('hex') });
+  const metrics = () => ({ bytes, frames, toolFragments: fragments, doneObserved: done, outputObserved: content.length>0||fragments>0, hashScope: completeBody ? 'complete-body' : 'consumed-prefix', bodySha256: hash.copy().digest('hex') });
   const invalid = (reason, phase = 'stream-event', idDetails) => {
     const error = Object.assign(new Error('INCOMPLETE_OR_UNSUPPORTED_STREAM'), { code: 'PROVIDER_PROTOCOL_INVALID' });
     diagnostics.set(error, Object.freeze({ schemaVersion: 'provider-protocol-diagnostic@1', phase, reason, ...metrics(), ...(reason==='TOOL_FRAGMENT_ID'&&idDetails?{idFailure:idDetails.idFailure,incomingIdKind:idDetails.incomingIdKind,previousIdPresent:idDetails.previousIdPresent,...(idDetails.incomingIdKind==='string'?{incomingEmpty:idDetails.incomingEmpty}:{})}:{}), ...(reason==='TOOL_FRAGMENT_VALUE_TYPE'&&idDetails?{field:idDetails.field,incomingValueKind:idDetails.incomingValueKind}:{}) }));

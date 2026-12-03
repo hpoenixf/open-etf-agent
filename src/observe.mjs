@@ -4,6 +4,8 @@ import { projectMemoryEffect } from './memory-effects.mjs';
 import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { safeDirectory } from './tools.mjs';
+const deliveryEvents=new Set(['model_route_boundary','worker_cancel_requested','protected_final_degraded','filing_answer_degraded',
+  'filing_chart_composition_filtered','filing_chart_composition_skipped']);
 export async function readTimeline(directory) {
   const root = await safeDirectory(directory); const file = await open(join(root, 'run.jsonl'), constants.O_RDONLY | constants.O_NOFOLLOW);
   let text;
@@ -32,9 +34,20 @@ export async function readTimeline(directory) {
   };
   const entries = lines.map(line => {
     const event = JSON.parse(line);
-    if (!event || typeof event !== 'object' || Array.isArray(event) || !checks.type(event.type)) throw new Error('Malformed or unsupported timeline event');
+    if (!event || typeof event !== 'object' || Array.isArray(event) || !(checks.type(event.type)||deliveryEvents.has(event.type))) throw new Error('Malformed or unsupported timeline event');
     const entry = {};
     for (const [key, valid] of Object.entries(checks)) if (Object.hasOwn(event, key) && valid(event[key])) entry[key] = event[key];
+    if(deliveryEvents.has(event.type))entry.type=event.type;
+    if(event.type==='model_route_boundary'){
+      if(count(event.modelOrdinal)&&event.modelOrdinal>0)entry.modelOrdinal=event.modelOrdinal;
+      if(['not-dispatched','provider-rejected','settled-response','outcome-unknown'].includes(event.modelBoundary))entry.modelBoundary=event.modelBoundary;
+      if(['primary-unavailable-before-dispatch','first-two-routes-unavailable-before-dispatch','exact-model-not-found','provider-rate-limited',
+        'empty-final-stop','tool-calls-on-final','admission-attempt-limit','admission-queue-rejected','pre-dispatch-refused',
+        'provider-finish-rejected','remote-outcome-unknown','transport-timeout','provider-output-unsealed'].includes(event.modelReason))entry.modelReason=event.modelReason;
+      if(['switch-before-dispatch','switch-after-rejection','recover-originals','stop-budget','keep-delivery','stop-unknown',
+        'stop-not-dispatched','stop-existing-effects','stop-route-policy','stop-route-input-limit'].includes(event.modelDecision))entry.modelDecision=event.modelDecision;
+      if(['none','tool-effect','report','answer'].includes(event.priorDelivery))entry.priorDelivery=event.priorDelivery;
+    }
     if(event.type==='model_proposal'&&isReasoningEffort(event.reasoningEffort))entry.reasoningEffort=event.reasoningEffort;
     if (event.type === 'model_proposal' || event.type === 'summary_proposal') {
       const usage = {};

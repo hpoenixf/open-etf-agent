@@ -53,9 +53,9 @@ test('primary success does not consume fallback reservation',async t=>{
   assert.equal(done.run.status,'completed');
   assert.equal(requests.length,1);
 });
-test('429, unrelated 404, 503, thrown network failure, and spoofed error code do not replay',async t=>{
+test('unclassified 429, unrelated 404, 503, thrown network failure, and spoofed error code do not replay',async t=>{
  for(const first of [
-   ()=>Response.json({error:{code:'rate_limit_exceeded',message:'limited'}},{status:429}),
+   ()=>Response.json({error:{code:'unknown_throttle',message:'limited'}},{status:429}),
    ()=>Response.json({error:{code:'wrong_path',message:'no route'}},{status:404}),
    ()=>Response.json({error:{code:'model_not_found',message:'unavailable'}},{status:503}),
    ()=>{throw new TypeError('network');},
@@ -71,7 +71,8 @@ test('429, unrelated 404, 503, thrown network failure, and spoofed error code do
 test('disabled feature and exhausted model budget cannot send fallback',async t=>{
   const disabled=await fixture(t,{enabled:false});
   assert.equal(disabled.requests.length,1);
-  assert.equal(disabled.tickets[0].state,'unknown');
+  assert.equal(disabled.tickets[0].state,'completed');
+  assert.equal(disabled.done.run.snapshot.gatewayOutcome,'settled');
   const exhausted=await fixture(t,{budget:1});
   assert.equal(exhausted.requests.length,1);
   assert.equal(exhausted.tickets[0].state,'completed');
@@ -140,7 +141,7 @@ test('OpenAI requires explicit per-run consent, shares no Go key, and honors dur
  config.ownerOpenAIResponses={profile:'owner-gpt-6-1-terra@1',maxOutputTokens:4096,maxAttempts:1};
  const same=await createResearchProject({directory:resolve(directory,'cap'),config});
  let directCalls=0;
- async function exercise(runId,{approved,unknown=false,openAIKey='synthetic-alternate-key',cap=false}={}){
+ async function exercise(runId,{approved,rateLimited=false,openAIKey='synthetic-alternate-key',cap=false}={}){
   const project=cap?same:await createResearchProject({directory:resolve(directory,runId),config});
   const projectDir=resolve(directory,cap?"cap":runId);
   await submitResearchTask({projectDir,runId,question:'Synthetic only.',expectedConfigSha256:project.configSha256,
@@ -153,14 +154,14 @@ test('OpenAI requires explicit per-run consent, shares no Go key, and honors dur
       return Response.json({object:'response',model:OPENAI_RESPONSES_MODEL,status:'completed',
         output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:'Synthetic bounded answer.'}]}]});
     }
-    return attempts===2&&unknown?Response.json({error:{code:'rate_limit_exceeded',message:'Limited'}},{status:429}):missing();
+    return attempts===2&&rateLimited?Response.json({error:{code:'rate_limit_exceeded',message:'Limited'}},{status:429}):missing();
   }});
  }
  assert.equal((await exercise('no-scope')).run.status,'failed');
  assert.equal(directCalls,0);
  assert.equal((await exercise('no-key',{approved:true,openAIKey:null})).run.status,'failed');
  assert.equal(directCalls,0);
- assert.equal((await exercise('unknown-secondary',{approved:true,unknown:true})).run.snapshot.gatewayOutcome,'unknown');
+ assert.equal((await exercise('rate-limited-secondary',{approved:true,rateLimited:true})).run.snapshot.gatewayOutcome,'settled');
  assert.equal(directCalls,0);
  assert.equal((await exercise('bounded-first',{approved:true,cap:true})).run.status,'completed');
  assert.equal(directCalls,1);

@@ -13,18 +13,24 @@ export const projectExactGoModelDenial = error => modelDenials.get(error) ?? nul
 export const GO_DEEPSEEK_MODEL='deepseek-v4.1-flash';
 export const GO_MIMO_MODEL='mimo-v2.6-flash';
 export const GO_GLM_MODEL='glm-5.3-flash';
-async function exactModelNotFound(response, signal) {
-  if(response.status!==404||!/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type')??''))return false;
-  const reader=response.body?.getReader();if(!reader)return false;
+async function exactGoRejection(response, signal) {
+  const expected = response.status===404 ? 'model_not_found' : response.status===429 ? 'rate_limit_exceeded' : null;
+  if(!expected||!/^application\/json(?:\s*;|\s*$)/i.test(response.headers.get('content-type')??''))return null;
+  const reader=response.body?.getReader();if(!reader)return null;
+  const abort=()=>{void reader.cancel(signal.reason).catch(()=>{});};
+  signal?.addEventListener('abort',abort,{once:true});
   try {
     const chunks=[];let bytes=0;
     for(;;){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;
-      bytes+=value.byteLength;if(bytes>8192){await reader.cancel();return false;}chunks.push(value);}
+      bytes+=value.byteLength;if(bytes>8192){void reader.cancel().catch(()=>{});return null;}chunks.push(value);}
     signal?.throwIfAborted();
     const payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
-    return payload&&Object.keys(payload).join(',')==='error'&&payload.error?.code==='model_not_found'&&
-      typeof payload.error?.message==='string'&&Object.keys(payload.error).every(key=>['code','type','message','param'].includes(key));
-  }catch{return false;}finally{reader.releaseLock();}
+    if(!plainObject(payload)||Object.keys(payload).join(',')!=='error'||!plainObject(payload.error)||payload.error.code!==expected||typeof payload.error.message!=='string')return null;
+    if(Object.entries(payload.error).some(([key,value])=>key!=='code'&&key!=='message'&&
+      (!['type','param'].includes(key)||value!==null&&typeof value!=='string')))return null;
+    return response.status===404?'exact-model-not-found':'provider-rate-limited';
+  }catch{return null;}
+  finally{signal?.removeEventListener('abort',abort);reader.releaseLock();}
 }
 
 const silentTransports = new WeakSet();
@@ -227,10 +233,11 @@ export function createChatGateway({ provider, endpoint, model, apiKey, authoriza
         if (!response.ok) {
           const code = `PROVIDER_HTTP_${response.status}`;
           const error=Object.assign(new Error(code), {code});
-          if(provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&[GO_DEEPSEEK_MODEL,GO_MIMO_MODEL].includes(model)&&
-             reservation?.runId===reservation?.rootId&&reservation?.rootId&&reservation.purpose===undefined&&
-             await exactModelNotFound(response,signal)&&!signal?.aborted)
-            modelDenials.set(error,Object.freeze({model,rootId:reservation.rootId,modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
+          if(provider===OPENCODE_GO_OWNER_PROVIDER&&url.href===OPENCODE_GO_CURRENT_ENDPOINT&&[GO_DEEPSEEK_MODEL,GO_MIMO_MODEL,GO_GLM_MODEL].includes(model)&&
+             reservation?.runId===reservation?.rootId&&reservation?.rootId&&reservation.purpose===undefined){
+            const reason=await exactGoRejection(response,signal);
+            if(reason&&!signal?.aborted)modelDenials.set(error,Object.freeze({reason,model,rootId:reservation.rootId,modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}));
+          }
           throw error;
         }
         if (stream) {
