@@ -1,0 +1,543 @@
+{
+  "schemaVersion": "financial-candidate-verification@1",
+  "candidate": "v1.0.25",
+  "status": "isolated-acceptance-passed-with-native-acquisition-unverified",
+  "verifiedAt": "2026-12-02T14:25:24.856985+00:00",
+  "runtime": "Node v26.11.1, linux x64",
+  "mainBaseline": "7ecf21c8c3c0d6e069cd5cf2350e14f3feeaaa57",
+  "dependencySources": [
+    "aeaeca0ba9664c813911ff72fd614c4028e9995f",
+    "350ffa1560dd2e2dda479f5ec7afb2fb31f75719",
+    "3379da3afc07aba3c6f1e16bb637305779e77dbb"
+  ],
+  "implementationDigest": {
+    "algorithm": "sha256 of sorted compact JSON pathname-to-sha256 map",
+    "sha256": "185b3602601ac65357f82288ee3044ec67cd696ae223c33ed3d9adcbe663db1f",
+    "files": {
+      "scripts/financial-report-demo.mjs": "01824acd40a744a799d96d245539a6714b197a3d1c510be025f4d314f73fa8dd",
+      "scripts/financial-report-official.mjs": "6586afc7420df1c5c7ec29c7ac929165cce1aeaae82f4b136251ebc9c9dcc2da",
+      "scripts/financial-report-offline-guard.mjs": "7b7f6ef9ef0c514bbaf6e03023e2385f1a2ca793f94447030e30dbc8dc958811",
+      "src/financial-report-cli.mjs": "4ba79c22378c5c100ef4e2e30fd201ef75b777be18f69fec766c3b068a72cddd",
+      "src/financial-report-evidence.mjs": "3a1473f19ae941281b2fe5fbebd5e7f47f0d15acfff11922013a402c4a637e51",
+      "src/financial-report-metrics.mjs": "4cfdd2859d22253c92b7e218913185e674db9b2a521e5d761bb9401df425ca95",
+      "src/financial-report-report.mjs": "ce58403891b43dad1cd4d82a5888a71d293bcb4d17306cfc4651d530eec54e82"
+    }
+  },
+  "commands": [
+    {
+      "command": "node --test test/financial-report-cli.test.mjs",
+      "exitCode": 0,
+      "tests": 14,
+      "pass": 14,
+      "fail": 0,
+      "skip": 0
+    },
+    {
+      "command": "node scripts/financial-report-demo.mjs $DATA_DIR/synthetic-final",
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/financial-report-official.mjs $DATA_DIR/official-workspace $DATA_DIR/official-report-final",
+      "exitCode": 0
+    },
+    {
+      "command": "node --import ./scripts/financial-report-offline-guard.mjs src/financial-report-cli.mjs verify --bundle $DATA_DIR/official-report-final --expected-manifest 224e84255626daa8ef41c8742c2a2327649f842693e6b41ba6d7545376020048",
+      "exitCode": 0
+    },
+    {
+      "command": "node --import ./scripts/financial-report-offline-guard.mjs src/financial-report-cli.mjs recompute --bundle $DATA_DIR/official-report-final --out $DATA_DIR/official-recomputed-final",
+      "exitCode": 0
+    },
+    {
+      "command": "node --import ./scripts/financial-report-offline-guard.mjs src/financial-report-cli.mjs trace --bundle $DATA_DIR/official-report-final --id nvidia-eps-basis-change",
+      "exitCode": 0
+    },
+    {
+      "command": "node src/financial-report-cli.mjs find --workspace $DATA_DIR/official-workspace --id nvidia-fy2025 --query 'net income revenue'",
+      "exitCode": 0
+    },
+    {
+      "command": "node src/financial-report-cli.mjs import-retained --workspace $DATA_DIR/official-workspace --catalog fixtures/financial-report/official-catalog.json --id apple-fy2024 --pdf $DATA_DIR/official-originals/apple-fy2024.pdf --receipt $DATA_DIR/official-originals/apple-fy2024.receipt.json",
+      "exitCode": 0
+    },
+    {
+      "command": "node src/financial-report-cli.mjs import-retained --workspace $DATA_DIR/official-workspace --catalog fixtures/financial-report/official-catalog.json --id apple-fy2025 --pdf $DATA_DIR/official-originals/apple-fy2025.pdf --receipt $DATA_DIR/official-originals/apple-fy2025.receipt.json",
+      "exitCode": 0
+    },
+    {
+      "command": "node src/financial-report-cli.mjs import-retained --workspace $DATA_DIR/official-workspace --catalog fixtures/financial-report/official-catalog.json --id nvidia-fy2024 --pdf $DATA_DIR/official-originals/nvidia-fy2024.pdf --receipt $DATA_DIR/official-originals/nvidia-fy2024.receipt.json",
+      "exitCode": 0
+    },
+    {
+      "command": "node src/financial-report-cli.mjs import-retained --workspace $DATA_DIR/official-workspace --catalog fixtures/financial-report/official-catalog.json --id nvidia-fy2025 --pdf $DATA_DIR/official-originals/nvidia-fy2025.pdf --receipt $DATA_DIR/official-originals/nvidia-fy2025.receipt.json",
+      "exitCode": 0
+    }
+  ],
+  "officialDisclosures": [
+    {
+      "id": "apple-fy2024",
+      "company": "Apple",
+      "sourceUrl": "https://www.apple.com/newsroom/pdfs/fy2024-q4/FY24_Q4_Consolidated_Financial_Statements.pdf",
+      "announcementUrl": "https://www.apple.com/newsroom/2024/10/apple-reports-fourth-quarter-results/",
+      "period": {
+        "end": "2024-09-28",
+        "kind": "annual",
+        "label": "FY2024",
+        "start": "2023-10-01"
+      },
+      "originalSha256": "af9646018330484238d357f1168ae74194fd768f4ea9921e4b2828c88309320c",
+      "originalBytes": 4919216,
+      "physicalPages": 4,
+      "parser": "pdf2json@4.1.0",
+      "parserWorkerSha256": "bead9a3f9ca2ab33707d402b50fc9d9dafff00e33be9d6f5b3d7b35bb1fbf991",
+      "admission": "operator-retained-public-pdf",
+      "retrievedAt": "2026-12-02T13:59:30.859196+00:00",
+      "importExitCode": 0
+    },
+    {
+      "id": "apple-fy2025",
+      "company": "Apple",
+      "sourceUrl": "https://www.apple.com/newsroom/pdfs/fy2025-q4/FY25_Q4_Consolidated_Financial_Statements.pdf",
+      "announcementUrl": "https://www.apple.com/newsroom/2025/10/apple-reports-fourth-quarter-results/",
+      "period": {
+        "end": "2025-09-27",
+        "kind": "annual",
+        "label": "FY2025",
+        "start": "2024-09-29"
+      },
+      "originalSha256": "43e7f0730b3cce0fc37301a2f43c29712bbde6ab299d97c6df345fd0c754508a",
+      "originalBytes": 4919649,
+      "physicalPages": 4,
+      "parser": "pdf2json@4.1.0",
+      "parserWorkerSha256": "bead9a3f9ca2ab33707d402b50fc9d9dafff00e33be9d6f5b3d7b35bb1fbf991",
+      "admission": "operator-retained-public-pdf",
+      "retrievedAt": "2026-12-02T13:59:30.875098+00:00",
+      "importExitCode": 0
+    },
+    {
+      "id": "nvidia-fy2024",
+      "company": "NVIDIA",
+      "sourceUrl": "https://nvidianews.nvidia.com/_gallery/download_pdf/65d669a33d63329bbf62672a/",
+      "announcementUrl": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-fourth-quarter-and-fiscal-2024/",
+      "period": {
+        "end": "2024-01-28",
+        "kind": "annual",
+        "label": "FY2024",
+        "start": "2023-01-30"
+      },
+      "originalSha256": "2d92b2a80e543012314ed95ab95a4bb11d4223295eab1f533272002dce96f1b6",
+      "originalBytes": 83702,
+      "physicalPages": 10,
+      "parser": "pdf2json@4.1.0",
+      "parserWorkerSha256": "bead9a3f9ca2ab33707d402b50fc9d9dafff00e33be9d6f5b3d7b35bb1fbf991",
+      "admission": "operator-retained-public-pdf",
+      "retrievedAt": "2026-12-02T13:59:33.403102+00:00",
+      "importExitCode": 0
+    },
+    {
+      "id": "nvidia-fy2025",
+      "company": "NVIDIA",
+      "sourceUrl": "https://nvidianews.nvidia.com/_gallery/download_pdf/67bf85d73d633281c6875f57/",
+      "announcementUrl": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-fourth-quarter-and-fiscal-2025/",
+      "period": {
+        "end": "2025-01-26",
+        "kind": "annual",
+        "label": "FY2025",
+        "start": "2024-01-29"
+      },
+      "originalSha256": "1c716d4fb428ad371801ecc2f71f4ec0d71d87e77649852d6d1449b37b0c8c9e",
+      "originalBytes": 84498,
+      "physicalPages": 10,
+      "parser": "pdf2json@4.1.0",
+      "parserWorkerSha256": "bead9a3f9ca2ab33707d402b50fc9d9dafff00e33be9d6f5b3d7b35bb1fbf991",
+      "admission": "operator-retained-public-pdf",
+      "retrievedAt": "2026-12-02T13:59:33.423172+00:00",
+      "importExitCode": 0
+    }
+  ],
+  "officialMetrics": [
+    {
+      "id": "apple-revenue-2024",
+      "disclosureId": "apple-fy2024",
+      "physicalPage": 1,
+      "selector": {
+        "kind": "line-token",
+        "page": 1,
+        "line": 107,
+        "token": 1
+      },
+      "reportedValue": 391035,
+      "reportedUnit": "USD million",
+      "normalizedValue": 391.035,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        1
+      ]
+    },
+    {
+      "id": "apple-income-2024",
+      "disclosureId": "apple-fy2024",
+      "physicalPage": 1,
+      "selector": {
+        "kind": "line-token",
+        "page": 1,
+        "line": 397,
+        "token": 1
+      },
+      "reportedValue": 93736,
+      "reportedUnit": "USD million",
+      "normalizedValue": 93.736,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        1
+      ]
+    },
+    {
+      "id": "nvidia-revenue-2024",
+      "disclosureId": "nvidia-fy2024",
+      "physicalPage": 2,
+      "selector": {
+        "kind": "glyph-span",
+        "page": 2,
+        "fromLine": 88,
+        "toLine": 94
+      },
+      "reportedValue": 60922,
+      "reportedUnit": "USD million",
+      "normalizedValue": 60.922000000000004,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        2
+      ]
+    },
+    {
+      "id": "nvidia-income-2024",
+      "disclosureId": "nvidia-fy2024",
+      "physicalPage": 2,
+      "selector": {
+        "kind": "glyph-span",
+        "page": 2,
+        "fromLine": 235,
+        "toLine": 241
+      },
+      "reportedValue": 29760,
+      "reportedUnit": "USD million",
+      "normalizedValue": 29.76,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        2
+      ]
+    },
+    {
+      "id": "nvidia-eps-2024",
+      "disclosureId": "nvidia-fy2024",
+      "physicalPage": 2,
+      "selector": {
+        "kind": "glyph-span",
+        "page": 2,
+        "fromLine": 283,
+        "toLine": 288
+      },
+      "reportedValue": 11.93,
+      "reportedUnit": "USD/share",
+      "normalizedValue": 11.93,
+      "normalizedUnit": "USD/share",
+      "basis": "US-GAAP",
+      "measurementBasis": "shares-before-2024-ten-for-one-split",
+      "evidencePages": [
+        2
+      ]
+    },
+    {
+      "id": "apple-revenue-2025",
+      "disclosureId": "apple-fy2025",
+      "physicalPage": 1,
+      "selector": {
+        "kind": "line-token",
+        "page": 1,
+        "line": 106,
+        "token": 1
+      },
+      "reportedValue": 416161,
+      "reportedUnit": "USD million",
+      "normalizedValue": 416.161,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        1
+      ]
+    },
+    {
+      "id": "apple-income-2025",
+      "disclosureId": "apple-fy2025",
+      "physicalPage": 1,
+      "selector": {
+        "kind": "line-token",
+        "page": 1,
+        "line": 396,
+        "token": 1
+      },
+      "reportedValue": 112010,
+      "reportedUnit": "USD million",
+      "normalizedValue": 112.01,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        1
+      ]
+    },
+    {
+      "id": "nvidia-revenue-2025",
+      "disclosureId": "nvidia-fy2025",
+      "physicalPage": 2,
+      "selector": {
+        "kind": "glyph-span",
+        "page": 2,
+        "fromLine": 65,
+        "toLine": 72
+      },
+      "reportedValue": 130497,
+      "reportedUnit": "USD million",
+      "normalizedValue": 130.497,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "nvidia-income-2025",
+      "disclosureId": "nvidia-fy2025",
+      "physicalPage": 2,
+      "selector": {
+        "kind": "glyph-span",
+        "page": 2,
+        "fromLine": 204,
+        "toLine": 210
+      },
+      "reportedValue": 72880,
+      "reportedUnit": "USD million",
+      "normalizedValue": 72.88,
+      "normalizedUnit": "USD billion",
+      "basis": "US-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "nvidia-eps-2025",
+      "disclosureId": "nvidia-fy2025",
+      "physicalPage": 2,
+      "selector": {
+        "kind": "glyph-span",
+        "page": 2,
+        "fromLine": 252,
+        "toLine": 256
+      },
+      "reportedValue": 2.94,
+      "reportedUnit": "USD/share",
+      "normalizedValue": 2.94,
+      "normalizedUnit": "USD/share",
+      "basis": "US-GAAP",
+      "measurementBasis": "shares-after-2024-ten-for-one-split",
+      "evidencePages": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "nvidia-nongAAP-income-2025",
+      "disclosureId": "nvidia-fy2025",
+      "physicalPage": 2,
+      "selector": {
+        "kind": "glyph-span",
+        "page": 2,
+        "fromLine": 476,
+        "toLine": 482
+      },
+      "reportedValue": 74265,
+      "reportedUnit": "USD million",
+      "normalizedValue": 74.265,
+      "normalizedUnit": "USD billion",
+      "basis": "non-GAAP",
+      "measurementBasis": "reported",
+      "evidencePages": [
+        1,
+        2
+      ]
+    }
+  ],
+  "officialComparisons": [
+    {
+      "id": "apple-revenue-growth",
+      "status": "comparable",
+      "reasons": [],
+      "difference": 25.125999999999976,
+      "growthPercent": 6.425511782832732
+    },
+    {
+      "id": "apple-income-growth",
+      "status": "comparable",
+      "reasons": [],
+      "difference": 18.274,
+      "growthPercent": 19.495177946573357
+    },
+    {
+      "id": "nvidia-revenue-growth",
+      "status": "comparable",
+      "reasons": [],
+      "difference": 69.57500000000002,
+      "growthPercent": 114.20340763599359
+    },
+    {
+      "id": "nvidia-income-growth",
+      "status": "comparable",
+      "reasons": [],
+      "difference": 43.11999999999999,
+      "growthPercent": 144.89247311827953
+    },
+    {
+      "id": "nvidia-eps-basis-change",
+      "status": "not-comparable",
+      "reasons": [
+        "measurementBasis-mismatch"
+      ],
+      "difference": null,
+      "growthPercent": null
+    },
+    {
+      "id": "nvidia-accounting-mismatch",
+      "status": "not-comparable",
+      "reasons": [
+        "basis-mismatch"
+      ],
+      "difference": null,
+      "growthPercent": null
+    }
+  ],
+  "officialBundle": {
+    "lockSha256": "24d793d3efda37099a143c6740f89f157d45ea03379a4b1ccdcda4900b7af1ad",
+    "datasetSha256": "6ee393c9882254cfb5eb928b7156f736ef63644e4e340b261e8d4360aa6f9239",
+    "manifestSha256": "224e84255626daa8ef41c8742c2a2327649f842693e6b41ba6d7545376020048",
+    "files": 22,
+    "charts": 4,
+    "unavailableCharts": []
+  },
+  "offlineVerification": {
+    "schemaVersion": "financial-report-verification@1",
+    "verified": true,
+    "offline": true,
+    "lockSha256": "24d793d3efda37099a143c6740f89f157d45ea03379a4b1ccdcda4900b7af1ad",
+    "datasetSha256": "6ee393c9882254cfb5eb928b7156f736ef63644e4e340b261e8d4360aa6f9239",
+    "manifestSha256": "224e84255626daa8ef41c8742c2a2327649f842693e6b41ba6d7545376020048",
+    "files": 22,
+    "metrics": 11,
+    "comparisons": 6,
+    "networkRequests": 0,
+    "parserInvocations": 0
+  },
+  "offlineRecomputation": {
+    "newProcess": true,
+    "networkAndParserGuardEnabled": true,
+    "manifestSha256": "224e84255626daa8ef41c8742c2a2327649f842693e6b41ba6d7545376020048",
+    "matchesOriginalManifest": true,
+    "allMembersByteIdentical": true,
+    "membersIncludingManifest": 23
+  },
+  "syntheticBundle": {
+    "lockSha256": "2978c042c5118b4097dc3346cd0c49b5c438e38215e26417bcd6961f42d2b5ec",
+    "datasetSha256": "3e9cb7e13936f1cfaa3a23eaae062284ef89ecc536fa2b299f4cfe400d5200b6",
+    "manifestSha256": "fc9e9cc66c1dc9e8358dcef1a411988d6cd217547e7af5bb88752d850c227b9d",
+    "files": 25,
+    "charts": 4,
+    "unavailableCharts": [
+      {
+        "id": "scanned-source",
+        "reason": "no-evidenced-values"
+      }
+    ]
+  },
+  "syntheticCases": {
+    "metrics": 13,
+    "comparisons": 5,
+    "missingMetrics": 2,
+    "cases": [
+      "image-only scan; no text extraction and no inferred numeric value",
+      "cross-page table; previous-page headers remain cited",
+      "USD billion to USD million normalization",
+      "GAAP/non-GAAP mismatch blocks comparison",
+      "explicitly evidenced accounting adjustment permits comparison",
+      "not-disclosed value stays null"
+    ]
+  },
+  "visualReview": {
+    "originalPhysicalPages": [
+      "apple-fy2024 page 1",
+      "apple-fy2025 page 1",
+      "nvidia-fy2024 page 2",
+      "nvidia-fy2025 page 2"
+    ],
+    "chart": "apple-revenue SVG rendered and values checked",
+    "syntheticPages": [
+      "orion-fy2024 page 1",
+      "scan-image-only page 1"
+    ]
+  },
+  "unverified": [
+    "Existing native acquire success in this host: system-direct@1 returned WEB_DNS_UNAVAILABLE; platform-doh-pinned@1 returned WEB_PLATFORM_DNS_INVALID",
+    "OCR is not implemented; image-only scan metrics intentionally stay null",
+    "Accounting meaning is explicit operator selection, not independently certified semantic interpretation",
+    "Private GUI, production integration, deployment and release"
+  ],
+  "mergeGate": "On the combined current .20/.21 interfaces, run one cold material import -> exact physical-page read -> locked report -> guarded offline verify/recompute; preserve original-read outcomes, material identities and chart receipt binding.",
+  "publicDataPolicy": "Original issuer PDFs, extracted source text and private workspace paths are excluded from this repository; this receipt contains source URLs, hashes, numeric financial facts and physical-page selections only.",
+  "officialDiscovery": {
+    "query": "net income revenue",
+    "status": "partial",
+    "physicalPages": [
+      4,
+      1,
+      8,
+      3,
+      2,
+      7,
+      6,
+      5
+    ],
+    "coverage": {
+      "scope": "admitted-immutable-text-collection",
+      "documents": 1,
+      "pages": 10,
+      "matched": 9,
+      "returned": 8,
+      "limit": 8,
+      "sourceBytes": 19046,
+      "maxSourceBytes": 128000,
+      "maxResponseBytes": 768000,
+      "limitReached": true,
+      "byteLimited": false,
+      "encodingLimited": false,
+      "completeWithinCollection": false
+    }
+  },
+  "integrityChecks": [
+    "metric and comparison IDs are globally unique for unambiguous trace",
+    "canonical manifest original bytes are enforced, including whitespace",
+    "all report members are reconstructed and byte-compared",
+    "aggregate bundle bytes are bounded before allocating members"
+  ]
+}

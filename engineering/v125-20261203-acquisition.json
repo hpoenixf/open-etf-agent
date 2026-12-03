@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "financial-acquisition-continuation@1",
+  "verifiedAt": "2026-12-03T07:39:18.430619+08:00",
+  "candidateSource": "16e22c147fde50f01fc51132c335b3ad66248346",
+  "stableDependency": "4f4b479279faed343520117fd4adef85d4c8119d",
+  "runtime": "Node v26.11.1",
+  "nativeAttempts": [
+    {
+      "id": "apple-fy2024",
+      "profile": "system-direct@1",
+      "command": "node src/financial-report-cli.mjs acquire --workspace ISOLATED_WORKSPACE --catalog fixtures/financial-report/official-catalog.json --id apple-fy2024 --network-profile system-direct@1",
+      "exitCode": 1,
+      "code": "WEB_DNS_UNAVAILABLE"
+    },
+    {
+      "id": "apple-fy2024",
+      "profile": "platform-doh-pinned@1",
+      "command": "node src/financial-report-cli.mjs acquire --workspace ISOLATED_WORKSPACE --catalog fixtures/financial-report/official-catalog.json --id apple-fy2024 --network-profile platform-doh-pinned@1",
+      "exitCode": 1,
+      "code": "WEB_PLATFORM_DNS_INVALID"
+    }
+  ],
+  "nativeResult": "unverified; both existing profiles refused before a disclosure was sealed",
+  "nativeDisclosureCount": 0,
+  "checks": [
+    {
+      "command": "node --test --test-reporter=tap --test-concurrency=1 test/financial-report-acquire.test.mjs",
+      "exitCode": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 4556.062387,
+      "receipt": "engineering/v125-20261203-acquisition.tap",
+      "receiptSha256": "7f0c18f19712969feac4ba4407ff63822592707856375cdf6d6268ae4b861bc1",
+      "scope": "Controlled synthetic transport through real CLI subprocesses, existing transport and parser; not a live public download"
+    },
+    {
+      "command": "node scripts/build.mjs",
+      "exitCode": 0,
+      "result": "syntax-checked native ESM copy"
+    },
+    {
+      "command": "node dist/src/financial-report-cli.mjs help",
+      "exitCode": 0
+    },
+    {
+      "command": "parseResearchArguments composition assertions",
+      "checks": 7,
+      "exitCode": 0,
+      "contracts": [
+        "action draft reminder nesting",
+        "run submit exact one of manifest/public-fetch",
+        "knowledge current query",
+        "knowledge physical-page lookup"
+      ]
+    }
+  ],
+  "syntheticReport": {
+    "scope": "synthetic network; real approved transport/parser/CLI",
+    "profiles": [
+      "system-direct@1",
+      "platform-doh-pinned@1"
+    ],
+    "sourcePins": {
+      "orion-fy2024": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d",
+      "orion-fy2025": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0"
+    },
+    "datasetSha256": "c3ccd8b75b79de37ca6bdac8e7fb80b52db8a081ec19aa0c6cf388a6f6190a5d",
+    "manifestSha256": "a219b7ed6a4a41d1289c17f71d642f63bf5e714f7398265fff650f9956abb772",
+    "membersIdentical": 14,
+    "chartReceiptId": "chart-evidence:sha256:199039d814ca5d93e9292474eb3fa2f2e817c31b989bcdaa1fee1110d79d72ce"
+  },
+  "productOwnersUnchanged": [
+    "src/financial-report-evidence.mjs",
+    "src/financial-report-cli.mjs",
+    "src/financial-report-metrics.mjs",
+    "src/financial-report-report.mjs",
+    "src/web-transport.mjs",
+    "src/web-platform-profile.mjs",
+    "src/pdf-input.mjs",
+    "src/pdf-parser-worker.mjs"
+  ],
+  "sourceSha256": {
+    "src/research-cli.mjs": "4711113585fa8cf403aa939e0ab70f34af8c9ba44ad85ceb1244acf4fa671c72",
+    "src/research-project.mjs": "612fd664e9087405eb3231e924b55270a6b33c66156f0f783d62b7d052d55ba1",
+    "src/financial-report-evidence.mjs": "3a1473f19ae941281b2fe5fbebd5e7f47f0d15acfff11922013a402c4a637e51",
+    "src/financial-report-cli.mjs": "4ba79c22378c5c100ef4e2e30fd201ef75b777be18f69fec766c3b068a72cddd",
+    "src/financial-report-metrics.mjs": "4cfdd2859d22253c92b7e218913185e674db9b2a521e5d761bb9401df425ca95",
+    "src/financial-report-report.mjs": "ce58403891b43dad1cd4d82a5888a71d293bcb4d17306cfc4651d530eec54e82",
+    "src/web-transport.mjs": "22f10f74cd1652710c3c533baee1481aec3835bf91051b988d9f0a917502a762",
+    "src/web-platform-profile.mjs": "2a2bdc9c45cce6613cfe9309aef91ffe2696ae61cc4a374d0858350af8426f51",
+    "src/pdf-input.mjs": "daf262e11e0751a2b7a237ff26a0e2cf1f732aa41af29d93afce7cb1d8eb03c4",
+    "src/pdf-parser-worker.mjs": "bead9a3f9ca2ab33707d402b50fc9d9dafff00e33be9d6f5b3d7b35bb1fbf991",
+    "test/financial-report-acquire.test.mjs": "f0a835496dfeaf37f96240a8e50da26e9c4114b42c7eff4532877efcfdf03bc3",
+    "test/fixtures/financial-report-network.mjs": "47760d01293f7911ae59e3f578585dff699c062a99591fafd1f73d3305f0bfb2"
+  },
+  "previousEvidenceReused": {
+    "receipt": "engineering/v125-verification.json",
+    "tests": 14,
+    "officialDisclosures": 4,
+    "scope": "Preserved original qualification; not rerun or counted as this continuation"
+  },
+  "sharedConflictResolution": {
+    "path": "src/research-cli.mjs",
+    "change": "Both source-scope validation and action-draft parser preserved",
+    "researchProject": "Automatic stable-main application inspected; .21 outcome additions retained alongside .18 PostgreSQL assembly"
+  },
+  "unverified": [
+    "native acquisition success in this network environment",
+    "real provider/accounting interpretation/OCR",
+    "combined research Worker behavior; coordinator owns final shared verification",
+    "production or private GUI"
+  ],
+  "productionTouched": false,
+  "officialOriginalsCommitted": false,
+  "modelCalls": 0
+}
