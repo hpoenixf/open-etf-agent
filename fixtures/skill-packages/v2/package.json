@@ -1,0 +1,7 @@
+{
+  "name": "synthetic-research",
+  "version": "1.1.0",
+  "description": "Synthetic version two of a data-only research Skill package.",
+  "license": "MIT",
+  "scripts": {"install": "node installation-sentinel.mjs"}
+}
