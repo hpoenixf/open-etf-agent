@@ -5,9 +5,44 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {run} from '../src/runtime.mjs';
-import {createConversationContext,projectConversationContext,verifyConversationContextProjection,normalizeConversationCompactionPolicy} from '../src/conversation-context-compaction.mjs';
+import {createConversationContext,projectConversationContext,verifyConversationContextProjection,normalizeConversationCompactionPolicy,conversationContextTurnReference,readCompletedConversationTurns,MAX_COMPACTABLE_HISTORY_TURNS} from '../src/conversation-context-compaction.mjs';
 import {syntheticHistory} from './fixtures/conversation-context.mjs';
 const frameOf = messages => JSON.parse(messages.find(message => message.conversationContext)?.content);
+const sha = text => createHash('sha256').update(text).digest('hex');
+
+test('adopted clarification text, original option labels and receipt identity survive answer compaction and are hash bound',()=>{
+  const fixture=syntheticHistory(),question='Choose constraints: cny-only = use only CNY and never discuss leveraged products; broad = no extra constraint.';
+  const reply={questionId:'question-synthetic',callId:'ask-synthetic',question,questionHash:sha(question),
+    responseId:'response-synthetic',text:'cny-only',responseHash:sha('cny-only'),adoptionHash:sha('synthetic-adoption')};
+  fixture.turns[0].clarifications=[reply];
+  fixture.reference.turns[0]=conversationContextTurnReference(fixture.turns[0]);
+  const context=createConversationContext(fixture),result=projectConversationContext({messages:fixture.messages,context,maxBytes:24000});
+  assert.ok(frameOf(result.messages).turns[0].summary);
+  assert.deepEqual(frameOf(result.messages).turns[0].clarifications,[reply]);
+  verifyConversationContextProjection(result.messages,context);
+  const changed=structuredClone(fixture);
+  changed.turns[0].clarifications[0].text='broad';changed.turns[0].clarifications[0].responseHash=sha('broad');
+  assert.throws(()=>createConversationContext(changed),/SOURCE_CHANGED/);
+  const rebound=structuredClone(fixture);rebound.turns[0].clarifications[0].responseId='another-response';
+  assert.throws(()=>createConversationContext(rebound),/SOURCE_CHANGED/);
+  const forged=structuredClone(result.messages),message=forged.find(value=>value.conversationContext),frame=JSON.parse(message.content);
+  frame.turns[0].clarifications[0].question='Invented replacement option labels';message.content=JSON.stringify(frame);
+  assert.throws(()=>verifyConversationContextProjection(forged,context),/PROJECTION_CHANGED/);
+});
+
+test('the turn cap rejects a 129th eligible turn but respects a scope or unsettled boundary before older history',async()=>{
+  const candidates=Array.from({length:MAX_COMPACTABLE_HISTORY_TURNS+2},(_,index)=>({index}));
+  const exactly=await readCompletedConversationTurns(candidates.slice(0,MAX_COMPACTABLE_HISTORY_TURNS),async row=>row);
+  assert.equal(exactly.length,MAX_COMPACTABLE_HISTORY_TURNS);assert.equal(exactly[0].index,127);
+  let inspected=0;
+  await assert.rejects(readCompletedConversationTurns(candidates,async row=>{inspected++;return row;}),/CONVERSATION_CONTEXT_HISTORY_LIMIT/);
+  assert.equal(inspected,129,'the boundary decision must inspect one more eligible source');
+  for(const boundary of [7,128]){
+    let reads=0;
+    const selected=await readCompletedConversationTurns(candidates,async row=>{reads++;return row.index===boundary?null:row;});
+    assert.equal(selected.length,boundary);assert.equal(reads,boundary+1);
+  }
+});
 
 test('long history shrinks only ended answers; constraints, citations, source identities and pending protocol remain exact',()=>{
   const fixture = syntheticHistory(),context=createConversationContext(fixture);

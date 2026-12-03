@@ -3,6 +3,8 @@
 - [x] Resolve original read-only content and bind it in the original Session.
 - [x] Project only model input after reversible result fitting.
 - [x] Preserve user constraints, source/citation identity and current protocol.
+- [x] Bind and preserve original adopted clarification questions and replies.
+- [x] Reject a 129th eligible turn without rejecting history beyond a scope boundary.
 - [x] Add deterministic traceable excerpts and explicit capacity/no-gain states.
 - [x] Expose the existing Conversation CLI opt-in and projection CLI/API.
 - [x] Run focused core tests and one full synthetic Conversation/Runtime scenario.

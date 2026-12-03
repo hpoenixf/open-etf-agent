@@ -8,7 +8,7 @@ import {readConversationCalculations} from './conversation-history.mjs';
 import {join} from 'node:path';
 import {lstat,readdir} from 'node:fs/promises';
 import {buildOwnerFollowupQuestion,MAX_OWNER_HISTORY_CANDIDATES,MAX_OWNER_HISTORY_TURNS} from './conversation-owner-context.mjs';
-import {CONVERSATION_CONTEXT_VERSION,MAX_COMPACTABLE_HISTORY_TURNS,normalizeConversationCompactionPolicy,validateConversationContextReference,createConversationContext} from './conversation-context-compaction.mjs';
+import {CONVERSATION_CONTEXT_VERSION,normalizeConversationCompactionPolicy,validateConversationContextReference,createConversationContext,conversationContextTurnReference,readCompletedConversationTurns} from './conversation-context-compaction.mjs';
 import {sha256} from './source.mjs';
 import {safeDirectory,ensureSafeDirectory,publishImmutable} from './storage-files.mjs';
 import {readProjectJson,inspectResearchProject,submitResearchTask,inspectResearchTask,workResearchTask,cancelResearchTask,readResearchReport,readResearchOutput,resumeResearchTaskAdmission,OWNER_CLARIFICATION,supportsOwnerFreeform,supportsOwnerClarificationRoute,respondResearchTask,inspectResearchInteraction,listResearchInteractions,controlResearchTask,inspectResearchControl} from './research-project.mjs';
@@ -96,29 +96,50 @@ async function ownerPreviousTurns(loc,messageId,configSha256,{full=false}={}){
   if(stat.isFile())rows.push({name:entry.name,written:stat.mtimeNs});
  }
  rows.sort((a,b)=>a.written>b.written?-1:a.written<b.written?1:a.name<b.name?1:-1);
- const turns=[];
- for(const {name} of rows.slice(0,full?MAX_COMPACTABLE_HISTORY_TURNS:MAX_OWNER_HISTORY_CANDIDATES)){
+ const readTurn=async({name})=>{
   const prior=await intent(loc,name.slice(0,-5));
   // An attached turn or authority revision forms a boundary, even if an
   // older turn used the current config. Never carry local material excerpts.
-  if(prior.input.sourceManifestSha256!==null||prior.configSha256!==configSha256)break;
+  if(prior.input.sourceManifestSha256!==null||prior.configSha256!==configSha256)return null;
   let state;
-  try{state=await checkedTask(loc,prior);}catch(error){if(error.code==='ENOENT')break;throw error;}
+  try{state=await checkedTask(loc,prior);}catch(error){if(error.code==='ENOENT')return null;throw error;}
   const run=state.run,snapshot=run.snapshot;
-  if(run.status!=='completed'||run.rootStatus!=='completed'||snapshot.gatewayOutcome==='unknown'||snapshot.unknownEffects?.length||snapshot.partialEffects?.length||snapshot.inFlight)break;
+  if(run.status!=='completed'||run.rootStatus!=='completed'||snapshot.gatewayOutcome==='unknown'||snapshot.unknownEffects?.length||snapshot.partialEffects?.length||snapshot.inFlight)return null;
   const output=await readResearchOutput({projectDir:loc.projectDir,runId:prior.runId});
-  if(output.kind!=='published-answer'||output.publicationStatus!=='published'||typeof output.answer?.text!=='string'||sha256(output.answer.text)!==output.answer.sha256)break;
-  turns.unshift(full?contextTurn(prior,output):{question:prior.input.text,answer:output.answer.text});
-  if(turns.length>=(full?MAX_COMPACTABLE_HISTORY_TURNS:MAX_OWNER_HISTORY_TURNS))break;
+  if(output.kind!=='published-answer'||output.publicationStatus!=='published'||typeof output.answer?.text!=='string'||sha256(output.answer.text)!==output.answer.sha256)return null;
+  return full?contextTurn(loc,prior,output,run):{question:prior.input.text,answer:output.answer.text};
+ };
+ if(full)return readCompletedConversationTurns(rows,readTurn);
+ const turns=[];
+ for(const row of rows.slice(0,MAX_OWNER_HISTORY_CANDIDATES)){
+  const turn=await readTurn(row);if(turn===null)break;
+  turns.unshift(turn);if(turns.length>=MAX_OWNER_HISTORY_TURNS)break;
  }
  return turns;
 }
-function contextTurn(prior,output){
+async function contextTurn(loc,prior,output,run){
  const sourceIds=new Set();
  function collect(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(['sourceId','sourceRef','citationRef'].includes(key)&&typeof item==='string')sourceIds.add(item);else if(item&&typeof item==='object')collect(item);}}
  collect(output.answer?.citations);collect(output.originalEvidence?.citations);
+ const clarifications=[];
+ if(run.definition.config.ordinaryResponse!==undefined){
+  const history=await listResearchInteractions({projectDir:loc.projectDir,runId:prior.runId});
+  if(history.nextAfter||history.warnings.length)fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
+  for(const row of history.items){
+   if(row.state!=='adopted')continue;
+   // The original owner validates the receipt and its adoption against the Run.
+   // Keep the complete original question (including any option labels) together
+   // with the exact reply; a final answer need not repeat either of them.
+   const fact=await inspectResearchInteraction({projectDir:loc.projectDir,runId:prior.runId,questionId:row.questionId});
+   if(fact.state!=='adopted'||!fact.receipt||!fact.adoption||fact.runId!==prior.runId||fact.rootId!==prior.runId
+    ||fact.questionId!==row.questionId||fact.questionHash!==row.questionHash||fact.receipt.responseId!==row.responseId
+    ||fact.receipt.responseHash!==row.responseHash)fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
+   clarifications.push({questionId:fact.questionId,callId:fact.call.id,questionHash:fact.questionHash,question:fact.call.arguments.question,
+    responseId:fact.receipt.responseId,responseHash:fact.receipt.responseHash,text:fact.receipt.text,adoptionHash:fact.adoption.checkpointHash});
+  }
+ }
  return {messageId:prior.messageId,runId:prior.runId,intentSha256:prior.digest,question:prior.input.text,
-  answer:output.answer.text,answerSha256:output.answer.sha256,sourceIds:[...sourceIds]};
+  answer:output.answer.text,answerSha256:output.answer.sha256,sourceIds:[...sourceIds],...(clarifications.length?{clarifications}:{})};
 }
 /** Resolve frozen references through original read-only Conversation/Publication owners. */
 export async function loadConversationContext({projectDir,reference}){
@@ -131,7 +152,7 @@ export async function loadConversationContext({projectDir,reference}){
   if(run.status!=='completed'||run.rootStatus!=='completed'||snapshot.gatewayOutcome==='unknown'||snapshot.unknownEffects?.length||snapshot.partialEffects?.length||snapshot.inFlight)fail('CONVERSATION_CONTEXT_SOURCE_UNSETTLED');
   const output=await readResearchOutput({projectDir:loc.projectDir,runId:prior.runId});
   if(output.kind!=='published-answer'||output.publicationStatus!=='published'||typeof output.answer?.text!=='string'||sha256(output.answer.text)!==expected.answerSha256)fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
-  turns.push(contextTurn(prior,output));
+  turns.push(await contextTurn(loc,prior,output,run));
  }
  return createConversationContext({reference,turns});
 }
@@ -223,7 +244,7 @@ export async function submitConversationMessage({projectDir,conversationId,messa
   let conversationContext;
   if(historyCompaction!==undefined){
    const turns=await ownerPreviousTurns(loc,messageId,admittedProject.configSha256,{full:true});
-   conversationContext={schemaVersion:CONVERSATION_CONTEXT_VERSION,conversationId,configSha256:admittedProject.configSha256,policy:historyCompaction,turns:turns.map(({messageId,runId,intentSha256,answerSha256})=>({messageId,runId,intentSha256,answerSha256}))};
+   conversationContext={schemaVersion:CONVERSATION_CONTEXT_VERSION,conversationId,configSha256:admittedProject.configSha256,policy:historyCompaction,turns:turns.map(conversationContextTurnReference)};
    createConversationContext({reference:conversationContext,turns});
   }
   const question=historyCompaction!==undefined?text:geminiPublicSha256?text:dailyResearch?buildDailyQuestion(text,dailyResearch,priorText,dailyBrief):freeform?buildOwnerFollowupQuestion(text,await ownerPreviousTurns(loc,messageId,admittedProject.configSha256)):PREFIX+JSON.stringify({request:text,previousReport:context,advisoryReview:advice,...(continuation?{continuation}: {})});if(Buffer.byteLength(question)>16000)fail('CONVERSATION_CONTEXT_TOO_LARGE');

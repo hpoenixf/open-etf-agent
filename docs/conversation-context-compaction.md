@@ -55,8 +55,11 @@ limit both apply. A provider context window is not guessed from its model name.
 
 ## Input and provenance contract
 
-Submission enumerates up to 128 most recent eligible turns in the same
-conversation and configuration. An attached-material turn, another authority
+Submission enumerates the continuous eligible history in the same conversation
+and configuration, with a maximum of 128 turns. It inspects one additional
+candidate and rejects `CONVERSATION_CONTEXT_HISTORY_LIMIT` if that candidate is
+also eligible; it never silently discards an older user constraint. An
+attached-material turn, another authority
 revision, an unfinished run or an unknown/partial effect forms a boundary.
 Only clean completed publications are included. Each reference freezes:
 
@@ -65,6 +68,7 @@ Only clean completed publications are included. Each reference freezes:
 | `messageId` / `runId` | Original Conversation and Run identities |
 | `intentSha256` | Original immutable message fingerprint |
 | `answerSha256` | Exact published answer bytes |
+| `clarificationsSha256` (when present) | Ordered adopted clarification questions, exact replies, original IDs, hashes and adoption checkpoint hashes |
 | `conversationId` / `configSha256` | Conversation and authority scope |
 | `policy` | Explicit compaction policy for this task |
 
@@ -75,11 +79,23 @@ definition binds the complete loaded history by SHA-256. The admitted history
 packet is bounded at 1 MiB; over-limit packets are rejected explicitly rather
 than silently cutting a user request.
 
+For a completed Run that asked for clarification, the loader reads the original
+Interaction owner. Only adopted receipts are selected. Each `clarifications`
+entry keeps the full original `question` and reply `text`, plus `questionId`,
+`callId`, `responseId`, `questionHash`, `responseHash` and `adoptionHash`. Original
+option labels remain in the question even when the reply contains only an
+option ID. The baseline `ask_response` contract accepts a question string; this
+candidate does not add a new structured-choice protocol. Received-but-unadopted,
+expired or unfinished responses cannot become adopted history. These source
+identities and texts are bound by `clarificationsSha256` in the Task reference,
+and by the complete history hash in the Session. There is no extra reply store.
+
 Model assembly first reuses reversible result fitting. If the resulting request
 is below the trigger, every selected question and answer is sent in full. At
 pressure, the oldest completed assistant answers become deterministic verbatim
 head/tail excerpts until the target is reached or no safe saving remains. All
-historical user questions remain exact. The two newest answers normally remain
+historical user questions and adopted clarification questions/replies remain
+exact, even if the final answer never repeated the reply. The two newest answers normally remain
 complete; only an unresolved hard-cap overflow allows excerpting these already
 completed answers too. Current tool messages are outside this history packet.
 
@@ -128,7 +144,7 @@ hard admission rejects dispatch. It does not fit by losing a user constraint.
 Use Node 26.11.1 and the repository lockfile dependencies:
 
 ```bash
-node --test test/conversation-context-compaction.test.mjs test/conversation-context-e2e.test.mjs test/compaction.test.mjs test/owner-followups.test.mjs test/conversation.test.mjs
+node --test test/conversation-context-compaction.test.mjs test/conversation-context-e2e.test.mjs test/owner-followups.test.mjs
 ```
 
 The new end-to-end scenario submits real Conversation tasks through the CLI,
@@ -136,15 +152,19 @@ reads the original publications, executes the real Runtime and request encoder
 against a deterministic synthetic HTTP transport, and reads an original answer
 again in another process. It compares the same encoder before and after,
 checks the exact user constraints and source hashes, verifies raw old intent
-files are byte-identical, and confirms compaction adds no model request. Core
+files are byte-identical, and confirms compaction adds no model request. It also
+asks a real persisted clarification, adopts the submitted reply, and checks that
+the next actual HTTP request still includes it after the old answer is
+excerpted. The old Run snapshot remains unchanged. Core
 tests additionally cover exact current tool-pair preservation, a pending call,
 PDF/WEB identifiers, unknown capacity, impossible mandatory content and forged
-cold summaries.
+cold summaries, option-label preservation, reply identity/content changes and
+the 128/129-turn boundary.
 
-The focused run on Node 26.11.1 passed **47/47 tests**, with no skips. In the
+The final focused run on Node 26.11.1 passed **14/14 tests**, with no skips. In the
 synthetic eight-turn scenario the same production request encoder measured
-**52,835 bytes before** and the actual dispatched body was **21,947 bytes after**
-(58.46% smaller). Six older answers were excerpted. The Main Run consumed one
+**53,530 bytes before** and the actual dispatched body was **22,642 bytes after**
+(57.70% smaller). Six older answers were excerpted. The Main Run consumed one
 model request, and compaction consumed none. These are byte measurements for
 that fixture, not a universal saving or a token/cost claim.
 

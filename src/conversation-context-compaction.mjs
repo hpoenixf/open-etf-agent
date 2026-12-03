@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {responseId, responseText} from './human-response.mjs';
 
 export const CONVERSATION_CONTEXT_VERSION = 'conversation-context@1';
 export const CONVERSATION_PROJECTION_VERSION = 'conversation-context-projection@1';
@@ -36,12 +37,46 @@ export function validateConversationContextReference(value) {
   normalizeConversationCompactionPolicy(value.policy);
   const seen = new Set();
   for (const turn of value.turns) {
-    fields(turn, ['messageId','runId','intentSha256','answerSha256']);
+    fields(turn, ['messageId','runId','intentSha256','answerSha256'], ['clarificationsSha256']);
     if (!id(turn.messageId) || !id(turn.runId) || !hex(turn.intentSha256) || !hex(turn.answerSha256)
+      || turn.clarificationsSha256 !== undefined && !hex(turn.clarificationsSha256)
       || seen.has(turn.messageId) || seen.has(turn.runId)) fail('CONVERSATION_CONTEXT_INVALID');
     seen.add(turn.messageId); seen.add(turn.runId);
   }
   return value;
+}
+
+/** Inspect one extra eligible turn; a scope/status boundary is not truncation. */
+export async function readCompletedConversationTurns(candidates, readTurn) {
+  const turns = [];
+  for (const candidate of candidates.slice(0,MAX_COMPACTABLE_HISTORY_TURNS+1)) {
+    const turn = await readTurn(candidate);
+    if (turn === null) break;
+    if (turns.length === MAX_COMPACTABLE_HISTORY_TURNS) fail('CONVERSATION_CONTEXT_HISTORY_LIMIT');
+    turns.unshift(turn);
+  }
+  return turns;
+}
+
+export function conversationContextTurnReference(turn) {
+  const {messageId,runId,intentSha256,answerSha256,clarifications} = turn;
+  return {messageId,runId,intentSha256,answerSha256,
+    ...(clarifications === undefined ? {} : {clarificationsSha256:sha(clarifications)})};
+}
+
+function validateClarifications(values) {
+  if (!Array.isArray(values) || !values.length || values.length > 8) fail('CONVERSATION_CONTEXT_TURN_INVALID');
+  const questions = new Set(), calls = new Set(), responses = new Set();
+  for (const value of values) {
+    fields(value, ['questionId','callId','questionHash','question','responseId','responseHash','text','adoptionHash']);
+    try {
+      responseId(value.questionId); responseId(value.callId); responseId(value.responseId);
+      responseText(value.question); responseText(value.text);
+    } catch { fail('CONVERSATION_CONTEXT_TURN_INVALID'); }
+    if (sha(value.question) !== value.questionHash || sha(value.text) !== value.responseHash || !hex(value.adoptionHash)
+      || questions.has(value.questionId) || calls.has(value.callId) || responses.has(value.responseId)) fail('CONVERSATION_CONTEXT_TURN_INVALID');
+    questions.add(value.questionId); calls.add(value.callId); responses.add(value.responseId);
+  }
 }
 
 function citationIds(answer) {
@@ -49,13 +84,14 @@ function citationIds(answer) {
   return [...new Set(answer.match(/\[\[(?:PDF|WEB):[^\]\s]{1,2048}\]\]|\[(?:\d+|[A-Z]+\d+)\]/gu) ?? [])];
 }
 function normalizeTurn(turn) {
-  fields(turn, ['messageId','runId','intentSha256','question','answer','answerSha256','sourceIds']);
+  fields(turn, ['messageId','runId','intentSha256','question','answer','answerSha256','sourceIds'], ['clarifications']);
   if (!id(turn.messageId) || !id(turn.runId) || !hex(turn.intentSha256)
     || typeof turn.question !== 'string' || !turn.question.trim() || !turn.question.isWellFormed()
     || typeof turn.answer !== 'string' || !turn.answer.trim() || !turn.answer.isWellFormed()
     || sha(turn.answer) !== turn.answerSha256 || !Array.isArray(turn.sourceIds) || turn.sourceIds.length > 256
     || turn.sourceIds.some(sourceId => typeof sourceId !== 'string' || !sourceId || sourceId.length > 2048)
     || new Set(turn.sourceIds).size !== turn.sourceIds.length) fail('CONVERSATION_CONTEXT_TURN_INVALID');
+  if (turn.clarifications !== undefined) validateClarifications(turn.clarifications);
   return {...structuredClone(turn),citationIds:citationIds(turn.answer)};
 }
 
@@ -64,7 +100,7 @@ export function createConversationContext({reference,turns}) {
   if (!Array.isArray(turns) || turns.length !== reference.turns.length) fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
   const normalized = turns.map(normalizeTurn);
   for (const [index,turn] of normalized.entries()) {
-    const identity = {messageId:turn.messageId,runId:turn.runId,intentSha256:turn.intentSha256,answerSha256:turn.answerSha256};
+    const identity = conversationContextTurnReference(turn);
     if (!same(identity,reference.turns[index])) fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
   }
   const context = {schemaVersion:CONVERSATION_CONTEXT_VERSION,conversationId:reference.conversationId,
@@ -79,7 +115,7 @@ export function validateConversationContext(context) {
   const {sha256,...body} = context;
   if (!hex(sha256) || sha(body) !== sha256) fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
   const reference = {schemaVersion:context.schemaVersion,conversationId:context.conversationId,configSha256:context.configSha256,
-    policy:context.policy,turns:context.turns.map(({messageId,runId,intentSha256,answerSha256}) => ({messageId,runId,intentSha256,answerSha256}))};
+    policy:context.policy,turns:context.turns.map(conversationContextTurnReference)};
   const rawTurns = context.turns.map(({citationIds:_citations,...turn}) => turn);
   const verified = createConversationContext({reference,turns:rawTurns});
   if (!same(verified,context)) fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
