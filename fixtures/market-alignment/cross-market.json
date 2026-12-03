@@ -1,0 +1,206 @@
+{
+  "schemaVersion": "market-alignment-request@1",
+  "timeZone": "Asia/Shanghai",
+  "anchors": [
+    "2026-11-24T08:00:00.000Z",
+    "2026-11-25T08:00:00.000Z",
+    "2026-11-26T08:00:00.000Z",
+    "2026-11-27T08:00:00.000Z"
+  ],
+  "calendars": [
+    {
+      "schemaVersion": "venue-calendar-input@1",
+      "venue": "SYNTH-US",
+      "timeZone": "America/New_York",
+      "revision": "synthetic-2026-11-v1",
+      "coverage": {
+        "from": "2026-11-23",
+        "through": "2026-11-27"
+      },
+      "rows": [
+        {
+          "date": "2026-11-23",
+          "status": "open",
+          "open": "2026-11-23T14:30:00.000Z",
+          "close": "2026-11-23T21:00:00.000Z"
+        },
+        {
+          "date": "2026-11-24",
+          "status": "open",
+          "open": "2026-11-24T14:30:00.000Z",
+          "close": "2026-11-24T21:00:00.000Z"
+        },
+        {
+          "date": "2026-11-25",
+          "status": "open",
+          "open": "2026-11-25T14:30:00.000Z",
+          "close": "2026-11-25T21:00:00.000Z"
+        },
+        {
+          "date": "2026-11-26",
+          "status": "closed"
+        },
+        {
+          "date": "2026-11-27",
+          "status": "open",
+          "open": "2026-11-27T14:30:00.000Z",
+          "close": "2026-11-27T21:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "schemaVersion": "venue-calendar-input@1",
+      "venue": "SYNTH-CN",
+      "timeZone": "Asia/Shanghai",
+      "revision": "synthetic-2026-11-v1",
+      "coverage": {
+        "from": "2026-11-23",
+        "through": "2026-11-27"
+      },
+      "rows": [
+        {
+          "date": "2026-11-23",
+          "status": "open",
+          "open": "2026-11-23T01:30:00.000Z",
+          "close": "2026-11-23T07:00:00.000Z"
+        },
+        {
+          "date": "2026-11-24",
+          "status": "open",
+          "open": "2026-11-24T01:30:00.000Z",
+          "close": "2026-11-24T07:00:00.000Z"
+        },
+        {
+          "date": "2026-11-25",
+          "status": "open",
+          "open": "2026-11-25T01:30:00.000Z",
+          "close": "2026-11-25T07:00:00.000Z"
+        },
+        {
+          "date": "2026-11-26",
+          "status": "open",
+          "open": "2026-11-26T01:30:00.000Z",
+          "close": "2026-11-26T07:00:00.000Z"
+        },
+        {
+          "date": "2026-11-27",
+          "status": "open",
+          "open": "2026-11-27T01:30:00.000Z",
+          "close": "2026-11-27T07:00:00.000Z"
+        }
+      ]
+    }
+  ],
+  "left": {
+    "schemaVersion": "market-series@1",
+    "instrument": {
+      "instrumentId": "SYNTH-US-INDEX",
+      "kind": "index",
+      "market": "SYNTH-US",
+      "currency": "USD",
+      "returnType": "price",
+      "valueType": "index-level",
+      "trackingTarget": null
+    },
+    "sourceId": "synthetic-index-feed",
+    "observations": [
+      {
+        "observationId": "index-23-v1",
+        "tradingDate": "2026-11-23",
+        "observedAt": "2026-11-23T21:00:00.000Z",
+        "receivedAt": "2026-11-23T21:01:00.000Z",
+        "revision": 1,
+        "value": 100,
+        "missingReason": null
+      },
+      {
+        "observationId": "index-24-v1",
+        "tradingDate": "2026-11-24",
+        "observedAt": "2026-11-24T21:00:00.000Z",
+        "receivedAt": "2026-11-24T21:01:00.000Z",
+        "revision": 1,
+        "value": 101,
+        "missingReason": null
+      },
+      {
+        "observationId": "index-25-v1",
+        "tradingDate": "2026-11-25",
+        "observedAt": "2026-11-25T21:00:00.000Z",
+        "receivedAt": "2026-11-25T21:01:00.000Z",
+        "revision": 1,
+        "value": 102,
+        "missingReason": null
+      },
+      {
+        "observationId": "index-27-v1",
+        "tradingDate": "2026-11-27",
+        "observedAt": "2026-11-27T21:00:00.000Z",
+        "receivedAt": "2026-11-27T21:01:00.000Z",
+        "revision": 1,
+        "value": 103,
+        "missingReason": null
+      }
+    ]
+  },
+  "right": {
+    "schemaVersion": "market-series@1",
+    "instrument": {
+      "instrumentId": "SYNTH-CN-ETF-USD",
+      "kind": "etf",
+      "market": "SYNTH-CN",
+      "currency": "USD",
+      "returnType": "price",
+      "valueType": "nav",
+      "trackingTarget": {
+        "instrumentId": "SYNTH-US-INDEX",
+        "market": "SYNTH-US",
+        "currency": "USD",
+        "returnType": "price"
+      }
+    },
+    "sourceId": "synthetic-fund-feed",
+    "observations": [
+      {
+        "observationId": "etf-24-v1",
+        "tradingDate": "2026-11-24",
+        "observedAt": "2026-11-24T07:00:00.000Z",
+        "receivedAt": "2026-11-24T07:30:00.000Z",
+        "revision": 1,
+        "value": 1,
+        "missingReason": null
+      },
+      {
+        "observationId": "etf-25-v1",
+        "tradingDate": "2026-11-25",
+        "observedAt": "2026-11-25T07:00:00.000Z",
+        "receivedAt": "2026-11-25T07:30:00.000Z",
+        "revision": 1,
+        "value": 1.01,
+        "missingReason": null
+      },
+      {
+        "observationId": "etf-26-v1",
+        "tradingDate": "2026-11-26",
+        "observedAt": "2026-11-26T07:00:00.000Z",
+        "receivedAt": "2026-11-26T07:30:00.000Z",
+        "revision": 1,
+        "value": 1.02,
+        "missingReason": null
+      },
+      {
+        "observationId": "etf-27-v1",
+        "tradingDate": "2026-11-27",
+        "observedAt": "2026-11-27T07:00:00.000Z",
+        "receivedAt": "2026-11-27T07:30:00.000Z",
+        "revision": 1,
+        "value": 1.025,
+        "missingReason": null
+      }
+    ]
+  },
+  "policy": {
+    "timeAlignment": "latest-completed-session",
+    "maxSessionAgeMs": 432000000,
+    "maxCloseSkewMs": 259200000
+  }
+}
