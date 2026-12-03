@@ -23,6 +23,9 @@ export async function readTimeline(directory) {
   const checks = {
     runId: identity, rootId: identity, taskId: value => value === null || identity(value),
     sequence: value => count(value) && value > 0,
+    // Recovery can repeat a log sequence; the original fenced attempt and
+    // model reservation ordinal are metadata identities, never prompt text.
+    fence: count, modelOrdinal: value => count(value) && value > 0,
     type: value => ['run_started', 'run_resumed', 'run_yielded', 'model_proposal', 'summary_proposal', 'tool_proposal', 'tool_result', 'file_saved', 'run_finished','worker_interrupted','working_note','compaction_pressure','context_fit','validation_correction_offered','model_protocol_rejected','model_failover','filing_chart_composition_offered'].includes(value) || ['model_tool_menu', 'model_tool_menu_rejected'].includes(value),
     settlementPhase: value => value==='pre-settlement', terminalAuthority: value => ['Session.finish','Runtime.return'].includes(value), remainingRounds: count,
     kind: value => ['calls', 'final'].includes(value), callId: identity,

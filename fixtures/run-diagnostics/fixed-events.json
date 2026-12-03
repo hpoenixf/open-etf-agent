@@ -1,0 +1,239 @@
+{
+  "schemaVersion": "run-diagnostic-replay@1",
+  "runId": "synthetic-diagnostic-run",
+  "rootId": "synthetic-diagnostic-run",
+  "events": [
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 1,
+      "type": "run_resumed",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "fence": 1,
+      "atMs": 0
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 2,
+      "type": "model_proposal",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "modelOrdinal": 1,
+      "kind": "calls",
+      "durationMs": 25,
+      "atMs": 25
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 3,
+      "type": "tool_proposal",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "intent",
+      "name": "select_research_intent",
+      "atMs": 30
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 4,
+      "type": "tool_result",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "intent",
+      "name": "select_research_intent",
+      "status": "succeeded",
+      "dispatched": true,
+      "durationMs": 10,
+      "atMs": 40
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 5,
+      "type": "model_proposal",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "modelOrdinal": 2,
+      "kind": "calls",
+      "durationMs": 40,
+      "atMs": 80
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 6,
+      "type": "tool_proposal",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "search",
+      "name": "public_web_search",
+      "atMs": 90
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 7,
+      "type": "tool_result",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "search",
+      "name": "public_web_search",
+      "status": "succeeded",
+      "dispatched": true,
+      "durationMs": 5000,
+      "atMs": 5090
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 8,
+      "type": "model_proposal",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "modelOrdinal": 3,
+      "kind": "calls",
+      "durationMs": 9000,
+      "atMs": 14090
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 9,
+      "type": "tool_proposal",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "page",
+      "name": "read_page",
+      "atMs": 14100
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 10,
+      "type": "tool_result",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "page",
+      "name": "read_page",
+      "status": "succeeded",
+      "dispatched": true,
+      "durationMs": 150,
+      "atMs": 14250
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 11,
+      "type": "tool_proposal",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "part",
+      "name": "send_answer_part",
+      "atMs": 14260
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 12,
+      "type": "tool_result",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "callId": "part",
+      "name": "send_answer_part",
+      "status": "succeeded",
+      "dispatched": true,
+      "durationMs": 20,
+      "atMs": 14280
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 13,
+      "type": "file_saved",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "atMs": 14300
+    },
+    {
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "sequence": 14,
+      "type": "run_finished",
+      "clockDomain": "synthetic-one-process-monotonic",
+      "status": "completed",
+      "atMs": 14310
+    }
+  ],
+  "checkpoint": {
+    "runId": "synthetic-diagnostic-run",
+    "rootId": "synthetic-diagnostic-run",
+    "status": "completed",
+    "ownerActive": false,
+    "rootUsage": {
+      "model": 3,
+      "tool": 4
+    },
+    "snapshot": {
+      "phase": "terminal",
+      "gatewayOutcome": "settled",
+      "unknownEffects": [],
+      "partialEffects": [],
+      "code": null
+    }
+  },
+  "admissions": [
+    {
+      "ticketId": "synthetic-ticket",
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "modelOrdinal": 1,
+      "fence": 1,
+      "createdAt": 100000,
+      "state": "queued",
+      "updatedAt": 100000
+    },
+    {
+      "ticketId": "synthetic-ticket",
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "modelOrdinal": 1,
+      "fence": 1,
+      "createdAt": 100000,
+      "state": "admitted",
+      "updatedAt": 101000
+    },
+    {
+      "ticketId": "synthetic-ticket",
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "modelOrdinal": 1,
+      "fence": 1,
+      "createdAt": 100000,
+      "state": "dispatched",
+      "updatedAt": 101001
+    },
+    {
+      "ticketId": "synthetic-ticket",
+      "runId": "synthetic-diagnostic-run",
+      "rootId": "synthetic-diagnostic-run",
+      "modelOrdinal": 1,
+      "fence": 1,
+      "createdAt": 100000,
+      "state": "completed",
+      "updatedAt": 110000
+    }
+  ],
+  "delivery": {
+    "runId": "synthetic-diagnostic-run",
+    "rootId": "synthetic-diagnostic-run",
+    "parts": [
+      {
+        "runId": "synthetic-diagnostic-run",
+        "rootId": "synthetic-diagnostic-run",
+        "callId": "part",
+        "ordinal": 1
+      }
+    ],
+    "finalCommitted": true,
+    "reportReadable": true
+  },
+  "availability": {
+    "session": "available",
+    "timeline": "available",
+    "admission": "available",
+    "delivery": "available",
+    "publication": "available",
+    "report": "available"
+  }
+}
