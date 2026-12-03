@@ -8,6 +8,7 @@ import {readConversationCalculations} from './conversation-history.mjs';
 import {join} from 'node:path';
 import {lstat,readdir} from 'node:fs/promises';
 import {buildOwnerFollowupQuestion,MAX_OWNER_HISTORY_CANDIDATES,MAX_OWNER_HISTORY_TURNS} from './conversation-owner-context.mjs';
+import {CONVERSATION_CONTEXT_VERSION,MAX_COMPACTABLE_HISTORY_TURNS,normalizeConversationCompactionPolicy,validateConversationContextReference,createConversationContext} from './conversation-context-compaction.mjs';
 import {sha256} from './source.mjs';
 import {safeDirectory,ensureSafeDirectory,publishImmutable} from './storage-files.mjs';
 import {readProjectJson,inspectResearchProject,submitResearchTask,inspectResearchTask,workResearchTask,cancelResearchTask,readResearchReport,readResearchOutput,resumeResearchTaskAdmission,OWNER_CLARIFICATION,supportsOwnerFreeform,supportsOwnerClarificationRoute,respondResearchTask,inspectResearchInteraction,listResearchInteractions,controlResearchTask,inspectResearchControl} from './research-project.mjs';
@@ -84,7 +85,7 @@ export async function* readConversationDisplayTurns({projectDir,conversationId,i
 // User-visible history is not an execution lineage. Only clean, published
 // freeform turns in this exact conversation and authority profile can become
 // context. Read the original visible question, never a recursively framed one.
-async function ownerPreviousTurns(loc,messageId,configSha256){
+async function ownerPreviousTurns(loc,messageId,configSha256,{full=false}={}){
  const dir=await safeDirectory(join(loc.directory,'messages'));
  const entries=await readdir(dir,{withFileTypes:true});
  if(entries.length>1024)fail('CONVERSATION_LIST_TOO_LARGE');
@@ -96,7 +97,7 @@ async function ownerPreviousTurns(loc,messageId,configSha256){
  }
  rows.sort((a,b)=>a.written>b.written?-1:a.written<b.written?1:a.name<b.name?1:-1);
  const turns=[];
- for(const {name} of rows.slice(0,MAX_OWNER_HISTORY_CANDIDATES)){
+ for(const {name} of rows.slice(0,full?MAX_COMPACTABLE_HISTORY_TURNS:MAX_OWNER_HISTORY_CANDIDATES)){
   const prior=await intent(loc,name.slice(0,-5));
   // An attached turn or authority revision forms a boundary, even if an
   // older turn used the current config. Never carry local material excerpts.
@@ -107,15 +108,38 @@ async function ownerPreviousTurns(loc,messageId,configSha256){
   if(run.status!=='completed'||run.rootStatus!=='completed'||snapshot.gatewayOutcome==='unknown'||snapshot.unknownEffects?.length||snapshot.partialEffects?.length||snapshot.inFlight)break;
   const output=await readResearchOutput({projectDir:loc.projectDir,runId:prior.runId});
   if(output.kind!=='published-answer'||output.publicationStatus!=='published'||typeof output.answer?.text!=='string'||sha256(output.answer.text)!==output.answer.sha256)break;
-  turns.unshift({question:prior.input.text,answer:output.answer.text});
-  if(turns.length>=MAX_OWNER_HISTORY_TURNS)break;
+  turns.unshift(full?contextTurn(prior,output):{question:prior.input.text,answer:output.answer.text});
+  if(turns.length>=(full?MAX_COMPACTABLE_HISTORY_TURNS:MAX_OWNER_HISTORY_TURNS))break;
  }
  return turns;
 }
-export async function submitConversationMessage({projectDir,conversationId,messageId,text,sourceManifestSha256,parent=null,review=null,continuationOfMessageId=null,authorization,dailyResearch,dailyBrief,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,approveGeminiPublic,enableOwnerClarification}){
+function contextTurn(prior,output){
+ const sourceIds=new Set();
+ function collect(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(['sourceId','sourceRef','citationRef'].includes(key)&&typeof item==='string')sourceIds.add(item);else if(item&&typeof item==='object')collect(item);}}
+ collect(output.answer?.citations);collect(output.originalEvidence?.citations);
+ return {messageId:prior.messageId,runId:prior.runId,intentSha256:prior.digest,question:prior.input.text,
+  answer:output.answer.text,answerSha256:output.answer.sha256,sourceIds:[...sourceIds]};
+}
+/** Resolve frozen references through original read-only Conversation/Publication owners. */
+export async function loadConversationContext({projectDir,reference}){
+ validateConversationContextReference(reference);
+ const loc=await location(projectDir,reference.conversationId),turns=[];
+ for(const expected of reference.turns){
+  const prior=await intent(loc,expected.messageId);
+  if(prior.digest!==expected.intentSha256||prior.runId!==expected.runId||prior.configSha256!==reference.configSha256||prior.input.sourceManifestSha256!==null)fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
+  const {run}=await checkedTask(loc,prior),snapshot=run.snapshot;
+  if(run.status!=='completed'||run.rootStatus!=='completed'||snapshot.gatewayOutcome==='unknown'||snapshot.unknownEffects?.length||snapshot.partialEffects?.length||snapshot.inFlight)fail('CONVERSATION_CONTEXT_SOURCE_UNSETTLED');
+  const output=await readResearchOutput({projectDir:loc.projectDir,runId:prior.runId});
+  if(output.kind!=='published-answer'||output.publicationStatus!=='published'||typeof output.answer?.text!=='string'||sha256(output.answer.text)!==expected.answerSha256)fail('CONVERSATION_CONTEXT_SOURCE_CHANGED');
+  turns.push(contextTurn(prior,output));
+ }
+ return createConversationContext({reference,turns});
+}
+export async function submitConversationMessage({projectDir,conversationId,messageId,text,sourceManifestSha256,parent=null,review=null,continuationOfMessageId=null,authorization,dailyResearch,dailyBrief,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,approveGeminiPublic,enableOwnerClarification,historyCompaction}){
  const loc=await location(projectDir,conversationId);id(messageId);
  if(typeof text!=='string'||!text.trim()||text.includes('\0')||Buffer.byteLength(text)>12000||Buffer.from(text).toString('utf8')!==text)fail('CONVERSATION_INVALID_TEXT');
  const freeform=sourceManifestSha256===null;
+ if(historyCompaction!==undefined){if(!freeform||parent!==null||review!==null||continuationOfMessageId!==null||dailyResearch!==undefined||approveGeminiPublic!==undefined)fail('CONVERSATION_CONTEXT_SCOPE');historyCompaction=normalizeConversationCompactionPolicy(historyCompaction);}
  if(freeform ? !supportsOwnerFreeform((await inspectResearchProject({projectDir:loc.projectDir})).config)||parent!==null||review!==null||continuationOfMessageId!==null
    : typeof sourceManifestSha256!=='string'||!/^[a-f0-9]{64}$/.test(sourceManifestSha256))fail('CONVERSATION_INVALID_MANIFEST');
  if(parent!==null&&(!parent||typeof parent!=='object'||Array.isArray(parent)||!same(Object.keys(parent).sort(),['end','messageId','start'])||parent.messageId===messageId||!Number.isSafeInteger(parent.start)||!Number.isSafeInteger(parent.end)||parent.start<0||parent.end<=parent.start))fail('CONVERSATION_INVALID_PARENT');
@@ -142,7 +166,7 @@ export async function submitConversationMessage({projectDir,conversationId,messa
  if(enableOwnerClarification!==undefined&&(enableOwnerClarification!==true||!freeform||researchDepth===undefined||
    dailyResearch!==undefined||geminiPublicSha256!==undefined||
    !supportsOwnerClarificationRoute((await inspectResearchProject({projectDir:loc.projectDir})).config,authorization)))fail('CONVERSATION_CLARIFICATION_UNAVAILABLE');
- const input={...(enableOwnerClarification===true?{enableOwnerClarification}:{}),...(geminiPublicSha256===undefined?{}:{geminiPublicSha256}),...(skillId===undefined?{}:{skillId}),...(ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision}),text,sourceManifestSha256,parent,review,...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchDepth===undefined?{}:{researchDepth}),...(chartSkill===undefined?{}:{chartSkill}),...(dailyResearch===undefined?{}:{dailyResearch}),...(continuationOfMessageId===null?{}:{continuationOfMessageId})};await immutable(loc.directory,messageId+'.request.json',{schemaVersion:'conversation-request@1',projectId:loc.meta.projectId,conversationId,messageId,input});const admittedProject=await inspectResearchProject({projectDir:loc.projectDir});let record;
+ const input={...(historyCompaction===undefined?{}:{historyCompaction}),...(enableOwnerClarification===true?{enableOwnerClarification}:{}),...(geminiPublicSha256===undefined?{}:{geminiPublicSha256}),...(skillId===undefined?{}:{skillId}),...(ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision}),text,sourceManifestSha256,parent,review,...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchDepth===undefined?{}:{researchDepth}),...(chartSkill===undefined?{}:{chartSkill}),...(dailyResearch===undefined?{}:{dailyResearch}),...(continuationOfMessageId===null?{}:{continuationOfMessageId})};await immutable(loc.directory,messageId+'.request.json',{schemaVersion:'conversation-request@1',projectId:loc.meta.projectId,conversationId,messageId,input});const admittedProject=await inspectResearchProject({projectDir:loc.projectDir});let record;
  try{record=await intent(loc,messageId);if(!same(record.input,input))fail('CONVERSATION_ID_CONFLICT');}catch(e){if(e.code!=='ENOENT')throw e;}
  if(!record){
   if(admittedProject.config.capabilities.includes('schedule'))fail('CONVERSATION_SCHEDULE_UNSUPPORTED');
@@ -196,15 +220,21 @@ export async function submitConversationMessage({projectDir,conversationId,messa
   }
   const previous=geminiPublicSha256?await readdir(join(loc.directory,'messages')):null;
   if(previous?.some(name=>/^[A-Za-z0-9_-]{1,48}\.json$/.test(name)&&name!==messageId+'.json'))fail('CONVERSATION_GEMINI_PUBLIC_SCOPE');
-  const question=geminiPublicSha256?text:dailyResearch?buildDailyQuestion(text,dailyResearch,priorText,dailyBrief):freeform?buildOwnerFollowupQuestion(text,await ownerPreviousTurns(loc,messageId,admittedProject.configSha256)):PREFIX+JSON.stringify({request:text,previousReport:context,advisoryReview:advice,...(continuation?{continuation}: {})});if(Buffer.byteLength(question)>16000)fail('CONVERSATION_CONTEXT_TOO_LARGE');
-  const body={schemaVersion:'conversation-message@1',projectId:loc.meta.projectId,configSha256:admittedProject.configSha256,conversationId,messageId,runId:'conversation-'+hash([loc.meta.projectId,conversationId,messageId]).slice(0,40),input,question,...(dailyBrief?{appliedSkillId:'auto'}:{}),...(continuationRoot?{continuationRoot}:{})};record={...body,digest:hash(body)};await immutable(join(loc.directory,'messages'),messageId+'.json',record);
+  let conversationContext;
+  if(historyCompaction!==undefined){
+   const turns=await ownerPreviousTurns(loc,messageId,admittedProject.configSha256,{full:true});
+   conversationContext={schemaVersion:CONVERSATION_CONTEXT_VERSION,conversationId,configSha256:admittedProject.configSha256,policy:historyCompaction,turns:turns.map(({messageId,runId,intentSha256,answerSha256})=>({messageId,runId,intentSha256,answerSha256}))};
+   createConversationContext({reference:conversationContext,turns});
+  }
+  const question=historyCompaction!==undefined?text:geminiPublicSha256?text:dailyResearch?buildDailyQuestion(text,dailyResearch,priorText,dailyBrief):freeform?buildOwnerFollowupQuestion(text,await ownerPreviousTurns(loc,messageId,admittedProject.configSha256)):PREFIX+JSON.stringify({request:text,previousReport:context,advisoryReview:advice,...(continuation?{continuation}: {})});if(Buffer.byteLength(question)>16000)fail('CONVERSATION_CONTEXT_TOO_LARGE');
+  const body={...(conversationContext===undefined?{}:{conversationContext}),schemaVersion:'conversation-message@1',projectId:loc.meta.projectId,configSha256:admittedProject.configSha256,conversationId,messageId,runId:'conversation-'+hash([loc.meta.projectId,conversationId,messageId]).slice(0,40),input,question,...(dailyBrief?{appliedSkillId:'auto'}:{}),...(continuationRoot?{continuationRoot}:{})};record={...body,digest:hash(body)};await immutable(join(loc.directory,'messages'),messageId+'.json',record);
  }
  let admission;try{admission=await readProjectJson(join(loc.directory,messageId+'.admitted.json'));}catch(e){if(e.code!=='ENOENT')throw e;}
  if(admission){const admitted=await checkedTask(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:admitted.run.status};}
  let taskFile;try{taskFile=await readProjectJson(join(loc.projectDir,'tasks',record.runId+'.json'));}catch(e){if(e.code!=='ENOENT')throw e;}
- if(taskFile){const existing=await resumeResearchTaskAdmission({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort,ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision,skillId:record.appliedSkillId??record.input.skillId,geminiPublicSha256:record.input.geminiPublicSha256,enableOwnerClarification:record.input.enableOwnerClarification});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:existing.status};}
+ if(taskFile){const existing=await resumeResearchTaskAdmission({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort,ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision,skillId:record.appliedSkillId??record.input.skillId,geminiPublicSha256:record.input.geminiPublicSha256,enableOwnerClarification:record.input.enableOwnerClarification,conversationContext:record.conversationContext});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:existing.status};}
  if(admittedProject.configSha256!==record.configSha256)fail('CONVERSATION_CONFIG_CHANGED_BEFORE_ADMISSION');
- const task=await submitResearchTask({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,authorization,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort,ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision,skillId:record.appliedSkillId??record.input.skillId,geminiPublicSha256:record.input.geminiPublicSha256,enableOwnerClarification:record.input.enableOwnerClarification});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:task.status};
+ const task=await submitResearchTask({projectDir:loc.projectDir,runId:record.runId,question:record.question,sourceManifestSha256:record.input.sourceManifestSha256,authorization,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort,ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision,skillId:record.appliedSkillId??record.input.skillId,geminiPublicSha256:record.input.geminiPublicSha256,enableOwnerClarification:record.input.enableOwnerClarification,conversationContext:record.conversationContext});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:task.status};
 }
 export async function workConversationMessage({projectDir,conversationId,messageId,...controls}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);const task=await checkedTask(loc,record);if(task.run.status==='active'&&(await inspectResearchProject({projectDir:loc.projectDir})).configSha256!==record.configSha256)fail('CONVERSATION_EXECUTION_AUTHORITY_CHANGED');return workResearchTask({...controls,projectDir:loc.projectDir,runId:record.runId});}
 export async function cancelConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record);return cancelResearchTask({projectDir:loc.projectDir,runId:record.runId});}
@@ -281,7 +311,7 @@ export async function readConversationSources({projectDir,conversationId,message
 
 function admissionFact(record,task){return {schemaVersion:'conversation-admission@1',intentDigest:record.digest,taskDefinitionHash:hash(canonical(task.definition)),sessionDefinitionHash:hash(canonical(task.run.definition))};}
 async function saveAdmission(loc,record){const task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});await immutable(loc.directory,record.messageId+'.admitted.json',admissionFact(record,task));}
-async function checkedTask(loc,record){const admission=await readProjectJson(join(loc.directory,record.messageId+'.admitted.json'));let task;try{task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});}catch(e){if(['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))fail('CONVERSATION_ADMITTED_SESSION_UNAVAILABLE');throw e;}if(!same(admission,admissionFact(record,task))||hash(canonical(task.definition.config))!==record.configSha256||task.definition.projectId!==loc.meta.projectId||task.definition.question!==record.question||(task.definition.ownerClarification===OWNER_CLARIFICATION)!==(record.input.enableOwnerClarification===true)||task.definition.geminiPublicSha256!==record.input.geminiPublicSha256||task.definition.sourceManifestSha256!==record.input.sourceManifestSha256||task.definition.ownerLinkedPdfRevision!==record.input.ownerLinkedPdfRevision||task.definition.skillId!==(record.appliedSkillId??record.input.skillId)||task.definition.chartSkill!==record.input.chartSkill||task.definition.researchDepth!==record.input.researchDepth||task.definition.reasoningEffort!==record.input.reasoningEffort)fail('CONVERSATION_TASK_MISMATCH');return task;}
+async function checkedTask(loc,record){const admission=await readProjectJson(join(loc.directory,record.messageId+'.admitted.json'));let task;try{task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});}catch(e){if(['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))fail('CONVERSATION_ADMITTED_SESSION_UNAVAILABLE');throw e;}if(!same(admission,admissionFact(record,task))||hash(canonical(task.definition.config))!==record.configSha256||task.definition.projectId!==loc.meta.projectId||task.definition.question!==record.question||!same(canonical(task.definition.conversationContext),canonical(record.conversationContext))||(task.definition.ownerClarification===OWNER_CLARIFICATION)!==(record.input.enableOwnerClarification===true)||task.definition.geminiPublicSha256!==record.input.geminiPublicSha256||task.definition.sourceManifestSha256!==record.input.sourceManifestSha256||task.definition.ownerLinkedPdfRevision!==record.input.ownerLinkedPdfRevision||task.definition.skillId!==(record.appliedSkillId??record.input.skillId)||task.definition.chartSkill!==record.input.chartSkill||task.definition.researchDepth!==record.input.researchDepth||task.definition.reasoningEffort!==record.input.reasoningEffort)fail('CONVERSATION_TASK_MISMATCH');return task;}
 
 
 // Clarification is routed to the original persisted question, never inferred
