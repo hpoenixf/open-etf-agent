@@ -117,11 +117,12 @@ async function main(args) {
       if (controller.signal.aborted) {
         cases.push({ caseId: c.id, question: c.question, status: 'not-run', reason: 'cancelled', semanticStatus: 'unreviewed', httpDownload: 'not-applicable' }); continue;
       }
+      const started = performance.now();
       try {
         const result = await run({ question: c.question, gateway: createFixtureGateway(c.id), outputRoot: options.output, requireReport: true, signal: controller.signal });
-        cases.push({ caseId: c.id, question: c.question, expected: c.expected, mode: 'fixture', ...result, httpDownload: 'not-applicable' });
+        cases.push({ caseId: c.id, question: c.question, expected: c.expected, mode: 'fixture', ...result, elapsedMs: Math.round(performance.now() - started), httpDownload: 'not-applicable' });
       } catch {
-        cases.push({ caseId: c.id, question: c.question, status: 'failed', code: 'RUN_SETUP_FAILED', semanticStatus: 'unreviewed', httpDownload: 'not-applicable' });
+        cases.push({ caseId: c.id, question: c.question, status: 'failed', code: 'RUN_SETUP_FAILED', elapsedMs: Math.round(performance.now() - started), semanticStatus: 'unreviewed', httpDownload: 'not-applicable' });
       }
     }
   } finally { process.off('SIGINT', cancel); process.off('SIGTERM', cancel); }
