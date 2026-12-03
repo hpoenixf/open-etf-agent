@@ -17,7 +17,7 @@ const families = Object.freeze({
 });
 
 const controls = [
-  'ask_response', 'update_research_needs', 'read_note', 'save_report',
+  'ask_response', 'update_research_needs', 'read_note', 'save_report', 'send_answer_part',
   'memory_save', 'memory_revise', 'memory_forget',
 ];
 const searchAlternates = [

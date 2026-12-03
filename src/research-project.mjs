@@ -1,4 +1,5 @@
 import {ON_DEMAND_TOOL_MENU,planResearchToolMenu} from './research-tool-menu.mjs';
+import { RESEARCH_DELIVERY, RESEARCH_DELIVERY_BINDING, RESEARCH_DELIVERY_GUIDANCE, createResearchDeliveryTool } from './research-delivery-parts.mjs';
 import {RESEARCH_CONTROL,complexFiling} from './research-control-policy.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
 import {inputChartChoice,hasSuppliedChartData,LEGACY_INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
@@ -187,10 +188,11 @@ async function initializeProjectCapacity(projectDir,config,{newProject=false,pro
  const owner=await createSharedAdmission({directory,routeId:group.groupId});owner.close();const parent=await open(join(projectDir,'admission'),'r');try{await parent.sync();}finally{await parent.close();}
 }
 export function validateResearchConfig(input){
- keys(input,['schemaVersion','gateway','capabilities','allowedTools','childMethod','compaction','limits','timeZone','trustedPackages','interaction','childExecution','knowledge','knowledgeQuery','contextBytes','contextWorkingSetBytes','ownerConnectivity','ownerReasoningEffort','ownerGoMimoFallback','ownerOpenAIResponses','ownerGeminiFree','toolMenu']);
+ keys(input,['schemaVersion','gateway','capabilities','allowedTools','childMethod','compaction','limits','timeZone','trustedPackages','interaction','childExecution','knowledge','knowledgeQuery','contextBytes','contextWorkingSetBytes','ownerConnectivity','ownerReasoningEffort','ownerGoMimoFallback','ownerOpenAIResponses','ownerGeminiFree','toolMenu','researchDelivery']);
  if(input.contextWorkingSetBytes!==undefined&&!integer(input.contextWorkingSetBytes,1,1048576))fail('PROJECT_CONTEXT_WORKING_SET_BYTES');
  if(input.contextBytes!==undefined&&!integer(input.contextBytes,1,1048576))fail('PROJECT_CONTEXT_BYTES');
  if(input.schemaVersion!=='research-project@1')fail('PROJECT_CONFIG_VERSION');
+ if(input.researchDelivery!==undefined&&(input.researchDelivery!==RESEARCH_DELIVERY||input.capabilities?.some(c=>['schedule','child'].includes(c))||input.knowledgeQuery))fail('PROJECT_RESEARCH_DELIVERY_SCOPE');
  keys(input.gateway,['mode','provider','protocol','model','endpoint','apiKeyEnv','stream']);
  const g=input.gateway;if(!['live','fixture'].includes(g.mode)||typeof g.provider!=='string'||!g.provider||typeof g.model!=='string'||!g.model||g.protocol!==(g.mode==='live'?'chat-completions':'fixture@1'))fail('PROJECT_GATEWAY_CONFIG');
  if(g.mode==='live'){let url;try{url=new URL(g.endpoint);}catch{fail('PROJECT_GATEWAY_CONFIG');}if(url.protocol!=='https:'||url.username||url.password||url.hash||url.search||!/^https:\/\//.test(g.endpoint)||!/^[_A-Z][_A-Z0-9]{0,99}$/.test(g.apiKeyEnv))fail('PROJECT_GATEWAY_CONFIG');}
@@ -397,7 +399,7 @@ function frozenTaskQuestion(definition,sources){if(definition.sourceManifestSha2
    +(c?.wind?' Use the available Wind tool for its supported fund data only; cite its returned date and scope.':' No Wind data access is authorized.')
    +' If current facts or pricing cannot be verified, explain the limitation rather than inventing citations, quotes or events.';
  };const knowledge=definition.config.capabilities.includes('knowledge');let question=questionFor(definition.question,sources,knowledge,knowledge&&['source-faithful-report@6',LOCAL_QUERY_GUIDANCE_PROFILE].includes(definition.reportGuidance),sources.pdfSnapshot?.schemaVersion==='pdf-input-snapshot@2'&&(definition.config.allowedTools?.includes('read_pdf_cell')??true))+reportGuidanceFor(definition)+reportDeliveryFor(definition);if(knowledge&&['source-faithful-report@5','source-faithful-report@6',LOCAL_QUERY_GUIDANCE_PROFILE].includes(definition.reportGuidance))question+='\n\nOriginal user request (literal query and requested format):\n'+definition.question;if(definition.hostProjection===undefined&&Buffer.byteLength(question)>16000)fail('PROJECT_TASK_INPUT');return question;}
-async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFreeKey,goHealth,fetchImpl,hostSignal,onCheckpoint,signal,dispatch=false,embeddingBackend,localEmbedding,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,observeGuiRun,ownerAdmission=false}={},allowSessionCreation=false){
+async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFreeKey,goHealth,fetchImpl,hostSignal,onCheckpoint,signal,dispatch=false,embeddingBackend,localEmbedding,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,observeGuiRun,ownerAdmission=false,onDelivery}={},allowSessionCreation=false){
  const project=await readProjectRecord(projectDir),binding=projectPostgres(project)??null;
  const group=taskCapacity(definition,project);await requireCapacityRegistration(projectDir,group,binding);
  if(typeof ownerAdmission!=='boolean'||ownerAdmission&&(!dispatch||!supportsOwnerFreeform(definition.config)||group.policy!=='project-endpoint-capacity@1'))fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
@@ -478,6 +480,10 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
    wrapped=wrapRoot(wrapped);
   }
   const adapters=[PUBLICATION_BINDING],extensions=[];let workingInput,knowledgeQueryEffects;const plugins=await loadProjectPlugins({projectDir,config});
+  if(config.researchDelivery===RESEARCH_DELIVERY){
+   extensions.push(createResearchDeliveryTool({store,runId,getClaim:()=>claim,onDelivery}));
+   adapters.push(RESEARCH_DELIVERY_BINDING);
+  }
   if(localEmbedding!==undefined&&!config.knowledgeQuery)fail('PROJECT_KNOWLEDGE_QUERY_NOT_ENABLED');
   if(embeddingBackend!==undefined&&(!config.knowledgeQuery||config.gateway.mode!=='fixture'))fail('PROJECT_KNOWLEDGE_QUERY_BACKEND_OVERRIDE');
   if(caps.includes('knowledge')){
@@ -488,7 +494,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
      const backend=await createProjectLocalEmbedding({mapping:localEmbedding,profile:dynamic.profile,timeoutMs:Math.min(120000,config.limits.timeoutMs)});closers.push(()=>backend.close());return backend;
     }});
     knowledgeQueryEffects=dynamic.profile;adapters.push(dynamic.binding);extensions.push(dynamic.tool);
-   }else{const index=createKnowledgeIndex({catalog:sources.catalog,allowedDocuments:documents,config:config.knowledge,signal,version:taskKnowledgeVersion(definition),vectorEvidence:definition.knowledgeVectorEvidence});adapters.push(knowledgeBinding(index));extensions.push(createKnowledgeTool(index));}
+   }else{const index=createKnowledgeIndex({catalog:sources.catalog,allowedDocuments:sources.catalog.documents.map(document=>document.id),config:config.knowledge,signal,version:taskKnowledgeVersion(definition),vectorEvidence:definition.knowledgeVectorEvidence});adapters.push(knowledgeBinding(index));extensions.push(createKnowledgeTool(index));}
   }
   if(ownerClarification(definition))adapters.push(OWNER_CLARIFICATION_BINDING);
   if(hasResponse(definition))adapters.push(config.interaction?INTERACTION_BINDING:RESPONSE_COMPOSITION_BINDING);if(caps.includes('schedule'))adapters.push(SCHEDULE_COMPOSITION_BINDING);
@@ -568,7 +574,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
    research:definition.researchDepth==='deep'||complexFiling(currentOwnerRequest(definition.question)),
    method:isFinancialSkill(definition.skillId),chartInput:inputChartChoice(definition.chartSkill),
  }):undefined;
- const limits=config.limits;const options={question:originalQuestion,...(toolMenu?{toolMenu}:{}),...(directResponses?{directResponses}:{}),chartPromptRevision:definition.chartPromptRevision,researchControl:definition.researchControl,observeToolResult:observeGuiRun,researchProfile:effectiveProfile(definition),reasoningEffort:definition.reasoningEffort,...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(definition.reportDelivery===undefined?{}:{reportDelivery:definition.reportDelivery}),...(definition.hostProjection===undefined?{}:{hostProjection:definition.hostProjection}),documentCatalog:sources.catalog??undefined,pdfInput:sources.pdfSnapshot?{snapshot:sources.pdfSnapshot}:undefined,allowedDocuments:freeform?undefined:documents,allowedTools,publication:true,requireReport:!freeform,ordinaryResponse:hasResponse(definition),...(config.interaction?{interaction:config.interaction}:{}),extensions,plugins,workingInput,taskTime:definition.taskTime?taskTimeInput(definition.taskTime):undefined,...(config.contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes:config.contextWorkingSetBytes}),contextBytes:config.contextBytes??(caps.includes('knowledge')?KNOWLEDGE_CONTEXT_BYTES:32000),gateway:wrapped,outputRoot:p.runs,limits:{maxRounds:limits.maxRounds,maxTools:limits.maxTools,timeoutMs:limits.timeoutMs},hostSignal,signal,durable:{store,runId,grantId:definition.grantId,rootLimits:{model:limits.model,tool:limits.tool},bindings:{gateway:gatewayBinding(config),plugins:inspected.bindings,adapters},onClaim:v=>{claim=v;},onCheckpoint}};
+ const limits=config.limits;const options={question:originalQuestion+(config.researchDelivery===RESEARCH_DELIVERY?RESEARCH_DELIVERY_GUIDANCE:''),...(toolMenu?{toolMenu}:{}),...(directResponses?{directResponses}:{}),chartPromptRevision:definition.chartPromptRevision,researchControl:definition.researchControl,observeToolResult:observeGuiRun,researchProfile:effectiveProfile(definition),reasoningEffort:definition.reasoningEffort,...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(definition.reportDelivery===undefined?{}:{reportDelivery:definition.reportDelivery}),...(definition.hostProjection===undefined?{}:{hostProjection:definition.hostProjection}),documentCatalog:sources.catalog??undefined,pdfInput:sources.pdfSnapshot?{snapshot:sources.pdfSnapshot}:undefined,allowedDocuments:freeform?undefined:documents,allowedTools,publication:true,requireReport:!freeform,ordinaryResponse:hasResponse(definition),...(config.interaction?{interaction:config.interaction}:{}),extensions,plugins,workingInput,taskTime:definition.taskTime?taskTimeInput(definition.taskTime):undefined,...(config.contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes:config.contextWorkingSetBytes}),contextBytes:config.contextBytes??(caps.includes('knowledge')?KNOWLEDGE_CONTEXT_BYTES:32000),gateway:wrapped,outputRoot:p.runs,limits:{maxRounds:limits.maxRounds,maxTools:limits.maxTools,timeoutMs:limits.timeoutMs},hostSignal,signal,durable:{store,runId,grantId:definition.grantId,rootLimits:{model:limits.model,tool:limits.tool},bindings:{gateway:gatewayBinding(config),plugins:inspected.bindings,adapters},onClaim:v=>{claim=v;},onCheckpoint}};
   return{options,store,sources,runId,close:async()=>{try{for(const close of closers.reverse())await close();}finally{try{admission.close();}finally{store.close();}}}};
  }catch(error){try{for(const close of closers.reverse())await close();}catch{}finally{try{admission?.close();}finally{store.close();}}throw error;}
 }
@@ -785,7 +791,24 @@ export async function readResearchPublication({projectDir,runId}){
   const publication=await readVerifiedPublication(projectDir,runId,definition,run);
   return {status:run.status,publication};
 }
+export async function readResearchDelivery({projectDir,runId}){
+ const {definition,run}=await inspectResearchTask({projectDir,runId});
+ if(!run)return {schemaVersion:'research-delivery@1',runId,parts:[],status:'not-materialized',final:null};
+ const store=await openProjectSession(projectDir,runId,{...(taskProfile(definition)?{profile:taskProfile(definition)}:{}),readOnly:true});
+ try{return {schemaVersion:'research-delivery@1',runId:run.runId,status:run.status,code:run.snapshot.code??null,parts:store.researchDeliveryParts(run.runId),final:store.publication(run.runId)};}
+ finally{store.close();}
+}
 export async function readResearchOutput({projectDir,runId}){
+ const delivery=await readResearchDelivery({projectDir,runId});
+ let output;
+ try{output=await readResearchFinalOutput({projectDir,runId});}
+ catch(error){if(error.code!=='PROJECT_REPORT_NOT_READY'||!delivery.parts.length)throw error;
+  output={kind:'partial-answer',runId,status:delivery.status,code:delivery.code,report:null,publicationStatus:'parts-published',
+    deliveryWarning:'已提交的分段正文、引用和图表已保留。任务尚未完成；读取内容不会重发外部请求。'};
+ }
+ return delivery.parts.length?{...output,delivery}:output;
+}
+async function readResearchFinalOutput({projectDir,runId}){
  const {definition,run}=await inspectResearchTask({projectDir,runId});
  if(!run)return readResearchReport({projectDir,runId});
   const publication=await readVerifiedPublication(projectDir,runId,definition,run);

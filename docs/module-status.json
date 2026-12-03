@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.23",
-  "reviewedSource": "359e19bf4b640c3e5610c570ece4ce68f8ac2808",
+  "reviewedVersion": "1.0.24",
+  "reviewedSource": "aa431bb7926e8550ec0e7e80d2ee178f60f253d2",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/provider-failover-design.md",
+  "evidence": "docs/research-recovery.md",
   "layers": [
     {
       "id": "L1",
@@ -537,7 +537,7 @@
         "en": "Do not replay unknown outcomes",
         "zh": "结果未知时不重发"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gateway.mjs",
       "kind": "module",
       "article": {
@@ -1005,14 +1005,14 @@
       "group": "delivery",
       "name": "Publication",
       "summary": {
-        "en": "Durable answer revisions",
-        "zh": "持久化回答版本"
+        "en": "Durable sections and revisions",
+        "zh": "持久化分段与回答版本"
       },
       "boundary": {
-        "en": "Read published content after restart",
-        "zh": "重启后回读已发布内容"
+        "en": "Ordered recovery is opt-in",
+        "zh": "有序分段与恢复需要显式启用"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/publication.mjs",
       "kind": "module",
       "article": {

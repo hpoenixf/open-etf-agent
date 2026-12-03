@@ -15,3 +15,7 @@ export const mutableTables = Object.freeze([
   'document_grants', 'knowledge_query_usage', 'knowledge_query_effects',
   'schedule_occurrences', 'capacity', 'requests'
 ]);
+
+// Additive, administrator-installed capabilities. Absence keeps ordinary v1
+// projects usable; a feature owner must refuse a Run requiring its table.
+export const optionalTables = Object.freeze(['research_delivery_parts']);
