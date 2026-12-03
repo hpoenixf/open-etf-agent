@@ -1,0 +1,85 @@
+{
+  "fixtureKind": "source-extracted-minimal-facts",
+  "checkedAt": "2026-12-04",
+  "fund": {
+    "subjectId": "007299",
+    "name": "京管泰富中债京津冀债券综合指数证券投资基金",
+    "shareClasses": [
+      {
+        "class": "A",
+        "code": "007299"
+      },
+      {
+        "class": "C",
+        "code": "022835"
+      }
+    ],
+    "identityPhysicalPages": [
+      2,
+      3
+    ]
+  },
+  "reportPeriod": {
+    "kind": "quarterly",
+    "label": "2026-Q3",
+    "start": "2026-07-01",
+    "end": "2026-09-30",
+    "physicalPage": 2
+  },
+  "unchangedDates": {
+    "coverDate": "2026-09-30",
+    "reportSentDate": "2026-10-27",
+    "physicalPage": 1
+  },
+  "revisions": [
+    {
+      "role": "original",
+      "url": "https://static.howbuy.com/gkxx/ggfile/2026/2026-10/2026-10-27/5625529.pdf#page=8",
+      "sourceDocumentSha256": "0b0856ffe0d001873bd5608a8590bc4af6a1ff6916b1c507c5f4d7fbd47d649e",
+      "pageCount": 11,
+      "fact": {
+        "physicalPage": 8,
+        "section": "5.4",
+        "row": "地方政府债",
+        "field": "占基金资产净值比例",
+        "unit": "percent",
+        "value": "0.47",
+        "unchangedFairValueCny": "43045386.71"
+      }
+    },
+    {
+      "role": "corrected",
+      "url": "https://static.howbuy.com/gkxx/ggfile/2026/2026-10/2026-10-27/5654109.pdf#page=8",
+      "sourceDocumentSha256": "513ea4efca19e3b30f79f88fb24f813a41b9525df8d68ad4c798af46425fc351",
+      "pageCount": 11,
+      "fact": {
+        "physicalPage": 8,
+        "section": "5.4",
+        "row": "地方政府债",
+        "field": "占基金资产净值比例",
+        "unit": "percent",
+        "value": "0.54",
+        "unchangedFairValueCny": "43045386.71"
+      }
+    }
+  ],
+  "correctionNotice": {
+    "date": "2026-10-30",
+    "issuer": "北京京管泰富基金管理有限责任公司",
+    "section": "5.4",
+    "urls": [
+      "https://paper.cnstock.com/html/2026-10/30/content_2283791.htm",
+      "https://www.howbuy.com/fund/info/dtl/0072995653400.htm",
+      "https://www.howbuy.com/fund/info/dtl/0228355653401.htm"
+    ],
+    "noticeDoesNotStateCorrectedValue": true
+  },
+  "verification": {
+    "method": "downloaded both supplied PDFs; pdftotext; rendered physical page 8 of both and inspected; rendered corrected cover; compared extracted cover texts",
+    "limits": [
+      "Source notice is issuer disclosure reproduced by disclosure publisher.",
+      "Arrival order and times used by replay must be explicitly synthetic.",
+      "Document PDF bytes and rendered pages are scratch-only, not public fixtures."
+    ]
+  }
+}

@@ -1,0 +1,249 @@
+{
+  "schemaVersion": "announcement-replay@1",
+  "arrivalTimes": "synthetic",
+  "events": [
+    {
+      "schemaVersion": "announcement-observation@1",
+      "eventId": "notice-A",
+      "kind": "notice",
+      "subject": {
+        "id": "cn-fund-007299",
+        "name": "京管泰富中债京津冀债券综合指数证券投资基金",
+        "shareClasses": [
+          {
+            "class": "A",
+            "code": "007299"
+          },
+          {
+            "class": "C",
+            "code": "022835"
+          }
+        ]
+      },
+      "period": {
+        "kind": "quarterly",
+        "start": "2026-07-01",
+        "end": "2026-09-30"
+      },
+      "listing": {
+        "shareClassCode": "007299",
+        "itemId": "0072995653400",
+        "url": "https://www.howbuy.com/fund/info/dtl/0072995653400.htm"
+      },
+      "observedAt": "2026-10-30T01:00:00.000Z",
+      "notice": {
+        "issuer": "北京京管泰富基金管理有限责任公司",
+        "publishedDate": "2026-10-30",
+        "section": "5.4",
+        "url": "https://paper.cnstock.com/html/2026-10/30/content_2283791.htm"
+      }
+    },
+    {
+      "schemaVersion": "announcement-observation@1",
+      "eventId": "notice-C",
+      "kind": "notice",
+      "subject": {
+        "id": "cn-fund-007299",
+        "name": "京管泰富中债京津冀债券综合指数证券投资基金",
+        "shareClasses": [
+          {
+            "class": "A",
+            "code": "007299"
+          },
+          {
+            "class": "C",
+            "code": "022835"
+          }
+        ]
+      },
+      "period": {
+        "kind": "quarterly",
+        "start": "2026-07-01",
+        "end": "2026-09-30"
+      },
+      "listing": {
+        "shareClassCode": "022835",
+        "itemId": "0228355653401",
+        "url": "https://www.howbuy.com/fund/info/dtl/0228355653401.htm"
+      },
+      "observedAt": "2026-10-30T01:00:00.000Z",
+      "notice": {
+        "issuer": "北京京管泰富基金管理有限责任公司",
+        "publishedDate": "2026-10-30",
+        "section": "5.4",
+        "url": "https://paper.cnstock.com/html/2026-10/30/content_2283791.htm"
+      }
+    },
+    {
+      "schemaVersion": "announcement-observation@1",
+      "eventId": "original-A",
+      "kind": "document",
+      "subject": {
+        "id": "cn-fund-007299",
+        "name": "京管泰富中债京津冀债券综合指数证券投资基金",
+        "shareClasses": [
+          {
+            "class": "A",
+            "code": "007299"
+          },
+          {
+            "class": "C",
+            "code": "022835"
+          }
+        ]
+      },
+      "period": {
+        "kind": "quarterly",
+        "start": "2026-07-01",
+        "end": "2026-09-30"
+      },
+      "listing": {
+        "shareClassCode": "007299",
+        "itemId": "synthetic-original-A",
+        "url": "https://static.howbuy.com/gkxx/ggfile/2026/2026-10/2026-10-27/5625529.pdf#page=8"
+      },
+      "observedAt": "2026-10-30T01:01:00.000Z",
+      "document": {
+        "role": "original",
+        "contentSha256": "0b0856ffe0d001873bd5608a8590bc4af6a1ff6916b1c507c5f4d7fbd47d649e",
+        "previousContentSha256": null,
+        "url": "https://static.howbuy.com/gkxx/ggfile/2026/2026-10/2026-10-27/5625529.pdf#page=8",
+        "coverDate": "2026-09-30",
+        "sentDate": "2026-10-27",
+        "verification": "source-extracted-minimal-facts@1",
+        "facts": [
+          {
+            "physicalPage": 8,
+            "section": "5.4",
+            "row": "地方政府债",
+            "field": "占基金资产净值比例",
+            "unit": "percent",
+            "value": "0.47"
+          },
+          {
+            "physicalPage": 8,
+            "section": "5.4",
+            "row": "地方政府债",
+            "field": "公允价值",
+            "unit": "CNY",
+            "value": "43045386.71"
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": "announcement-observation@1",
+      "eventId": "corrected-A",
+      "kind": "document",
+      "subject": {
+        "id": "cn-fund-007299",
+        "name": "京管泰富中债京津冀债券综合指数证券投资基金",
+        "shareClasses": [
+          {
+            "class": "A",
+            "code": "007299"
+          },
+          {
+            "class": "C",
+            "code": "022835"
+          }
+        ]
+      },
+      "period": {
+        "kind": "quarterly",
+        "start": "2026-07-01",
+        "end": "2026-09-30"
+      },
+      "listing": {
+        "shareClassCode": "007299",
+        "itemId": "synthetic-corrected-A",
+        "url": "https://www.howbuy.com/fund/info/dtl/0072995653400.htm"
+      },
+      "observedAt": "2026-10-30T01:02:00.000Z",
+      "document": {
+        "role": "corrected",
+        "contentSha256": "513ea4efca19e3b30f79f88fb24f813a41b9525df8d68ad4c798af46425fc351",
+        "previousContentSha256": "0b0856ffe0d001873bd5608a8590bc4af6a1ff6916b1c507c5f4d7fbd47d649e",
+        "url": "https://static.howbuy.com/gkxx/ggfile/2026/2026-10/2026-10-27/5654109.pdf#page=8",
+        "coverDate": "2026-09-30",
+        "sentDate": "2026-10-27",
+        "verification": "source-extracted-minimal-facts@1",
+        "facts": [
+          {
+            "physicalPage": 8,
+            "section": "5.4",
+            "row": "地方政府债",
+            "field": "占基金资产净值比例",
+            "unit": "percent",
+            "value": "0.54"
+          },
+          {
+            "physicalPage": 8,
+            "section": "5.4",
+            "row": "地方政府债",
+            "field": "公允价值",
+            "unit": "CNY",
+            "value": "43045386.71"
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": "announcement-observation@1",
+      "eventId": "corrected-C",
+      "kind": "document",
+      "subject": {
+        "id": "cn-fund-007299",
+        "name": "京管泰富中债京津冀债券综合指数证券投资基金",
+        "shareClasses": [
+          {
+            "class": "A",
+            "code": "007299"
+          },
+          {
+            "class": "C",
+            "code": "022835"
+          }
+        ]
+      },
+      "period": {
+        "kind": "quarterly",
+        "start": "2026-07-01",
+        "end": "2026-09-30"
+      },
+      "listing": {
+        "shareClassCode": "022835",
+        "itemId": "synthetic-corrected-C",
+        "url": "https://www.howbuy.com/fund/info/dtl/0228355653401.htm"
+      },
+      "observedAt": "2026-10-30T01:02:00.000Z",
+      "document": {
+        "role": "corrected",
+        "contentSha256": "513ea4efca19e3b30f79f88fb24f813a41b9525df8d68ad4c798af46425fc351",
+        "previousContentSha256": "0b0856ffe0d001873bd5608a8590bc4af6a1ff6916b1c507c5f4d7fbd47d649e",
+        "url": "https://static.howbuy.com/gkxx/ggfile/2026/2026-10/2026-10-27/5654109.pdf#page=8",
+        "coverDate": "2026-09-30",
+        "sentDate": "2026-10-27",
+        "verification": "source-extracted-minimal-facts@1",
+        "facts": [
+          {
+            "physicalPage": 8,
+            "section": "5.4",
+            "row": "地方政府债",
+            "field": "占基金资产净值比例",
+            "unit": "percent",
+            "value": "0.54"
+          },
+          {
+            "physicalPage": 8,
+            "section": "5.4",
+            "row": "地方政府债",
+            "field": "公允价值",
+            "unit": "CNY",
+            "value": "43045386.71"
+          }
+        ]
+      }
+    }
+  ]
+}
