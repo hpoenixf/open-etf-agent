@@ -44,7 +44,7 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 | L5 结果发布与交付 | [Main → Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) |
 | L6 用户界面 | [Loopback Reader](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) |
 
-**当前地图: v1.0.25** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**当前地图: v1.0.26** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 文章关联是阅读导航，不等于实现全文能力或覆盖资格。图中是公开实现范围，不是全功能完成率。真实模型验证只覆盖[各版记录](docs/verification/README.md)中的指定路径；金融语义、生产与浏览器体验不因此获得认证。
 <!-- module-map:end -->
@@ -104,16 +104,18 @@ npm run demo -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · 可复算财报。** 从已归档原文复算指标，保留来源页和计算口径。[用法](docs/financial-report.md)
 - **[v1.0.24](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.24) · 长研究分段交付与恢复。** 正文、证据和图表一起提交；可从中断处续跑，不重发结果未知的请求。需要按项目启用。[使用说明](docs/research-recovery.md)
 - **[v1.0.23](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.23) · 模型调用诊断。** 区分未发出、供应商明确拒绝、结果未知。新增的自动回退试验默认关闭。[设计与范围](docs/provider-failover-design.md)
-- **[v1.0.22](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.22) · CLI 离线测评回放。** 不用调用模型，就能对比已保存的正文、图表、引用和工具结果。[CLI 用法](docs/evaluation-cli.md)
 
-**开发中：** [可复算财报 CLI](https://github.com/hpoenixf/open-etf-agent/pull/108) 为 1.0.25 候选，尚未正式发布。上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
+**开发中：** [本地持仓账本](docs/portfolio-ledger.md)是 1.0.26 候选，尚未正式发布。上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
 [最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest) · [完整发布历史](https://github.com/hpoenixf/open-etf-agent/releases) · [各版验证范围](docs/verification/README.zh-CN.md) · [版本谱系](versions.json) · [固定版本与命令](docs/module-guide.zh-CN.md#versions)
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.0.22](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.22) · CLI 离线测评回放。** 不用调用模型，就能对比已保存的正文、图表、引用和工具结果。[CLI 用法](docs/evaluation-cli.md)
 
 **[v1.0.21](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.21) · 网页与 PDF 取证。** 区分已读原文、部分读取和仅有链接。某条证据回读失败，不影响查看已保存的回答。
 

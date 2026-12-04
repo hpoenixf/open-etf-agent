@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.25",
-  "reviewedSource": "d48dce52e4b8d47c6603894cddafdf4c28ed9cfb",
+  "reviewedVersion": "1.0.26",
+  "reviewedSource": "f0f79282d3470a66fd9f128f6e910e9531623f1b",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/financial-report.md",
+  "evidence": "docs/portfolio-ledger.md",
   "layers": [
     {
       "id": "L1",
@@ -987,7 +987,7 @@
         "en": "CLI only; no model or OCR",
         "zh": "仅 CLI，不调用模型或 OCR"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/financial-report-report.mjs",
       "kind": "module",
       "article": {
@@ -1305,15 +1305,15 @@
       "group": "task",
       "name": "Owner Portfolio",
       "summary": {
-        "zh": "本地持仓汇总与底层资产穿透",
-        "en": "Local allocation and look-through"
+        "zh": "本地持仓版本、比较与穿透",
+        "en": "Local versions, diff and look-through"
       },
       "boundary": {
         "zh": "仅本地输入；不含托管界面",
         "en": "Local input; no hosted GUI"
       },
-      "status": "bounded",
-      "source": "src/owner-portfolio-snapshot.mjs",
+      "status": "enhanced",
+      "source": "src/portfolio-ledger/cli.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-account-identity-private-scope",

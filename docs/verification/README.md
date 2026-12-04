@@ -1,5 +1,7 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.0.26 candidate · Local portfolio ledger](../portfolio-ledger.md)
+- [v1.0.25 · Reproducible financial reports](../financial-report.md)
 - [v1.0.14 · Local portfolio allocation and look-through](v114-release-candidate.md)
 - [v1.0.13 candidate · ETF snapshot calculations and offline reports](v113-release-candidate.md)
 - [v1.0.12 candidate · Financial chart events and dual axes](v112-release-candidate.md)

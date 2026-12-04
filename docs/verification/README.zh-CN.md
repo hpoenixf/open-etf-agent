@@ -1,5 +1,7 @@
 [English](README.md) | **简体中文**
 
+- [v1.0.26 候选 · 本地持仓账本](../portfolio-ledger.md)
+- [v1.0.25 · 可复算财报](../financial-report.md)
 - [v1.0.14 · 本地持仓配置与穿透](v114-release-candidate.md)
 - [v1.0.13 候选：ETF 快照计算和离线报告](v113-release-candidate.md)
 - [v1.0.12 候选：金融图表事件和双轴](v112-release-candidate.md)
