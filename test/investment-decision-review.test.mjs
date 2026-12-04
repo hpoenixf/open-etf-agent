@@ -1,4 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promises';import {join} from 'node:path';import {tmpdir} from 'node:os';
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';import {createHash} from 'node:crypto';import {join} from 'node:path';import {tmpdir} from 'node:os';
 import {openInvestmentDecisionReview} from '../src/investment-decision-review.mjs';
 const proof={sourceRef:'PDF:synthetic-q3-page-2',originalSha256:'a'.repeat(64),locator:'page=2,line=16'};
 const decision={id:'research-001',research:{runId:'issuer-2026',outputSha256:'b'.repeat(64)},asOf:'2026-09-30',thesis:'Operating margin expected to improve',intent:'consider-buy',
@@ -39,4 +40,20 @@ test('concurrent repeated submissions preserve a single immutable decision and r
  assert.equal(new Set(records.map(x=>x.sha256)).size,1);assert.equal(records.filter(x=>!x.deduplicated).length,1);
  const outputs=await Promise.all(Array.from({length:8},()=>api.review(event())));
  assert.equal(new Set(outputs.map(x=>x.sha256)).size,1);assert.equal(outputs.filter(x=>!x.deduplicated).length,1);
+}));
+
+test('public CLI completes confirmed decision -> reviewed evidence -> cold inspect workflow',async()=>fixture(async dir=>{
+ const report=join(dir,'report.json'),decisionPath=join(dir,'decision.json'),eventPath=join(dir,'event.json'),store=join(dir,'ledger');
+ const reportBytes=JSON.stringify({schemaVersion:'synthetic-saved-research@1',text:'Synthetic evidence'});
+ const hash=createHash('sha256').update(reportBytes).digest('hex');
+ await writeFile(report,reportBytes);
+ await writeFile(decisionPath,JSON.stringify({...decision,research:{...decision.research,outputSha256:hash}}));
+ await writeFile(eventPath,JSON.stringify(event()));
+ const cli=(...args)=>spawnSync(process.execPath,[new URL('../src/investment-decision-review-cli.mjs',import.meta.url).pathname,...args],{encoding:'utf8'});
+ const saved=cli('confirm','--store',store,'--file',decisionPath,'--saved-report',report,'--approve','yes');
+ assert.equal(saved.status,0,saved.stderr);assert.equal(JSON.parse(saved.stdout).executionStatus,'not-executed');
+ const review=cli('review','--store',store,'--file',eventPath,'--evidence-approval','verified-by-original-reader');
+ assert.equal(review.status,0,review.stderr);assert.equal(JSON.parse(review.stdout).classification,'judgement-wrong');
+ const cold=cli('inspect-review','--store',store,'--id',decision.id,'--event','filing-q4');
+ assert.equal(cold.status,0,cold.stderr);assert.equal(JSON.parse(cold.stdout).executionStatus,'not-executed');
 }));

@@ -8,7 +8,7 @@ export async function runInvestmentDecisionCli(args){
  const readOnly=['inspect','inspect-review'].includes(command);
  const ledger=await openInvestmentDecisionReview({directory:flags.store,readOnly,
   verifySavedResearch:async r=>flags['saved-report']?sha(await readFile(flags['saved-report']))===r.outputSha256:false,
-  verifyReviewEvidence:async proofs=>flags['evidence-approval']==='verified-by-original-reader'&&proofs.length>0});
+  verifyReviewEvidence:async ({historical,assumptions,reviewEvidence})=>flags['evidence-approval']==='verified-by-original-reader'&&reviewEvidence.length>0&&assumptions.length===historical.assumptions.length});
  if(command==='confirm'&&flags.file&&flags['saved-report']&&flags.approve==='yes')return ledger.confirm(JSON.parse(await readFile(flags.file,'utf8')),{approved:true});
  if(command==='inspect'&&flags.id)return ledger.inspect(flags.id);
  if(command==='review'&&flags.file&&flags['evidence-approval']==='verified-by-original-reader')return ledger.review(JSON.parse(await readFile(flags.file,'utf8')));
