@@ -1,0 +1,33 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promises';import {join} from 'node:path';import {tmpdir} from 'node:os';
+import {openInvestmentDecisionReview} from '../src/investment-decision-review.mjs';
+const proof={sourceRef:'PDF:synthetic-q3-page-2',originalSha256:'a'.repeat(64),locator:'page=2,line=16'};
+const decision={id:'research-001',research:{runId:'issuer-2026',outputSha256:'b'.repeat(64)},asOf:'2026-09-30',thesis:'Operating margin expected to improve',intent:'consider-buy',
+ alternatives:['hold cash','research similar issuer'],assumptions:[{id:'pricing',statement:'Demand stable'},{id:'cost',statement:'Input cost stable'}],
+ evidence:[proof],reviewOn:'2026-12-04',changeMindIf:'Demand contracts',confirmationId:'user-confirm-01'};
+const event=(eid='filing-q4',outcome='not-met',assumptions=[{id:'pricing',status:'unchanged'},{id:'cost',status:'unchanged'}])=>({decisionId:'research-001',eventId:eid,observedOn:'2026-12-04',outcome,assumptions,reviewEvidence:[proof]});
+const fixture=async fn=>{const dir=await mkdtemp(join(tmpdir(),'decision-'));try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true});}};
+test('requires user confirmation and original saved research; snapshot survives cold read, never claims execution',async()=>fixture(async dir=>{
+ const invalid=await openInvestmentDecisionReview({directory:dir,verifySavedResearch:async()=>false,verifyReviewEvidence:async()=>true});
+ await assert.rejects(()=>invalid.confirm(decision,{approved:true}),{code:'DECISION_SAVED_RESEARCH_UNVERIFIED'});
+ await assert.rejects(()=>invalid.confirm(decision),{code:'DECISION_EXPLICIT_CONFIRMATION_REQUIRED'});
+ const api=await openInvestmentDecisionReview({directory:dir,verifySavedResearch:async()=>true,verifyReviewEvidence:async()=>true});
+ const first=await api.confirm(decision,{approved:true});const second=await api.confirm(decision,{approved:true});assert.equal(second.deduplicated,true);
+ const cold=await openInvestmentDecisionReview({directory:dir,readOnly:true});const original=await cold.inspect(decision.id);
+ assert.equal(original.sha256,first.sha256);assert.equal(original.executionStatus,'not-executed');assert.equal(original.intent,'consider-buy');
+ await assert.rejects(()=>cold.confirm(decision,{approved:true}),{code:'DECISION_READ_ONLY'});
+}));
+test('reviews distinguish wrong judgement, changed premises and unknown with frozen original facts',async()=>fixture(async dir=>{
+ const api=await openInvestmentDecisionReview({directory:dir,verifySavedResearch:async()=>true,verifyReviewEvidence:async()=>true});await api.confirm(decision,{approved:true});
+ const wrong=await api.review(event());assert.equal(wrong.classification,'judgement-wrong');assert.equal(wrong.original.thesis,decision.thesis);
+ const changed=await api.review(event('demand-shock','not-met',[{id:'pricing',status:'changed'},{id:'cost',status:'unchanged'}]));assert.equal(changed.classification,'premise-changed');
+ const unknown=await api.review(event('incomplete','unknown'));assert.equal(unknown.classification,'undetermined');
+ const cold=await openInvestmentDecisionReview({directory:dir,readOnly:true});const again=await cold.inspectReview({decisionId:decision.id,eventId:'filing-q4'});
+ assert.equal(again.sha256,wrong.sha256);assert.equal(again.executionStatus,'not-executed');
+}));
+test('same event cannot double-review or overwrite evidence, review permission fails closed',async()=>fixture(async dir=>{
+ const api=await openInvestmentDecisionReview({directory:dir,verifySavedResearch:async()=>true,verifyReviewEvidence:async()=>true});await api.confirm(decision,{approved:true});
+ await api.review(event());assert.equal((await api.review(event())).deduplicated,true);
+ await assert.rejects(()=>api.review(event('filing-q4','met')),{code:'DECISION_REVIEW_EVENT_CONFLICT'});
+ const denied=await openInvestmentDecisionReview({directory:dir,verifyReviewEvidence:async()=>false});
+ await assert.rejects(()=>denied.review(event('unverified')),{code:'DECISION_REVIEW_EVIDENCE_UNVERIFIED'});
+}));
