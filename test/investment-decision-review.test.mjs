@@ -31,3 +31,12 @@ test('same event cannot double-review or overwrite evidence, review permission f
  const denied=await openInvestmentDecisionReview({directory:dir,verifyReviewEvidence:async()=>false});
  await assert.rejects(()=>denied.review(event('unverified')),{code:'DECISION_REVIEW_EVIDENCE_UNVERIFIED'});
 }));
+
+test('concurrent repeated submissions preserve a single immutable decision and review',async()=>fixture(async dir=>{
+ const api=await openInvestmentDecisionReview({directory:dir,verifySavedResearch:async()=>true,verifyReviewEvidence:async ({historical,reviewEvidence,assumptions})=>
+  historical.id===decision.id&&reviewEvidence.length===1&&assumptions.length===2});
+ const records=await Promise.all(Array.from({length:8},()=>api.confirm(decision,{approved:true})));
+ assert.equal(new Set(records.map(x=>x.sha256)).size,1);assert.equal(records.filter(x=>!x.deduplicated).length,1);
+ const outputs=await Promise.all(Array.from({length:8},()=>api.review(event())));
+ assert.equal(new Set(outputs.map(x=>x.sha256)).size,1);assert.equal(outputs.filter(x=>!x.deduplicated).length,1);
+}));
