@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.26",
-  "reviewedSource": "f0f79282d3470a66fd9f128f6e910e9531623f1b",
+  "reviewedVersion": "1.0.27",
+  "reviewedSource": "fd432d2874e09d821844db9fc158896aa39eb917",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/portfolio-ledger.md",
+  "evidence": "docs/schedule-delivery.md",
   "layers": [
     {
       "id": "L1",
@@ -205,15 +205,15 @@
       "group": "task",
       "name": "Schedule",
       "summary": {
-        "en": "Owner list and one-time confirmation",
-        "zh": "统一查看并确认一次性任务"
+        "en": "Recurring research and optional mail",
+        "zh": "重复研究任务与可选邮件"
       },
       "boundary": {
-        "en": "Hosted console integration separate",
-        "zh": "托管控制台接入另行验证"
+        "en": "Opt-in; no hosted scheduler install",
+        "zh": "按需启用，不接管托管调度"
       },
-      "status": "bounded",
-      "source": "src/schedule-management-read.mjs",
+      "status": "enhanced",
+      "source": "src/schedule-delivery/service.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-autonomous-scheduled-research",
@@ -1312,7 +1312,7 @@
         "zh": "仅本地输入；不含托管界面",
         "en": "Local input; no hosted GUI"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/portfolio-ledger/cli.mjs",
       "kind": "module",
       "article": {
