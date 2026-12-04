@@ -6,13 +6,16 @@ const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const canonical=x=>JSON.stringify(x,(_,v)=>obj(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const sha=x=>createHash('sha256').update(canonical(x)).digest('hex');
 const id=x=>typeof x==='string'&&/^[a-z][a-z0-9-]{0,39}$/.test(x);
+// Root run IDs and source document IDs follow the existing Project/Source contracts.
+const runId=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(x);
+const documentId=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,199}$/.test(x)&&!x.includes('://');
 const bounded=(x,max)=>Number.isSafeInteger(x)&&x>=1&&x<=max;
 const statuses=['pending','reserved','running','completed','failed','cancelled','unknown'];
 const settled=x=>['completed','failed','cancelled','unknown'].includes(x);
 
 // An operator-reviewed plan is a frozen input to ONE existing root Run, not a second job registry.
 export function normalizeResearchPlan(input){
- if(!obj(input)||input.schemaVersion!==RESEARCH_WORKGRAPH_VERSION||!id(input.rootRunId)||
+ if(!obj(input)||input.schemaVersion!==RESEARCH_WORKGRAPH_VERSION||!runId(input.rootRunId)||
     !bounded(input.maxConcurrent,8)||!obj(input.budget)||!bounded(input.budget.modelCalls,256)||!bounded(input.budget.toolCalls,512)||
     !Array.isArray(input.units)||input.units.length<2||input.units.length>16)fail('WORKGRAPH_INVALID_PLAN');
  const units=[],ids=new Set();let model=0,tool=0;
@@ -20,7 +23,7 @@ export function normalizeResearchPlan(input){
   if(!obj(u)||!id(u.id)||ids.has(u.id)||!['original-evidence','period-calculation','peer-comparison','synthesis'].includes(u.kind)||
      typeof u.question!=='string'||!u.question.trim()||Buffer.byteLength(u.question)>2000||
      !Array.isArray(u.dependsOn)||u.dependsOn.length>15||new Set(u.dependsOn).size!==u.dependsOn.length||u.dependsOn.some(x=>!id(x)||x===u.id)||
-     !Array.isArray(u.documents)||!u.documents.length||u.documents.length>2||new Set(u.documents).size!==u.documents.length||u.documents.some(x=>!id(x))||
+     !Array.isArray(u.documents)||!u.documents.length||u.documents.length>2||new Set(u.documents).size!==u.documents.length||u.documents.some(x=>!documentId(x))||
      !obj(u.allocation)||!bounded(u.allocation.modelCalls,8)||!bounded(u.allocation.toolCalls,8)||
      !['block','continue-with-partial'].includes(u.onDependencyFailure)||u.kind!=='synthesis'&&u.onDependencyFailure!=='block')fail('WORKGRAPH_INVALID_UNIT');
   ids.add(u.id);model+=u.allocation.modelCalls;tool+=u.allocation.toolCalls;

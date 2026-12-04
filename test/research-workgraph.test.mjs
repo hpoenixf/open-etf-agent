@@ -37,3 +37,9 @@ test('unknown dispatched work blocks replay and budget/cycle/identity are valida
  await advanceResearchWorkgraph({plan,adapter:host});assert.equal(host.started.filter(x=>x==='period').length,1);assert.equal(host.started.length,before+1);
  const state=await host.inspect();state.rootRunId='someone-else';assert.throws(()=>inspectResearchWorkgraph(plan,state),{code:'WORKGRAPH_CHECKPOINT_MISMATCH'});
 });
+
+test('accepts native Root IDs and content-addressed PDF document identities without an authority expansion',()=>{
+ const native={...plan,rootRunId:'Run_2026Q3',units:plan.units.map(u=>({...u,documents:[`pdf:${'a'.repeat(64)}`]}))};
+ assert.equal(normalizeResearchPlan(native).rootRunId,'Run_2026Q3');
+ assert.throws(()=>normalizeResearchPlan({...native,units:[{...native.units[0],documents:['https://external.invalid/x']},...native.units.slice(1)]}),{code:'WORKGRAPH_INVALID_UNIT'});
+});
