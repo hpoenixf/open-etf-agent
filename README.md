@@ -104,16 +104,18 @@ npm run demo -- --case document-compare
 
 **Three recent GitHub releases**
 
+- **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · Versioned local portfolio ledger.** Confirm local snapshots, compare holdings across dates, and run look-through analysis. [Usage guide](docs/portfolio-ledger.md)
 - **[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · Reproducible financial reports.** Recalculate metrics from archived evidence, retaining source pages and calculation inputs. [Usage guide](docs/financial-report.md)
 - **[v1.0.24](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.24) · Ordered research delivery and recovery.** Commit sections with evidence and charts, then resume interrupted runs without replaying unknown requests. Enable it per project. [Usage guide](docs/research-recovery.md)
-- **[v1.0.23](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.23) · Model routing diagnostics.** Distinguish a request that was never sent, a confirmed rejection, and an unknown outcome. The new fallback pilot is off by default. [Design and boundaries](docs/provider-failover-design.md)
 
-**In development:** The [local portfolio ledger](docs/portfolio-ledger.md) is a v1.0.26 candidate, not a published release. GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
+GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
 [Latest official release](https://github.com/hpoenixf/open-etf-agent/releases/latest) · [All releases](https://github.com/hpoenixf/open-etf-agent/releases) · [Verification records](docs/verification/README.md) · [Version lineage](versions.json) · [Fixed versions and commands](docs/module-guide.md#versions)
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.0.23](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.23) · Model routing diagnostics.** Distinguish a request that was never sent, a confirmed rejection, and an unknown outcome. The new fallback pilot is off by default. [Design and boundaries](docs/provider-failover-design.md)
 
 **[v1.0.22](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.22) · Offline CLI evaluation replay.** Compare saved answers, charts, citations and tool outcomes without calling a model. [CLI guide](docs/evaluation-cli.md)
 
