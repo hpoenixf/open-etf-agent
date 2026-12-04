@@ -2,7 +2,7 @@
 
 This is a structured public-source/synthetic **fund identity and cost** comparison. A Fund and its A/C share classes are distinct identities; disclosure versions are effective-date scoped. It does not read holdings, simulate allocations, align market series, calculate returns or submit subscriptions.
 
-Input is `offexchange-fund-dd@1`: each class carries `{fundId,shareClassId,code,name,managerId,revisions}`; every revision freezes source reference, original hash, publication/effective dates, fee schedules, benchmark, currency, dividend policy, and purchase constraints. Historical disclosure intervals may not overlap. Each fee tier explicitly states amount/holding period and channel. Identity lookup can return `identified`, `ambiguous`, or `not-found`.
+Input is `offexchange-fund-dd@1`: each class carries `{fundId,shareClassId,code,name,managerId,revisions}`; every revision freezes source reference, original hash, publication/effective dates, fee schedules, benchmark, currency, dividend policy, and purchase constraints. Historical disclosure intervals may not overlap, and an as-of comparison refuses a disclosure published after that date (no future-information look-ahead). Each fee tier explicitly states amount/holding period and channel. Identity lookup can return `identified`, `ambiguous`, or `not-found`.
 
 ```sh
 node src/offexchange-fund-dd-cli.mjs identify --catalog /path/to/synthetic-catalog.json --code 000001

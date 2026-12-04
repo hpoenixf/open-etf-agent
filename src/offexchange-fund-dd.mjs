@@ -63,6 +63,8 @@ function pickTier(rows,value,channel){
 }
 function estimatedCost(c,asOf,amountCny,holdingDays,channel){
  const r=activeRevision(c,asOf);if(!r)return {status:'missing',reason:'no-effective-disclosure',identity:{fundId:c.fundId,shareClassId:c.shareClassId}};
+// Historical as-of comparisons may not consult a disclosure not yet published.
+ if(r.source.publishedOn>asOf)return {status:'missing',reason:'disclosure-not-yet-public',identity:{fundId:c.fundId,shareClassId:c.shareClassId}};
  const t=r.terms,p=t.purchase;
  if(!p)return {status:'missing',reason:'purchase-constraints-undisclosed',identity:{fundId:c.fundId,shareClassId:c.shareClassId}};
  if(!p.open||amountCny<p.minimumCny||p.maximumCny!==null&&amountCny>p.maximumCny)return {status:'restricted',reason:'purchase-unavailable',identity:{fundId:c.fundId,shareClassId:c.shareClassId}};

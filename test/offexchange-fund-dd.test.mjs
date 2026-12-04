@@ -24,3 +24,10 @@ test('ambiguous same-name and undisclosed purchase restrictions never give ranki
  const r=compareOffexchangeFunds(missing,scenario());assert.equal(r.status,'indeterminate');assert.equal(r.ranking,null);
  assert.throws(()=>normalizeFundCatalog({...catalog,classes:[...catalog.classes,catalog.classes[0]]}),{code:'FUND_DD_CLASS_DUPLICATE'});
 });
+
+test('does not backfill a newly published fee disclosure into an earlier as-of comparison',()=>{
+ const later=structuredClone(catalog);later.classes[0].revisions[1].source.publishedOn='2026-02-01';
+ const before=compareOffexchangeFunds(later,scenario('2026-01-10'));
+ assert.equal(before.ranking,null);assert.equal(before.left.reason,'disclosure-not-yet-public');
+ assert.equal(compareOffexchangeFunds(later,scenario('2026-02-01')).status,'comparable');
+});
