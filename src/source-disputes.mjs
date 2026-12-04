@@ -31,7 +31,7 @@ function same(a,b,keys){return keys.every(k=>a[k]===b[k]);}
 function supersession(a,b){return a.source.documentId===b.source.documentId&&b.source.revision>a.source.revision&&b.source.supersedes===a.source.id;}
 function equalValue(a,b){return a.value.kind===b.value.kind&&a.value.unit===b.value.unit&&a.value.normalized===b.value.normalized;}
 /** resolveOriginal is an ORIGINAL evidence-reader callback, not model-written evidence. */
-export async function compareSourceClaims({left:rawLeft,right:rawRight,resolveOriginal}={}){
+export async function compareSourceClaims({left:rawLeft,right:rawRight,resolveOriginal,resolveSupersession}={}){
  const left=claim(rawLeft),right=claim(rawRight);if(left.id===right.id)fail('DISPUTE_SAME_CLAIM');
  const verified=[];
  for(const c of [left,right]){
@@ -47,9 +47,14 @@ export async function compareSourceClaims({left:rawLeft,right:rawRight,resolveOr
   classification='not-comparable';reason='different-reporting-basis-or-scope';
  }else if(equalValue(left,right)){classification='consistent';reason='same-normalized-claim';}
  else if(supersession(left,right)||supersession(right,left)){
-  const latest=supersession(left,right)?right:left;
-  classification=verified.every(Boolean)?'superseded':'unresolved';reason=verified.every(Boolean)?'documented-revision-replaces-old-claim':'unverified-revision';
-  if(verified.every(Boolean))adopted={claimId:latest.id,sourceId:latest.source.id,reason:'verified-explicit-revision-chain'};
+  const older=supersession(left,right)?left:right,latest=supersession(left,right)?right:left;
+  // A model-provided supersedes field is only a claim; verify the actual
+  // source registry's revision chain separately from the two original excerpts.
+  const revisionProved=verified.every(Boolean)&&typeof resolveSupersession==='function'&&
+   await resolveSupersession({documentId:older.source.documentId,older:{sourceId:older.source.id,revision:older.source.revision,originalSha256:older.source.originalSha256},
+    newer:{sourceId:latest.source.id,revision:latest.source.revision,originalSha256:latest.source.originalSha256}})===true;
+  classification=revisionProved?'superseded':'unresolved';reason=revisionProved?'documented-revision-replaces-old-claim':'unverified-revision';
+  if(revisionProved)adopted={claimId:latest.id,sourceId:latest.source.id,reason:'verified-explicit-revision-chain'};
  }else if(left.source.kind==='secondary'||right.source.kind==='secondary'){
   classification='unresolved';reason=left.source.kind===right.source.kind?'secondary-claims-disagree':'primary-vs-secondary-discrepancy';
  }

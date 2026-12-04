@@ -22,7 +22,10 @@ test('explicit verified revision wins, immutable report survives a cold read',as
  const result=await compareSourceClaims({left:a,right:b,resolveOriginal:async ({documentId,locator})=>{
   assert.equal(documentId,'issuer-q3');assert.equal(locator.page,3);return 'incorrect original excerpt';
  }}).catch(e=>e);assert.equal(result.code,'DISPUTE_SOURCE_PROOF_FAILED');
- let called=0;const verified=await compareSourceClaims({left:a,right:b,resolveOriginal:async()=>[a.source.excerpt,b.source.excerpt][called++]});
+ let called=0;const unproved=await compareSourceClaims({left:a,right:b,resolveOriginal:async()=>[a.source.excerpt,b.source.excerpt][called++]});
+ assert.equal(unproved.classification,'unresolved');assert.equal(unproved.adopted,null);
+ called=0;const verified=await compareSourceClaims({left:a,right:b,resolveOriginal:async()=>[a.source.excerpt,b.source.excerpt][called++],
+  resolveSupersession:async ({older,newer,documentId})=>documentId==='issuer-q3'&&older.sourceId==='filing-one'&&newer.sourceId==='filing-two'&&older.revision===1&&newer.revision===2});
  assert.equal(verified.classification,'superseded');assert.equal(verified.adopted.claimId,'two');
  const root=await mkdtemp(join(tmpdir(),'dispute-'));try{await saveSourceDispute({directory:root,result:verified});const cold=await readSourceDispute({directory:root,comparisonSha256:verified.comparisonSha256});assert.deepEqual(cold,verified);}finally{await rm(root,{recursive:true,force:true});}
 });
