@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>研究结果 · Open ETF Agent</title><link rel="stylesheet" href="/research-workbench.css"><script type="module" src="/research-workbench.mjs"></script></head>
+<body><header><a href="/">← 返回研究</a><p>Open ETF Agent</p><h1>研究结果</h1><p>查找、标记与整理已保存的研究。回答和引用始终来自原始会话。</p></header>
+<main><form id="filters" class="panel" aria-label="筛选研究结果">
+<label class="search">搜索<input name="query" type="search" maxlength="500" placeholder="标题或回答正文中的关键词"></label>
+<label>搜索范围<select name="searchIn"><option value="all">标题和正文</option><option value="title">仅标题</option><option value="body">仅正文</option></select></label>
+<label>开始日期<input name="from" type="date"></label><label>结束日期<input name="to" type="date"></label>
+<label>完成状态<select name="status"><option value="all">全部状态</option><option value="completed">已完成</option><option value="active">进行中</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="scheduled">待执行</option></select></label>
+<label>标签<input name="tag" maxlength="40" placeholder="如：ETF 对比"></label>
+<label>归档<select name="archived"><option value="active">未归档</option><option value="archived">已归档</option><option value="all">全部</option></select></label>
+<label>置顶<select name="pinned"><option value="all">全部</option><option value="true">已置顶</option><option value="false">未置顶</option></select></label>
+<label>每页<select name="limit"><option value="20">20 条</option><option value="10">10 条</option><option value="1">1 条</option></select></label>
+<button type="submit">查找研究</button><button type="button" id="reset" class="secondary">重置</button><small>日期按北京时间；翻页保持当前结果集合，新研究在重新查找后显示。</small>
+</form><p id="status" role="status"></p><section id="results" aria-label="研究结果列表"></section><button id="more" class="secondary" hidden>加载下一页</button>
+<dialog id="reader"><header><h2 id="reader-title"></h2><button id="close-reader" class="secondary">关闭</button></header><p id="reader-info"></p><pre id="reader-body"></pre><section id="reader-sources"></section><a id="reader-conversation" hidden>打开原始会话</a></dialog>
+</main></body></html>

@@ -195,10 +195,10 @@ function drawLine(ctx,line,x,y){
   x+=run.width;
  }
 }
-export function downloadAnswerImage(doc,articles,messageId,charts=[]){
- return paintAnswerImage(doc,answerImageBlocks(articles,charts),messageId,styles);
+export function downloadAnswerImage(doc,articles,messageId,charts=[],options={}){
+ return paintAnswerImage(doc,answerImageBlocks(articles,charts),messageId,styles,options);
 }
-async function paintAnswerImage(doc,blocks,messageId,styles){
+async function paintAnswerImage(doc,blocks,messageId,styles,options={}){
  const roomy=styles!==compactStyles;
  if(!blocks.length)throw Error('EMPTY_ANSWER_IMAGE');
  if(blocks.reduce((sum,b)=>sum+b.text.length,0)>40000)throw Error('ANSWER_IMAGE_TOO_LONG');
@@ -254,7 +254,7 @@ async function paintAnswerImage(doc,blocks,messageId,styles){
   }
   if(!ok){
    // Keep the existing canvas safety cap without regressing previously exportable long answers.
-   if(roomy)return paintAnswerImage(doc,blocks,messageId,compactStyles);
+   if(roomy&&!options.strict)return paintAnswerImage(doc,blocks,messageId,compactStyles,options);
    throw Error('ANSWER_IMAGE_TOO_LONG');
   }
   textLayouts.set(b,{height:y-startY,paints:draw.slice(start).map(p=>({...p,y:p.y-startY}))});
@@ -269,7 +269,7 @@ async function paintAnswerImage(doc,blocks,messageId,styles){
    if(++chartCount>16){omitted++;continue;}
    try{
     if(!appendChart(doc,b.figure,rect,(h,p)=>place(h,p,true),measure,styles)){
-     if(roomy)return paintAnswerImage(doc,blocks,messageId,compactStyles);
+     if(roomy&&!options.strict)return paintAnswerImage(doc,blocks,messageId,compactStyles,options);
      omitted++;
     }
    }
@@ -288,6 +288,10 @@ async function paintAnswerImage(doc,blocks,messageId,styles){
  context.fillText('Open ETF Agent · 研究回答',padding,65);
  rect(context,'#dce6ef',padding,91,contentWidth,1);
  for(const {paint,y,isChart} of draw){if(paint(context,y)===false&&isChart)omitted++;}
+ // Composed reports promise that every selected chart is present and retain
+ // the large Chinese typography. Fail before creating any download if the
+ // canvas cap or an unsupported chart would make it differ from the preview.
+ if(options.strict&&omitted)throw Error('ANSWER_IMAGE_INCOMPLETE');
  if(omitted){
   context.font=fontFor(styles.note,{});context.fillStyle=styles.note.color;context.textAlign='left';
   context.fillText('未能纳入 '+omitted+' 张图表，请在原回答中查看。',padding,footerY-5);

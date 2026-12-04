@@ -1,4 +1,5 @@
 import {downloadAnswerImage} from './answer-image.mjs';
+import {openReportComposer} from './report-composer.mjs';
 import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
 import { renderMarkdown } from './markdown.mjs';
@@ -662,6 +663,30 @@ function render() {
         finally{save.disabled=false;}
       });
       actions.append(save);
+      const compose=make('button','编辑汇报','secondary');
+      compose.type='button';
+      compose.addEventListener('click',async()=>{
+        if(compose.disabled)return;
+        compose.disabled=true;
+        const conversation=state.conversation,selection=state.selection;
+        try{
+          const entry=state.readSources.get(m.id);
+          if(canVerifyCitation&&entry&&!entry.value){
+            // Read only the existing saved evidence projection. This never
+            // starts a Run, refreshes sources or regenerates the answer.
+            let value;
+            try{value=await api('/api/conversations/'+encodeURIComponent(conversation)+'/messages/'+encodeURIComponent(m.id)+'/sources');}
+            catch{value={availability:'unavailable'};}
+            if(state.conversation!==conversation||state.selection!==selection)return;
+            entry.value=value?.projectId===state.workspace.projectId&&value.messageId===m.id&&value.conversationId===conversation?value:{availability:'unavailable'};
+            hydrateInlineCitations(entry);
+          }
+          const readSources=Array.isArray(entry?.value?.readSources)?entry.value.readSources.filter(source=>source.cited===true):[];
+          openReportComposer({document,message:m,articles:imageBlocks,charts:finishCharts(),sources:[...(m.output?.sources??[]),...readSources]});
+        }catch(error){message(error.message==='REPORT_TOO_MANY_BLOCKS'?'回答内容太多，暂不支持编辑汇报。':'暂时无法打开汇报编辑器，请稍后重试。');}
+        finally{compose.disabled=false;}
+      });
+      actions.append(compose);
     }
     if (m.question) {
       const reuse = make('button','复用这个问题','secondary');

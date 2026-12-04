@@ -1,0 +1,60 @@
+.report-composer{width:min(1320px,calc(100vw - 32px));height:min(920px,calc(100dvh - 32px));max-width:none;max-height:none;margin:auto;padding:22px;border:1px solid #c8d8e6;border-radius:16px;background:#f5f8fc;color:#162b3d;box-shadow:0 16px 60px #14283b33;overflow:hidden}
+.report-composer[open]{display:flex;flex-direction:column}
+.report-composer-header,.report-composer-intro,.report-composer-title,.report-composer-footer{flex-shrink:0}
+.report-composer::backdrop{background:#101e35a6}
+.report-composer-header,.report-composer-footer{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.report-composer-header h2{margin:0;font-size:22px}
+.report-composer-intro{margin:12px 0;color:#536b80;line-height:1.65}
+.report-composer-title{display:flex;align-items:center;gap:14px;margin:16px 0;font-weight:600}
+.report-composer-title input{flex:1;min-width:0;font:inherit;font-weight:400;border:1px solid #b4c9db;background:#fff;color:#162b3d;border-radius:6px;padding:10px}
+.report-composer-layout{display:grid;grid-template-columns:minmax(270px,34%) minmax(0,1fr);gap:20px;flex:1;min-height:0}
+.report-composer-choices,.report-composer-preview{min-height:0;overflow:auto;border:1px solid #d5e1eb;border-radius:10px;background:#fff}
+.report-composer-controls{display:flex;flex-wrap:wrap;gap:6px;position:sticky;top:0;background:#fff;padding:12px;border-bottom:1px solid #d5e1eb;z-index:1}
+.report-composer button{min-height:38px;padding:8px 12px;cursor:pointer}
+.report-composer button:disabled{cursor:default;opacity:.45}
+.report-composer-list{margin:0;padding:10px 10px 10px 35px}
+.report-composer-item{padding:12px 5px;border-bottom:1px solid #e4edf3}
+.report-composer-item:last-child{border-bottom:0}
+.report-composer-item label{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+.report-composer-item input{flex:none;width:18px;height:18px;margin:3px 0 0;accent-color:#225e8a}
+.report-composer-item-text{display:grid;gap:5px;min-width:0}
+.report-composer-item-text strong{font-size:13px;color:#225e8a}
+.report-composer-item-text>span{font-size:14px;line-height:1.65;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.report-composer-item-actions{display:flex;gap:8px;margin:8px 0 0 28px}
+.report-composer-item-actions button{font-size:13px;min-height:32px;padding:5px 10px}
+.report-composer-preview{padding:24px}
+.report-composer-footer{margin-top:16px;flex-wrap:wrap}
+.report-composer-status{margin:0;flex:1;min-width:220px;color:#536b80;font-size:14px;line-height:1.6}
+.report-document{box-sizing:border-box;font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;color:#162b3d;background:#fff;font-size:20px;line-height:1.8;overflow-wrap:anywhere}
+.report-document h1{font-size:32px;line-height:1.4;margin:0 0 30px;color:#112337}
+.report-document h2{font-size:28px;line-height:1.5;margin:28px 0 18px;color:#112337}
+.report-document h3,.report-document h4,.report-document h5,.report-document h6{font-size:24px;line-height:1.6;margin:24px 0 16px;color:#112337}
+.report-document p{margin:0 0 26px;white-space:normal}
+.report-document ul,.report-document ol{padding-left:28px;margin:0 0 26px}
+.report-document li{margin:8px 0}
+.report-document .report-block{margin-bottom:8px}
+.report-document blockquote{border-left:3px solid #9fb8ce;margin:20px 0;padding-left:20px}
+.report-document pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf3f8;padding:16px;font-size:17px;line-height:1.7}
+.report-document code{font-family:ui-monospace,monospace}
+.report-document a{color:#225e8a;text-decoration:underline;overflow-wrap:anywhere}
+.report-document table{width:100%;border-collapse:collapse;margin:18px 0 26px;font-size:17px;line-height:1.65}
+.report-document th,.report-document td{border:1px solid #dce6ef;padding:12px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.report-document th{background:#e7f0f7;font-weight:600}
+.report-document tbody tr:nth-child(even){background:#f3f7fb}
+.report-document .markdown-table,.report-document .financial-chart-table{overflow:auto}
+.report-document figure{margin:24px 0;padding:18px;border:1px solid #dce6ef;border-radius:10px;break-inside:avoid}
+.report-document figcaption{font-weight:600;font-size:22px;line-height:1.6;margin-bottom:14px}
+.report-document figure>svg{display:block;width:100%;height:auto;aspect-ratio:2;margin:14px 0}
+.report-document figure>p{font-size:16px;line-height:1.7;margin-bottom:12px;color:#536b80}
+.report-document .financial-chart-legend{display:flex;flex-wrap:wrap;gap:14px}
+.report-document .financial-chart-legend>span{display:inline-flex;align-items:center;gap:6px}
+.report-document .financial-chart-legend svg{width:12px;height:12px}
+.report-document details{margin:16px 0;font-size:16px}
+.report-document summary{cursor:pointer;color:#225e8a}
+.report-document .report-source-id{font-size:15px;color:#536b80}
+.report-document .report-reference{padding:18px 0;border-top:1px solid #dce6ef}
+.report-document .report-reference p{font-size:17px;line-height:1.7;margin-bottom:16px}
+.report-export-page{margin:0;background:#edf3f8;padding:32px}
+.report-export-page>.report-document{max-width:960px;margin:auto;padding:48px 56px;border:1px solid #d5e1eb;border-top:8px solid #173249}
+@media(max-width:800px){.report-composer{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:14px;border-radius:10px}.report-composer-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(100px,40%) minmax(0,1fr);gap:14px}.report-composer-preview{padding:16px}.report-composer-title{display:block}.report-composer-title input{width:100%;box-sizing:border-box;margin-top:8px}.report-document{font-size:18px}.report-document h1{font-size:27px}.report-document h2{font-size:24px}.report-document th,.report-document td{padding:8px}.report-export-page{padding:8px}.report-export-page>.report-document{padding:28px 20px}}
+@media print{.report-export-page{padding:0;background:#fff}.report-export-page>.report-document{max-width:none;border:0;padding:0}.report-document details{display:block}.report-document details>*{display:block}}
