@@ -32,6 +32,7 @@ async function action(button, task) {
 function clearPreview() {
   state.preview = null; state.pending = null;
   $('preview-panel').hidden = true; $('run-result').hidden = true; $('submit-feedback').textContent = '';
+  $('run-link').removeAttribute('href');
   $('submit-run').hidden = false;
 }
 function drawList() {
@@ -156,6 +157,7 @@ async function submit() {
       ...(!state.workspace.liveNotice?.freeform ? { sourceId: $('source').value } : {}), ...(needsConsent ? { approveLive: true } : {}) };
     $('submit-feedback').textContent = '正在提交…';
     const result = await api('/api/conversations/' + pending.conversationId + '/messages', input);
+    $('run-link').href = '/#' + pending.conversationId + '~' + pending.messageId;
     $('submit-feedback').textContent = '已提交'; $('run-result').hidden = false;
     $('run-status').textContent = '已创建研究 ' + result.runId + '。状态：' + result.status;
     notify('研究已提交，模板版本和展开后的问题不会随以后的编辑改变。');

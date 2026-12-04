@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { startLocalGui } from '../src/gui-server.mjs';
 import { inspectResearchTask } from '../src/research-project.mjs';
 import { openResearchTemplates } from '../src/research-templates.mjs';
@@ -82,4 +83,52 @@ test('one critical boundary: a disabled template cannot admit a previously previ
   assert.equal(rejected.error, 'TEMPLATE_DISABLED');
   assert.deepEqual((await json(await f.get('/api/conversations/' + conversation.id))).messages, []);
   assert.equal((await readdir(resolve(f.projectDir, 'tasks'))).length, 0);
+});
+
+test('template result link reopens the exact saved turn after a newer conversation', async t => {
+  const f = await setting(t);
+  await json(await f.post('/api/research-templates/examples', {}));
+  const preview = await json(await f.post('/api/research-templates/etf-comparison/preview', {
+    revision: 1, parameters: { symbols: 'exact-link-check' },
+  }));
+  const workspace = await json(await f.get('/api/workspace'));
+  const html = await (await f.get('/research-templates')).text();
+  assert.match(html, /<a id="run-link">/);
+  const js = await (await f.get('/research-templates.mjs')).text();
+  const startListeners = js.indexOf("\n$('search').addEventListener");
+  assert.ok(startListeners > 0);
+  const els = new Map();
+  const el = name => {
+    if (!els.has(name)) els.set(name, { dataset: {}, removeAttribute(key) { delete this[key]; } });
+    return els.get(name);
+  };
+  el('source').value = workspace.sources[0].id;
+  let firstConversation;
+  const client = runInNewContext(js.slice(0, startListeners) + '\n({state, submit, clearPreview})', {
+    document: { getElementById: el },
+    crypto: { randomUUID: () => 'b9676385-7037-4430-8920-21e992710780' },
+    fetch: async (path, options) => {
+      if (options?.method !== 'POST') return f.get(path);
+      const res = await f.post(path, JSON.parse(options.body));
+      if (path === '/api/conversations') firstConversation = (await res.clone().json()).id;
+      return res;
+    },
+    setTimeout,
+  });
+  client.state.workspace = workspace;
+  client.state.preview = preview;
+  await client.submit();
+  const saved = await completed(f, firstConversation);
+  const newer = await json(await f.post('/api/conversations', {}), 201);
+  assert.notEqual(newer.id, firstConversation);
+  const list = await json(await f.get('/api/research-results?query=exact-link-check&searchIn=title&status=completed'));
+  assert.deepEqual(list.items.map(row => row.runId), [saved.runId]);
+  const read = await json(await f.get('/api/research-results/' + saved.runId));
+  assert.equal(read.reportSha256.length, 64);
+  assert.equal(el('run-link').href, '/#' + read.conversationId + '~' + read.messageId);
+  assert.equal(read.conversationId, firstConversation);
+  assert.equal(read.messageId, saved.id);
+  client.clearPreview();
+  assert.equal(el('run-link').href, undefined);
+  assert.equal(el('run-result').hidden, true);
 });

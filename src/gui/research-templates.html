@@ -27,7 +27,7 @@
           <div class="toolbar"><button id="edit-template" type="button" class="secondary">编辑最新版本</button><button id="copy-template" type="button" class="secondary">复制</button><button id="toggle-template" type="button" class="secondary">停用</button><button id="export-template" type="button" class="secondary">导出此版本</button></div>
           <form id="parameters-form"><div id="parameter-inputs" class="fields"></div><label id="source-field" hidden>本轮研究资料<select id="source"></select></label><label id="live-approval" class="check" hidden><input id="approve-live" type="checkbox">同意按当前配置发送问题与选定资料，并承担本轮模型费用</label><button id="preview-template" type="submit">预览展开后的请求</button></form>
           <section id="preview-panel" class="preview" hidden><div class="preview-heading"><h3>提交预览</h3><span id="preview-version"></span></div><pre id="preview-question"></pre><p id="run-notice"></p><div class="submit-row"><button id="submit-run" type="button">确认预览并开始研究</button><span id="submit-feedback"></span></div></section>
-          <section id="run-result" class="preview" hidden><h3>本轮研究</h3><p id="run-status"></p><a href="/">返回工作台查看会话、报告与引用 →</a></section>
+          <section id="run-result" class="preview" hidden><h3>本轮研究</h3><p id="run-status"></p><a id="run-link">打开这轮研究的会话、报告与引用 →</a></section>
         </section>
         <section id="editor-panel" hidden><h2 id="editor-heading">新建模板</h2><form id="editor-form">
           <label>模板名称<input id="edit-name" required maxlength="80"></label>
