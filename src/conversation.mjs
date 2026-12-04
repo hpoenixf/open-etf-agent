@@ -3,7 +3,7 @@ import {isResearchSkillChoice} from './financial-analysis-methods.mjs';
 import {offerReasoningEffort} from './gateway.mjs';
 import {agentChartChoice} from './financial-chart-agent.mjs';
 import {ownerChartChoice, readOwnerChartViews} from './financial-chart-owner.mjs';
-import { validateDailyContext, buildDailyQuestion } from './conversation-daily-context.mjs';
+import { validateDailyContext, buildDailyQuestion, dailyBriefLabel } from './conversation-daily-context.mjs';
 import {readConversationCalculations} from './conversation-history.mjs';
 import {join} from 'node:path';
 import {lstat,readdir} from 'node:fs/promises';
@@ -187,7 +187,7 @@ export async function submitConversationMessage({projectDir,conversationId,messa
   }
   if(freeform&&(!authorization?.providerApproved||!authorization?.dataApproved||!authorization?.costApproved))fail('PROJECT_LIVE_APPROVAL_REQUIRED');
   let priorText;
-  if(dailyResearch?.baseline){
+  if(dailyResearch?.baseline&&!dailyBriefLabel(text)){
    const b=dailyResearch.baseline;
    const previous=await readDailyConversationBaseline({projectDir:loc.projectDir,conversationId:b.conversationId,messageId:b.messageId,watchId:dailyResearch.watchId,
     date:b.date,revision:dailyResearch.revision,text,configSha256:admittedProject.configSha256});

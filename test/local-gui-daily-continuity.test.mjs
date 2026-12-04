@@ -262,7 +262,8 @@ test('evening Skill freezes Shanghai Tuesday and excludes stale or unknown publi
  assert.match(prompt,/If the first confirmed read is after cutoff and the day does not fit, or date\/zone is unknown, mark unverified and do not select/);
  assert.match(prompt,/Start with the news, not a date title/);
  assert.match(prompt,/Verify event dates and weekdays on official calendars/);
- assert.match(prompt,/Compare with prior history only when supplied/);
+ assert.match(prompt,/Produce this report independently/);
+ assert.doesNotMatch(prompt,/Compare with prior history|Prior report:/);
  assert.doesNotMatch(prompt,/state that this is a new baseline|what could not be verified|Prior baseline: none/);
  assert.match(prompt,/Reuse old facts only as context; never count them as news/);
  assert.match(prompt,/Later pickup or effective date alone is not new news/);

@@ -394,7 +394,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       try{
         await createConversation({projectDir,conversationId});
         let baseline=null;
-        for(const candidate of daily.baselineCandidates(occurrence)){
+        // Morning and evening briefs use fresh evidence only.
+        for(const candidate of dailyBriefLabel(question)?[]:daily.baselineCandidates(occurrence)){
           try{
             const previous=await readDailyConversationBaseline({projectDir,conversationId:candidate.conversationId,messageId:candidate.messageId,
               watchId:occurrence.watchId,date:candidate.date,revision:occurrence.revision,text:question,configSha256:dailyConfigVersion});
