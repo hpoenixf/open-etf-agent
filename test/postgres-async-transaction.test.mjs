@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
+import { cancelSessionRootAsync, cancelSessionRootSync } from '../src/session-cancellation.mjs';
 import { runPostgresScopeTransaction, runPostgresDispatchProof } from '../src/postgres-async-transaction.mjs';
 
 const scope = 'a'.repeat(64);
@@ -129,4 +130,27 @@ test('a dispatch proof never opens a transaction across workspaces or connection
       () => assert.fail(), () => assert.fail()), { code: 'POSTGRES_SCOPE_MISMATCH' });
   }
   assert.deepEqual(h.calls, []);
+});
+
+test('sync and async cancellation share the same ordered statements and preserve already terminal runs', async () => {
+  const reads = [{ status: 'active' }, [{ run_id: 'parent', snapshot: 'p' }, { run_id: 'child', snapshot: 'c' }]];
+  const sync = [];
+  const async = [];
+  const db = Object.fromEntries(['row', 'rows', 'change'].map(method => [method, (sql, ...params) => {
+    sync.push([sql, params]);
+    return reads[sync.length - 1];
+  }]));
+  const transaction = { async query(sql, params) {
+    async.push([sql, params]);
+    return { rows: async.length === 1 ? [reads[0]] : reads[1], rowCount: 1 };
+  } };
+  const checkpoint = value => value + '-cancelled';
+  cancelSessionRootSync(db, 'root', checkpoint);
+  await cancelSessionRootAsync(transaction, 'root', checkpoint);
+  assert.deepEqual(sync, async);
+  assert.match(async[1][0], /status='active'/);
+  assert.deepEqual(async.slice(2).map(([, params]) => params), [['p-cancelled', 'parent'], ['c-cancelled', 'child'], ['root']]);
+  let calls = 0;
+  await cancelSessionRootAsync({ async query() { calls++; return { rows: [{ status: 'completed' }] }; } }, 'root', checkpoint);
+  assert.equal(calls, 1);
 });
