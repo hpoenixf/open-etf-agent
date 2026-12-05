@@ -3,16 +3,22 @@ import {after, canonical, clockValue, fail, hash, id, occurrenceIdentity, public
 
 // The queue owns schedules and receipts. Native Session/Admission still own
 // research execution. Never perform model, filesystem or mail I/O inside a tx.
-export function createDeliveryStore({pool, namespace = 'schedule_delivery', clock = Date.now}) {
-  if (typeof pool?.connect !== 'function' || !/^[a-z][a-z0-9_]{0,47}$/.test(namespace)) fail('SCHEDULE_DELIVERY_DATABASE_CONFIG');
-  const table = name => '"' + namespace + '"."' + name + '"';
+export function createDeliveryStore({pool, namespace = 'schedule_delivery', clock = Date.now, existingSchemaTablePrefix} = {}) {
+  const inExistingSchema = existingSchemaTablePrefix !== undefined;
+  if (typeof pool?.connect !== 'function' || typeof namespace !== 'string' ||
+      !/^[a-z][a-z0-9_]{0,47}$/.test(namespace) ||
+      (inExistingSchema && (typeof existingSchemaTablePrefix !== 'string' ||
+       !/^sd_[a-f0-9]{24}_$/.test(existingSchemaTablePrefix)))) fail('SCHEDULE_DELIVERY_DATABASE_CONFIG');
+  const prefix = existingSchemaTablePrefix ?? '';
+  const keyspace = inExistingSchema ? [namespace, prefix] : namespace;
+  const table = name => '"' + namespace + '"."' + prefix + name + '"';
   const now = () => clockValue(clock);
   async function tx(workspace, fn) {
     id(workspace);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const lock = Buffer.from(hash([namespace, workspace]).slice(0, 16), 'hex').readBigInt64BE().toString();
+      const lock = Buffer.from(hash([keyspace, workspace]).slice(0, 16), 'hex').readBigInt64BE().toString();
       await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [lock]);
       const result = await fn(client, now());
       await client.query('COMMIT');
@@ -44,8 +50,8 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
-        await db.query('SELECT pg_advisory_xact_lock($1::bigint)', [Buffer.from(hash(namespace).slice(0,16),'hex').readBigInt64BE().toString()]);
-        await db.query(`CREATE SCHEMA IF NOT EXISTS "${namespace}"`);
+        await db.query('SELECT pg_advisory_xact_lock($1::bigint)', [Buffer.from(hash(keyspace).slice(0,16),'hex').readBigInt64BE().toString()]);
+        if (!inExistingSchema) await db.query(`CREATE SCHEMA IF NOT EXISTS "${namespace}"`);
         await db.query(`CREATE TABLE IF NOT EXISTS ${table('schema_version')}(version integer PRIMARY KEY CHECK(version=1));
           INSERT INTO ${table('schema_version')}(version) VALUES(1) ON CONFLICT DO NOTHING;
           CREATE TABLE IF NOT EXISTS ${table('tasks')}(
@@ -64,7 +70,7 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
             claim_token text,claimed_at bigint,generation_code text,report jsonb,preparation jsonb NOT NULL DEFAULT '{"status":"not-required"}',cancel_requested boolean NOT NULL DEFAULT false,
             PRIMARY KEY(workspace_id,occurrence_id),UNIQUE(workspace_id,task_id,revision,due));
           ALTER TABLE ${table('occurrences')} ADD COLUMN IF NOT EXISTS preparation jsonb NOT NULL DEFAULT '{"status":"not-required"}';
-          CREATE INDEX IF NOT EXISTS sd_occurrence_state ON ${table('occurrences')}(workspace_id,status,due);
+          CREATE INDEX IF NOT EXISTS "${prefix}sd_occurrence_state" ON ${table('occurrences')}(workspace_id,status,due);
           CREATE TABLE IF NOT EXISTS ${table('deliveries')}(
             workspace_id text NOT NULL,occurrence_id text NOT NULL,body jsonb NOT NULL,PRIMARY KEY(workspace_id,occurrence_id),
             FOREIGN KEY(workspace_id,occurrence_id) REFERENCES ${table('occurrences')}(workspace_id,occurrence_id));
