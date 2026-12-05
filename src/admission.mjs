@@ -1,5 +1,6 @@
 import {withTerminalAdmissionOwner,revokeActiveAdmissionOwner,fenceExpiredAdmissionOwner,withAdmissionDispatchOwner} from './session.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -187,7 +188,12 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
   };
   const transition = (requestId, reservation, from, to) => transaction(() => {
     const original=row(requestId);if(original&&stopFor(original))fail('ADMISSION_EXPIRED_LOCAL');
-    const result = db.change(`UPDATE requests SET state=$1,updated_at=$2 WHERE request_id=$3 AND state=$4 AND owner=$5 AND fence=$6 AND reservation_id=$7${to === 'dispatched' ? ' AND deadline_at>$8' : ''}`, to, Date.now(), requestId, from, reservation.owner, reservation.fence, reservationId(reservation), ...(to === 'dispatched' ? [Date.now()] : []));
+    const { sql, params } = admissionTransitionStatement({
+      requestId, from, to, owner: reservation.owner, fence: reservation.fence,
+      reservationId: reservationId(reservation), updatedAt: Date.now(),
+      deadlineCutoff: to === 'dispatched' ? Date.now() : undefined
+    });
+    const result = db.change(sql, ...params);
     if (result !== 1 && !(to === 'cancelled' && db.row('SELECT state FROM requests WHERE request_id=$1', requestId)?.state === 'cancelled')) fail('ADMISSION_STATE_CONFLICT');
   });
   // Only work proven not dispatched expires. Unknown remote work has no TTL.
