@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
-import { runPostgresScopeTransaction } from '../src/postgres-async-transaction.mjs';
+import { runPostgresScopeTransaction, runPostgresDispatchProof } from '../src/postgres-async-transaction.mjs';
 
 const scope = 'a'.repeat(64);
 const valid = { scope };
@@ -80,5 +80,53 @@ test('invalid scope does not reach the connection', async () => {
   const h = harness();
   await assert.rejects(runPostgresScopeTransaction(h.client, { scope: 'x' }, () => {}),
     { code: 'POSTGRES_CONFIG' });
+  assert.deepEqual(h.calls, []);
+});
+
+const sessionBinding = { workspace: 'synthetic-workspace', namespace: 'runs', connectionString: 'synthetic-binding' };
+const admissionBinding = { ...sessionBinding, namespace: 'route' };
+
+test('the dispatch proof holds Session then Admission in one transaction with sealed scope views', async () => {
+  const h = harness();
+  let sessionView;
+  let admissionView;
+  const output = await runPostgresDispatchProof(h.client, sessionBinding, admissionBinding, async scope => {
+    sessionView = scope;
+    await scope.query('SELECT run');
+    return { fence: 7 };
+  }, async (scope, state) => {
+    admissionView = scope;
+    assert.throws(() => sessionView.query('SELECT run'), { code: 'POSTGRES_OWNER_CLOSED' });
+    assert.deepEqual(state, { fence: 7 });
+    await scope.query('UPDATE ticket');
+    return 'dispatched';
+  });
+  assert.equal(output, 'dispatched');
+  assert.deepEqual(statements(h), [
+    'BEGIN', "SELECT set_config('open_etf_runtime.scope', $1, true)",
+    'SELECT pg_advisory_xact_lock($1::bigint)', 'SELECT run',
+    'SELECT pg_advisory_xact_lock($1::bigint)', "SELECT set_config('open_etf_runtime.scope', $1, true)",
+    'UPDATE ticket', 'COMMIT'
+  ]);
+  assert.notEqual(h.calls[2][1][0], h.calls[4][1][0]);
+  assert.notEqual(h.calls[1][1][0], h.calls[5][1][0]);
+  assert.throws(() => admissionView.query('UPDATE ticket'), { code: 'POSTGRES_OWNER_CLOSED' });
+});
+
+test('a denied Session proof does not enter Admission or commit', async () => {
+  const h = harness();
+  await assert.rejects(runPostgresDispatchProof(h.client, sessionBinding, admissionBinding, () => {
+    throw new Error('fixture stale fence');
+  }, () => assert.fail('admission must not be called')), { message: 'fixture stale fence' });
+  assert.equal(statements(h).filter(sql => sql.includes('pg_advisory_xact_lock')).length, 1);
+  assert.equal(statements(h).at(-1), 'ROLLBACK');
+});
+
+test('a dispatch proof never opens a transaction across workspaces or connection bindings', async () => {
+  const h = harness();
+  for (const invalid of [{ workspace: 'unrelated' }, { connectionString: 'different-binding' }]) {
+    await assert.rejects(runPostgresDispatchProof(h.client, sessionBinding, { ...admissionBinding, ...invalid },
+      () => assert.fail(), () => assert.fail()), { code: 'POSTGRES_SCOPE_MISMATCH' });
+  }
   assert.deepEqual(h.calls, []);
 });
