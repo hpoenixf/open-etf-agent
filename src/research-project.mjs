@@ -27,7 +27,7 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {safeDirectory,ensureSafeDirectory,publishImmutable} from './storage-files.mjs';
 import {sha256} from './source.mjs';
 import {loadProjectSources} from './project-sources.mjs';
-import {OWNER_LINKED_PDF_REVISION,OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS,openOwnerWeb,OWNER_SEARCH_PROVIDERS,OWNER_WEB_EXCERPTS,OWNER_WEB_EXCERPTS_LOCAL_MISS,OWNER_WEB_EXCERPTS_URL_MISS} from './gui-owner-web.mjs';
+import {OWNER_LINKED_PDF_REVISION,OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS,openOwnerWeb,OWNER_SEARCH_PROVIDERS,OWNER_WEB_EXCERPTS,OWNER_WEB_EXCERPTS_LOCAL_MISS,OWNER_WEB_EXCERPTS_URL_MISS,OWNER_WEB_EXCERPTS_REDIRECT_MISS} from './gui-owner-web.mjs';
 import {ORIGINAL_READ_OUTCOME} from './original-read-outcome.mjs';
 import {readOriginalEvidence} from './conversation-owner-read-sources.mjs';
 import {openSession} from './session.mjs';
@@ -361,7 +361,7 @@ function reportDeliveryFor(definition){if(!Object.hasOwn(definition,'reportDeliv
 function validateOwnerWebExcerpts({config,sourceManifestSha256,schedule,ownerWebExcerptRevision,ownerLinkedPdfRevision,ownerEvidenceReadRevision,chartSkill}){
  if(ownerEvidenceReadRevision!==undefined&&(ownerEvidenceReadRevision!==ORIGINAL_READ_OUTCOME||
     config.ownerConnectivity?.evidenceReadOutcomes!==true||!ownerWebExcerptRevision))fail('PROJECT_WEB_EVIDENCE_REVISION');
- if(ownerWebExcerptRevision!==undefined&&(![OWNER_WEB_EXCERPTS,OWNER_WEB_EXCERPTS_LOCAL_MISS,OWNER_WEB_EXCERPTS_URL_MISS].includes(ownerWebExcerptRevision)||
+ if(ownerWebExcerptRevision!==undefined&&(![OWNER_WEB_EXCERPTS,OWNER_WEB_EXCERPTS_LOCAL_MISS,OWNER_WEB_EXCERPTS_URL_MISS,OWNER_WEB_EXCERPTS_REDIRECT_MISS].includes(ownerWebExcerptRevision)||
     (ownerWebExcerptRevision===OWNER_WEB_EXCERPTS_URL_MISS&&(![OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)||!agentChartChoice(chartSkill)))||sourceManifestSha256!==null||
     schedule!==undefined||config.ownerConnectivity?.web!==true||!supportsOwnerFreeform(config)))fail('PROJECT_WEB_EXCERPT_VERSION');
  if(linkedChartComputeMode(chartSkill)!==([OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)))fail('PROJECT_LINKED_PDF_REVISION');
@@ -525,7 +525,7 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
    const web=openOwnerWeb({profile:connectivity,linkedPdfRevision:definition.ownerLinkedPdfRevision,projectDir,projectId:definition.projectId,runId,transport:ownerWebTransport,searchSettings:dispatch?ownerSearchSettings:undefined,excerptRevision:definition.ownerWebExcerptRevision,evidenceReadRevision:definition.ownerEvidenceReadRevision,readRun:()=>store.inspect(runId)});
    if(definition.ownerEvidenceReadRevision===ORIGINAL_READ_OUTCOME)adapters.push({id:'owner-public-web-outcomes',version:'1'});
    if([OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(definition.ownerLinkedPdfRevision))pdfCellResolver=web.find(tool=>typeof tool.resolveCell==='function')?.resolveCell;
-   if(web.length){extensions.push(...web);adapters.push({id:'owner-public-web',version:definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_INDEXED_CELLS?'8':definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_CELLS?'7':definition.ownerWebExcerptRevision===OWNER_WEB_EXCERPTS_URL_MISS?'6':definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_LOCAL_MISS?'5':definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_REVISION?'4':definition.ownerWebExcerptRevision===OWNER_WEB_EXCERPTS_LOCAL_MISS?'3':definition.ownerWebExcerptRevision?'2':'1'});}
+   if(web.length){extensions.push(...web);adapters.push({id:'owner-public-web',version:definition.ownerWebExcerptRevision===OWNER_WEB_EXCERPTS_REDIRECT_MISS?'9':definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_INDEXED_CELLS?'8':definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_CELLS?'7':definition.ownerWebExcerptRevision===OWNER_WEB_EXCERPTS_URL_MISS?'6':definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_LOCAL_MISS?'5':definition.ownerLinkedPdfRevision===OWNER_LINKED_PDF_REVISION?'4':definition.ownerWebExcerptRevision===OWNER_WEB_EXCERPTS_LOCAL_MISS?'3':definition.ownerWebExcerptRevision?'2':'1'});}
    if(connectivity.wind){
     const {openOwnerWind}=await import('./gui-owner-wind.mjs');
     const wind=await openOwnerWind({settings:dispatch?ownerWindSettings:undefined,projectDir,runId,signal:hostSignal,...(ownerWindFetch?{fetchFn:ownerWindFetch}:{})});
@@ -626,7 +626,7 @@ export async function submitResearchTask({projectDir,runId,question,sourceManife
  const researchProfileRevision=prior?prior.researchProfileRevision:['auto','deep'].includes(researchDepth)?ANALYSIS_RESEARCH_REVISION:undefined;
  const financialMethodsRevision=prior?prior.financialMethodsRevision:skillId===undefined?undefined:FINANCIAL_METHODS_REVISION;
  validateFinancialMethods({skillId,financialMethodsRevision,schedule,config});
- const ownerWebExcerptRevision=prior?prior.ownerWebExcerptRevision:sourceManifestSha256===null&&config.ownerConnectivity?.web===true?([OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)&&agentChartChoice(chartSkill)?OWNER_WEB_EXCERPTS_URL_MISS:OWNER_WEB_EXCERPTS_LOCAL_MISS):undefined;
+ const ownerWebExcerptRevision=prior?prior.ownerWebExcerptRevision:sourceManifestSha256===null&&config.ownerConnectivity?.web===true?([OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)&&agentChartChoice(chartSkill)?OWNER_WEB_EXCERPTS_URL_MISS:OWNER_WEB_EXCERPTS_REDIRECT_MISS):undefined;
  const ownerEvidenceReadRevision=prior?prior.ownerEvidenceReadRevision:ownerWebExcerptRevision&&config.ownerConnectivity?.evidenceReadOutcomes===true?ORIGINAL_READ_OUTCOME:undefined;
  validateOwnerWebExcerpts({config,sourceManifestSha256,schedule,ownerWebExcerptRevision,ownerLinkedPdfRevision,ownerEvidenceReadRevision,chartSkill});
  const chartPromptRevision=prior?prior.chartPromptRevision:inputChartChoice(chartSkill)?INPUT_CHART_PROMPT_REVISION:undefined;
