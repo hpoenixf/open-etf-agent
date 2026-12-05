@@ -1,5 +1,7 @@
 import {withTerminalAdmissionOwner,revokeActiveAdmissionOwner,fenceExpiredAdmissionOwner,withAdmissionDispatchOwner} from './session.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { readAdmissionReservation } from './admission-reservation.mjs';
+import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -27,17 +29,7 @@ const occupiedStates = ['admitted', 'dispatched', 'unknown'];
 const active = "('" + occupiedStates.join("','") + "')";
 const reservationId = ({ rootId, modelOrdinal }) => createHash('sha256').update(JSON.stringify([rootId, 'model', modelOrdinal])).digest('hex');
 function reserved(session, runId, initial = false, value = session.inspect(runId)) {
-  if (!value || value.runId !== runId || typeof value.rootId !== 'string' || typeof value.owner !== 'string'
-    || !Number.isSafeInteger(value.fence) || value.fence < 1) fail('ADMISSION_RESERVATION_REQUIRED');
-  const round = value.snapshot?.rounds;
-  const purpose = value.snapshot?.purpose;
-  const input = purpose === 'compaction' ? value.snapshot.summaryRequest : value.snapshot?.working;
-  if (purpose !== undefined && purpose !== 'compaction') fail('ADMISSION_RESERVATION_REQUIRED');
-  if (purpose === 'compaction' && (input?.schemaVersion !== 'summary-request@1'
-    || !Array.isArray(input.messages) || input.hash !== createHash('sha256').update(JSON.stringify(input.messages)).digest('hex'))) fail('ADMISSION_RESERVATION_MISMATCH');
-  if (initial && (value.status !== 'active' || value.rootStatus !== 'active' || value.snapshot?.phase !== 'model-reserved'
-    || !Number.isSafeInteger(round) || round < (purpose === 'compaction' ? 0 : 1) || value.rootUsage?.model < 1)) fail('ADMISSION_RESERVATION_REQUIRED');
-  return { rootId: value.rootId, runId, round, purpose, inputHash: input?.hash, owner: value.owner, fence: value.fence, leaseUntil: value.leaseUntil };
+  return readAdmissionReservation(runId, initial, value);
 }
 
 // One local capacity group, not a provider registry or a billing owner.
@@ -187,7 +179,12 @@ export async function createSharedAdmission({ directory, routeId, maxQueue = 8, 
   };
   const transition = (requestId, reservation, from, to) => transaction(() => {
     const original=row(requestId);if(original&&stopFor(original))fail('ADMISSION_EXPIRED_LOCAL');
-    const result = db.change(`UPDATE requests SET state=$1,updated_at=$2 WHERE request_id=$3 AND state=$4 AND owner=$5 AND fence=$6 AND reservation_id=$7${to === 'dispatched' ? ' AND deadline_at>$8' : ''}`, to, Date.now(), requestId, from, reservation.owner, reservation.fence, reservationId(reservation), ...(to === 'dispatched' ? [Date.now()] : []));
+    const { sql, params } = admissionTransitionStatement({
+      requestId, from, to, owner: reservation.owner, fence: reservation.fence,
+      reservationId: reservationId(reservation), updatedAt: Date.now(),
+      deadlineCutoff: to === 'dispatched' ? Date.now() : undefined
+    });
+    const result = db.change(sql, ...params);
     if (result !== 1 && !(to === 'cancelled' && db.row('SELECT state FROM requests WHERE request_id=$1', requestId)?.state === 'cancelled')) fail('ADMISSION_STATE_CONFLICT');
   });
   // Only work proven not dispatched expires. Unknown remote work has no TTL.

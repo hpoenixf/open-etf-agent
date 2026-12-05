@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import pg from 'pg';
+import { readAdmissionReservation } from '../src/admission-reservation.mjs';
+import { cancelSessionRootAsync } from '../src/session-cancellation.mjs';
+import { admissionTransitionStatement } from '../src/admission-transition.mjs';
+import { runPostgresDispatchProof, runPostgresScopeTransaction, withPostgresDispatchProof, withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
+
+const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+const realDatabase = { skip: !connectionString && 'requires a disposable PostgreSQL runtime role', timeout: 20000 };
+const scopeId = () => randomBytes(32).toString('hex');
+const insert = (tx, profile) => tx.query("INSERT INTO owner_bindings(kind, profile_version) VALUES ('session', $1)", [profile]);
+const rows = async (tx) => (await tx.query('SELECT scope, profile_version FROM owner_bindings ORDER BY scope')).rows;
+
+test('PostgreSQL scope B commits while scope A is waiting on a real lock in the same Node process', realDatabase, async () => {
+  const a = scopeId();
+  const b = scopeId();
+  const blocker = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+  const observer = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+  await blocker.connect();
+  let waitingWrite;
+  try {
+    await observer.connect();
+    const [{ pid: blockerPid }] = (await blocker.query('SELECT pg_backend_pid() AS pid')).rows;
+    await blocker.query('BEGIN');
+    const aKey = Buffer.from(a.slice(0, 16), 'hex').readBigInt64BE().toString();
+    await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [aKey]);
+    waitingWrite = withPostgresRuntimeScope(connectionString, { scope: a }, tx => insert(tx, 2))
+      .then(() => ({}), error => ({ error }));
+    async function separateScopeIsBlocked() {
+      const waiting = await observer.query(`SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity w
+        WHERE $1::integer = ANY(pg_blocking_pids(w.pid))
+      ) AS value`, [blockerPid]);
+      return waiting.rows[0].value;
+    }
+    const until = Date.now() + 3000;
+    let observed = await separateScopeIsBlocked();
+    while (!observed && Date.now() < until) {
+      await delay(15);
+      observed = await separateScopeIsBlocked();
+    }
+    assert.equal(observed, true, 'the first connection is blocked in PostgreSQL, not merely queued in JavaScript');
+    const second = await withPostgresRuntimeScope(connectionString, { scope: b }, async tx => {
+      await insert(tx, 3);
+      return rows(tx);
+    });
+    assert.deepEqual(second, [{ scope: b, profile_version: 3 }]);
+    assert.equal(await separateScopeIsBlocked(), true, 'B committed before A was released');
+    assert.deepEqual(await withPostgresRuntimeScope(connectionString, { scope: b, readOnly: true }, rows), second);
+  } finally {
+    try { await blocker.query('ROLLBACK'); }
+    finally { await Promise.all([blocker.end(), observer.end()]); }
+  }
+  assert.deepEqual(await waitingWrite, {});
+  assert.deepEqual(await withPostgresRuntimeScope(connectionString, { scope: a, readOnly: true }, rows),
+    [{ scope: a, profile_version: 2 }]);
+});
+
+test('an aborted async scope leaves no committed binding on a fresh connection', realDatabase, async () => {
+  const scope = scopeId();
+  await assert.rejects(withPostgresRuntimeScope(connectionString, { scope }, async tx => {
+    await insert(tx, 2);
+    throw new Error('fixture rollback');
+  }), { message: 'fixture rollback' });
+  assert.deepEqual(await withPostgresRuntimeScope(connectionString, { scope, readOnly: true }, rows), []);
+});
+
+test('paired async proof uses the existing ticket update; rollback and a stale fence leave the admitted ticket unchanged',
+  realDatabase, async () => {
+    const session = { workspace: scopeId(), namespace: 'runs', connectionString };
+    const admission = { ...session, namespace: 'route' };
+    const scopeFor = (binding, kind) => createHash('sha256')
+      .update(JSON.stringify([binding.workspace, kind, binding.namespace])).digest('hex');
+    const sessionScope = scopeFor(session, 'session');
+    const routeScope = scopeFor(admission, 'admission');
+    const ticket = scopeId();
+    const now = Date.now();
+
+    await withPostgresRuntimeScope(connectionString, { scope: sessionScope }, tx => insert(tx, 2));
+    await withPostgresRuntimeScope(connectionString, { scope: routeScope }, async tx => {
+      await tx.query("INSERT INTO owner_bindings(kind, profile_version) VALUES ('admission', 1)");
+      await tx.query(`INSERT INTO requests
+        (request_id, reservation_id, root_id, run_id, model_ordinal, round, input_hash, owner, fence,
+          deadline_at, state, created_at, updated_at)
+        VALUES ($1, $2, 'synthetic-root', 'synthetic-run', 1, 1, $3, 'fixture-owner', 7, $4, 'admitted', $5, $5)`,
+      [ticket, 'fixture-reservation', 'b'.repeat(64), now + 30000, now]);
+    });
+
+    const read = async (tx, tables) => {
+      assert.ok(tables.includes('runs') && tables.includes('requests'));
+      assert.deepEqual(await rows(tx), [{ scope: sessionScope, profile_version: 2 }]);
+      assert.equal((await tx.query('SELECT request_id FROM requests')).rowCount, 0);
+      return { owner: 'fixture-owner', fence: 7, reservationId: 'fixture-reservation' };
+    };
+    const apply = async (tx, proof, patch = {}) => {
+      const at = Date.now();
+      const { sql, params } = admissionTransitionStatement({
+        requestId: ticket, from: 'admitted', to: 'dispatched',
+        updatedAt: at, deadlineCutoff: at, ...proof, ...patch
+      });
+      return (await tx.query(sql, params)).rowCount;
+    };
+    const state = () => withPostgresRuntimeScope(connectionString, { scope: routeScope, readOnly: true },
+      async tx => (await tx.query('SELECT state FROM requests WHERE request_id=$1', [ticket])).rows[0]?.state);
+
+    await assert.rejects(withPostgresDispatchProof(session, admission, read, async (tx, proof) => {
+      assert.equal(await apply(tx, proof), 1);
+      throw new Error('fixture interrupted before commit');
+    }), { message: 'fixture interrupted before commit' });
+    assert.equal(await state(), 'admitted');
+    assert.equal(await withPostgresDispatchProof(session, admission, read,
+      (tx, proof) => apply(tx, proof, { fence: 6 })), 0);
+    assert.equal(await state(), 'admitted');
+    assert.equal(await withPostgresDispatchProof(session, admission, read,
+      (tx, proof) => apply(tx, proof)), 1);
+    assert.equal(await state(), 'dispatched');
+    assert.equal(await withPostgresDispatchProof(session, admission, read,
+      (tx, proof) => apply(tx, proof)), 0, 'the same admitted ticket cannot transition twice');
+  });
+
+test('paired dispatch waits for async root cancellation and refuses the now-stale reservation', realDatabase, async () => {
+  const session = { workspace: scopeId(), namespace: 'runs', connectionString };
+  const admission = { ...session, namespace: 'route' };
+  const scopeFor = (binding, kind) => createHash('sha256')
+    .update(JSON.stringify([binding.workspace, kind, binding.namespace])).digest('hex');
+  const sessionScope = scopeFor(session, 'session');
+  const routeScope = scopeFor(admission, 'admission');
+  const root = 'fixture-cancel-root';
+  const ticket = scopeId();
+  const hash = 'c'.repeat(64);
+  const deadline = Date.now() + 30000;
+
+  await withPostgresRuntimeScope(connectionString, { scope: sessionScope }, async tx => {
+    await insert(tx, 2);
+    await tx.query(`INSERT INTO roots (root_id, grant_id, model_limit, tool_limit, model_used, deadline_at)
+      VALUES ($1, 'fixture-grant', 2, 2, 1, $2)`, [root, deadline]);
+    const snapshot = JSON.stringify({ phase: 'model-reserved', rounds: 1, working: { hash } });
+    await tx.query(`INSERT INTO runs (run_id, root_id, directory, definition, snapshot, owner, fence, lease_until, created_at)
+      VALUES ($1, $1, 'fixture-directory', '{}', $2, 'fixture-owner', 7, $3, $4)`,
+    [root, snapshot, deadline, Date.now()]);
+  });
+  await withPostgresRuntimeScope(connectionString, { scope: routeScope }, async tx => {
+    await tx.query("INSERT INTO owner_bindings(kind, profile_version) VALUES ('admission', 1)");
+    await tx.query(`INSERT INTO requests
+      (request_id, reservation_id, root_id, run_id, model_ordinal, round, input_hash, owner, fence,
+        deadline_at, state, created_at, updated_at)
+      VALUES ($1,'fixture-reservation',$2,$2,1,1,$3,'fixture-owner',7,$4,'admitted',$5,$5)`,
+    [ticket, root, hash, deadline, Date.now()]);
+  });
+
+  const dispatch = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+  const cancel = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+  const read = async tx => {
+    const { rows: [state] } = await tx.query(`SELECT r.run_id, r.root_id, r.status, r.owner, r.fence, r.snapshot,
+      r.lease_until, q.status AS root_status, q.model_used FROM runs r
+      JOIN roots q ON q.root_id=r.root_id WHERE r.run_id=$1`, [root]);
+    // Fixture projection only; enabling the real path requires the full Session view validation.
+    return { runId: state.run_id, rootId: state.root_id, status: state.status, rootStatus: state.root_status,
+      owner: state.owner, fence: state.fence, leaseUntil: Number(state.lease_until),
+      snapshot: JSON.parse(state.snapshot), rootUsage: { model: state.model_used } };
+  };
+  let transitioned = false;
+  let outcome;
+  try {
+    await Promise.all([dispatch.connect(), cancel.connect()]);
+    await Promise.all([dispatch, cancel].map(c => c.query('SET search_path TO pg_catalog, open_etf_runtime')));
+    const dispatchPid = (await dispatch.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    const before = await withPostgresRuntimeScope(connectionString, { scope: sessionScope, readOnly: true }, read);
+    assert.equal(readAdmissionReservation(root, true, before).fence, 7);
+    await runPostgresScopeTransaction(cancel, { scope: sessionScope }, async tx => {
+      await cancelSessionRootAsync(tx, root, snapshot => JSON.stringify({ ...JSON.parse(snapshot), phase: 'terminal' }));
+      outcome = runPostgresDispatchProof(dispatch, session, admission, read, async (owner, state) => {
+        const reservation = readAdmissionReservation(root, true, state);
+        transitioned = true;
+        const at = Date.now();
+        const { sql, params } = admissionTransitionStatement({
+          requestId: ticket, reservationId: 'fixture-reservation', owner: reservation.owner, fence: reservation.fence,
+          from: 'admitted', to: 'dispatched', updatedAt: at, deadlineCutoff: at
+        });
+        return owner.query(sql, params);
+      }).then(() => null, error => error.code);
+      let blocked = false;
+      const until = Date.now() + 3000;
+      do {
+        blocked = (await tx.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS value', [dispatchPid])).rows[0].value;
+        if (!blocked) await delay(15);
+      } while (!blocked && Date.now() < until);
+      assert.equal(blocked, true, 'dispatch must wait for cancellation to commit');
+    });
+    assert.equal(await outcome, 'ADMISSION_RESERVATION_REQUIRED');
+    assert.equal(transitioned, false);
+    assert.equal((await withPostgresRuntimeScope(connectionString, { scope: sessionScope, readOnly: true }, read)).status, 'cancelled');
+    await withPostgresRuntimeScope(connectionString, { scope: routeScope, readOnly: true }, async tx => {
+      const { rows: [receipt] } = await tx.query('SELECT state FROM requests WHERE request_id=$1', [ticket]);
+      assert.equal(receipt.state, 'admitted', 'no SQL dispatch transition was attempted');
+    });
+  } finally {
+    await outcome;
+    await Promise.all([dispatch.end(), cancel.end()]);
+  }
+});

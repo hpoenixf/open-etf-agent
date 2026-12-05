@@ -25,6 +25,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, validatePublication, validatePublicationReceipt, committedPublicationEvent } from './publication.mjs';
 import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
+import { cancelSessionRootSync } from './session-cancellation.mjs';
 
 // Only an original writable Session instance can hold the terminal proof lock.
 const terminalAdmissionOwners=new WeakMap(),activeAdmissionOwners=new WeakMap(),dispatchOwners=new WeakMap();
@@ -510,12 +511,8 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   return { receipt: structuredClone(receipt), idempotent: false };
  }
  function cancelRoot(rootId) {
-  const root = getRoot(rootId); if (root.status !== 'active') return;
-  for (const row of db.rows("SELECT * FROM runs WHERE root_id=$1 AND status='active'", rootId)) {
-   const snapshot = cancelRuntimeCheckpoint(parsed(row.snapshot, MAX_CHECKPOINT_JSON));
-   db.change("UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2", encodeCheckpoint(snapshot, true), row.run_id);
-  }
-  db.change("UPDATE roots SET status='cancelled' WHERE root_id=$1", rootId);
+  cancelSessionRootSync(db, rootId, snapshot =>
+   encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true));
  }
  function controlRun(runId,options,kind){return transaction(()=>{
   fields(options,['controlId','expectedDefinitionHash','expectedCheckpointHash',...(kind==='continuation-handoff'?['targetRunId']:[])],[],'INVALID_CONTROL_REQUEST');
