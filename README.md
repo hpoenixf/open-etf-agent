@@ -11,17 +11,20 @@
   <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
   <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
-<p align="center">
-  <a href="https://hub.xerj.org/contributors/hpoenixf"><img src="https://hub.xerj.org/contributors/hpoenixf/badge.svg" alt="XERJ contributor badge" height="20" /></a><br />
-  <small>The v0.9 standalone CLI Worker implementation was selected for <a href="https://hub.xerj.org/corpus/hpoenixf--open-etf-agent">XERJ Corpus Hub</a>.</small>
-</p>
 
+**Open ETF Agent is a self-hostable research workspace for ETFs and funds.** Configure the live workspace for web/PDF evidence, financial charts, and scheduled research. Separate CLI tools compute from prepared financial inputs and compare local holdings. The open-source repository includes the CLI, a browser workspace, and opt-in deployment components. The companion articles explain how the same system is built.
 
-**Read an Agent architecture article. Run its corresponding implementation. Open a report and trace it back to sources, fixed code and evidence.**
+**[Quickstart](#quickstart) · [Read the architecture series](https://hpoenixf.com/eff-agent-article/en/open-etf-agent) · [Latest GitHub release](https://github.com/hpoenixf/open-etf-agent/releases/latest)**
 
-A runnable learning project for Agent developers. Start with an offline report over synthetic documents, then explore the modules and evidence. No model key required; not a live fund-research, trading or investment-advice service.
+| What do you want to do? | Start here |
+| --- | --- |
+| Learn how a Runtime works | `npm run demo -- --case document-compare` creates an offline report and an execution trail. No model key. |
+| Try the browser research workspace | `npm run gui -- --project ./test-output/local-gui` starts the offline workspace. For live research with web/PDF evidence and financial charts, follow the [Owner setup](docs/local-gui-live.md) with your own authorized provider. |
+| Recompute ETF or financial figures | `node src/etf-compare-cli.mjs --help` for ETF comparisons; `node src/financial-report-cli.mjs --help` for [reproducible financial reports](docs/financial-report.md). Bring structured ETF snapshots or specify exact filing evidence locations. These tools do not fetch ETF snapshots or automatically extract metrics. |
+| Manage and analyze your own holdings | `node src/portfolio-ledger/cli.mjs help` reviews and compares user-supplied JSON snapshots; no brokerage sync or GUI statement import. [Ledger guide](docs/portfolio-ledger.md) |
+| Deploy for ongoing use | [Invite-only accounts](docs/verification/v043-account-site.md), [isolated Guest service](docs/guest-mode.md), [PostgreSQL persistence](docs/hosted-project-postgres.md), [optional Wind data](docs/wind-fund-mcp.md) and [scheduled research and email](docs/local-gui-daily-watch.md) each require operator configuration. The Wind entry covers unadjusted exchange closes for one fund over at most 31 calendar days, not fund NAV. |
 
-**[Quickstart](#quickstart) · [Read all articles](https://hpoenixf.com/eff-agent-article/en/open-etf-agent)**
+The local workspace does not turn on live providers, public access, or email. The hosted deployment's configuration, private data, and rollout are separate from this repository and its releases.
 
 [Releases and module snapshots](#versions) · [Architecture](#architecture) · [Scope and safety](#scope) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
 
@@ -68,8 +71,8 @@ Articles can describe a broader system than the public module. Coverage records 
 
 **Recently updated reading**
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@d96ce356309dcc49cebbea2bb9db4f3da7667981 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[Two Views of Harnesses: Engineering Software and Running Agents](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/en/articles/development-harness-vs-agent-harness.md) · [The Daily Brief Is Ready. Why Not Just Send the Email Again?](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/en/articles/open-etf-agent-daily-mail-unknown.md) · [One Source Won’t Open. Can the Agent Still Write the Brief?](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/en/articles/open-etf-agent-daily-report-missing-source.md)
+<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[Scheduled Research Beyond a Conversation](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/agent-autonomous-scheduled-research.md) · [The agent’s answer disappeared. Don’t rerun it yet.](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-missing-answer-replay-workshop.md) · [From two financial filings to a chart someone can recompute](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-recompute-financial-chart-workshop.md)
 
 <a id="quickstart"></a>
 ## Quickstart
@@ -83,11 +86,10 @@ cd open-etf-agent
 
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
-npm test
 npm run demo -- --case document-compare
 ```
 
-`build` checks and copies native ESM and example data; it is not a TypeScript typecheck. The comparison keeps all four questions. Each Run creates a separate directory under `runs/` with `report.md`, `manifest.json` and `run.jsonl`. The CLI prints the actual directory. Inspect a Run with `node src/cli.mjs --observe runs/<run-id>`, replacing the placeholder with that ID.
+Run `npm test` separately if you are contributing to the repository. `build` checks and copies native ESM and example data; it is not a TypeScript typecheck. The comparison keeps all four questions. Each Run creates a separate directory under `runs/` with `report.md`, `manifest.json` and `run.jsonl`. The CLI prints the actual directory. Inspect a Run with `node src/cli.mjs --observe runs/<run-id>`, replacing the placeholder with that ID.
 
 [Try seven more mechanism examples →](docs/module-guide.md#try-seven-more-kinds-of-example)
 
@@ -157,12 +159,6 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 **[v0.43.0 · Isolated account workspace](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.43.0).** Opt in to invitation-only sign-in with a separate Project for each account. Default startup remains offline. The installer was verified in isolation; public TLS and live data migration were not qualified. [Setup and scope](docs/verification/v043-account-site.md)
 
-| Recent version / status | What it enables | Usage and boundaries |
-| --- | --- | --- |
-| [v0.45.0 · Research modes and a compact composer](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.45.0) | Three research modes, a Chart Skill picker, and an optional thinking effort preview | [Scope and verification](docs/verification/v045-research-intent.md) |
-| [v0.44.0 · Research workspace GUI](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.44.0) | Markdown reports and saved same-Run charts; missing observations stay missing | [Scope and verification](docs/verification/v044-gui-candidate.md) |
-| [v0.43.0 · Isolated account workspace](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.43.0) | Invite-only login and isolated Projects; public deployment not qualified | [Setup and scope](docs/verification/v043-account-site.md) |
-
 **[v0.42.0 · Daily research and an optional owner digest](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.42.0).** Track an unchanged question against the last verified answer. A changed question starts a new baseline. Delivery remains opt-in; external email was not qualified. [Usage](docs/local-gui-daily-watch.md) · [Runtime verification](docs/verification/v042-runtime-qualification.md)
 
 **[v0.41.0 · Owner research workspace](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.41.0).** Bounded follow-ups, observable research progress, and opt-in public research tools. Default startup remains offline. Per-question text PDF support is implemented, but browser PDF acceptance was deferred. [Owner setup](docs/local-gui-live.md) · [Scope and verification](docs/verification/v041-release-candidate.md)
@@ -216,13 +212,13 @@ The model proposes; code checks authority and executes. Session, Publication and
 <a id="scope"></a>
 ## Scope and safety
 
-- **Use it to learn and reproduce:** local, single-user synthetic examples. Default demos use scripted Gateway fixtures, not live model judgment, real holdings or market data. No trading or investment advice.
+- **Pick the right mode:** the default demo is a local fixture. Live research and self-hosted components are opt-in. The project does not execute trades; verify outputs against their sources before relying on them.
 - **Read the qualification literally:** `completed` means execution finished; model quality remains unreviewed. Offline tests and CI are not production, security, financial-semantic or live-recovery certification.
-- **Keep authority explicit:** trusted Plugins run local JavaScript and are not sandboxed. The PDF parser is not a hostile-file security sandbox; no OCR, visual/table interpretation or active-PDF recovery is offered. Python isolation and broader Web capabilities are not implied by the examples.
+- **Keep authority explicit:** trusted Plugins run local JavaScript and are not sandboxed. The PDF parser is not a hostile-file security sandbox; supported native PDF text and tables can be extracted; this does not promise general OCR, arbitrary visual layouts, or active content processing.
 - **Respect original identity and effects:** unknown dispatched requests are not automatically retried; host stop is not user cancellation. SQLite fencing does not provide general external exactly-once effects. [Finish or isolate incompatible active Runs before upgrade](docs/upgrade-guide.md).
 
 <a id="live-evidence"></a>
-**Qualification is separate from demos:** the [v0.31 Runtime record over fixed synthetic material](docs/verification/v031-release.md) qualifies only its stated Runtime paths and retains judgment limitations. It is not financial accuracy or production certification. Earlier successes, failures and unknowns remain in the [evidence index](docs/verification/README.md).
+**Qualification is separate from demos:** consult the [verification index](docs/verification/README.md) for what was tested on each fixed build. Neither a completed run nor a passing fixture establishes financial accuracy or production readiness.
 
 <a id="live-entry"></a>
 **Choose the right execution entry:** the demo CLI rejects `--live`; the project CLI can use an explicitly authorized provider. The [separate validation runner](docs/live-validation.md) is for fixed-input verification, not the default product entry. Other operators' keys, data and cost authorization are not inherited.
@@ -235,7 +231,12 @@ The model proposes; code checks authority and executes. Session, Publication and
 - [Article-to-code mapping](docs/articles-and-code.md)
 
 <a id="roadmap"></a>
-[Roadmap](docs/plan/v1-to-v2.md): planned is not shipped. v0.26 ships explicit public static-page acquisition; broader Web capabilities, isolated Python and richer PDF support remain separate candidates, not bundled promises.
+[Roadmap](docs/plan/v1-to-v2.md) for planned work; use [releases and module snapshots](#versions) to confirm what has shipped.
+
+<p align="center">
+  <a href="https://hub.xerj.org/contributors/hpoenixf"><img src="https://hub.xerj.org/contributors/hpoenixf/badge.svg" alt="XERJ contributor badge" height="20" /></a><br />
+  <small>The v0.9 standalone CLI Worker implementation was selected for <a href="https://hub.xerj.org/corpus/hpoenixf--open-etf-agent">XERJ Corpus Hub</a>.</small>
+</p>
 
 ## Author
 

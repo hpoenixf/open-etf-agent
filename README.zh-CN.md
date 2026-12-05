@@ -11,17 +11,20 @@
   <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
   <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
-<p align="center">
-  <a href="https://hub.xerj.org/contributors/hpoenixf"><img src="https://hub.xerj.org/contributors/hpoenixf/badge.svg" alt="XERJ 贡献者徽章" height="20" /></a><br />
-  <small>v0.9 独立 CLI Worker 实现收录于 <a href="https://hub.xerj.org/corpus/hpoenixf--open-etf-agent">XERJ Corpus Hub</a>。</small>
-</p>
 
+**Open ETF Agent 是一套可自部署的 ETF 与基金投研工作台。** 在线工作台可配置网页和 PDF 取证、金融图表及定时研究；独立 CLI 可对已准备的资料进行财报复算或持仓对比。开源仓提供 CLI、浏览器工作台和按需启用的部署组件；配套文章讲清楚它是怎么做出来的。
 
-**读一篇 Agent 架构文章，运行对应实现，打开一份报告，再追到原始来源、固定代码与验证证据。**
+**[快速运行](#quickstart) · [读架构系列](https://hpoenixf.com/eff-agent-article/open-etf-agent) · [最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest)**
 
-面向 Agent 工程开发者的可运行学习项目。先用离线合成资料生成报告，再按六层地图阅读模块和证据。不需要模型密钥；不是实时基金研究、交易或投资建议服务。
+| 你想做什么？ | 从这里开始 |
+| --- | --- |
+| 看 Runtime 是怎么工作的 | `npm run demo -- --case document-compare`：离线生成一份报告，顺着执行记录回看。不需要模型密钥。 |
+| 体验浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui`：先跑离线工作台。要接真实模型、网页/PDF 取证和金融图表，按 [Owner 工作台配置](docs/local-gui-live.md) 使用自己的授权供应商。 |
+| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)。ETF 对比需自备结构化快照；财报指标需显式指定原文证据位置，不做自动抽取或 OCR。 |
+| 管理和分析自己的持仓 | `node src/portfolio-ledger/cli.mjs help`：审核和对比自备 JSON 持仓快照；不对接券商，不是 GUI 账单导入。[持仓账本用法](docs/portfolio-ledger.md) |
+| 部署长期使用 | [受邀账号](docs/verification/v043-account-site.md)、[独立访客服务](docs/guest-mode.md)、[PostgreSQL 持久化](docs/hosted-project-postgres.md)、[可选 Wind 数据](docs/wind-fund-mcp.zh-CN.md)和[定时研究与邮件](docs/local-gui-daily-watch.md)均需配置。Wind 入口按单只基金查询最多 31 个日历日内的未复权交易所收盘价，不是场外基金净值。 |
 
-**[快速运行](#quickstart) · [阅读全部文章](https://hpoenixf.com/eff-agent-article/open-etf-agent)**
+本地工作台不会默认调用真实模型、开放公网或发邮件。托管环境的配置、私有数据和上线进度不随仓库提供。
 
 [发版与模块快照](#versions) · [架构职责](#architecture) · [适用与安全边界](#scope) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [微信公众号](#wechat-public-account)
 
@@ -68,8 +71,8 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 
 **近期更新的阅读素材**
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@d96ce356309dcc49cebbea2bb9db4f3da7667981 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[两种 Harness：开发软件的工程环境，运行 Agent 的任务底座](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/articles/development-harness-vs-agent-harness.md) · [日报生成了，为什么不能直接再发一次？](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/articles/open-etf-agent-daily-mail-unknown.md) · [网页打不开，Agent 的日报还怎么写？](https://github.com/hpoenixf/eff-agent-article/blob/d96ce356309dcc49cebbea2bb9db4f3da7667981/articles/open-etf-agent-daily-report-missing-source.md)
+<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[定时研究：会话结束后继续](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/agent-autonomous-scheduled-research.md) · [Agent 回答不见了，先别点重跑](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-missing-answer-replay-workshop.md) · [从两份财报到一张能复算的图](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-recompute-financial-chart-workshop.md)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
@@ -83,11 +86,10 @@ cd open-etf-agent
 
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
-npm test
 npm run demo -- --case document-compare
 ```
 
-`build` 检查并复制原生 ESM 与示例资料，不是 TypeScript 类型检查。默认比较保留四题完整分母；每次 Run 在 `runs/` 下产生独立目录，包含 `report.md`、`manifest.json` 和 `run.jsonl`。CLI 输出实际运行目录；观察某次运行可使用 `node src/cli.mjs --observe runs/<run-id>`，将占位符换成实际 ID。
+如果要修改仓库，可另跑 `npm test`。`build` 检查并复制原生 ESM 与示例资料，不是 TypeScript 类型检查。默认比较保留四题完整分母；每次 Run 在 `runs/` 下产生独立目录，包含 `report.md`、`manifest.json` 和 `run.jsonl`。CLI 输出实际运行目录；观察某次运行可使用 `node src/cli.mjs --observe runs/<run-id>`，将占位符换成实际 ID。
 
 [另有 7 个机制示例 →](docs/module-guide.zh-CN.md#继续体验另外七类示例)
 
@@ -157,12 +159,6 @@ npm run demo -- --case document-compare
 
 **[v0.43.0 · 隔离账户工作台](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.43.0)。** 按需启用受邀账户登录，每个账户使用独立项目，原默认离线工作台不变。正式安装器已通过隔离验收，公网 TLS 和真实数据迁移未验收。[设置与范围](docs/verification/v043-account-site.md)
 
-| 最近版本 / 状态 | 能做什么 | 用法与边界 |
-| --- | --- | --- |
-| [v0.45.0 · 研究模式与紧凑输入区](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.45.0) | 三种研究模式、图表 Skill、可选思考强度预览 | [范围与验证](docs/verification/v045-research-intent.md) |
-| [v0.44.0 · 研究工作台界面](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.44.0) | Markdown 报告与同轮图表回读；缺值不填补 | [范围与验证](docs/verification/v044-gui-candidate.md) |
-| [v0.43.0 · 隔离账户工作台](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.43.0) | 受邀登录与独立项目；未验收公网部署 | [设置与范围](docs/verification/v043-account-site.md) |
-
 **[v0.42.0 · 每日研究与可选的持有人摘要](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.42.0).** 同一问题续用上一份已核实的回答，修改问题后重建基线。邮件需另行启用，未完成外部投递验收。[使用说明](docs/local-gui-daily-watch.md) · [运行验收](docs/verification/v042-runtime-qualification.md)
 
 **[v0.41.0 · 持有人研究工作台](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.41.0).** 支持同会话有限追问、查看实际研究进度，以及可选公开检索及 Wind 基金日收盘价。默认仍是离线演练。已实现按轮附带文字 PDF，但浏览器 PDF 验收延期。[持有人用法](docs/local-gui-live.md) · [范围与验证](docs/verification/v041-release-candidate.md)
@@ -216,13 +212,13 @@ npm run demo -- --case document-compare
 <a id="scope"></a>
 ## 适用与安全边界
 
-- **适合学习和复现：** 本地、单用户、合成案例。默认演示使用脚本 Gateway fixture，不代表真实模型判断、真实持仓或行情数据；不提供交易执行或投资建议。
+- **按需选择运行方式：** 默认是本地合成用例。真实投研和自部署组件需另行配置。项目不执行交易，重要结论请与其原始来源核对。
 - **按实际资格理解：** `completed` 表示执行完成，模型质量仍未评审。离线测试与 CI 不等于生产、安全、金融语义或 live 恢复认证。
-- **授权必须显式：** 可信 Plugin 是有本地进程权限的 JavaScript，不是沙箱。PDF 解析器也不是恶意文件安全沙箱；不包含 OCR、视觉/表格理解或活跃 PDF 恢复。示例不暗示已具备 Python 隔离或更广泛 Web 能力。
+- **授权必须显式：** 可信 Plugin 是有本地进程权限的 JavaScript，不是沙箱。PDF 解析器也不是恶意文件安全沙箱；可提取受支持的原生 PDF 文字和表格，不承诺通用 OCR、任意版式识别或活动内容解析。
 - **尊重原身份与副作用：** 未知已派发请求不自动重试，宿主停止不等于用户取消；SQLite fence 不提供通用外部恰好一次保证。[升级前完成或隔离不兼容的活跃 Run](docs/upgrade-guide.md)。
 
 <a id="live-evidence"></a>
-**真实验收与演示分开：** [v0.31 固定合成材料的 Runtime 记录](docs/verification/v031-release.zh-CN.md)只证明所列 Runtime 路径，保留模型判断局限；不代表金融准确率或生产资格。更早的成功、失败和 unknown 均保留在[历史证据索引](docs/verification/README.zh-CN.md)。
+**真实验收与演示分开：** 到[验证索引](docs/verification/README.zh-CN.md)查每个固定版本实际验证过的路径。任务完成或固定用例通过，不代表金融结论准确，也不等于生产环境验收。
 
 <a id="live-entry"></a>
 **选择正确执行入口：** 演示 CLI 拒绝 `--live`，项目 CLI 可以在显式授权后接入真实提供方；[独立验证 runner](docs/live-validation.md)用于固定输入的验证，不是默认产品入口。不要继承别人的密钥、数据或费用授权。
@@ -235,7 +231,12 @@ npm run demo -- --case document-compare
 - [文章与代码对应关系](docs/articles-and-code.zh-CN.md)
 
 <a id="roadmap"></a>
-[完整路线](docs/plan/v1-to-v2.zh-CN.md)：规划不等于交付。v0.26 已提供显式公开静态网页取材；更广泛的 Web 能力、隔离 Python 与更丰富 PDF 支持仍分别评估，不打包作已实现承诺。
+[完整路线](docs/plan/v1-to-v2.zh-CN.md)用于查看规划；已经交付的能力以[发版与模块快照](#versions)为准。
+
+<p align="center">
+  <a href="https://hub.xerj.org/contributors/hpoenixf"><img src="https://hub.xerj.org/contributors/hpoenixf/badge.svg" alt="XERJ 贡献者徽章" height="20" /></a><br />
+  <small>v0.9 独立 CLI Worker 实现收录于 <a href="https://hub.xerj.org/corpus/hpoenixf--open-etf-agent">XERJ Corpus Hub</a>。</small>
+</p>
 
 ## 作者
 
