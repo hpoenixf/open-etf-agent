@@ -1,5 +1,6 @@
 import {withTerminalAdmissionOwner,revokeActiveAdmissionOwner,fenceExpiredAdmissionOwner,withAdmissionDispatchOwner} from './session.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { readAdmissionReservation } from './admission-reservation.mjs';
 import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
@@ -28,17 +29,7 @@ const occupiedStates = ['admitted', 'dispatched', 'unknown'];
 const active = "('" + occupiedStates.join("','") + "')";
 const reservationId = ({ rootId, modelOrdinal }) => createHash('sha256').update(JSON.stringify([rootId, 'model', modelOrdinal])).digest('hex');
 function reserved(session, runId, initial = false, value = session.inspect(runId)) {
-  if (!value || value.runId !== runId || typeof value.rootId !== 'string' || typeof value.owner !== 'string'
-    || !Number.isSafeInteger(value.fence) || value.fence < 1) fail('ADMISSION_RESERVATION_REQUIRED');
-  const round = value.snapshot?.rounds;
-  const purpose = value.snapshot?.purpose;
-  const input = purpose === 'compaction' ? value.snapshot.summaryRequest : value.snapshot?.working;
-  if (purpose !== undefined && purpose !== 'compaction') fail('ADMISSION_RESERVATION_REQUIRED');
-  if (purpose === 'compaction' && (input?.schemaVersion !== 'summary-request@1'
-    || !Array.isArray(input.messages) || input.hash !== createHash('sha256').update(JSON.stringify(input.messages)).digest('hex'))) fail('ADMISSION_RESERVATION_MISMATCH');
-  if (initial && (value.status !== 'active' || value.rootStatus !== 'active' || value.snapshot?.phase !== 'model-reserved'
-    || !Number.isSafeInteger(round) || round < (purpose === 'compaction' ? 0 : 1) || value.rootUsage?.model < 1)) fail('ADMISSION_RESERVATION_REQUIRED');
-  return { rootId: value.rootId, runId, round, purpose, inputHash: input?.hash, owner: value.owner, fence: value.fence, leaseUntil: value.leaseUntil };
+  return readAdmissionReservation(runId, initial, value);
 }
 
 // One local capacity group, not a provider registry or a billing owner.
