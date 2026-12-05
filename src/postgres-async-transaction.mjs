@@ -79,7 +79,7 @@ export async function runPostgresScopeTransaction(client, { scope, readOnly = fa
   }
 }
 
-export async function withPostgresRuntimeScope(connectionString, options, work) {
+async function withQualifiedRuntimeClient(connectionString, work) {
   const client = new pg.Client(postgresRuntimeClientOptions(connectionString));
   client.on('error', () => {}); // promise failures below carry only redacted codes
   try {
@@ -90,11 +90,23 @@ export async function withPostgresRuntimeScope(connectionString, options, work) 
     } catch {
       throw failure('POSTGRES_UNAVAILABLE');
     }
-    return await runPostgresScopeTransaction(client, options, scope => work(scope, tables));
+    return await work(client, tables);
   } finally {
     // Cleanup does not invalidate an acknowledged COMMIT or replace a failure.
     await client.end().catch(() => {});
   }
+}
+
+export function withPostgresRuntimeScope(connectionString, options, work) {
+  return withQualifiedRuntimeClient(connectionString,
+    (client, tables) => runPostgresScopeTransaction(client, options, scope => work(scope, tables)));
+}
+
+function assertDispatchBindings(session, admission) {
+  if (!scopeName(session?.workspace) || !scopeName(session?.namespace) ||
+      !scopeName(admission?.namespace) || session.workspace !== admission.workspace ||
+      typeof session.connectionString !== 'string' || session.connectionString !== admission.connectionString)
+    throw failure('POSTGRES_SCOPE_MISMATCH');
 }
 
 // The final dispatch proof reads the Session under its lock before changing
@@ -103,10 +115,7 @@ export async function withPostgresRuntimeScope(connectionString, options, work) 
 // Do not bind this path while same-process competing owners can still block
 // in the legacy synchronous bridge waiting on one of these locks.
 export async function runPostgresDispatchProof(client, session, admission, readSession, updateAdmission) {
-  if (!scopeName(session?.workspace) || !scopeName(session?.namespace) ||
-      !scopeName(admission?.namespace) || session.workspace !== admission.workspace ||
-      typeof session.connectionString !== 'string' || session.connectionString !== admission.connectionString)
-    throw failure('POSTGRES_SCOPE_MISMATCH');
+  assertDispatchBindings(session, admission);
   const sessionScope = bindingScope(session, 'session');
   const admissionScope = bindingScope(admission, 'admission');
   return runPostgresScopeTransaction(client, { scope: sessionScope }, async transaction => {
@@ -129,4 +138,14 @@ export async function runPostgresDispatchProof(client, session, admission, readS
       phase = 'closed';
     }
   });
+}
+
+// Own the connection boundary for the eventual async Session/Admission caller.
+// The Session projector receives only its scoped transaction and the qualified
+// table inventory. It must validate the same profile as the current Session.
+export function withPostgresDispatchProof(session, admission, readSession, updateAdmission) {
+  assertDispatchBindings(session, admission);
+  return withQualifiedRuntimeClient(session.connectionString, (client, tables) =>
+    runPostgresDispatchProof(client, session, admission,
+      transaction => readSession(transaction, tables), updateAdmission));
 }

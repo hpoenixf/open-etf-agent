@@ -6,7 +6,7 @@ import pg from 'pg';
 import { readAdmissionReservation } from '../src/admission-reservation.mjs';
 import { cancelSessionRootAsync } from '../src/session-cancellation.mjs';
 import { admissionTransitionStatement } from '../src/admission-transition.mjs';
-import { runPostgresDispatchProof, runPostgresScopeTransaction, withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
+import { runPostgresDispatchProof, runPostgresScopeTransaction, withPostgresDispatchProof, withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = { skip: !connectionString && 'requires a disposable PostgreSQL runtime role', timeout: 20000 };
@@ -89,40 +89,36 @@ test('paired async proof uses the existing ticket update; rollback and a stale f
       [ticket, 'fixture-reservation', 'b'.repeat(64), now + 30000, now]);
     });
 
-    const client = new pg.Client({ connectionString });
-    await client.connect();
-    try {
-      await client.query('SET search_path TO pg_catalog, open_etf_runtime');
-      const read = async tx => {
-        assert.deepEqual(await rows(tx), [{ scope: sessionScope, profile_version: 2 }]);
-        assert.equal((await tx.query('SELECT request_id FROM requests')).rowCount, 0);
-        return { owner: 'fixture-owner', fence: 7, reservationId: 'fixture-reservation' };
-      };
-      const apply = async (tx, proof, patch = {}) => {
-        const at = Date.now();
-        const { sql, params } = admissionTransitionStatement({
-          requestId: ticket, from: 'admitted', to: 'dispatched',
-          updatedAt: at, deadlineCutoff: at, ...proof, ...patch
-        });
-        return (await tx.query(sql, params)).rowCount;
-      };
-      const state = () => withPostgresRuntimeScope(connectionString, { scope: routeScope, readOnly: true },
-        async tx => (await tx.query('SELECT state FROM requests WHERE request_id=$1', [ticket])).rows[0]?.state);
+    const read = async (tx, tables) => {
+      assert.ok(tables.includes('runs') && tables.includes('requests'));
+      assert.deepEqual(await rows(tx), [{ scope: sessionScope, profile_version: 2 }]);
+      assert.equal((await tx.query('SELECT request_id FROM requests')).rowCount, 0);
+      return { owner: 'fixture-owner', fence: 7, reservationId: 'fixture-reservation' };
+    };
+    const apply = async (tx, proof, patch = {}) => {
+      const at = Date.now();
+      const { sql, params } = admissionTransitionStatement({
+        requestId: ticket, from: 'admitted', to: 'dispatched',
+        updatedAt: at, deadlineCutoff: at, ...proof, ...patch
+      });
+      return (await tx.query(sql, params)).rowCount;
+    };
+    const state = () => withPostgresRuntimeScope(connectionString, { scope: routeScope, readOnly: true },
+      async tx => (await tx.query('SELECT state FROM requests WHERE request_id=$1', [ticket])).rows[0]?.state);
 
-      await assert.rejects(runPostgresDispatchProof(client, session, admission, read, async (tx, proof) => {
-        assert.equal(await apply(tx, proof), 1);
-        throw new Error('fixture interrupted before commit');
-      }), { message: 'fixture interrupted before commit' });
-      assert.equal(await state(), 'admitted');
-      assert.equal(await runPostgresDispatchProof(client, session, admission, read,
-        (tx, proof) => apply(tx, proof, { fence: 6 })), 0);
-      assert.equal(await state(), 'admitted');
-      assert.equal(await runPostgresDispatchProof(client, session, admission, read,
-        (tx, proof) => apply(tx, proof)), 1);
-      assert.equal(await state(), 'dispatched');
-      assert.equal(await runPostgresDispatchProof(client, session, admission, read,
-        (tx, proof) => apply(tx, proof)), 0, 'the same admitted ticket cannot transition twice');
-    } finally { await client.end(); }
+    await assert.rejects(withPostgresDispatchProof(session, admission, read, async (tx, proof) => {
+      assert.equal(await apply(tx, proof), 1);
+      throw new Error('fixture interrupted before commit');
+    }), { message: 'fixture interrupted before commit' });
+    assert.equal(await state(), 'admitted');
+    assert.equal(await withPostgresDispatchProof(session, admission, read,
+      (tx, proof) => apply(tx, proof, { fence: 6 })), 0);
+    assert.equal(await state(), 'admitted');
+    assert.equal(await withPostgresDispatchProof(session, admission, read,
+      (tx, proof) => apply(tx, proof)), 1);
+    assert.equal(await state(), 'dispatched');
+    assert.equal(await withPostgresDispatchProof(session, admission, read,
+      (tx, proof) => apply(tx, proof)), 0, 'the same admitted ticket cannot transition twice');
   });
 
 test('paired dispatch waits for async root cancellation and refuses the now-stale reservation', realDatabase, async () => {

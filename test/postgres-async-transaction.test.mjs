@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
 import { cancelSessionRootAsync, cancelSessionRootSync } from '../src/session-cancellation.mjs';
-import { runPostgresScopeTransaction, runPostgresDispatchProof } from '../src/postgres-async-transaction.mjs';
+import { runPostgresScopeTransaction, runPostgresDispatchProof, withPostgresDispatchProof } from '../src/postgres-async-transaction.mjs';
 
 const scope = 'a'.repeat(64);
 const valid = { scope };
@@ -153,4 +153,12 @@ test('sync and async cancellation share the same ordered statements and preserve
   let calls = 0;
   await cancelSessionRootAsync({ async query() { calls++; return { rows: [{ status: 'completed' }] }; } }, 'root', checkpoint);
   assert.equal(calls, 1);
+});
+
+test('the qualified paired entry rejects different database bindings before any connection', () => {
+  const session = { workspace: 'workspace', namespace: 'runs', connectionString: 'not-a-dsn' };
+  const route = { ...session, namespace: 'route', connectionString: 'different-dsn' };
+  const forbidden = () => assert.fail('must not invoke a callback for mismatched bindings');
+  assert.throws(() => withPostgresDispatchProof(session, route, forbidden, forbidden),
+    { code: 'POSTGRES_SCOPE_MISMATCH' });
 });
