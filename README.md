@@ -12,7 +12,7 @@
   <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
 
-**Open ETF Agent is a self-hostable research workspace for ETFs and funds.** Read web and PDF evidence, build financial charts and reproducible reports, compare local portfolio snapshots, and set up scheduled research. The open-source repository includes the CLI, a browser workspace, and opt-in deployment components. The companion articles explain how the same system is built.
+**Open ETF Agent is a self-hostable research workspace for ETFs and funds.** Configure the live workspace for web/PDF evidence, financial charts, and scheduled research. Separate CLI tools compute from prepared financial inputs and compare local holdings. The open-source repository includes the CLI, a browser workspace, and opt-in deployment components. The companion articles explain how the same system is built.
 
 **[Quickstart](#quickstart) · [Read the architecture series](https://hpoenixf.com/eff-agent-article/en/open-etf-agent) · [Latest GitHub release](https://github.com/hpoenixf/open-etf-agent/releases/latest)**
 
@@ -20,9 +20,9 @@
 | --- | --- |
 | Learn how a Runtime works | `npm run demo -- --case document-compare` creates an offline report and an execution trail. No model key. |
 | Try the browser research workspace | `npm run gui -- --project ./test-output/local-gui` starts the offline workspace. For live research with web/PDF evidence and financial charts, follow the [Owner setup](docs/local-gui-live.md) with your own authorized provider. |
-| Recompute ETF or financial figures | `node src/etf-compare-cli.mjs --help` for ETF comparisons; `node src/financial-report-cli.mjs --help` for [reproducible financial reports](docs/financial-report.md) with filing-page evidence. |
-| Manage and analyze your own holdings | `node src/portfolio-ledger/cli.mjs help` reviews and compares dated local snapshots. [Ledger guide](docs/portfolio-ledger.md) |
-| Deploy for ongoing use | [Invite-only accounts](docs/verification/v043-account-site.md), [isolated Guest service](docs/guest-mode.md), [PostgreSQL persistence](docs/hosted-project-postgres.md), [optional Wind data](docs/wind-fund-mcp.md) and [scheduled research and email](docs/local-gui-daily-watch.md) each require operator configuration. |
+| Recompute ETF or financial figures | `node src/etf-compare-cli.mjs --help` for ETF comparisons; `node src/financial-report-cli.mjs --help` for [reproducible financial reports](docs/financial-report.md). Bring structured ETF snapshots or specify exact filing evidence locations. These tools do not fetch ETF snapshots or automatically extract metrics. |
+| Manage and analyze your own holdings | `node src/portfolio-ledger/cli.mjs help` reviews and compares user-supplied JSON snapshots; no brokerage sync or GUI statement import. [Ledger guide](docs/portfolio-ledger.md) |
+| Deploy for ongoing use | [Invite-only accounts](docs/verification/v043-account-site.md), [isolated Guest service](docs/guest-mode.md), [PostgreSQL persistence](docs/hosted-project-postgres.md), [optional Wind data](docs/wind-fund-mcp.md) and [scheduled research and email](docs/local-gui-daily-watch.md) each require operator configuration. The Wind entry covers unadjusted exchange closes for one fund over at most 31 calendar days, not fund NAV. |
 
 The local workspace does not turn on live providers, public access, or email. The hosted deployment's configuration, private data, and rollout are separate from this repository and its releases.
 

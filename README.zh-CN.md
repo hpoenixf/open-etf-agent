@@ -12,7 +12,7 @@
   <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
 
-**Open ETF Agent 是一套可自部署的 ETF 与基金投研工作台。** 可以读取网页和 PDF 原文、绘制金融图表、复算财报指标、对比本地持仓，也可以设置定时研究。开源仓提供 CLI、浏览器工作台和按需启用的部署组件；配套文章讲清楚它是怎么做出来的。
+**Open ETF Agent 是一套可自部署的 ETF 与基金投研工作台。** 在线工作台可配置网页和 PDF 取证、金融图表及定时研究；独立 CLI 可对已准备的资料进行财报复算或持仓对比。开源仓提供 CLI、浏览器工作台和按需启用的部署组件；配套文章讲清楚它是怎么做出来的。
 
 **[快速运行](#quickstart) · [读架构系列](https://hpoenixf.com/eff-agent-article/open-etf-agent) · [最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest)**
 
@@ -20,9 +20,9 @@
 | --- | --- |
 | 看 Runtime 是怎么工作的 | `npm run demo -- --case document-compare`：离线生成一份报告，顺着执行记录回看。不需要模型密钥。 |
 | 体验浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui`：先跑离线工作台。要接真实模型、网页/PDF 取证和金融图表，按 [Owner 工作台配置](docs/local-gui-live.md) 使用自己的授权供应商。 |
-| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)与页级取证。 |
-| 管理和分析自己的持仓 | `node src/portfolio-ledger/cli.mjs help`：审核、对比不同日期的本地持仓快照。[持仓账本用法](docs/portfolio-ledger.md) |
-| 部署长期使用 | [受邀账号](docs/verification/v043-account-site.md)、[独立访客服务](docs/guest-mode.md)、[PostgreSQL 持久化](docs/hosted-project-postgres.md)、[可选 Wind 数据](docs/wind-fund-mcp.zh-CN.md)和[定时研究与邮件](docs/local-gui-daily-watch.md)均需运营者独立配置。 |
+| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)。ETF 对比需自备结构化快照；财报指标需显式指定原文证据位置，不做自动抽取或 OCR。 |
+| 管理和分析自己的持仓 | `node src/portfolio-ledger/cli.mjs help`：审核和对比自备 JSON 持仓快照；不对接券商，不是 GUI 账单导入。[持仓账本用法](docs/portfolio-ledger.md) |
+| 部署长期使用 | [受邀账号](docs/verification/v043-account-site.md)、[独立访客服务](docs/guest-mode.md)、[PostgreSQL 持久化](docs/hosted-project-postgres.md)、[可选 Wind 数据](docs/wind-fund-mcp.zh-CN.md)和[定时研究与邮件](docs/local-gui-daily-watch.md)均需配置。Wind 入口按单只基金查询最多 31 个日历日内的未复权交易所收盘价，不是场外基金净值。 |
 
 本地工作台不会默认调用真实模型、开放公网或发邮件。托管环境的配置、私有数据和上线进度不随仓库提供。
 
