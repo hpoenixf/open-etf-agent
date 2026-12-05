@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {scheduleCanonical, scheduleRunId} from '../schedule.mjs';
 import {previewScheduleDraft} from '../schedule-draft.mjs';
+import {ownerScheduleReportSource} from './conversation-source.mjs';
 
 export const PROFILE = 'scheduled-delivery@1';
 export const fail = code => { throw Object.assign(new Error(code), {code}); };
@@ -102,12 +103,18 @@ export function occurrenceIdentity(task, due) {
   const runId = scheduleRunId(schedule).slice('schedule-'.length);
   return {occurrenceId: runId, runId, schedule};
 }
-export function verifiedReport(report, runId) {
+export function verifiedReport(report, runId, occurrence) {
   if (!report || report.runId !== runId || typeof report.text !== 'string' || !report.text.trim() ||
       Buffer.byteLength(report.text) > 128_000 || Buffer.from(report.text).toString('utf8') !== report.text ||
       !/^[a-f0-9]{64}$/.test(report.sha256 ?? '') || hash(report.text) !== report.sha256 ||
       typeof report.revisionId !== 'string' || !report.revisionId || report.revisionId.length > 512) fail('SCHEDULE_DELIVERY_REPORT_INVALID');
-  return {runId, revisionId: report.revisionId, sha256: report.sha256, text: report.text};
+  let source;
+  if (Object.hasOwn(report,'source')) {
+    if (!occurrence || occurrence.runId !== runId || occurrenceIdentity(occurrence,occurrence.due).occurrenceId !== occurrence.occurrenceId ||
+        occurrence.occurrenceId !== runId) fail('SCHEDULE_DELIVERY_REPORT_INVALID');
+    source=ownerScheduleReportSource(report.source,occurrence.workspaceId,occurrence.occurrenceId,report.revisionId);
+  }
+  return {runId, revisionId: report.revisionId, sha256: report.sha256, text: report.text,...(source?{source}:{})};
 }
 export function publicTask(row) {
   return row && {workspaceId: row.workspace_id, taskId: row.task_id, revision: Number(row.revision), state: row.state,

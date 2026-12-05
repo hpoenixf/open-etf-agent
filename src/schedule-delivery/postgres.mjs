@@ -268,12 +268,12 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
         const record=await readOccurrence(db,workspace,occurrenceId);
         if(!record||record.claimToken!==token) fail('SCHEDULE_DELIVERY_CLAIM_CONFLICT');
         if(record.status==='generated'){
-          if(outcome.status==='generated'&&canonical(record.report)===canonical(verifiedReport(outcome.report,record.runId)))return record;
+          if(outcome.status==='generated'&&canonical(record.report)===canonical(verifiedReport(outcome.report,record.runId,{...record,workspaceId:workspace})))return record;
           fail('SCHEDULE_DELIVERY_GENERATION_CONFLICT');
         }
         if(!['generating','generation_unknown'].includes(record.status))return record;
         let status,report=null,code=null;
-        if(outcome.status==='generated'){status='generated';report=verifiedReport(outcome.report,record.runId);}
+        if(outcome.status==='generated'){status='generated';report=verifiedReport(outcome.report,record.runId,{...record,workspaceId:workspace});}
         else if(outcome.status==='failed'&&outcome.definite===true){status='generation_failed';code=outcome.code??'GENERATION_REJECTED';}
         else {status='generation_unknown';code='GENERATION_OUTCOME_UNKNOWN';}
         await db.query(`UPDATE ${table('occurrences')} SET status=$3,report=$4,generation_code=$5 WHERE workspace_id=$1 AND occurrence_id=$2`,[workspace,occurrenceId,status,report,code]);

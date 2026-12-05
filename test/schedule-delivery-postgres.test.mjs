@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createActionConfirmations} from '../src/action-confirmation.mjs';
+import {ownerScheduleConversation} from '../src/schedule-delivery/conversation-source.mjs';
 import {createScheduledDelivery} from '../src/schedule-delivery/service.mjs';
 import {createScheduledDeliveryHandler} from '../src/schedule-delivery/http.mjs';
 import {databaseReady,fixture,create,confirm,definition} from './fixtures/schedule-delivery-harness.mjs';
@@ -192,4 +193,26 @@ pgTest('bounded native sweeps prepare all 17 same-time recurring schedules for t
     assert.deepEqual(runs.map(x=>x.status),['generated','generated']);
   }
   assert.equal(f.mail.length,0);
+});
+
+pgTest('scheduled report retains a verified Owner Conversation source on cold read',async t=>{
+  const f=await fixture(t), s=f.service();
+  await create(s,'owner-conversation');
+  f.advance(60_000);
+  await f.store.materialize(s.workspaceId);
+  const claimed=await f.store.claimGeneration(s.workspaceId);
+  assert.ok(claimed);
+  const {createHash}=await import('node:crypto');
+  const text='Synthetic original research.', intentSha256='f'.repeat(64);
+  const sha256=createHash('sha256').update(text).digest('hex');
+  const source={schemaVersion:'schedule-owner-conversation-source@1',
+    ...ownerScheduleConversation(s.workspaceId,claimed.occurrenceId),intentSha256,
+    kind:'published-answer',revisionId:null};
+  const report={runId:claimed.runId,text,sha256,revisionId:'conversation-answer-'+intentSha256,source};
+  const settle=outcome=>f.store.settleGeneration(s.workspaceId,claimed.occurrenceId,claimed.claimToken,outcome);
+  await assert.rejects(settle({status:'generated',report:{...report,source:{...source,runId:claimed.runId}}}),
+    {code:'SCHEDULE_DELIVERY_REPORT_INVALID'});
+  await settle({status:'generated',report});
+  assert.deepEqual((await f.service().occurrence(claimed.occurrenceId)).report,report);
+  assert.deepEqual((await settle({status:'generated',report})).report,report);
 });
