@@ -440,7 +440,7 @@ export async function createToolHost({ directory, extensions = [], hooks, allowe
       // validation against the selected original call, without dispatch.
       const binding=bindings.public_web_read;
       if(!runIdentity||hooks||protection||call?.name!=='public_web_read'||
-        binding?.validate!==validateOwnerWebPageInput||!['owner-public-page@1','owner-public-page@2'].includes(binding.recoveryVersion)||
+        binding?.validate!==validateOwnerWebPageInput||!['owner-public-page@1','owner-public-page@2','owner-public-page@5'].includes(binding.recoveryVersion)||
         !checkpointJsonStable(call)||result?.status!=='rejected'||result.dispatched!==false||result.callId!==call.id||
         result.error!=='WEB_URL_INVALID'||!Number.isFinite(result.durationMs)||result.durationMs<0||
         Object.keys(result).some(k=>!['callId','status','dispatched','error','durationMs'].includes(k)))return false;

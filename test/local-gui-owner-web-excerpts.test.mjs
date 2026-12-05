@@ -8,7 +8,7 @@ import { startLocalGui } from '../src/gui-server.mjs';
 import { createResearchProject, inspectResearchTask, submitResearchTask, workResearchTask } from '../src/research-project.mjs';
 import { readDeepResearchProgress, researchProfileFor, DEEP_EVIDENCE_REVISION } from '../src/research-intent.mjs';
 import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
-import { openOwnerWeb, OWNER_WEB_EXCERPTS, OWNER_WEB_EXCERPTS_LOCAL_MISS } from '../src/gui-owner-web.mjs';
+import { openOwnerWeb, OWNER_WEB_EXCERPTS, OWNER_WEB_EXCERPTS_LOCAL_MISS, OWNER_WEB_EXCERPTS_REDIRECT_MISS } from '../src/gui-owner-web.mjs';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 import { paginateWebText, WEB_TEXT_PAGE_BYTES, webTextPageSizes } from '../src/web-text-pages.mjs';
 
@@ -108,7 +108,7 @@ for(const scenario of ['normal','malformed-then-honest-answer','malformed-then-e
  assert.equal(result.messages[0].status,'completed',JSON.stringify(result.messages[0]));
  assert.equal(result.messages[0].output.answer,scenario==='malformed-then-honest-answer'?honestAnswer:marker);
  const {definition,run}=await inspectResearchTask({projectDir,runId:result.messages[0].runId});
- assert.equal(definition.ownerWebExcerptRevision,OWNER_WEB_EXCERPTS_LOCAL_MISS);
+ assert.equal(definition.ownerWebExcerptRevision,OWNER_WEB_EXCERPTS_REDIRECT_MISS);
  assert.equal(readDeepResearchProgress(researchProfileFor("deep",DEEP_EVIDENCE_REVISION),run.snapshot).originalsRead,1);
  const expectedModelRequests=scenario==='malformed-then-exact-correction'?4:3;
  assert.equal(modelRequests,expectedModelRequests);assert.deepEqual(requested(),['https://example.com/robots.txt',url]);
