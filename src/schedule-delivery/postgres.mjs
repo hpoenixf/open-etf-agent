@@ -166,7 +166,7 @@ export function createDeliveryStore({pool, namespace = 'schedule_delivery', cloc
     },
     async planNative(workspace,{taskId,limit=64}={}) {
       return tx(workspace,async(db,time)=>{
-        const tasks=(await db.query(`SELECT * FROM ${table('tasks')} WHERE workspace_id=$1 AND state='active' AND next_due>$2 AND ($3::text IS NULL OR task_id=$3) ORDER BY next_due,task_id LIMIT $4`,[workspace,time,taskId??null,limit])).rows.map(publicTask);
+        const tasks=(await db.query(`SELECT t.* FROM ${table('tasks')} t WHERE t.workspace_id=$1 AND t.state='active' AND t.next_due>$2 AND ($3::text IS NULL OR t.task_id=$3) AND NOT EXISTS (SELECT 1 FROM ${table('occurrences')} o WHERE o.workspace_id=t.workspace_id AND o.task_id=t.task_id AND o.revision=t.revision AND o.due=t.next_due) ORDER BY t.next_due,t.task_id LIMIT $4`,[workspace,time,taskId??null,limit])).rows.map(publicTask);
         const planned=[];
         for(const task of tasks){
           const {occurrenceId,runId}=occurrenceIdentity(task,task.nextDue);

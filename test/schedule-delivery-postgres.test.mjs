@@ -160,3 +160,36 @@ pgTest('a due slot without provable native preparation is recorded and never re-
   assert.equal(occurrence.preparation.status,'unknown');assert.equal(preparations,1);assert.equal(generations,0);assert.equal(f.mail.length,0);
   await s.tick();assert.equal((await s.history('unprepared')).occurrences.length,1);
 });
+
+pgTest('bounded native sweeps prepare all 17 same-time recurring schedules for the next occurrence',async t=>{
+  const f=await fixture(t),prepared=[];
+  const generator={...f.generator,async prepare(item){
+    prepared.push(item.occurrenceId);
+    return {status:'prepared',receipt:{runId:item.runId,scheduledAt:new Date(item.due).toISOString()}};
+  }};
+  const s=f.service({generator});
+  const tasks=Array.from({length:17},(_,i)=>'crowded-'+String(i).padStart(2,'0'));
+  for(const taskId of tasks){
+    const {result}=await create(s,taskId,{timing:{kind:'interval',everyMinutes:1},maxLatenessMs:20_000});
+    assert.equal(result.state,'executed');
+    assert.equal(result.nativePreparation[0].status,'prepared');
+  }
+  f.advance(60_000);
+  const first=await s.tick();
+  assert.equal(first.preparations.length,16);
+  assert.equal((await s.prepare()).length,1,'another early sweep must reach the seventeenth task');
+  assert.equal((await s.prepare()).length,0);
+  await s.tick();
+  assert.equal(f.generated.length,17);
+  assert.equal(new Set(prepared).size,34);
+  assert.equal(prepared.length,34);
+  f.advance(60_000);
+  await s.tick();
+  await s.tick();
+  assert.equal(f.generated.length,34);
+  for(const taskId of tasks){
+    const runs=(await s.history(taskId)).occurrences.filter(x=>x.due<=f.clock());
+    assert.deepEqual(runs.map(x=>x.status),['generated','generated']);
+  }
+  assert.equal(f.mail.length,0);
+});
