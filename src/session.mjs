@@ -1,5 +1,5 @@
 import { RESEARCH_DELIVERY_SCHEMA, hasResearchDelivery, hasResearchDeliveryTable, readResearchDeliveryParts, appendResearchDeliveryPart, validateResearchDeliveryDatabase } from './research-delivery-parts.mjs';
-import {RESEARCH_CONTROL,omitsToolDebit} from './research-control-policy.mjs';
+import {RESEARCH_CONTROL,DAILY_BRIEF_BUDGET,omitsToolDebit} from './research-control-policy.mjs';
 import {isResearchToolMenu} from './research-tool-menu.mjs';
 import {INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
 import {isReasoningEffort} from './gateway.mjs';
@@ -103,12 +103,13 @@ function validateBindings(value) {
  }
 }
 function validateConfig(value, ordinary = false, protectedProfile = false, interaction = false, dynamicKnowledge = false, ownerClarification = false) {
- fields(value, [], ['directResponses', 'chartPromptRevision', 'researchControl', 'toolMenu', 'knowledgeQueryEffects', 'researchProfile', 'reasoningEffort', 'requireReport', 'reportDelivery', 'hostProjection', 'allowedTools', 'allowedDocuments', 'documentCatalog', 'pdfSnapshot', 'contextBytes', 'contextWorkingSetBytes', 'taskId', 'workingInput', 'publication', 'taskTime', ...(ordinary ? ['ordinaryResponse'] : []), ...(interaction ? ['interaction'] : []), ...(protectedProfile ? ['documentProtection'] : [])]);
+ fields(value, [], ['directResponses', 'chartPromptRevision', 'researchControl', 'dailyBriefBudget', 'toolMenu', 'knowledgeQueryEffects', 'researchProfile', 'reasoningEffort', 'requireReport', 'reportDelivery', 'hostProjection', 'allowedTools', 'allowedDocuments', 'documentCatalog', 'pdfSnapshot', 'contextBytes', 'contextWorkingSetBytes', 'taskId', 'workingInput', 'publication', 'taskTime', ...(ordinary ? ['ordinaryResponse'] : []), ...(interaction ? ['interaction'] : []), ...(protectedProfile ? ['documentProtection'] : [])]);
  if(value.toolMenu!==undefined&&(!isResearchToolMenu(value.toolMenu)||protectedProfile||!Array.isArray(value.allowedTools)))fail('INVALID_RESEARCH_TOOL_MENU');
  if(value.directResponses!==undefined&&(value.directResponses!==true||ordinary&&!ownerClarification||protectedProfile||dynamicKnowledge||value.publication!=='publication@1'||value.documentCatalog!==undefined||value.pdfSnapshot!==undefined||value.workingInput!==undefined))fail('INVALID_DEFINITION');
  if(dynamicKnowledge!==(value.knowledgeQueryEffects!==undefined))fail('KNOWLEDGE_QUERY_SCOPE');
  if(value.knowledgeQueryEffects!==undefined){validateKnowledgeQueryConfig(value.knowledgeQueryEffects);if(ordinary||protectedProfile)fail('KNOWLEDGE_QUERY_SCOPE');}
  if(value.researchControl!==undefined&&(value.researchControl!==RESEARCH_CONTROL||protectedProfile||ordinary&&!ownerClarification||value.requireReport!==false||value.publication!=='publication@1'||!value.allowedTools?.includes('render_financial_chart')))fail('INVALID_RESEARCH_CONTROL');
+ if(value.dailyBriefBudget!==undefined&&(value.dailyBriefBudget!==DAILY_BRIEF_BUDGET||protectedProfile||ordinary||value.requireReport!==false||value.publication!=='publication@1'||value.researchControl!==undefined))fail('INVALID_DAILY_BRIEF_BUDGET');
  if(value.chartPromptRevision!==undefined&&(value.chartPromptRevision!==INPUT_CHART_PROMPT_REVISION||protectedProfile||value.publication!=='publication@1'||!Array.isArray(value.allowedTools)||!['read_supplied_chart_data','build_financial_chart'].every(name=>value.allowedTools.includes(name))))fail('INVALID_DEFINITION');
  if(value.reasoningEffort!==undefined&&(!isReasoningEffort(value.reasoningEffort)||protectedProfile||value.publication!=='publication@1'))fail('INVALID_DEFINITION');
  if(value.researchProfile!==undefined&&(!validResearchProfile(value.researchProfile)||protectedProfile||value.publication!=='publication@1'))fail('INVALID_DEFINITION');
@@ -910,7 +911,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
     dispatchUnmeteredTool(snapshot) {const encoded=encodeCheckpoint(snapshot);return transaction(()=>{
       const row=writer(runId,owner,fence),{definition,snapshot:prior}=view(row);
       const call=prior.proposal?.calls?.[prior.cursor],effect=snapshot.inFlight;
-      if(row.parent_run_id!==null||!omitsToolDebit(definition.config.researchControl===RESEARCH_CONTROL,call?.name,effect?.name)||
+      if(row.parent_run_id!==null||!omitsToolDebit(definition.config.researchControl===RESEARCH_CONTROL||definition.config.dailyBriefBudget===DAILY_BRIEF_BUDGET,call?.name,effect?.name)||
          !definition.config.allowedTools.includes(call.name)||!['proposal-sealed','result-consumed'].includes(prior.phase)||
          snapshot.phase!=='tool-dispatched'||canonical(snapshot.proposal)!==canonical(prior.proposal)||
          snapshot.cursor!==prior.cursor||snapshot.rounds!==prior.rounds||snapshot.toolsDispatched!==prior.toolsDispatched||
