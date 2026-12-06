@@ -119,3 +119,97 @@ test('split entry rejects a worker on a Web listener or without scheduling enabl
     /SCHEDULED_WORKER_NOT_CONFIGURED/
   );
 });
+
+test('a dedicated worker with a different PID completes the due slot while the Web process is stopped', async (t) => {
+  const { fork } = await import('node:child_process');
+  const { once } = await import('node:events');
+  await mkdir('test-output', { recursive: true });
+  const dir = await mkdtemp(resolve('test-output/scheduled-real-processes-'));
+  const children = [];
+  t.after(async () => {
+    await Promise.all(
+      children.map(async (child) => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        const exited = once(child, 'exit');
+        child.kill();
+        await exited;
+      })
+    );
+    await rm(dir, { recursive: true, force: true });
+  });
+  const nextMessage = (child) =>
+    new Promise((resolveNext, rejectNext) => {
+      const exited = (code, signal) => {
+        child.off('message', message);
+        rejectNext(Error(`Process exited: ${code ?? signal}`));
+      };
+      const message = (data) => {
+        child.off('exit', exited);
+        if (data.error) rejectNext(Error(data.error));
+        else resolveNext(data);
+      };
+      child.once('exit', exited);
+      child.once('message', message);
+    });
+  const launch = async (role) => {
+    const child = fork(
+      new URL('./fixtures/daily-worker-role-process.mjs', import.meta.url),
+      [dir, role],
+      {
+        stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+        execArgv: []
+      }
+    );
+    children.push(child);
+    const ready = await nextMessage(child);
+    assert.equal(ready.type, 'ready');
+    let id = 0;
+    return {
+      ...ready,
+      async send(command, at) {
+        const next = nextMessage(child);
+        child.send({ id: ++id, command, at });
+        return next;
+      },
+      async close() {
+        const exited = once(child, 'exit');
+        await this.send('close');
+        assert.deepEqual(await exited, [0, null]);
+      }
+    };
+  };
+  const path = '/api/daily-watch';
+  const read = (web) => fetch(web.origin + path).then((r) => r.json());
+  const first = await launch('web');
+  const worker = await launch('scheduled-worker');
+  assert.notEqual(first.pid, worker.pid);
+  assert.equal(worker.origin, undefined);
+  const created = await fetch(first.origin + path, {
+    method: 'POST',
+    headers: { origin: first.origin, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      question: 'Track public gold news',
+      localTime: '08:00',
+      enabled: true,
+      emailEnabled: true,
+      emailConsentToken: (await read(first)).emailConsentToken
+    })
+  });
+  assert.equal(created.status, 201);
+  await first.close();
+  const due = Date.parse('2026-11-22T08:00:00+08:00');
+  assert.equal((await worker.send('sweep', due)).calls, 1);
+  const second = await launch('web');
+  assert.notEqual(first.pid, second.pid);
+  assert.notEqual(worker.pid, second.pid);
+  const [{ history }] = (await read(second)).items;
+  assert.equal(history.length, 1);
+  assert.deepEqual([history[0].status, history[0].emailStatus], ['completed', 'accepted']);
+  assert.equal((await second.send('sweep', due)).calls, 0);
+  assert.deepEqual((await worker.send('sweep', due)).mail, [
+    { to: 'watch@example.invalid', text: 'Exact scheduled answer.' }
+  ]);
+  await worker.close();
+  const cold = await launch('scheduled-worker');
+  assert.deepEqual(await cold.send('sweep', due), { id: 1, calls: 0, mail: [] });
+});
