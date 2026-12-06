@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
-import { cancelSessionRootAsync, cancelSessionRootSync } from '../src/session-cancellation.mjs';
+import { cancelSessionRootAsync, cancelSessionRootSync, cancelSessionRunAsync, cancelSessionRunSync } from '../src/session-cancellation.mjs';
 import { runPostgresScopeTransaction, runPostgresDispatchProof, withPostgresDispatchProof } from '../src/postgres-async-transaction.mjs';
 
 const scope = 'a'.repeat(64);
@@ -161,4 +161,38 @@ test('the qualified paired entry rejects different database bindings before any 
   const forbidden = () => assert.fail('must not invoke a callback for mismatched bindings');
   assert.throws(() => withPostgresDispatchProof(session, route, forbidden, forbidden),
     { code: 'POSTGRES_SCOPE_MISMATCH' });
+});
+
+test('full run cancellation selects a child, settles its root, then rereads the same child', async () => {
+  const runId = 'child/derived';
+  const initial = { run_id: runId, root_id: 'parent', status: 'active' };
+  const settled = { ...initial, status: 'cancelled', owner: null };
+  const operations = [
+    [initial], [{ status: 'active' }],
+    [{ run_id: 'parent', snapshot: 'parent-bytes' }, { run_id: runId, snapshot: 'child-bytes' }],
+    [], [], [], [settled]
+  ];
+  const valid = value => value === runId;
+  const encode = bytes => bytes + ':cancelled';
+  const asyncCalls = [], syncCalls = [];
+  const transaction = { async query(sql, params) {
+    asyncCalls.push([sql, params]);
+    return { rows: operations[asyncCalls.length - 1], rowCount: 1 };
+  } };
+  const db = Object.fromEntries(['row', 'rows', 'change'].map(method => [method, (sql, ...params) => {
+    syncCalls.push([sql, params]);
+    const rows = operations[syncCalls.length - 1];
+    return method === 'row' ? rows[0] : method === 'rows' ? rows : 1;
+  }]));
+  assert.deepEqual(cancelSessionRunSync(db, runId, encode, valid), settled);
+  assert.deepEqual(await cancelSessionRunAsync(transaction, runId, encode, valid), settled);
+  assert.deepEqual(syncCalls, asyncCalls);
+  assert.deepEqual(asyncCalls.map(call => call[1]), [
+    [runId], ['parent'], ['parent'], ['parent-bytes:cancelled', 'parent'],
+    ['child-bytes:cancelled', runId], ['parent'], [runId]
+  ]);
+  await assert.rejects(cancelSessionRunAsync({ query: () => assert.fail() }, 'invalid', encode, valid),
+    { code: 'INVALID_RUN_ID' });
+  await assert.rejects(cancelSessionRunAsync({ query: async () => ({ rows: [] }) }, runId, encode, valid),
+    { code: 'UNKNOWN_RUN' });
 });

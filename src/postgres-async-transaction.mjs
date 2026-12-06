@@ -102,6 +102,23 @@ export function withPostgresRuntimeScope(connectionString, options, work) {
     (client, tables) => runPostgresScopeTransaction(client, options, scope => work(scope, tables)));
 }
 
+// Bind an async operation to the exact existing Session owner. A caller
+// cannot supply a raw scope or implicitly create a missing Session profile.
+export function withExistingPostgresSession(session, { profileVersion, readOnly = true }, work) {
+  if (!scopeName(session?.workspace) || !scopeName(session?.namespace) ||
+      typeof session.connectionString !== 'string' || typeof readOnly !== 'boolean' ||
+      ![2, 3, 4, 5, 6, 7].includes(profileVersion)) throw failure('POSTGRES_CONFIG');
+  return withPostgresRuntimeScope(session.connectionString, {
+    scope: bindingScope(session, 'session'), readOnly
+  }, async (transaction, tables) => {
+    const result = await transaction.query('SELECT kind, profile_version FROM owner_bindings');
+    if (!result.rows.length) throw failure('SESSION_NOT_FOUND');
+    if (result.rows.length !== 1 || result.rows[0].kind !== 'session' ||
+        result.rows[0].profile_version !== profileVersion) throw failure('POSTGRES_PROFILE_MISMATCH');
+    return await work(transaction, tables);
+  });
+}
+
 function assertDispatchBindings(session, admission) {
   if (!scopeName(session?.workspace) || !scopeName(session?.namespace) ||
       !scopeName(admission?.namespace) || session.workspace !== admission.workspace ||

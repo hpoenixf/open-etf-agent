@@ -4,9 +4,9 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { readAdmissionReservation } from '../src/admission-reservation.mjs';
-import { cancelSessionRootAsync } from '../src/session-cancellation.mjs';
+import { cancelSessionRunAsync } from '../src/session-cancellation.mjs';
 import { admissionTransitionStatement } from '../src/admission-transition.mjs';
-import { runPostgresDispatchProof, runPostgresScopeTransaction, withPostgresDispatchProof, withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
+import { runPostgresDispatchProof, runPostgresScopeTransaction, withExistingPostgresSession, withPostgresDispatchProof, withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
 
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -179,7 +179,11 @@ test('paired dispatch waits for async root cancellation and refuses the now-stal
     const before = await withPostgresRuntimeScope(connectionString, { scope: sessionScope, readOnly: true }, read);
     assert.equal(readAdmissionReservation(root, true, before).fence, 7);
     await runPostgresScopeTransaction(cancel, { scope: sessionScope }, async tx => {
-      await cancelSessionRootAsync(tx, root, snapshot => JSON.stringify({ ...JSON.parse(snapshot), phase: 'terminal' }));
+      const settled = await cancelSessionRunAsync(tx, root,
+        snapshot => JSON.stringify({ ...JSON.parse(snapshot), phase: 'terminal' }),
+        id => id === root);
+      assert.equal(settled.status, 'cancelled');
+      assert.equal(settled.run_id, root);
       outcome = runPostgresDispatchProof(dispatch, session, admission, read, async (owner, state) => {
         const reservation = readAdmissionReservation(root, true, state);
         transitioned = true;
@@ -264,3 +268,21 @@ test('protected PostgreSQL view reads an actual Session checkpoint from its orig
       return readProtectedSessionViewAsync(tx, { ...row, definition: JSON.stringify(definition) }, reader);
     }), { code: 'PROTECTED_SCOPE_MISMATCH' });
   });
+
+test('async existing Session scope validates the exact profile and never creates a binding', realDatabase, async () => {
+  const session = { workspace: scopeId(), namespace: 'real-owner', connectionString };
+  const scope = createHash('sha256')
+    .update(JSON.stringify([session.workspace, 'session', session.namespace])).digest('hex');
+  const mustNotRun = () => assert.fail('owner callback was admitted');
+  await assert.rejects(withExistingPostgresSession(session, { profileVersion: 2 }, mustNotRun),
+    { code: 'SESSION_NOT_FOUND' });
+  assert.deepEqual(await withPostgresRuntimeScope(connectionString, { scope, readOnly: true }, rows), []);
+  await withPostgresRuntimeScope(connectionString, { scope }, tx => insert(tx, 2));
+  await assert.rejects(withExistingPostgresSession(session, { profileVersion: 3, readOnly: false }, mustNotRun),
+    { code: 'POSTGRES_PROFILE_MISMATCH' });
+  assert.deepEqual(await withExistingPostgresSession(session, { profileVersion: 2 }, rows),
+    [{ scope, profile_version: 2 }]);
+  await assert.rejects(withExistingPostgresSession(session, { profileVersion: 2 },
+    tx => tx.query('DELETE FROM owner_bindings')), { code: 'POSTGRES_SQL_25006' });
+  assert.equal((await withExistingPostgresSession(session, { profileVersion: 2 }, rows)).length, 1);
+});

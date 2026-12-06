@@ -25,7 +25,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, validatePublication, validatePublicationReceipt, committedPublicationEvent } from './publication.mjs';
 import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
-import { cancelSessionRootSync } from './session-cancellation.mjs';
+import { cancelSessionRootSync, cancelSessionRunSync } from './session-cancellation.mjs';
 import { readSessionRowViewSync } from './session-row-view.mjs';
 import {
  DOCUMENT_AUTHORITY_ROWS_SQL, validateDocumentAuthorityRows, validateProtectedSessionScope,
@@ -531,9 +531,10 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   } else db.change('INSERT INTO publication_events(run_id,event) VALUES($1,$2)', row.run_id, json(event, MAX_PUBLICATION_JSON));
   return { receipt: structuredClone(receipt), idempotent: false };
  }
+ const cancelledCheckpointBytes = snapshot =>
+  encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true);
  function cancelRoot(rootId) {
-  cancelSessionRootSync(db, rootId, snapshot =>
-   encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true));
+  cancelSessionRootSync(db, rootId, cancelledCheckpointBytes);
  }
  function controlRun(runId,options,kind){return transaction(()=>{
   fields(options,['controlId','expectedDefinitionHash','expectedCheckpointHash',...(kind==='continuation-handoff'?['targetRunId']:[])],[],'INVALID_CONTROL_REQUEST');
@@ -766,7 +767,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    db.change("UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2", encodeCheckpoint(snapshot,true),childRunId);
    return view(getRun(childRunId));
   }); },
-  cancel(runId) { return transaction(() => { const row = getRun(runId); cancelRoot(row.root_id); return view(getRun(runId)); }); },
+  cancel(runId) { return transaction(() => view(cancelSessionRunSync(db, runId, cancelledCheckpointBytes, identifier))); },
   claim(runId, owner) {
    if (!identifier(owner)) fail('INVALID_OWNER');
    const initial = transaction(() => {
