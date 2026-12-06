@@ -134,7 +134,9 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, processRole = 'combined' } = {}) {
+  if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
+  const consumesDaily=processRole!=='web';
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig,env);
   const mode = live?'live-research':'offline-demo';
   const goHealth=live?.openAIKey||live?.geminiFreeKey?createGoHealth({fetchImpl}):undefined;
@@ -191,6 +193,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const digestVersion=digestProfile?.version??null;
   const digestConsentToken=digestProfile?randomUUID():null;
   const dailyAutorun=!!daily&&env.ETF_GUI_DAILY_AUTORUN==='1';
+  if(processRole==='scheduled-worker'&&!dailyAutorun&&!digestProfile){daily?.close();reject(400,'SCHEDULED_WORKER_NOT_CONFIGURED');}
   let dailyLoop=null,dailyFlight=null,digestFlight=null;
   const publicSources = demo.sources.map(({ id, title }) => ({ id, title }));
   let origin=mountOrigin;
@@ -339,7 +342,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     }
   }
   async function sweepDigest(){
-    if(!digestProfile||digestFlight||hostSignal.signal.aborted)return;
+    if(!consumesDaily||!digestProfile||digestFlight||hostSignal.signal.aborted)return;
     const work=(async()=>{
       for(const previous of daily.digest.pending()){
         // A killed sender might have durable acceptance in the outbox.
@@ -366,7 +369,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     try{await work;}finally{if(digestFlight===work)digestFlight=null;}
   }
   async function sweepDaily(){
-    if(!dailyAutorun||dailyFlight||hostSignal.signal.aborted)return;
+    if(!consumesDaily||!dailyAutorun||dailyFlight||hostSignal.signal.aborted)return;
     const work=(async()=>{
       for(const previous of daily.pending()){
         let runId=previous.runId;
@@ -631,7 +634,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     telemetryLoop=setInterval(()=>{void telemetry.sweep(projectDir).catch(()=>{});},3600000);
     telemetryLoop.unref();
   }
-  if(dailyAutorun||digestProfile){dailyLoop=setInterval(()=>{void sweepDaily().catch(()=>{});void sweepDigest().catch(()=>{});},15_000);dailyLoop.unref();}
+  if(consumesDaily&&(dailyAutorun||digestProfile)){dailyLoop=setInterval(()=>{void sweepDaily().catch(()=>{});void sweepDigest().catch(()=>{});},15_000);dailyLoop.unref();}
   let closing;
   return {handle,setOrigin,mode,sweepDaily,sweepDigest,async close(){
     if(!closing){
@@ -641,7 +644,13 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     await closing;
   }};
 }
+// The split worker reuses the original scheduler, completion path and mail ledger.
+export async function startLocalScheduledWorker(options = {}) {
+  const workspace=await createLocalGuiWorkspace({...options,origin:undefined,processRole:'scheduled-worker'});
+  return {mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,close:workspace.close};
+}
 export async function startLocalGui(options = {}) {
+  if(options.processRole==='scheduled-worker')reject(400,'INVALID_GUI_PROCESS_ROLE');
   const {port = 0} = options;
   if (!Number.isInteger(port) || port < 0 || port > 65535) reject(400, 'INVALID_GUI_PORT');
   const workspace=await createLocalGuiWorkspace({...options,origin:undefined});
