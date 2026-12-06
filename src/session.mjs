@@ -11,8 +11,8 @@ import { validateControlObservations, ORIGINAL_READ_CORRECTION } from './run-con
 import { SCHEDULE_PROFILE, prepareSchedule, validateScheduleReference, scheduleCanonical } from './schedule.mjs';
 import { searchPages } from './retrieval.mjs';
 import { validateProtectedHostSnapshot, validateProtectedCsvResult } from './tools.mjs';
-import { validateArtifactProtection, validateProtectedOutputFact, validateProtectedOutputProof, validateProtectedSourcePayload, PROTECTED_OUTPUT_BYTES } from './artifacts.mjs';
-import { DOCUMENT_REVOCATION_PROFILE, validateDocumentManifest, documentManifestHash, validateDocumentAuthority, bindProtectedSource, validateProtectedSourceBinding } from './source.mjs';
+import { validateProtectedOutputFact, validateProtectedOutputProof, validateProtectedSourcePayload, PROTECTED_OUTPUT_BYTES } from './artifacts.mjs';
+import { DOCUMENT_REVOCATION_PROFILE, validateDocumentManifest, documentManifestHash, bindProtectedSource, validateProtectedSourceBinding } from './source.mjs';
 import { validateRuntimeCheckpoint, cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint } from './runtime.mjs';
 import { RESPONSE_PROFILE, hasOwnerClarification, hasResponseComposition, hasResponseSemantics, validateResponseProfile, validateResponseCheckpoint, validateResponseFact, validateResponseCall, responseCanonical, responseHash, responseText, responseId, responseResult, adoptionHash } from './human-response.mjs';
 import { validateTaskTime } from './temporal.mjs';
@@ -27,6 +27,10 @@ import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
 import { cancelSessionRootSync } from './session-cancellation.mjs';
 import { readSessionRowViewSync } from './session-row-view.mjs';
+import {
+ DOCUMENT_AUTHORITY_ROWS_SQL, validateDocumentAuthorityRows, validateProtectedSessionScope,
+ protectedSessionArtifactScope, validateProtectedSessionView
+} from './session-protected-view.mjs';
 import { RESPONSE_ROW_SQL, INTERACTION_ROWS_SQL, validateStoredResponse, validateStoredInteractions } from './session-response-rows.mjs';
 
 // Only an original writable Session instance can hold the terminal proof lock.
@@ -244,9 +248,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
    }
   }if(hasProtectedSemantics(checked))fail('INVALID_PROTECTED_CHECKPOINT');return checkpointBytes(value, terminal, ordinary, interaction);};
  function authorityFrom(connection) {
-  const rows=connection.rows('SELECT * FROM document_authority');
-  if(rows.length!==1||rows[0].singleton!==1)fail('DOCUMENT_AUTHORITY_UNAVAILABLE');
-  return validateDocumentAuthority(parsed(rows[0].fact,4096));
+  return validateDocumentAuthorityRows(connection.rows(DOCUMENT_AUTHORITY_ROWS_SQL), parsed);
  }
  function grantFrom(connection, documentId) {
   const row=connection.row('SELECT * FROM document_grants WHERE document_id=$1', documentId);if(!row)fail('DOCUMENT_GRANT_UNAVAILABLE');
@@ -263,13 +265,13 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   return fact;
  }
  function validateProtectedDatabase(connection) {
-  const rows=connection.rows('SELECT * FROM document_authority');
+  const rows=connection.rows(DOCUMENT_AUTHORITY_ROWS_SQL);
   if(!rows.length){if(connection.row('SELECT 1 FROM document_grants UNION ALL SELECT 1 FROM protected_dependencies UNION ALL SELECT 1 FROM protected_outputs UNION ALL SELECT 1 FROM protected_query_facts UNION ALL SELECT 1 FROM runs'))fail('DOCUMENT_AUTHORITY_UNAVAILABLE');return;}
-  const authority=authorityFrom(connection),grants=connection.rows('SELECT document_id FROM document_grants ORDER BY document_id');
+  const authority=validateDocumentAuthorityRows(rows, parsed),grants=connection.rows('SELECT document_id FROM document_grants ORDER BY document_id');
   if(grants.length!==2||grants.map(x=>x.document_id).join(',')!=='atlas-a,atlas-b')fail('CORRUPT_DOCUMENT_GRANT');for(const g of grants)grantFrom(connection,g.document_id);
   for(const row of connection.rows('SELECT * FROM runs')){
    const definition=parsed(row.definition,65536),snapshot=parsed(row.snapshot, MAX_CHECKPOINT_JSON);encodeDefinition(definition);encodeCheckpoint(snapshot,row.status!=='active');validateRuntimeCheckpoint(snapshot,definition);validateRunRoot(row,connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),definition,snapshot);
-   if(row.parent_run_id!==null||row.root_id!==row.run_id||definition.config.documentProtection.authorityId!==authority.authorityId||definition.config.documentProtection.libraryId!==authority.libraryId)fail('PROTECTED_SCOPE_MISMATCH');if(snapshot.host)validateProtectedHostSnapshot(snapshot.host,{profile:DOCUMENT_REVOCATION_PROFILE,authorityId:authority.authorityId,libraryId:authority.libraryId,rootId:row.root_id,runId:row.run_id});
+   validateProtectedSessionView(row, {definition, snapshot}, authority);
   }
   for(const item of connection.rows('SELECT * FROM protected_query_facts'))queryFactFrom(connection,item);
   for(const output of connection.rows('SELECT * FROM protected_outputs')){
@@ -425,8 +427,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   }
   if (protectedProfile) {
    validateRuntimeCheckpoint(snapshot, definition);
-   protectedScope(row);
-   if (snapshot.host) validateProtectedHostSnapshot(snapshot.host, outputProtection(row));
+   validateProtectedSessionView(row, state, authorityFrom(db));
   }
  }
  function view(row) {
@@ -463,7 +464,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
  }
  function protectedScope(row) {
   if(!protectedProfile)fail('DOCUMENT_PROFILE_REQUIRED');const authority=authorityFrom(db),definition=parsed(row.definition,65536);encodeDefinition(definition);
-  if(row.parent_run_id!==null||row.root_id!==row.run_id||canonical(definition.config.documentProtection)!==canonical({authorityId:authority.authorityId,libraryId:authority.libraryId}))fail('PROTECTED_SCOPE_MISMATCH');
+  validateProtectedSessionScope(row, definition, authority);
   return {authority,definition};
  }
  function currentDependencies(row) {
@@ -473,7 +474,7 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
   if(dependencies.length>4)fail('PROTECTED_DEPENDENCY_LIMIT');
   return dependencies.map(item=>{const fact=parsed(item.fact,4096),grant=grantFrom(db,fact.documentId);validateProtectedSourceBinding(fact,authority,grant.manifest);if(item.result_ref!==fact.resultRef||!definition.config.allowedDocuments.includes(fact.documentId))fail('PROTECTED_SCOPE_MISMATCH');if(grant.status!=='allowed')fail('DOCUMENT_REVOKED');return fact;});
  }
- function outputProtection(row){const {authority}=protectedScope(row);return validateArtifactProtection({profile:DOCUMENT_REVOCATION_PROFILE,authorityId:authority.authorityId,libraryId:authority.libraryId,rootId:row.root_id,runId:row.run_id});}
+ function outputProtection(row){const {authority}=protectedScope(row);return protectedSessionArtifactScope(row,authority);}
  function registeredOutput(row){
   currentDependencies(row);const item=db.row('SELECT fact FROM protected_outputs WHERE run_id=$1', row.run_id);if(!item)return null;return validateProtectedOutputFact(parsed(item.fact,PROTECTED_OUTPUT_BYTES),outputProtection(row));
  }

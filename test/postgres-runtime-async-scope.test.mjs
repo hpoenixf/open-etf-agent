@@ -8,6 +8,14 @@ import { cancelSessionRootAsync } from '../src/session-cancellation.mjs';
 import { admissionTransitionStatement } from '../src/admission-transition.mjs';
 import { runPostgresDispatchProof, runPostgresScopeTransaction, withPostgresDispatchProof, withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
 
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { openSession } from '../src/session.mjs';
+import { run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
+import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
+import { readProtectedSessionViewAsync } from '../src/session-protected-view.mjs';
+import { gateway, initialize, options as protectedOptions } from './protected-runtime-fixture.mjs';
+
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = { skip: !connectionString && 'requires a disposable PostgreSQL runtime role', timeout: 20000 };
 const scopeId = () => randomBytes(32).toString('hex');
@@ -202,3 +210,57 @@ test('paired dispatch waits for async root cancellation and refuses the now-stal
     await Promise.all([dispatch.end(), cancel.end()]);
   }
 });
+
+
+test('protected PostgreSQL view reads an actual Session checkpoint from its original authority, never another workspace',
+  realDatabase, async t => {
+    await mkdir('test-output', { recursive: true });
+    const directory = await mkdtemp(resolve('test-output/pg-protected-view-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const workspace = scopeId(), namespace = 'protected-checkpoint';
+    const scopeFor = workspaceId => createHash('sha256')
+      .update(JSON.stringify([workspaceId, 'session', namespace])).digest('hex');
+    const store = await openSession({
+      directory, leaseMs: 30000, profile: DOCUMENT_REVOCATION_PROFILE,
+      postgres: { connectionString, workspace, namespace }
+    });
+    let original, runId;
+    try {
+      await initialize(store);
+      const result = await run(protectedOptions(store, resolve(directory, 'runs'), gateway()));
+      assert.equal(result.status, 'completed');
+      runId = result.runId;
+      original = store.inspect(runId);
+    } finally {
+      store.close();
+    }
+
+    const readRun = async (tx, id) => (await tx.query('SELECT * FROM runs WHERE run_id=$1', [id])).rows[0];
+    const reader = {
+      validators: {
+        definition: JSON.parse, snapshot: JSON.parse,
+        correspondence(row, root, definition, snapshot) {
+          assert.equal(row.root_id, root.root_id);
+          assert.equal(definition.grantId, root.grant_id);
+          assert.equal(snapshot.status, row.status);
+        }
+      },
+      parse: JSON.parse,
+      validateCheckpoint: validateRuntimeCheckpoint
+    };
+    const scope = scopeFor(workspace);
+    const cold = await withPostgresRuntimeScope(connectionString, { scope, readOnly: true }, async tx =>
+      readProtectedSessionViewAsync(tx, await readRun(tx, runId), reader));
+    assert.deepEqual(cold, original);
+    const foreign = scopeFor(scopeId());
+    await withPostgresRuntimeScope(connectionString, { scope: foreign, readOnly: true }, async tx => {
+      assert.equal(await readRun(tx, runId), undefined);
+      assert.deepEqual((await tx.query('SELECT * FROM document_authority')).rows, []);
+    });
+    await assert.rejects(withPostgresRuntimeScope(connectionString, { scope, readOnly: true }, async tx => {
+      const row = await readRun(tx, runId);
+      const definition = JSON.parse(row.definition);
+      definition.config.documentProtection.libraryId = 'synthetic-mismatched-library';
+      return readProtectedSessionViewAsync(tx, { ...row, definition: JSON.stringify(definition) }, reader);
+    }), { code: 'PROTECTED_SCOPE_MISMATCH' });
+  });
