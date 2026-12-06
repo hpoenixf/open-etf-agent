@@ -11,7 +11,7 @@ import { runPostgresDispatchProof, runPostgresScopeTransaction, withExistingPost
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { openSession } from '../src/session.mjs';
-import { run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
+import { cancelRuntimeCheckpoint, run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
 import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
 import { readProtectedSessionViewAsync } from '../src/session-protected-view.mjs';
 import { gateway, initialize, options as protectedOptions } from './protected-runtime-fixture.mjs';
@@ -285,4 +285,51 @@ test('async existing Session scope validates the exact profile and never creates
   await assert.rejects(withExistingPostgresSession(session, { profileVersion: 2 },
     tx => tx.query('DELETE FROM owner_bindings')), { code: 'POSTGRES_SQL_25006' });
   assert.equal((await withExistingPostgresSession(session, { profileVersion: 2 }, rows)).length, 1);
+});
+
+test('async cancellation of a stored child matches the real Session owner after cold reopen', realDatabase, async t => {
+  await mkdir('test-output', { recursive: true });
+  const directory = await mkdtemp(resolve('test-output/pg-stored-cancellation-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const asyncBinding = { connectionString, workspace: scopeId(), namespace: 'cancellation-parity' };
+  const syncBinding = { ...asyncBinding, workspace: scopeId() };
+  const definition = {
+    question: 'Synthetic cancellation parity.',
+    grantId: 'cancel-parity-grant',
+    bindings: { gateway: { mode: 'fixture', provider: 'local', protocol: 'fixture@1', model: 'synthetic', version: '1' }, plugins: [], adapters: [] },
+    limits: { maxRounds: 4, maxTools: 4, timeoutMs: 30000 },
+    rootLimits: { model: 3, tool: 3 },
+    deadlineAt: 60000,
+    config: {}
+  };
+  const opts = { directory, clock: () => 100, leaseMs: 30000 };
+  const ready = { schemaVersion: 'runtime-checkpoint@1', phase: 'ready' };
+  for (const postgres of [asyncBinding, syncBinding]) {
+    const owner = await openSession({ ...opts, postgres });
+    try {
+      owner.create({ runId: 'parent', directory, definition, snapshot: ready });
+      const parent = owner.claim('parent', 'setup-parent');
+      owner.create({ runId: 'child', parentRunId: 'parent', parentClaim: { owner: parent.owner, fence: parent.fence },
+        directory, definition: { ...definition, config: { taskId: 'child' } }, snapshot: ready });
+      parent.release();
+      owner.claim('child', 'fixture-worker').reserve('model', { ...ready, phase: 'model-reserved' });
+      if (postgres === syncBinding) owner.cancel('child');
+    } finally { owner.close(); }
+  }
+  const mutate = encode => withExistingPostgresSession(asyncBinding, { profileVersion: 2, readOnly: false },
+    tx => cancelSessionRunAsync(tx, 'child', encode, runId => runId === 'child'));
+  const settled = await mutate(bytes => JSON.stringify(cancelRuntimeCheckpoint(JSON.parse(bytes))));
+  const again = await mutate(() => assert.fail('terminal checkpoints must not be rewritten'));
+  assert.equal(again.snapshot, settled.snapshot);
+  assert.equal(settled.owner, null);
+
+  const read = async postgres => {
+    const owner = await openSession({ ...opts, postgres, readOnly: true });
+    try { return ['parent', 'child'].map(id => owner.inspect(id)); }
+    finally { owner.close(); }
+  };
+  const actual = await read(asyncBinding);
+  assert.deepEqual(actual, await read(syncBinding));
+  assert.equal(actual[1].snapshot.gatewayOutcome, 'unknown');
+  assert.deepEqual(actual[1].rootUsage, { model: 1, tool: 0 });
 });

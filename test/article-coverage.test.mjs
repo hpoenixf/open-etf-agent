@@ -159,6 +159,6 @@ test('coverage: article verification stays strict but separate from code deliver
   assert.match(articles,/workflow_dispatch:/); assert.match(articles,/permissions:\n  contents: read/);
   assert.match(articles,/actions\/checkout@[a-f0-9]{40}/); assert.match(articles,/actions\/setup-node@[a-f0-9]{40}/);
   assert.doesNotMatch(yaml,/check-article-(coverage|backlinks)\.mjs/);
-  assert.match(yaml,/run: npm test/); assert.match(yaml,/run: npm run build/);
+  assert.match(yaml,/run: node scripts\/ci\/runtime-suite\.mjs/); assert.match(yaml,/run: npm run build/);
   assert.doesNotMatch(yaml,/--smoke|secrets\.|pull_request_target|contents: write/);
 });
