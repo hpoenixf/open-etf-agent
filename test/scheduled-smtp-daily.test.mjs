@@ -7,6 +7,10 @@ import { createServer } from 'node:tls';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareScheduledSmtp, createScheduledSmtpHook } from '../src/scheduled-smtp.mjs';
 import { startLocalGui } from '../src/gui-server.mjs';
+import {
+  DAILY_BRIEF_COPY_OUTBOX,
+  inspectScheduledEmailDelivery
+} from '../src/scheduled-report-email.mjs';
 
 const envFrom = (attrs) =>
   Object.fromEntries(Object.entries(attrs).map(([k, v]) => ['ETF_SCHEDULED_SMTP_' + k, v]));
@@ -224,7 +228,7 @@ test('daily SMTP requires fresh recipient consent and does not replay past mail 
 });
 
 test(
-  'two native Watch slots send full multipart once each; activation and restart cannot replay',
+  'native Watch sends full reports and independently recovers the optional brief copy',
   { timeout: 25000 },
   async (t) => {
     const base = await mkdtemp(resolve('.watch-full-smtp-'));
@@ -499,5 +503,77 @@ test(
     );
     assert.equal(captured.length, 3);
     assert.equal(prompts.length, 5);
+    await gui.close();
+
+    // Bring the copy worker online after the original evening attempt, just
+    // as it would recover a crash between the two independent deliveries.
+    const copied = {
+      ...options,
+      env: {
+        ...env,
+        ETF_DAILY_BRIEF_COPY_VERIFIED_TO: 'brief-copy@example.invalid',
+        ETF_DAILY_BRIEF_COPY_VERIFIED_TO_VERSION: 'fixture-copy-1',
+        ETF_DAILY_BRIEF_COPY_AFTER: new Date('2026-11-24T19:55:00+08:00').toISOString()
+      }
+    };
+    gui = await startLocalGui(copied);
+    await Promise.all([gui.sweepDailyBriefCopies(), gui.sweepDailyBriefCopies()]);
+    assert.equal(captured.length, 4, 'only the evening copy was eligible');
+    const eveningCopy = readMIME(captured[3]);
+    assert.deepEqual([eveningCopy[0], ...eveningCopy.slice(3)], [evening[0], ...evening.slice(3)]);
+    assert.equal(eveningCopy[1], 'brief-copy@example.invalid');
+    assert.notEqual(eveningCopy[2], evening[2]);
+    const receipt = (id, date, directory = DAILY_BRIEF_COPY_OUTBOX) =>
+      inspectScheduledEmailDelivery({
+        directory: join(projectDir, directory),
+        occurrenceId: id + ':' + date
+      });
+    assert.equal((await receipt(amId, '2026-11-24')).status, 'not-started');
+    assert.equal((await receipt(pmId, '2026-11-24')).status, 'unknown');
+    assert.equal((await receipt(pmId, '2026-11-24', 'scheduled-email')).status, 'accepted');
+    await gui.close();
+    gui = await startLocalGui(copied);
+    loseAck = false;
+    await gui.sweepDailyBriefCopies();
+    assert.equal(captured.length, 4, 'unknown copy and accepted primary were not replayed');
+    assert.equal(prompts.length, 5, 'the copy did not call the model');
+    now = Date.parse('2026-11-26T08:51:00+08:00');
+    assert.equal(
+      (
+        await post(
+          { ...am, emailEnabled: true, emailConsentToken: (await list()).emailConsentToken },
+          amId
+        )
+      ).status,
+      200
+    );
+    const customId = (
+      await (
+        await post({
+          question: 'Custom synthetic watch, not a daily brief',
+          localTime: '09:30',
+          enabled: true,
+          emailEnabled: true,
+          emailConsentToken: (await list()).emailConsentToken
+        })
+      ).json()
+    ).id;
+    now = Date.parse('2026-11-26T09:00:03+08:00');
+    await gui.sweepDaily();
+    await gui.sweepDailyBriefCopies();
+    assert.equal((await receipt(amId, '2026-11-26')).status, 'accepted');
+    assert.equal((await receipt(amId, '2026-11-26', 'scheduled-email')).status, 'accepted');
+    const [freshOriginal, freshCopy] = captured.slice(4).map(readMIME);
+    assert.equal(freshOriginal[1], 'owner@example.invalid');
+    assert.equal(freshCopy[1], 'brief-copy@example.invalid');
+    assert.deepEqual(freshOriginal.slice(3), freshCopy.slice(3));
+    assert.notEqual(freshOriginal[2], freshCopy[2]);
+    now = Date.parse('2026-11-26T09:30:03+08:00');
+    await gui.sweepDaily();
+    await gui.sweepDailyBriefCopies();
+    assert.equal((await receipt(customId, '2026-11-26')).status, 'not-started');
+    assert.equal((await receipt(customId, '2026-11-26', 'scheduled-email')).status, 'accepted');
+    assert.equal(prompts.length, 7);
+    assert.equal(captured.length, 7);
   }
 );
