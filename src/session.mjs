@@ -14,7 +14,7 @@ import { validateProtectedHostSnapshot, validateProtectedCsvResult } from './too
 import { validateArtifactProtection, validateProtectedOutputFact, validateProtectedOutputProof, validateProtectedSourcePayload, PROTECTED_OUTPUT_BYTES } from './artifacts.mjs';
 import { DOCUMENT_REVOCATION_PROFILE, validateDocumentManifest, documentManifestHash, validateDocumentAuthority, bindProtectedSource, validateProtectedSourceBinding } from './source.mjs';
 import { validateRuntimeCheckpoint, cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint } from './runtime.mjs';
-import { RESPONSE_PROFILE, hasOwnerClarification, hasResponseComposition, validateResponseAbsence, hasResponseSemantics, validateResponseProfile, validateResponseCheckpoint, validateResponseFact, validateResponseCall, responseCanonical, responseHash, responseText, responseId, responseResult, adoptionHash } from './human-response.mjs';
+import { RESPONSE_PROFILE, hasOwnerClarification, hasResponseComposition, hasResponseSemantics, validateResponseProfile, validateResponseCheckpoint, validateResponseFact, validateResponseCall, responseCanonical, responseHash, responseText, responseId, responseResult, adoptionHash } from './human-response.mjs';
 import { validateTaskTime } from './temporal.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { localRows } from './local-runtime-rows.mjs';
@@ -27,6 +27,7 @@ import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
 import { cancelSessionRootSync } from './session-cancellation.mjs';
 import { readSessionRowViewSync } from './session-row-view.mjs';
+import { RESPONSE_ROW_SQL, INTERACTION_ROWS_SQL, validateStoredResponse, validateStoredInteractions } from './session-response-rows.mjs';
 
 // Only an original writable Session instance can hold the terminal proof lock.
 const terminalAdmissionOwners=new WeakMap(),activeAdmissionOwners=new WeakMap(),dispatchOwners=new WeakMap();
@@ -337,10 +338,9 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
     validateRuntimeCheckpoint(snapshot,definition);
     validateRunRoot(row,connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),definition,snapshot);
     if(row.parent_run_id!==null||row.root_id!==row.run_id)fail('INVALID_ORDINARY_RESPONSE');
-    if(interaction){const slots=connection.rows('SELECT * FROM human_interactions WHERE run_id=$1 ORDER BY ordinal', row.run_id);validateInteractionRows(slots,{runId:row.run_id,rootId:row.root_id,parentRunId:row.parent_run_id,definition,snapshot});continue;}
-    const slot=connection.row('SELECT * FROM ordinary_responses WHERE run_id=$1', row.run_id);
-    if(slot){const fact=parsed(slot.fact);validateResponseFact(fact,{runId:row.run_id,rootId:row.root_id,parentRunId:row.parent_run_id,definition,snapshot});if(slot.question_id!==fact.questionId||slot.response_id!==(fact.receipt?.responseId??null))fail('INVALID_ORDINARY_RESPONSE');}
-    else validateResponseAbsence(snapshot);
+    const state = {runId: row.run_id, rootId: row.root_id, parentRunId: row.parent_run_id, definition, snapshot};
+    if (interaction) validateStoredInteractions(connection.rows(INTERACTION_ROWS_SQL, row.run_id), state, parsed);
+    else validateStoredResponse(connection.row(RESPONSE_ROW_SQL, row.run_id), state, parsed);
    }
   }
   if(interaction&&connection.row('SELECT 1 FROM human_interactions o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL'))fail('INVALID_HUMAN_INTERACTION');
@@ -432,17 +432,15 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
  function view(row) {
   return readSessionRowViewSync(db, row, viewValidators, validateViewProfile);
  }
- function validateInteractionRows(slots,current){const facts=slots.map(slot=>{const fact=parsed(slot.fact);if(slot.ordinal!==fact.ordinal||slot.question_id!==fact.questionId||slot.response_id!==(fact.receipt?.responseId??null))fail('INVALID_HUMAN_INTERACTION');return fact;});return validateInteractionFacts(facts,current);}
- function interactionFacts(row,state){return validateInteractionRows(db.rows('SELECT * FROM human_interactions WHERE run_id=$1 ORDER BY ordinal', row.run_id),state??view(row));}
+ function interactionFacts(row, state) {
+  const slots = db.rows(INTERACTION_ROWS_SQL, row.run_id);
+  return validateStoredInteractions(slots, state ?? view(row), parsed);
+ }
  function responseFacts(row, state) {
-  if(!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
-  if(interaction)return interactionFacts(row,state).at(-1)??null;
-  const slot=db.row('SELECT * FROM ordinary_responses WHERE run_id=$1', row.run_id);
-  const current=state??view(row);
-  if(!slot){validateResponseAbsence(current.snapshot);return null;}
-  const fact=validateResponseFact(parsed(slot.fact),current);
-  if(slot.question_id!==fact.questionId||slot.response_id!==(fact.receipt?.responseId??null))fail('INVALID_ORDINARY_RESPONSE');
-  return fact;
+  if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
+  if (interaction) return interactionFacts(row, state).at(-1) ?? null;
+  const slot = db.row(RESPONSE_ROW_SQL, row.run_id);
+  return validateStoredResponse(slot, state ?? view(row), parsed);
  }
  function originalResponseState(row, expected, phase) {
   const state=view(row);
