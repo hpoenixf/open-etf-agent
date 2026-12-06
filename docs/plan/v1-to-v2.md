@@ -2,6 +2,8 @@
 
 # From v0.8 to v2.0: CLI first, one complete module at a time
 
+[Application and integration roadmap](application-integration-roadmap.md) (planned; does not replace the core module schedule).
+
 ## 2026-11-05 execution order after v0.22
 
 The published baseline is v0.22 Child execution. The current **v0.23 candidate is Knowledge**, following the maintained relative module order rather than reviving the historical numeric table below. It connects admitted immutable text collections, bounded lexical retrieval, original source adoption and report/recovery readback; see [scope and gates](../../openspec/changes/v023-knowledge/proposal.md). It is not yet a real-model-qualified or published release.
