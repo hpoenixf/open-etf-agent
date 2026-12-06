@@ -4,43 +4,62 @@ import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_thread
 const handles = new Map();
 const sessionBindings = new WeakMap();
 const proofStack = [];
-const fail = code => { throw Object.assign(new Error(code), {code}); };
+const fail = (code) => {
+  throw Object.assign(new Error(code), { code });
+};
 
 function validateConnection(connectionString) {
   let url;
-  try { url = new URL(connectionString); } catch { fail('POSTGRES_CONFIG'); }
+  try {
+    url = new URL(connectionString);
+  } catch {
+    fail('POSTGRES_CONFIG');
+  }
   if (!['postgres:', 'postgresql:'].includes(url.protocol)) fail('POSTGRES_CONFIG');
 }
 
 async function connect(connectionString) {
-  const {port1, port2} = new MessageChannel();
+  const { port1, port2 } = new MessageChannel();
   const signal = new SharedArrayBuffer(8);
   const worker = new Worker(new URL('./postgres-client-worker.mjs', import.meta.url), {
-    workerData: {connectionString, port: port2, signal},
+    workerData: { connectionString, port: port2, signal },
     transferList: [port2],
     // Keep test-runner and inspector arguments out of an independent driver thread.
     execArgv: []
   });
-  let dead = false, sequence = 0;
-  const ready = await new Promise(resolve => {
-    const finish = result => {
+  let dead = false,
+    sequence = 0;
+  const ready = await new Promise((resolve) => {
+    const finish = (result) => {
       clearTimeout(timer);
       worker.off('message', message);
       worker.off('error', error);
       worker.off('exit', error);
       resolve(result);
     };
-    const message = msg => finish(msg.ready === true && Array.isArray(msg.tables) ? msg.tables : null);
+    const message = (msg) =>
+      finish(msg.ready === true && Array.isArray(msg.tables) ? msg.tables : null);
     const error = () => finish(false);
     const timer = setTimeout(error, 8000);
     worker.once('message', message);
     worker.once('error', error);
     worker.once('exit', error);
   });
-  worker.on('error', () => { dead = true; });
-  worker.on('exit', () => { dead = true; });
-  const close = () => { dead = true; port1.close(); void worker.terminate(); };
-  if (!ready) { close(); fail('POSTGRES_UNAVAILABLE'); }
+  worker.on('error', () => {
+    dead = true;
+  });
+  worker.on('exit', () => {
+    dead = true;
+  });
+  const close = () => {
+    dead = true;
+    port1.close();
+    void worker.terminate();
+  };
+  if (!ready) {
+    close();
+    fail('POSTGRES_UNAVAILABLE');
+  }
 
   // The transaction callbacks in Runtime are synchronous and include nested
   // Session/Admission proofs. Only the short database operation waits here.
@@ -48,32 +67,48 @@ async function connect(connectionString) {
   // callback can wait for provider, user, filesystem or mail I/O.
   const status = new Int32Array(signal);
   function request(sql, params = [], closing = false) {
-    if (dead || !closing && Atomics.load(status, 1) !== 0) {
-      close(); fail('POSTGRES_UNAVAILABLE');
+    if (dead || (!closing && Atomics.load(status, 1) !== 0)) {
+      close();
+      fail('POSTGRES_UNAVAILABLE');
     }
     const id = ++sequence;
     const before = Atomics.load(status, 0);
-    port1.postMessage({id, sql, params, close: closing});
+    port1.postMessage({ id, sql, params, close: closing });
     if (Atomics.wait(status, 0, before, 10000) === 'timed-out') {
-      close(); fail('POSTGRES_ACK_UNKNOWN');
+      close();
+      fail('POSTGRES_ACK_UNKNOWN');
     }
     const reply = receiveMessageOnPort(port1)?.message;
-    if (!reply || reply.id !== id) { close(); fail('POSTGRES_ACK_UNKNOWN'); }
+    if (!reply || reply.id !== id) {
+      close();
+      fail('POSTGRES_ACK_UNKNOWN');
+    }
     if (reply.failure) {
       if (!reply.sqlstate || reply.sqlstate.startsWith('08') || reply.sqlstate === '57P01') {
-        close(); fail('POSTGRES_ACK_UNKNOWN');
+        close();
+        fail('POSTGRES_ACK_UNKNOWN');
       }
       fail('POSTGRES_SQL_' + reply.sqlstate);
     }
     return reply;
   }
   return {
-    request, tables: Object.freeze(ready), active: [], scope: null, users: 0,
-    get usable() { return !dead && Atomics.load(status, 1) === 0; },
+    request,
+    tables: Object.freeze(ready),
+    active: [],
+    scope: null,
+    users: 0,
+    get usable() {
+      return !dead && Atomics.load(status, 1) === 0;
+    },
     close() {
-      try { if (this.usable) request('', [], true); }
-      catch { /* disposing an idle connection cannot invalidate an acknowledged commit */ }
-      finally { close(); }
+      try {
+        if (this.usable) request('', [], true);
+      } catch {
+        /* disposing an idle connection cannot invalidate an acknowledged commit */
+      } finally {
+        close();
+      }
     }
   };
 }
@@ -88,8 +123,12 @@ async function acquire(connectionString, replaceDead = true) {
     handles.set(key, pending);
   }
   let connection;
-  try { connection = await pending; }
-  catch (error) { if (handles.get(key) === pending) handles.delete(key); throw error; }
+  try {
+    connection = await pending;
+  } catch (error) {
+    if (handles.get(key) === pending) handles.delete(key);
+    throw error;
+  }
   // A new operation may reconnect to read a committed receipt even while an
   // older Session still holds the disconnected handle. No SQL is replayed.
   if (!connection.usable) {
@@ -98,17 +137,22 @@ async function acquire(connectionString, replaceDead = true) {
     return acquire(connectionString, false);
   }
   connection.users++;
-  return {connection, release() {
-    if (--connection.users === 0) {
-      if (handles.get(key) === pending) handles.delete(key);
-      connection.close();
+  return {
+    connection,
+    release() {
+      if (--connection.users === 0) {
+        if (handles.get(key) === pending) handles.delete(key);
+        connection.close();
+      }
     }
-  }};
+  };
 }
 
 function workspaceIdentity(binding) {
   if (binding === undefined) return undefined;
-  return createHash('sha256').update(JSON.stringify([binding.connectionString, binding.workspace])).digest('hex');
+  return createHash('sha256')
+    .update(JSON.stringify([binding.connectionString, binding.workspace]))
+    .digest('hex');
 }
 
 export function bindPostgresSession(session, binding) {
@@ -122,19 +166,30 @@ export function assertAdmissionWorkspace(session, binding) {
 
 export async function verifyPostgresRuntime(connectionString) {
   const handle = await acquire(connectionString);
-  try { handle.connection.request('SELECT 1'); } finally { handle.release(); }
+  try {
+    handle.connection.request('SELECT 1');
+  } finally {
+    handle.release();
+  }
 }
 
-const scopeName = v => typeof v === 'string' && v.length > 0 && Buffer.byteLength(v) <= 512 && !/[\u0000-\u001f]/.test(v);
+const scopeName = (v) =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  Buffer.byteLength(v) <= 512 &&
+  !/[\u0000-\u001f]/.test(v);
 
 // The same connection owns an entire nested proof. Session obtains its lock
 // before Admission. A callback failure aborts the nested append and outer
 // owner mutation together. Independent processes coordinate in PostgreSQL.
-export async function openPostgresRows(binding, {kind, profileVersion, readOnly = false, existingOnly = false}) {
+export async function openPostgresRows(
+  binding,
+  { kind, profileVersion, readOnly = false, existingOnly = false }
+) {
   if (!scopeName(binding?.workspace) || !scopeName(binding?.namespace)) fail('POSTGRES_CONFIG');
   const identity = JSON.stringify([binding.workspace, kind, binding.namespace]);
   const scope = createHash('sha256').update(identity).digest('hex');
-  const {connection, release} = await acquire(binding.connectionString);
+  const { connection, release } = await acquire(binding.connectionString);
   const query = connection.request;
   let closed = false;
   function activate() {
@@ -147,18 +202,35 @@ export async function openPostgresRows(binding, {kind, profileVersion, readOnly 
   function transaction(fn, reading = readOnly) {
     if (closed) fail('POSTGRES_OWNER_CLOSED');
     const scopeProof = proofStack.at(-1);
-    if (scopeProof && (scopeProof.connection !== connection || scopeProof.workspace !== binding.workspace)) fail('POSTGRES_SCOPE_MISMATCH');
+    if (
+      scopeProof &&
+      (scopeProof.connection !== connection || scopeProof.workspace !== binding.workspace)
+    )
+      fail('POSTGRES_SCOPE_MISMATCH');
     const outer = connection.active.at(-1);
-    if (outer && (outer.readOnly && !reading || outer.kind === 'admission' && kind === 'session'))
+    if (
+      outer &&
+      ((outer.readOnly && !reading) || (outer.kind === 'admission' && kind === 'session'))
+    )
       fail('POSTGRES_LOCK_ORDER');
-    const depth = connection.active.length, savepoint = 'owner_' + depth;
-    query(outer ? 'SAVEPOINT ' + savepoint : reading ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
+    const depth = connection.active.length,
+      savepoint = 'owner_' + depth;
+    query(
+      outer
+        ? 'SAVEPOINT ' + savepoint
+        : reading
+          ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
+          : 'BEGIN'
+    );
     const previous = connection.scope;
-    connection.active.push({kind, readOnly:reading});
-    proofStack.push({connection, workspace:binding.workspace});
+    connection.active.push({ kind, readOnly: reading });
+    proofStack.push({ connection, workspace: binding.workspace });
     try {
       activate();
-      if (!reading) query('SELECT pg_advisory_xact_lock($1::bigint)', [Buffer.from(scope.slice(0, 16), 'hex').readBigInt64BE().toString()]);
+      if (!reading)
+        query('SELECT pg_advisory_xact_lock($1::bigint)', [
+          Buffer.from(scope.slice(0, 16), 'hex').readBigInt64BE().toString()
+        ]);
       const result = fn();
       if (result && typeof result.then === 'function') fail('ASYNC_TRANSACTION_REFUSED');
       if (outer && previous !== scope) {
@@ -170,8 +242,11 @@ export async function openPostgresRows(binding, {kind, profileVersion, readOnly 
     } catch (error) {
       // A lost COMMIT acknowledgement is never retried. Reopen and query the
       // immutable receipt to determine what PostgreSQL accepted.
-      try { query(outer ? 'ROLLBACK TO SAVEPOINT ' + savepoint : 'ROLLBACK'); }
-      catch { /* preserve the original error */ }
+      try {
+        query(outer ? 'ROLLBACK TO SAVEPOINT ' + savepoint : 'ROLLBACK');
+      } catch {
+        /* preserve the original error */
+      }
       connection.scope = null;
       throw error;
     } finally {
@@ -187,26 +262,51 @@ export async function openPostgresRows(binding, {kind, profileVersion, readOnly 
     const actualVersion = transaction(() => {
       const existing = query('SELECT kind, profile_version FROM owner_bindings').rows[0];
       if (existing) {
-        if (existing.kind !== kind || (profileVersion !== undefined && existing.profile_version !== profileVersion)) fail('POSTGRES_PROFILE_MISMATCH');
+        if (
+          existing.kind !== kind ||
+          (profileVersion !== undefined && existing.profile_version !== profileVersion)
+        )
+          fail('POSTGRES_PROFILE_MISMATCH');
         return existing.profile_version;
       }
-      if (readOnly || existingOnly) fail(kind === 'session' ? 'SESSION_NOT_FOUND' : 'ADMISSION_OWNER_MISSING');
+      if (readOnly || existingOnly)
+        fail(kind === 'session' ? 'SESSION_NOT_FOUND' : 'ADMISSION_OWNER_MISSING');
       const version = profileVersion ?? 2;
       query('INSERT INTO owner_bindings(kind, profile_version) VALUES ($1, $2)', [kind, version]);
       return version;
     });
     return {
-      dialect: 'postgres', profileVersion: actualVersion, transaction,
-      consistentRead(fn) { return transaction(fn, true); },
-      row(sql, ...params) { return execute(sql, params).rows[0]; },
-      rows(sql, ...params) { return execute(sql, params).rows; },
-      scan(sql, ...params) { return execute(sql, params).rows; },
-      hasTable(name) { return connection.tables.includes(name); },
+      dialect: 'postgres',
+      profileVersion: actualVersion,
+      transaction,
+      consistentRead(fn) {
+        return transaction(fn, true);
+      },
+      row(sql, ...params) {
+        return execute(sql, params).rows[0];
+      },
+      rows(sql, ...params) {
+        return execute(sql, params).rows;
+      },
+      scan(sql, ...params) {
+        return execute(sql, params).rows;
+      },
+      hasTable(name) {
+        return connection.tables.includes(name);
+      },
       change(sql, ...params) {
         if (readOnly) fail('POSTGRES_READ_ONLY');
         return execute(sql, params).count;
       },
-      close() { if (!closed) { closed = true; release(); } }
+      close() {
+        if (!closed) {
+          closed = true;
+          release();
+        }
+      }
     };
-  } catch (error) { release(); throw error; }
+  } catch (error) {
+    release();
+    throw error;
+  }
 }

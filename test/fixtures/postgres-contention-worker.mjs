@@ -5,58 +5,138 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 
 const [mode, workspace, directory, runId] = process.argv.slice(2);
-const binding = namespace => ({connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL, workspace, namespace});
-const session = await openSession({directory, postgres:binding('runs'), leaseMs:30000, clock:() => Date.now()});
+const binding = (namespace) => ({
+  connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL,
+  workspace,
+  namespace
+});
+const session = await openSession({
+  directory,
+  postgres: binding('runs'),
+  leaseMs: 30000,
+  clock: () => Date.now()
+});
 let admission;
 try {
   if (mode === 'capacity-read') {
-    admission = await createSharedAdmission({directory, routeId:'fixture-route', postgres:binding('fixture-route'), readOnly:true});
+    admission = await createSharedAdmission({
+      directory,
+      routeId: 'fixture-route',
+      postgres: binding('fixture-route'),
+      readOnly: true
+    });
     const snapshot = admission.snapshot();
-    process.send({capacity:snapshot.capacity, occupied:snapshot.occupied, requests:snapshot.requests.map(ticket => ({
-      id:ticket.ticketId, runId:ticket.runId, state:ticket.state, billing:ticket.localRelease?.billingOutcome ?? null
-    }))});
+    process.send({
+      capacity: snapshot.capacity,
+      occupied: snapshot.occupied,
+      requests: snapshot.requests.map((ticket) => ({
+        id: ticket.ticketId,
+        runId: ticket.runId,
+        state: ticket.state,
+        billing: ticket.localRelease?.billingOutcome ?? null
+      }))
+    });
   } else if (mode === 'recovery') {
-    admission = await createSharedAdmission({directory, routeId:'fixture-route', postgres:binding('fixture-route'), existingOnly:true});
+    admission = await createSharedAdmission({
+      directory,
+      routeId: 'fixture-route',
+      postgres: binding('fixture-route'),
+      existingOnly: true
+    });
     process.send('ready');
     const [ticket] = await once(process, 'message');
     const originalClock = Date.now;
     try {
       Date.now = () => ticket.createdAt + 7200001;
-      const result = admission.recoverExpiredOwner({session, ticketId:ticket.ticketId, expectedTicketSha256:ticket.ticketSha256});
-      process.send({operationId:result.release.operationId, remote:result.release.remoteOutcome, billing:result.release.billingOutcome});
-    } catch (error) { process.send({code:error.code}); }
-    finally { Date.now = originalClock; }
+      const result = admission.recoverExpiredOwner({
+        session,
+        ticketId: ticket.ticketId,
+        expectedTicketSha256: ticket.ticketSha256
+      });
+      process.send({
+        operationId: result.release.operationId,
+        remote: result.release.remoteOutcome,
+        billing: result.release.billingOutcome
+      });
+    } catch (error) {
+      process.send({ code: error.code });
+    } finally {
+      Date.now = originalClock;
+    }
   } else if (mode === 'budget') {
     const claim = session.claim(runId, 'writer-' + runId);
     process.send('ready');
     await once(process, 'message');
     let result;
-    try { claim.reserve('model', {schemaVersion:'runtime-checkpoint@1', phase:'model-reserved'}); result = 'reserved'; }
-    catch (error) { result = error.code; }
+    try {
+      claim.reserve('model', { schemaVersion: 'runtime-checkpoint@1', phase: 'model-reserved' });
+      result = 'reserved';
+    } catch (error) {
+      result = error.code;
+    }
     claim.release();
     process.send(result);
   } else {
-    admission = await createSharedAdmission({directory, routeId:'fixture-route', postgres:binding('fixture-route'),
-      pollMs:10, queueTimeoutMs:30000, capacity:mode === 'five' ? 5 : 1});
-    const gateway = admission.wrap({mode:'fixture', async next() {
-      process.send('dispatched');
-      await once(process, 'message');
-      return {kind:'final', text:'Synthetic completion.', usage:null};
-    }}, {session, runId, ...(mode === 'gate' ? {beforeDispatch:async () => {
-      process.send('before-dispatch');
-      await once(process, 'message');
-    }} : {})});
-    const options = {question:'Synthetic capacity probe.', gateway, requireReport:false, outputRoot:join(directory, 'outputs'),
-      durable:{store:session, runId, grantId:runId, bindings:{
-        gateway:{mode:'fixture', provider:'local', protocol:'fixture@1', model:'synthetic', version:'1'}, plugins:[], adapters:[]
-      }, rootLimits:{model:1,tool:1}}};
+    admission = await createSharedAdmission({
+      directory,
+      routeId: 'fixture-route',
+      postgres: binding('fixture-route'),
+      pollMs: 10,
+      queueTimeoutMs: 30000,
+      capacity: mode === 'five' ? 5 : 1
+    });
+    const gateway = admission.wrap(
+      {
+        mode: 'fixture',
+        async next() {
+          process.send('dispatched');
+          await once(process, 'message');
+          return { kind: 'final', text: 'Synthetic completion.', usage: null };
+        }
+      },
+      {
+        session,
+        runId,
+        ...(mode === 'gate'
+          ? {
+              beforeDispatch: async () => {
+                process.send('before-dispatch');
+                await once(process, 'message');
+              }
+            }
+          : {})
+      }
+    );
+    const options = {
+      question: 'Synthetic capacity probe.',
+      gateway,
+      requireReport: false,
+      outputRoot: join(directory, 'outputs'),
+      durable: {
+        store: session,
+        runId,
+        grantId: runId,
+        bindings: {
+          gateway: {
+            mode: 'fixture',
+            provider: 'local',
+            protocol: 'fixture@1',
+            model: 'synthetic',
+            version: '1'
+          },
+          plugins: [],
+          adapters: []
+        },
+        rootLimits: { model: 1, tool: 1 }
+      }
+    };
     await submitRun(options);
     try {
       const result = await run(options);
       process.send(result.status);
     } catch (error) {
       if (mode !== 'gate') throw error;
-      process.send({code:error.code});
+      process.send({ code: error.code });
     }
   }
 } finally {

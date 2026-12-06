@@ -21,7 +21,10 @@
     "docs:sync": "node scripts/sync-module-map.mjs",
     "docs:check": "node scripts/sync-module-map.mjs --check",
     "gui": "node src/gui-cli.mjs",
-    "gui:guest": "node src/guest-cli.mjs"
+    "gui:guest": "node src/guest-cli.mjs",
+    "format": "prettier --write \"src/**/*.{mjs,cjs,js}\" \"test/**/*.{mjs,cjs,js}\"",
+    "format:check": "prettier --check \"src/**/*.{mjs,cjs,js}\" \"test/**/*.{mjs,cjs,js}\"",
+    "lint": "eslint \"src/**/*.{mjs,cjs,js}\" \"test/**/*.{mjs,cjs,js}\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -31,5 +34,9 @@
     "pg": "8.23.1",
     "robots-parser": "3.0.1",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "eslint": "10.16.0",
+    "prettier": "3.10.2"
   }
 }

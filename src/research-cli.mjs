@@ -1,24 +1,57 @@
-import {openResearchMaterials} from './research-materials.mjs';
-import {confirmScheduledTask,listScheduledTasks,inspectScheduledTask,cancelScheduledTask,runDueScheduledTasks} from './scheduled-tasks.mjs';
-import {open,constants} from 'node:fs/promises';
-import {resolve,dirname,join} from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {safeDirectory} from './storage-files.mjs';
-import {openProjectSpecialists,maintainResearchUnknownCapacity,releaseResearchUnknownCapacity,createResearchProject,updateResearchProject,inspectResearchProject,readProjectJson,submitResearchTask,workResearchTask,inspectResearchTask,inspectResearchMemory,cancelResearchTask,respondResearchTask,readResearchOutput,applyProjectMemoryIntent,approveProjectMemoryIntent,listResearchInteractions,inspectResearchInteraction,inspectResearchChildren,cancelResearchChild} from './research-project.mjs';
-import {importProjectSources,loadProjectSources} from './project-sources.mjs';
-import {inspectResearchKnowledge} from './research-project.mjs';
-import {queryImportedKnowledge} from './local-knowledge.mjs';
-import {queryCurrentKnowledge,rebuildCurrentKnowledge,readCurrentKnowledgePage} from './current-knowledge.mjs';
-import {inspectResearchCapacity} from './research-project.mjs';
-import {actionReminder} from './action-reminders.mjs';
-import {createActionConfirmations} from './action-confirmation.mjs';
-import {reminderConfirmationAdapter} from './reminder-confirmation.mjs';
-import {openMemoryLibrary} from './memory.mjs';
-import {startReader} from './reader.mjs';
-import {acquireProjectWebSources,inspectWebAcquisition} from './web-acquisition.mjs';
-import {OWNER_LINKED_PDF_REVISION} from './gui-owner-web.mjs';
-const fail=code=>{throw Object.assign(new Error(code),{code});};
-export const RESEARCH_HELP=`Local single-user research application (JSON output; no .env loading).
+import { openResearchMaterials } from './research-materials.mjs';
+import {
+  confirmScheduledTask,
+  listScheduledTasks,
+  inspectScheduledTask,
+  cancelScheduledTask,
+  runDueScheduledTasks
+} from './scheduled-tasks.mjs';
+import { open, constants } from 'node:fs/promises';
+import { resolve, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { safeDirectory } from './storage-files.mjs';
+import {
+  openProjectSpecialists,
+  maintainResearchUnknownCapacity,
+  releaseResearchUnknownCapacity,
+  createResearchProject,
+  updateResearchProject,
+  inspectResearchProject,
+  readProjectJson,
+  submitResearchTask,
+  workResearchTask,
+  inspectResearchTask,
+  inspectResearchMemory,
+  cancelResearchTask,
+  respondResearchTask,
+  readResearchOutput,
+  applyProjectMemoryIntent,
+  approveProjectMemoryIntent,
+  listResearchInteractions,
+  inspectResearchInteraction,
+  inspectResearchChildren,
+  cancelResearchChild
+} from './research-project.mjs';
+import { importProjectSources, loadProjectSources } from './project-sources.mjs';
+import { inspectResearchKnowledge } from './research-project.mjs';
+import { queryImportedKnowledge } from './local-knowledge.mjs';
+import {
+  queryCurrentKnowledge,
+  rebuildCurrentKnowledge,
+  readCurrentKnowledgePage
+} from './current-knowledge.mjs';
+import { inspectResearchCapacity } from './research-project.mjs';
+import { actionReminder } from './action-reminders.mjs';
+import { createActionConfirmations } from './action-confirmation.mjs';
+import { reminderConfirmationAdapter } from './reminder-confirmation.mjs';
+import { openMemoryLibrary } from './memory.mjs';
+import { startReader } from './reader.mjs';
+import { acquireProjectWebSources, inspectWebAcquisition } from './web-acquisition.mjs';
+import { OWNER_LINKED_PDF_REVISION } from './gui-owner-web.mjs';
+const fail = (code) => {
+  throw Object.assign(new Error(code), { code });
+};
+export const RESEARCH_HELP = `Local single-user research application (JSON output; no .env loading).
 Usage: node src/research-cli.mjs <group> <command> [options]
   project init --project DIR --config JSON_FILE
   project update --project DIR --config JSON_FILE --expected-config SHA256
@@ -118,222 +151,812 @@ approve-intent returns an unconsumed intent; put it in an explicit JSON array fi
 for submit --memory-intents. Memory mutations require an explicit one-time intent; revise/forget require revision.
 All options are single-use. Unknown options and positional arguments are rejected.
 `;
-const specifications={
- 'action draft':['store','conversation','id','ttl-seconds?'],
- 'action inspect':['store','conversation','id'],
- 'action confirm':['store','conversation','id','revision'], 'action cancel':['store','conversation','id','revision'],
- 'reminder add':['store','text','due','reference?'],
- 'reminder list':['store'], 'reminder due':['store'],
- 'reminder mark-shown':['store','id','occurrence'],
- 'reminder acknowledge':['store','id','occurrence'],
- 'reminder defer':['store','id','occurrence','due'],
- 'specialist init':['project'], 'specialist list':['project'],
- 'specialist create':['project','id','profile'], 'specialist read':['project','id'],
- 'specialist update':['project','id','revision','profile'], 'specialist remove':['project','id','revision'],
- 'preset create':['project','id','preset'], 'preset read':['project','id'],
- 'preset update':['project','id','revision','preset'], 'preset remove':['project','id','revision'],
- 'schedule confirm':['project','run','question','manifest','schedule','confirm-once','approve-provider?','approve-data?','approve-cost?'],
- 'schedule list':['project'], 'schedule inspect':['project','run'], 'schedule cancel':['project','run'],
- 'schedule run-due':['project','limit?'],
- 'capacity inspect':['project','run'], 'capacity maintain':['project','run'],
- 'capacity release-unknown':['project','run','release','preserve-unknown','no-replay','no-refund'],
- 'knowledge inspect':['project','run'],
- 'knowledge import':['project','files'],
- 'knowledge query':['project','manifest?','query','embedding-runtime?'],
- 'knowledge rebuild':['project','embedding-runtime?'],
- 'knowledge read-page':['project','id','revision','page','sha256?'],
- 'child list':['project','run'], 'child cancel':['project','run','child'],
- 'interaction list':['project','run?','limit?','after?'],
- 'interaction inspect':['project','run','question-id'],
- 'project update':['project','config','expected-config'],
- 'project init':['project','config'], 'project inspect':['project'],
- 'material register':['project','id','file'], 'material replace':['project','id','file','revision'],
- 'material list':['project'], 'material read':['project','id'], 'material select':['project','id','version'],
- 'material remove':['project','id','revision'], 'material recover':['project'],
- 'source import':['project','files'], 'source list':['project','manifest'],
- 'source acquire':['project','acquisition','urls','approve-public-fetch','redirects?','base-manifest?','network-profile?'],
- 'source acquisition':['project','acquisition'],
- 'run submit':['project','run','question','manifest?','approve-public-fetch?','approve-provider?','approve-data?','approve-cost?','memory-mode?','memory-entries?','memory-intents?','task-time?','schedule?','specialists?','report-delivery?','knowledge-vectors?','skill?'],
- 'run work':['project','run','embedding-runtime?'], 'run inspect':['project','run'], 'run memory':['project','run'], 'run cancel':['project','run'],
- 'run respond':['project','run','question-id','response-id','text'],
- 'run report':['project','run'], 'run serve':['project','run','port?'],
- 'report inspect':['project','run'], 'report serve':['project','run','port?'],
- 'memory approve-intent':['project','operation','intent','approve-intent','text?','entry?','revision?'],
- 'memory inspect':['project','entry?','status?'], 'memory save':['project','intent','text','approve-intent'],
- 'memory revise':['project','intent','entry','revision','text','approve-intent'],
- 'memory forget':['project','intent','entry','revision','approve-intent'],
- 'memory pause':['project','intent','entry','revision','approve-intent'], 'memory restore':['project','intent','entry','revision','approve-intent'],
- 'memory pin':['project','intent','entry','revision','approve-intent'], 'memory unpin':['project','intent','entry','revision','approve-intent']
+const specifications = {
+  'action draft': ['store', 'conversation', 'id', 'ttl-seconds?'],
+  'action inspect': ['store', 'conversation', 'id'],
+  'action confirm': ['store', 'conversation', 'id', 'revision'],
+  'action cancel': ['store', 'conversation', 'id', 'revision'],
+  'reminder add': ['store', 'text', 'due', 'reference?'],
+  'reminder list': ['store'],
+  'reminder due': ['store'],
+  'reminder mark-shown': ['store', 'id', 'occurrence'],
+  'reminder acknowledge': ['store', 'id', 'occurrence'],
+  'reminder defer': ['store', 'id', 'occurrence', 'due'],
+  'specialist init': ['project'],
+  'specialist list': ['project'],
+  'specialist create': ['project', 'id', 'profile'],
+  'specialist read': ['project', 'id'],
+  'specialist update': ['project', 'id', 'revision', 'profile'],
+  'specialist remove': ['project', 'id', 'revision'],
+  'preset create': ['project', 'id', 'preset'],
+  'preset read': ['project', 'id'],
+  'preset update': ['project', 'id', 'revision', 'preset'],
+  'preset remove': ['project', 'id', 'revision'],
+  'schedule confirm': [
+    'project',
+    'run',
+    'question',
+    'manifest',
+    'schedule',
+    'confirm-once',
+    'approve-provider?',
+    'approve-data?',
+    'approve-cost?'
+  ],
+  'schedule list': ['project'],
+  'schedule inspect': ['project', 'run'],
+  'schedule cancel': ['project', 'run'],
+  'schedule run-due': ['project', 'limit?'],
+  'capacity inspect': ['project', 'run'],
+  'capacity maintain': ['project', 'run'],
+  'capacity release-unknown': [
+    'project',
+    'run',
+    'release',
+    'preserve-unknown',
+    'no-replay',
+    'no-refund'
+  ],
+  'knowledge inspect': ['project', 'run'],
+  'knowledge import': ['project', 'files'],
+  'knowledge query': ['project', 'manifest?', 'query', 'embedding-runtime?'],
+  'knowledge rebuild': ['project', 'embedding-runtime?'],
+  'knowledge read-page': ['project', 'id', 'revision', 'page', 'sha256?'],
+  'child list': ['project', 'run'],
+  'child cancel': ['project', 'run', 'child'],
+  'interaction list': ['project', 'run?', 'limit?', 'after?'],
+  'interaction inspect': ['project', 'run', 'question-id'],
+  'project update': ['project', 'config', 'expected-config'],
+  'project init': ['project', 'config'],
+  'project inspect': ['project'],
+  'material register': ['project', 'id', 'file'],
+  'material replace': ['project', 'id', 'file', 'revision'],
+  'material list': ['project'],
+  'material read': ['project', 'id'],
+  'material select': ['project', 'id', 'version'],
+  'material remove': ['project', 'id', 'revision'],
+  'material recover': ['project'],
+  'source import': ['project', 'files'],
+  'source list': ['project', 'manifest'],
+  'source acquire': [
+    'project',
+    'acquisition',
+    'urls',
+    'approve-public-fetch',
+    'redirects?',
+    'base-manifest?',
+    'network-profile?'
+  ],
+  'source acquisition': ['project', 'acquisition'],
+  'run submit': [
+    'project',
+    'run',
+    'question',
+    'manifest?',
+    'approve-public-fetch?',
+    'approve-provider?',
+    'approve-data?',
+    'approve-cost?',
+    'memory-mode?',
+    'memory-entries?',
+    'memory-intents?',
+    'task-time?',
+    'schedule?',
+    'specialists?',
+    'report-delivery?',
+    'knowledge-vectors?',
+    'skill?'
+  ],
+  'run work': ['project', 'run', 'embedding-runtime?'],
+  'run inspect': ['project', 'run'],
+  'run memory': ['project', 'run'],
+  'run cancel': ['project', 'run'],
+  'run respond': ['project', 'run', 'question-id', 'response-id', 'text'],
+  'run report': ['project', 'run'],
+  'run serve': ['project', 'run', 'port?'],
+  'report inspect': ['project', 'run'],
+  'report serve': ['project', 'run', 'port?'],
+  'memory approve-intent': [
+    'project',
+    'operation',
+    'intent',
+    'approve-intent',
+    'text?',
+    'entry?',
+    'revision?'
+  ],
+  'memory inspect': ['project', 'entry?', 'status?'],
+  'memory save': ['project', 'intent', 'text', 'approve-intent'],
+  'memory revise': ['project', 'intent', 'entry', 'revision', 'text', 'approve-intent'],
+  'memory forget': ['project', 'intent', 'entry', 'revision', 'approve-intent'],
+  'memory pause': ['project', 'intent', 'entry', 'revision', 'approve-intent'],
+  'memory restore': ['project', 'intent', 'entry', 'revision', 'approve-intent'],
+  'memory pin': ['project', 'intent', 'entry', 'revision', 'approve-intent'],
+  'memory unpin': ['project', 'intent', 'entry', 'revision', 'approve-intent']
 };
-const flags=new Set(['status','preserve-unknown','no-replay','no-refund','approve-provider','approve-data','approve-cost','approve-intent','confirm-once','approve-public-fetch']);
-export function parseResearchArguments(args){
- if(args.length===0||(args.length===1&&['help','--help','-h'].includes(args[0])))return{help:true};
- const command = args.slice(0, 2).join(' ');
- const separator = command === 'action draft' ? args.indexOf('--', 2) : -1;
- const proposed = separator < 0 ? [] : args.slice(separator + 1);
- if (separator >= 0) args = args.slice(0, separator);
- const spec=specifications[command];if(!spec)fail('CLI_UNKNOWN_COMMAND');
- const allowed=new Set(spec.map(v=>v.replace(/\?$/,''))),options={};
- for(let i=2;i<args.length;i++){const token=args[i];if(!token.startsWith('--'))fail('CLI_UNEXPECTED_ARGUMENT');const name=token.slice(2);if(!allowed.has(name))fail('CLI_UNKNOWN_OPTION');if(Object.hasOwn(options,name))fail('CLI_REPEATED_OPTION');if(flags.has(name))options[name]=true;else{const value=args[++i];if(!value||value.startsWith('--')||value.includes('\0'))fail('CLI_OPTION_VALUE_REQUIRED');options[name]=value;}}
- for(const name of spec.filter(v=>!v.endsWith('?')))if(!Object.hasOwn(options,name))fail('CLI_REQUIRED_OPTION');
- if (command === 'action draft') {
-   if (proposed[0] !== 'reminder' || !['add', 'defer', 'acknowledge', 'mark-shown'].includes(proposed[1])) fail('ACTION_INTENT_UNSUPPORTED');
-   const parsed = parseResearchArguments([...proposed, '--store', options.store]);
-   const {store, ...parameters} = parsed.options;
-   return {command, options, intent: {command: proposed[1], options: parameters}};
- }
- if(command==='run submit'&&Boolean(options.manifest)===Boolean(options['approve-public-fetch']))fail(options.manifest?'CLI_SOURCE_SCOPE_CONFLICT':'CLI_REQUIRED_OPTION');
- return {command,options};
-}
-async function textFile(path,limit){await safeDirectory(dirname(resolve(path)));const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);try{const s=await file.stat();if(!s.isFile()||s.size>limit)fail('CLI_UNSAFE_TEXT_FILE');const bytes=Buffer.alloc(limit+1);let count=0;while(count<bytes.length){const{bytesRead}=await file.read(bytes,count,bytes.length-count);if(!bytesRead)break;count+=bytesRead;}if(count>limit)fail('CLI_UNSAFE_TEXT_FILE');let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,count));}catch{fail('CLI_INVALID_UTF8');}if(!text.trim()||text.includes('\0'))fail('CLI_EMPTY_OR_BINARY_TEXT');return text;}finally{await file.close();}}
-function integer(value,min,max){if(!/^(0|[1-9][0-9]*)$/.test(value))fail('CLI_INVALID_INTEGER');const n=Number(value);if(!Number.isSafeInteger(n)||n<min||n>max)fail('CLI_INVALID_INTEGER');return n;}
-function sourceResult(value){return{manifestSha256:value.manifestSha256,manifest:value.manifest};}
-function taskResult(value){const d=value.definition,r=value.run;return{...(r?.snapshot?{phase:r.snapshot.phase,...(r.snapshot.code?{code:r.snapshot.code}:{}),...(r.snapshot.phase==='awaiting-response'?{response:{deadlineAt:r.definition.deadlineAt,questionId:r.snapshot.responseQuestion,question:r.snapshot.proposal?.calls?.[r.snapshot.cursor]?.arguments?.question}}:{})}:{}),runId:d.runId,projectId:d.projectId,sourceManifestSha256:d.sourceManifestSha256,grantId:d.grantId,...(d.skillId===undefined?{}:{skillId:d.skillId}),...(d.memoryMode===undefined?{}:{memoryMode:d.memoryMode}),...(d.specialistSelection?{specialistSelection:d.specialistSelection}:{}),...(value.schedule?{schedule:value.schedule}:{}),run:r?Object.fromEntries(['runId','rootId','parentRunId','status','rootStatus','rootUsage','directory','revision','cancelled','createdAt','updatedAt'].filter(k=>r[k]!==undefined).map(k=>[k,r[k]])):null};}
-// Never expose arbitrary exception messages, provider response bodies, or stacks.
-async function readableWorkResult(projectDir,runId){
- const task=taskResult(await inspectResearchTask({projectDir,runId}));let output;
- try{output=await readResearchOutput({projectDir,runId});}
- catch(error){output={kind:'unavailable',report:null,answer:null,...researchError(error),deliveryWarning:'尚无可读交付内容，或已保存内容未通过读回核验。原任务状态和错误保持不变；未生成替代报告。'};}
- return {...task,output};
-}
-export function researchError(error){const code=typeof error?.code==='string'&&/^[A-Z][A-Z0-9_]{1,80}$/.test(error.code)?error.code:'RESEARCH_OPERATION_FAILED';return{error:code,hint:code==='RESEARCH_OPERATION_FAILED'?'Check explicit input files, project state and configuration. No provider error body is displayed.':'See help and verify the named operation inputs.'};}
-function redact(text,secret){let value=text;if(secret)value=value.split(secret).join('[REDACTED]');return value.replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi,'Bearer [REDACTED]').replace(/\bsk-[A-Za-z0-9_-]{8,}/g,'[REDACTED]');}
-export async function runResearchCli(args,{stdout=process.stdout,stderr=process.stderr,signals=process}={}){
- let secret;const emit=v=>stdout.write(redact(JSON.stringify(v),secret)+'\n');
- try{
-  const parsed=parseResearchArguments(args);if(parsed.help){stdout.write(RESEARCH_HELP);return 0;}
-  const {command,options:o}=parsed;
-  if (command.startsWith('action ')) {
-    const actions = createActionConfirmations({directory: o.store, workspaceId: 'local-cli',
-      conversationId: o.conversation, adapter: reminderConfirmationAdapter(o.store)});
-    if (command === 'action draft') {
-      const ttlMs = o['ttl-seconds'] === undefined ? undefined : integer(o['ttl-seconds'], 1, Math.floor(Number.MAX_SAFE_INTEGER / 1000)) * 1000;
-      emit(await actions.propose({id: o.id, intent: parsed.intent, ttlMs}));
-    } else if (command === 'action inspect') {
-      emit(await actions.inspect(o.id));
-    } else {
-      emit(await actions.decide({id: o.id, revision: o.revision, choice: command.slice(7)}));
+const flags = new Set([
+  'status',
+  'preserve-unknown',
+  'no-replay',
+  'no-refund',
+  'approve-provider',
+  'approve-data',
+  'approve-cost',
+  'approve-intent',
+  'confirm-once',
+  'approve-public-fetch'
+]);
+export function parseResearchArguments(args) {
+  if (args.length === 0 || (args.length === 1 && ['help', '--help', '-h'].includes(args[0])))
+    return { help: true };
+  const command = args.slice(0, 2).join(' ');
+  const separator = command === 'action draft' ? args.indexOf('--', 2) : -1;
+  const proposed = separator < 0 ? [] : args.slice(separator + 1);
+  if (separator >= 0) args = args.slice(0, separator);
+  const spec = specifications[command];
+  if (!spec) fail('CLI_UNKNOWN_COMMAND');
+  const allowed = new Set(spec.map((v) => v.replace(/\?$/, ''))),
+    options = {};
+  for (let i = 2; i < args.length; i++) {
+    const token = args[i];
+    if (!token.startsWith('--')) fail('CLI_UNEXPECTED_ARGUMENT');
+    const name = token.slice(2);
+    if (!allowed.has(name)) fail('CLI_UNKNOWN_OPTION');
+    if (Object.hasOwn(options, name)) fail('CLI_REPEATED_OPTION');
+    if (flags.has(name)) options[name] = true;
+    else {
+      const value = args[++i];
+      if (!value || value.startsWith('--') || value.includes('\0'))
+        fail('CLI_OPTION_VALUE_REQUIRED');
+      options[name] = value;
     }
-    return 0;
   }
-  if(command.startsWith('reminder ')){
-   emit(await actionReminder({store:o.store,command:command.slice(9),options:o}));return 0;
+  for (const name of spec.filter((v) => !v.endsWith('?')))
+    if (!Object.hasOwn(options, name)) fail('CLI_REQUIRED_OPTION');
+  if (command === 'action draft') {
+    if (
+      proposed[0] !== 'reminder' ||
+      !['add', 'defer', 'acknowledge', 'mark-shown'].includes(proposed[1])
+    )
+      fail('ACTION_INTENT_UNSUPPORTED');
+    const parsed = parseResearchArguments([...proposed, '--store', options.store]);
+    const { store, ...parameters } = parsed.options;
+    return { command, options, intent: { command: proposed[1], options: parameters } };
   }
-  const projectDir=resolve(o.project),runId=o.run;
-  if(command.startsWith('specialist ')||command.startsWith('preset ')){
-   const [kind,operation]=command.split(' '),store=await openProjectSpecialists({projectDir,create:command==='specialist init'});
-   if(operation==='init'||operation==='list'){emit(await store.list());return 0;}
-   const suffix=kind==='specialist'?'Profile':'Preset';
-   if(operation==='read')emit(await store['read'+suffix](o.id));
-   else if(operation==='remove')emit(await store['remove'+suffix](o.id,integer(o.revision,1,256)));
-   else{const input=await readProjectJson(o[kind==='specialist'?'profile':'preset'],65536);emit(operation==='create'?await store['create'+suffix](o.id,input):await store['update'+suffix](o.id,integer(o.revision,1,256),input));}
-   return 0;
-  }
-  if(command==='schedule confirm'){
-   emit(taskResult(await confirmScheduledTask({projectDir,runId,confirmOnce:o['confirm-once'],question:await textFile(o.question,16000),sourceManifestSha256:o.manifest,schedule:await readProjectJson(o.schedule),authorization:{providerApproved:o['approve-provider']===true,dataApproved:o['approve-data']===true,costApproved:o['approve-cost']===true}})));return 0;
-  }
-  if(command==='schedule list'){const result=await listScheduledTasks({projectDir});emit({items:result.items.map(taskResult)});return 0;}
-  if(command==='schedule inspect'){emit(taskResult(await inspectScheduledTask({projectDir,runId})));return 0;}
-  if(command==='schedule cancel'){emit(taskResult(await cancelScheduledTask({projectDir,runId})));return 0;}
-  if(command==='schedule run-due'){
-   const host=new AbortController(),stop=()=>host.abort();signals.on('SIGINT',stop);signals.on('SIGTERM',stop);
-   try{emit(await runDueScheduledTasks({projectDir,limit:o.limit===undefined?16:integer(o.limit,1,32),hostSignal:host.signal,resolveControls:async({config})=>{if(config.gateway.mode!=='live')fail('CLI_LIVE_WORK_REQUIRED');secret=process.env[config.gateway.apiKeyEnv];if(!secret)fail('CLI_API_KEY_ENV_REQUIRED');return{apiKey:secret};}}));}finally{signals.off('SIGINT',stop);signals.off('SIGTERM',stop);}return 0;
-  }
-  if(command==='capacity release-unknown'){
-   const intent=await readProjectJson(o.release,8192);if(!intent||typeof intent!=='object'||Array.isArray(intent)||Object.keys(intent).sort().join(',')!==['operationId','identity','expectedTicketSha256','reason'].sort().join(','))fail('CLI_RELEASE_FIELDS');
-   emit(await releaseResearchUnknownCapacity({projectDir,runId,...intent,acknowledgements:{preserveUnknown:o['preserve-unknown']===true,noReplay:o['no-replay']===true,noRefund:o['no-refund']===true}}));return 0;
-  }
-  if(command==='capacity maintain'){emit(await maintainResearchUnknownCapacity({projectDir,runId}));return 0;}
-  if(command==='capacity inspect'){emit(await inspectResearchCapacity({projectDir,runId}));return 0;}
-  if(command==='knowledge import'){
-   // Preserve the exact returned manifest bytes, including user-selected names.
-   const result=sourceResult(await importProjectSources({projectDir,files:await readProjectJson(o.files)}));
-   stdout.write(JSON.stringify(result)+'\n');return 0;
-  }
-  if(command==='knowledge query'&&o.manifest!==undefined){
-   if(o['embedding-runtime']!==undefined)fail('CLI_KNOWLEDGE_ARGUMENTS');
-   // Explicit local input is returned only to its caller, not a provider response.
-   // Redacting these bytes while retaining their original hash would forge evidence.
-   const result=await queryImportedKnowledge({projectDir,manifestSha256:o.manifest,query:await textFile(o.query,512)});
-   stdout.write(JSON.stringify(result)+'\n');return 0;
-  }
-  if(['knowledge query','knowledge rebuild','knowledge read-page'].includes(command)){
-   const {projectId}=await inspectResearchProject({projectDir});
-   const controller=new AbortController(),stop=()=>controller.abort();
-   signals.on('SIGINT',stop);signals.on('SIGTERM',stop);
-   try{
-    const options={projectDir,projectId,signal:controller.signal};
-    if(o['embedding-runtime']!==undefined)options.embedding=await readProjectJson(o['embedding-runtime'],8192);
-    let result;
-    if(command==='knowledge query')result=await queryCurrentKnowledge({...options,query:await textFile(o.query,512)});
-    else if(command==='knowledge rebuild')result=await rebuildCurrentKnowledge(options);
-    else result=await readCurrentKnowledgePage({...options,id:o.id,revision:integer(o.revision,1,32),page:integer(o.page,1,16),expectedSha256:o.sha256});
-    // Local page bytes and their source hashes are returned together unchanged.
-    stdout.write(JSON.stringify(result)+'\n');return 0;
-   }finally{signals.off('SIGINT',stop);signals.off('SIGTERM',stop);}
-  }
-  if(command==='knowledge inspect'){emit(await inspectResearchKnowledge({projectDir,runId}));return 0;}
-  if(command==='child cancel'){emit(await cancelResearchChild({projectDir,runId,childRunId:o.child}));return 0;}
-  if(command==='child list'){emit(await inspectResearchChildren({projectDir,runId}));return 0;}
-  if(command==='interaction list'){emit(await listResearchInteractions({projectDir,runId,limit:o.limit===undefined?50:integer(o.limit,1,50),after:o.after}));return 0;}
-  if(command==='interaction inspect'){emit(await inspectResearchInteraction({projectDir,runId,questionId:o['question-id']}));return 0;}
-  if(command==='project init'){emit(await createResearchProject({directory:projectDir,config:await readProjectJson(o.config)}));return 0;}
-  if(command==='project update'){emit(await updateResearchProject({projectDir,config:await readProjectJson(o.config),expectedConfigSha256:o['expected-config']}));return 0;}
-  if(command==='project inspect'){emit(await inspectResearchProject({projectDir}));return 0;}
-  if(command.startsWith('material ')){
-   const project=await inspectResearchProject({projectDir}),operation=command.split(' ')[1];
-   const store=await openResearchMaterials({projectDir,projectId:project.projectId,create:operation==='register',recover:operation==='recover'});
-   if(operation==='list'||operation==='recover')emit({materials:await store.list()});
-   else if(operation==='read')emit(await store.read(o.id));
-   else if(operation==='select')emit(await store.select({id:o.id,version:integer(o.version,1,32)}));
-   else if(operation==='remove')emit(await store.remove({id:o.id,expectedRevision:integer(o.revision,1,33)}));
-   else emit(await store.import({id:o.id,file:o.file,...(operation==='replace'?{expectedRevision:integer(o.revision,1,32)}:{})}));
-   return 0;
-  }
-  if(command==='source import'){await inspectResearchProject({projectDir});emit(sourceResult(await importProjectSources({projectDir,files:await readProjectJson(o.files)})));return 0;}
-  if(command==='source list'){await inspectResearchProject({projectDir});emit(sourceResult(await loadProjectSources({projectDir,manifestSha256:o.manifest})));return 0;}
-  if(command==='source acquisition'){emit(await inspectWebAcquisition({projectDir,acquisitionId:o.acquisition}));return 0;}
-  if(command==='source acquire'){
-   const controller=new AbortController(),stop=()=>controller.abort();signals.on('SIGINT',stop);signals.on('SIGTERM',stop);
-   try{const result=await acquireProjectWebSources({projectDir,acquisitionId:o.acquisition,urls:await readProjectJson(o.urls,32768),allowedRedirectUrls:o.redirects?await readProjectJson(o.redirects,32768):[],baseManifestSha256:o['base-manifest']??null,approvePublicFetch:o['approve-public-fetch']===true,networkProfile:o['network-profile']??'system-direct@1',signal:controller.signal});emit({...sourceResult(result),acquisition:result.acquisition});}finally{signals.off('SIGINT',stop);signals.off('SIGTERM',stop);}return 0;
-  }
-  if(command==='run submit'){
-   const question=await textFile(o.question,16000),extra={...(o['skill']===undefined?{}:{skillId:o['skill']}),...(o['report-delivery']===undefined?{}:{reportDelivery:o['report-delivery']})};
-   if(o['approve-public-fetch']){
-    const {config,configSha256}=await inspectResearchProject({projectDir});
-    if(config.ownerConnectivity?.evidenceReadOutcomes!==true)fail('CLI_PUBLIC_EVIDENCE_NOT_ENABLED');
-    o.manifest=null;
-    extra.expectedConfigSha256=configSha256;
-    if(config.ownerConnectivity.linkedPdf===true)extra.ownerLinkedPdfRevision=OWNER_LINKED_PDF_REVISION;
-   }
-   if(o['memory-mode']==='temporary'&&o['memory-intents'])fail('PROJECT_TEMPORARY_MEMORY_INTENTS');
-   for(const [key,arg]of [['knowledgeVectorEvidence','knowledge-vectors'],['specialistSelection','specialists'],['memoryIntents','memory-intents'],['memoryEntryIds','memory-entries'],['taskTime','task-time'],['schedule','schedule']])if(o[arg])extra[key]=await readProjectJson(o[arg]);
-   await submitResearchTask({projectDir,runId,question,sourceManifestSha256:o.manifest==='none'?null:o.manifest,authorization:{providerApproved:o['approve-provider']===true,dataApproved:o['approve-data']===true,costApproved:o['approve-cost']===true},...('memory-mode' in o?{memoryMode:o['memory-mode']}:{}),...extra});emit(taskResult(await inspectResearchTask({projectDir,runId})));return 0;
-  }
-  if(command==='run work'){
-   const {definition:{config}}=await inspectResearchTask({projectDir,runId});if(config.gateway.mode!=='live')fail('CLI_LIVE_WORK_REQUIRED');secret=process.env[config.gateway.apiKeyEnv];if(!secret)fail('CLI_API_KEY_ENV_REQUIRED');
-   const host=new AbortController(),stop=()=>host.abort();signals.on('SIGINT',stop);signals.on('SIGTERM',stop);
-   try{await workResearchTask({projectDir,runId,apiKey:secret,hostSignal:host.signal,...(o['embedding-runtime']?{localEmbedding:await readProjectJson(o['embedding-runtime'],65536)}:{})});emit(await readableWorkResult(projectDir,runId));}finally{signals.off('SIGINT',stop);signals.off('SIGTERM',stop);}return 0;
-  }
-  if(command==='run inspect'){emit(taskResult(await inspectResearchTask({projectDir,runId})));return 0;}
-  if(command==='run memory'){emit(await inspectResearchMemory({projectDir,runId}));return 0;}
-  if(command==='run cancel'){await cancelResearchTask({projectDir,runId});emit(taskResult(await inspectResearchTask({projectDir,runId})));return 0;}
-  if(command==='run respond'){emit(await respondResearchTask({projectDir,runId,questionId:o['question-id'],responseId:o['response-id'],text:await textFile(o.text,16000)}));return 0;}
-  if(command==='run report'||command==='report inspect'){emit(await readResearchOutput({projectDir,runId}));return 0;}
-  if(command.endsWith(' serve')){
-   const port=o.port===undefined?0:integer(o.port,0,65535),report=await readResearchOutput({projectDir,runId});
-   const reader=await startReader({directory:report.directory,port,readOutput:()=>readResearchOutput({projectDir,runId})});
-   try{await new Promise(resolve=>{const stop=()=>{signals.off('SIGINT',stop);signals.off('SIGTERM',stop);resolve();};signals.on('SIGINT',stop);signals.on('SIGTERM',stop);emit({runId,origin:reader.origin,directory:report.directory,receipt:report.receipt,...(['degraded-answer','published-answer'].includes(report.kind)?{kind:report.kind,publicationStatus:report.publicationStatus}:{} )});});}finally{await reader.close();}return 0;
-  }
-  if(command==='memory inspect'){
-   await inspectResearchProject({projectDir});const memory=await openMemoryLibrary({directory:join(projectDir,'memory'),writable:false});try{emit(o.status?await(o.entry?memory.inspect(o.entry):memory.inspectAll()):o.entry?await memory.read(o.entry):{libraryId:memory.libraryId,entries:await memory.list()});}finally{await memory.close();}return 0;
-  }
-  if(command.startsWith('memory ')){
-   const operation=command==='memory approve-intent'?o.operation:command.split(' ')[1];
-   if(!(command==='memory approve-intent'?['save','revise','forget']:['save','revise','forget','pause','restore','pin','unpin']).includes(operation)||(operation==='save'&&(o.entry||o.revision))||(operation==='forget'&&o.text)||((operation==='save'||operation==='revise')&&!o.text)||(operation!=='save'&&(!o.entry||!o.revision)))fail('CLI_MEMORY_ARGUMENTS');
-   emit(await (command==='memory approve-intent'?approveProjectMemoryIntent:applyProjectMemoryIntent)({projectDir,operation,intentId:o.intent,explicit:o['approve-intent']===true,...(o.text?{text:await textFile(o.text,8000)}:{}),...(o.entry?{entryId:o.entry,expectedRevision:integer(o.revision,1,Number.MAX_SAFE_INTEGER)}:{})}));return 0;
-  }
-  fail('CLI_UNKNOWN_COMMAND');
- }catch(error){stderr.write(JSON.stringify(researchError(error))+'\n');return 1;}
+  if (
+    command === 'run submit' &&
+    Boolean(options.manifest) === Boolean(options['approve-public-fetch'])
+  )
+    fail(options.manifest ? 'CLI_SOURCE_SCOPE_CONFLICT' : 'CLI_REQUIRED_OPTION');
+  return { command, options };
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)process.exitCode=await runResearchCli(process.argv.slice(2));
+async function textFile(path, limit) {
+  await safeDirectory(dirname(resolve(path)));
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const s = await file.stat();
+    if (!s.isFile() || s.size > limit) fail('CLI_UNSAFE_TEXT_FILE');
+    const bytes = Buffer.alloc(limit + 1);
+    let count = 0;
+    while (count < bytes.length) {
+      const { bytesRead } = await file.read(bytes, count, bytes.length - count);
+      if (!bytesRead) break;
+      count += bytesRead;
+    }
+    if (count > limit) fail('CLI_UNSAFE_TEXT_FILE');
+    let text;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, count));
+    } catch {
+      fail('CLI_INVALID_UTF8');
+    }
+    if (!text.trim() || text.includes('\0')) fail('CLI_EMPTY_OR_BINARY_TEXT');
+    return text;
+  } finally {
+    await file.close();
+  }
+}
+function integer(value, min, max) {
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) fail('CLI_INVALID_INTEGER');
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < min || n > max) fail('CLI_INVALID_INTEGER');
+  return n;
+}
+function sourceResult(value) {
+  return { manifestSha256: value.manifestSha256, manifest: value.manifest };
+}
+function taskResult(value) {
+  const d = value.definition,
+    r = value.run;
+  return {
+    ...(r?.snapshot
+      ? {
+          phase: r.snapshot.phase,
+          ...(r.snapshot.code ? { code: r.snapshot.code } : {}),
+          ...(r.snapshot.phase === 'awaiting-response'
+            ? {
+                response: {
+                  deadlineAt: r.definition.deadlineAt,
+                  questionId: r.snapshot.responseQuestion,
+                  question: r.snapshot.proposal?.calls?.[r.snapshot.cursor]?.arguments?.question
+                }
+              }
+            : {})
+        }
+      : {}),
+    runId: d.runId,
+    projectId: d.projectId,
+    sourceManifestSha256: d.sourceManifestSha256,
+    grantId: d.grantId,
+    ...(d.skillId === undefined ? {} : { skillId: d.skillId }),
+    ...(d.memoryMode === undefined ? {} : { memoryMode: d.memoryMode }),
+    ...(d.specialistSelection ? { specialistSelection: d.specialistSelection } : {}),
+    ...(value.schedule ? { schedule: value.schedule } : {}),
+    run: r
+      ? Object.fromEntries(
+          [
+            'runId',
+            'rootId',
+            'parentRunId',
+            'status',
+            'rootStatus',
+            'rootUsage',
+            'directory',
+            'revision',
+            'cancelled',
+            'createdAt',
+            'updatedAt'
+          ]
+            .filter((k) => r[k] !== undefined)
+            .map((k) => [k, r[k]])
+        )
+      : null
+  };
+}
+// Never expose arbitrary exception messages, provider response bodies, or stacks.
+async function readableWorkResult(projectDir, runId) {
+  const task = taskResult(await inspectResearchTask({ projectDir, runId }));
+  let output;
+  try {
+    output = await readResearchOutput({ projectDir, runId });
+  } catch (error) {
+    output = {
+      kind: 'unavailable',
+      report: null,
+      answer: null,
+      ...researchError(error),
+      deliveryWarning:
+        '尚无可读交付内容，或已保存内容未通过读回核验。原任务状态和错误保持不变；未生成替代报告。'
+    };
+  }
+  return { ...task, output };
+}
+export function researchError(error) {
+  const code =
+    typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(error.code)
+      ? error.code
+      : 'RESEARCH_OPERATION_FAILED';
+  return {
+    error: code,
+    hint:
+      code === 'RESEARCH_OPERATION_FAILED'
+        ? 'Check explicit input files, project state and configuration. No provider error body is displayed.'
+        : 'See help and verify the named operation inputs.'
+  };
+}
+function redact(text, secret) {
+  let value = text;
+  if (secret) value = value.split(secret).join('[REDACTED]');
+  return value
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, '[REDACTED]');
+}
+export async function runResearchCli(
+  args,
+  { stdout = process.stdout, stderr = process.stderr, signals = process } = {}
+) {
+  let secret;
+  const emit = (v) => stdout.write(redact(JSON.stringify(v), secret) + '\n');
+  try {
+    const parsed = parseResearchArguments(args);
+    if (parsed.help) {
+      stdout.write(RESEARCH_HELP);
+      return 0;
+    }
+    const { command, options: o } = parsed;
+    if (command.startsWith('action ')) {
+      const actions = createActionConfirmations({
+        directory: o.store,
+        workspaceId: 'local-cli',
+        conversationId: o.conversation,
+        adapter: reminderConfirmationAdapter(o.store)
+      });
+      if (command === 'action draft') {
+        const ttlMs =
+          o['ttl-seconds'] === undefined
+            ? undefined
+            : integer(o['ttl-seconds'], 1, Math.floor(Number.MAX_SAFE_INTEGER / 1000)) * 1000;
+        emit(await actions.propose({ id: o.id, intent: parsed.intent, ttlMs }));
+      } else if (command === 'action inspect') {
+        emit(await actions.inspect(o.id));
+      } else {
+        emit(await actions.decide({ id: o.id, revision: o.revision, choice: command.slice(7) }));
+      }
+      return 0;
+    }
+    if (command.startsWith('reminder ')) {
+      emit(await actionReminder({ store: o.store, command: command.slice(9), options: o }));
+      return 0;
+    }
+    const projectDir = resolve(o.project),
+      runId = o.run;
+    if (command.startsWith('specialist ') || command.startsWith('preset ')) {
+      const [kind, operation] = command.split(' '),
+        store = await openProjectSpecialists({ projectDir, create: command === 'specialist init' });
+      if (operation === 'init' || operation === 'list') {
+        emit(await store.list());
+        return 0;
+      }
+      const suffix = kind === 'specialist' ? 'Profile' : 'Preset';
+      if (operation === 'read') emit(await store['read' + suffix](o.id));
+      else if (operation === 'remove')
+        emit(await store['remove' + suffix](o.id, integer(o.revision, 1, 256)));
+      else {
+        const input = await readProjectJson(o[kind === 'specialist' ? 'profile' : 'preset'], 65536);
+        emit(
+          operation === 'create'
+            ? await store['create' + suffix](o.id, input)
+            : await store['update' + suffix](o.id, integer(o.revision, 1, 256), input)
+        );
+      }
+      return 0;
+    }
+    if (command === 'schedule confirm') {
+      emit(
+        taskResult(
+          await confirmScheduledTask({
+            projectDir,
+            runId,
+            confirmOnce: o['confirm-once'],
+            question: await textFile(o.question, 16000),
+            sourceManifestSha256: o.manifest,
+            schedule: await readProjectJson(o.schedule),
+            authorization: {
+              providerApproved: o['approve-provider'] === true,
+              dataApproved: o['approve-data'] === true,
+              costApproved: o['approve-cost'] === true
+            }
+          })
+        )
+      );
+      return 0;
+    }
+    if (command === 'schedule list') {
+      const result = await listScheduledTasks({ projectDir });
+      emit({ items: result.items.map(taskResult) });
+      return 0;
+    }
+    if (command === 'schedule inspect') {
+      emit(taskResult(await inspectScheduledTask({ projectDir, runId })));
+      return 0;
+    }
+    if (command === 'schedule cancel') {
+      emit(taskResult(await cancelScheduledTask({ projectDir, runId })));
+      return 0;
+    }
+    if (command === 'schedule run-due') {
+      const host = new AbortController(),
+        stop = () => host.abort();
+      signals.on('SIGINT', stop);
+      signals.on('SIGTERM', stop);
+      try {
+        emit(
+          await runDueScheduledTasks({
+            projectDir,
+            limit: o.limit === undefined ? 16 : integer(o.limit, 1, 32),
+            hostSignal: host.signal,
+            resolveControls: async ({ config }) => {
+              if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+              secret = process.env[config.gateway.apiKeyEnv];
+              if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+              return { apiKey: secret };
+            }
+          })
+        );
+      } finally {
+        signals.off('SIGINT', stop);
+        signals.off('SIGTERM', stop);
+      }
+      return 0;
+    }
+    if (command === 'capacity release-unknown') {
+      const intent = await readProjectJson(o.release, 8192);
+      if (
+        !intent ||
+        typeof intent !== 'object' ||
+        Array.isArray(intent) ||
+        Object.keys(intent).sort().join(',') !==
+          ['operationId', 'identity', 'expectedTicketSha256', 'reason'].sort().join(',')
+      )
+        fail('CLI_RELEASE_FIELDS');
+      emit(
+        await releaseResearchUnknownCapacity({
+          projectDir,
+          runId,
+          ...intent,
+          acknowledgements: {
+            preserveUnknown: o['preserve-unknown'] === true,
+            noReplay: o['no-replay'] === true,
+            noRefund: o['no-refund'] === true
+          }
+        })
+      );
+      return 0;
+    }
+    if (command === 'capacity maintain') {
+      emit(await maintainResearchUnknownCapacity({ projectDir, runId }));
+      return 0;
+    }
+    if (command === 'capacity inspect') {
+      emit(await inspectResearchCapacity({ projectDir, runId }));
+      return 0;
+    }
+    if (command === 'knowledge import') {
+      // Preserve the exact returned manifest bytes, including user-selected names.
+      const result = sourceResult(
+        await importProjectSources({ projectDir, files: await readProjectJson(o.files) })
+      );
+      stdout.write(JSON.stringify(result) + '\n');
+      return 0;
+    }
+    if (command === 'knowledge query' && o.manifest !== undefined) {
+      if (o['embedding-runtime'] !== undefined) fail('CLI_KNOWLEDGE_ARGUMENTS');
+      // Explicit local input is returned only to its caller, not a provider response.
+      // Redacting these bytes while retaining their original hash would forge evidence.
+      const result = await queryImportedKnowledge({
+        projectDir,
+        manifestSha256: o.manifest,
+        query: await textFile(o.query, 512)
+      });
+      stdout.write(JSON.stringify(result) + '\n');
+      return 0;
+    }
+    if (['knowledge query', 'knowledge rebuild', 'knowledge read-page'].includes(command)) {
+      const { projectId } = await inspectResearchProject({ projectDir });
+      const controller = new AbortController(),
+        stop = () => controller.abort();
+      signals.on('SIGINT', stop);
+      signals.on('SIGTERM', stop);
+      try {
+        const options = { projectDir, projectId, signal: controller.signal };
+        if (o['embedding-runtime'] !== undefined)
+          options.embedding = await readProjectJson(o['embedding-runtime'], 8192);
+        let result;
+        if (command === 'knowledge query')
+          result = await queryCurrentKnowledge({ ...options, query: await textFile(o.query, 512) });
+        else if (command === 'knowledge rebuild') result = await rebuildCurrentKnowledge(options);
+        else
+          result = await readCurrentKnowledgePage({
+            ...options,
+            id: o.id,
+            revision: integer(o.revision, 1, 32),
+            page: integer(o.page, 1, 16),
+            expectedSha256: o.sha256
+          });
+        // Local page bytes and their source hashes are returned together unchanged.
+        stdout.write(JSON.stringify(result) + '\n');
+        return 0;
+      } finally {
+        signals.off('SIGINT', stop);
+        signals.off('SIGTERM', stop);
+      }
+    }
+    if (command === 'knowledge inspect') {
+      emit(await inspectResearchKnowledge({ projectDir, runId }));
+      return 0;
+    }
+    if (command === 'child cancel') {
+      emit(await cancelResearchChild({ projectDir, runId, childRunId: o.child }));
+      return 0;
+    }
+    if (command === 'child list') {
+      emit(await inspectResearchChildren({ projectDir, runId }));
+      return 0;
+    }
+    if (command === 'interaction list') {
+      emit(
+        await listResearchInteractions({
+          projectDir,
+          runId,
+          limit: o.limit === undefined ? 50 : integer(o.limit, 1, 50),
+          after: o.after
+        })
+      );
+      return 0;
+    }
+    if (command === 'interaction inspect') {
+      emit(await inspectResearchInteraction({ projectDir, runId, questionId: o['question-id'] }));
+      return 0;
+    }
+    if (command === 'project init') {
+      emit(
+        await createResearchProject({
+          directory: projectDir,
+          config: await readProjectJson(o.config)
+        })
+      );
+      return 0;
+    }
+    if (command === 'project update') {
+      emit(
+        await updateResearchProject({
+          projectDir,
+          config: await readProjectJson(o.config),
+          expectedConfigSha256: o['expected-config']
+        })
+      );
+      return 0;
+    }
+    if (command === 'project inspect') {
+      emit(await inspectResearchProject({ projectDir }));
+      return 0;
+    }
+    if (command.startsWith('material ')) {
+      const project = await inspectResearchProject({ projectDir }),
+        operation = command.split(' ')[1];
+      const store = await openResearchMaterials({
+        projectDir,
+        projectId: project.projectId,
+        create: operation === 'register',
+        recover: operation === 'recover'
+      });
+      if (operation === 'list' || operation === 'recover') emit({ materials: await store.list() });
+      else if (operation === 'read') emit(await store.read(o.id));
+      else if (operation === 'select')
+        emit(await store.select({ id: o.id, version: integer(o.version, 1, 32) }));
+      else if (operation === 'remove')
+        emit(await store.remove({ id: o.id, expectedRevision: integer(o.revision, 1, 33) }));
+      else
+        emit(
+          await store.import({
+            id: o.id,
+            file: o.file,
+            ...(operation === 'replace' ? { expectedRevision: integer(o.revision, 1, 32) } : {})
+          })
+        );
+      return 0;
+    }
+    if (command === 'source import') {
+      await inspectResearchProject({ projectDir });
+      emit(
+        sourceResult(
+          await importProjectSources({ projectDir, files: await readProjectJson(o.files) })
+        )
+      );
+      return 0;
+    }
+    if (command === 'source list') {
+      await inspectResearchProject({ projectDir });
+      emit(sourceResult(await loadProjectSources({ projectDir, manifestSha256: o.manifest })));
+      return 0;
+    }
+    if (command === 'source acquisition') {
+      emit(await inspectWebAcquisition({ projectDir, acquisitionId: o.acquisition }));
+      return 0;
+    }
+    if (command === 'source acquire') {
+      const controller = new AbortController(),
+        stop = () => controller.abort();
+      signals.on('SIGINT', stop);
+      signals.on('SIGTERM', stop);
+      try {
+        const result = await acquireProjectWebSources({
+          projectDir,
+          acquisitionId: o.acquisition,
+          urls: await readProjectJson(o.urls, 32768),
+          allowedRedirectUrls: o.redirects ? await readProjectJson(o.redirects, 32768) : [],
+          baseManifestSha256: o['base-manifest'] ?? null,
+          approvePublicFetch: o['approve-public-fetch'] === true,
+          networkProfile: o['network-profile'] ?? 'system-direct@1',
+          signal: controller.signal
+        });
+        emit({ ...sourceResult(result), acquisition: result.acquisition });
+      } finally {
+        signals.off('SIGINT', stop);
+        signals.off('SIGTERM', stop);
+      }
+      return 0;
+    }
+    if (command === 'run submit') {
+      const question = await textFile(o.question, 16000),
+        extra = {
+          ...(o['skill'] === undefined ? {} : { skillId: o['skill'] }),
+          ...(o['report-delivery'] === undefined ? {} : { reportDelivery: o['report-delivery'] })
+        };
+      if (o['approve-public-fetch']) {
+        const { config, configSha256 } = await inspectResearchProject({ projectDir });
+        if (config.ownerConnectivity?.evidenceReadOutcomes !== true)
+          fail('CLI_PUBLIC_EVIDENCE_NOT_ENABLED');
+        o.manifest = null;
+        extra.expectedConfigSha256 = configSha256;
+        if (config.ownerConnectivity.linkedPdf === true)
+          extra.ownerLinkedPdfRevision = OWNER_LINKED_PDF_REVISION;
+      }
+      if (o['memory-mode'] === 'temporary' && o['memory-intents'])
+        fail('PROJECT_TEMPORARY_MEMORY_INTENTS');
+      for (const [key, arg] of [
+        ['knowledgeVectorEvidence', 'knowledge-vectors'],
+        ['specialistSelection', 'specialists'],
+        ['memoryIntents', 'memory-intents'],
+        ['memoryEntryIds', 'memory-entries'],
+        ['taskTime', 'task-time'],
+        ['schedule', 'schedule']
+      ])
+        if (o[arg]) extra[key] = await readProjectJson(o[arg]);
+      await submitResearchTask({
+        projectDir,
+        runId,
+        question,
+        sourceManifestSha256: o.manifest === 'none' ? null : o.manifest,
+        authorization: {
+          providerApproved: o['approve-provider'] === true,
+          dataApproved: o['approve-data'] === true,
+          costApproved: o['approve-cost'] === true
+        },
+        ...('memory-mode' in o ? { memoryMode: o['memory-mode'] } : {}),
+        ...extra
+      });
+      emit(taskResult(await inspectResearchTask({ projectDir, runId })));
+      return 0;
+    }
+    if (command === 'run work') {
+      const {
+        definition: { config }
+      } = await inspectResearchTask({ projectDir, runId });
+      if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+      secret = process.env[config.gateway.apiKeyEnv];
+      if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+      const host = new AbortController(),
+        stop = () => host.abort();
+      signals.on('SIGINT', stop);
+      signals.on('SIGTERM', stop);
+      try {
+        await workResearchTask({
+          projectDir,
+          runId,
+          apiKey: secret,
+          hostSignal: host.signal,
+          ...(o['embedding-runtime']
+            ? { localEmbedding: await readProjectJson(o['embedding-runtime'], 65536) }
+            : {})
+        });
+        emit(await readableWorkResult(projectDir, runId));
+      } finally {
+        signals.off('SIGINT', stop);
+        signals.off('SIGTERM', stop);
+      }
+      return 0;
+    }
+    if (command === 'run inspect') {
+      emit(taskResult(await inspectResearchTask({ projectDir, runId })));
+      return 0;
+    }
+    if (command === 'run memory') {
+      emit(await inspectResearchMemory({ projectDir, runId }));
+      return 0;
+    }
+    if (command === 'run cancel') {
+      await cancelResearchTask({ projectDir, runId });
+      emit(taskResult(await inspectResearchTask({ projectDir, runId })));
+      return 0;
+    }
+    if (command === 'run respond') {
+      emit(
+        await respondResearchTask({
+          projectDir,
+          runId,
+          questionId: o['question-id'],
+          responseId: o['response-id'],
+          text: await textFile(o.text, 16000)
+        })
+      );
+      return 0;
+    }
+    if (command === 'run report' || command === 'report inspect') {
+      emit(await readResearchOutput({ projectDir, runId }));
+      return 0;
+    }
+    if (command.endsWith(' serve')) {
+      const port = o.port === undefined ? 0 : integer(o.port, 0, 65535),
+        report = await readResearchOutput({ projectDir, runId });
+      const reader = await startReader({
+        directory: report.directory,
+        port,
+        readOutput: () => readResearchOutput({ projectDir, runId })
+      });
+      try {
+        await new Promise((resolve) => {
+          const stop = () => {
+            signals.off('SIGINT', stop);
+            signals.off('SIGTERM', stop);
+            resolve();
+          };
+          signals.on('SIGINT', stop);
+          signals.on('SIGTERM', stop);
+          emit({
+            runId,
+            origin: reader.origin,
+            directory: report.directory,
+            receipt: report.receipt,
+            ...(['degraded-answer', 'published-answer'].includes(report.kind)
+              ? { kind: report.kind, publicationStatus: report.publicationStatus }
+              : {})
+          });
+        });
+      } finally {
+        await reader.close();
+      }
+      return 0;
+    }
+    if (command === 'memory inspect') {
+      await inspectResearchProject({ projectDir });
+      const memory = await openMemoryLibrary({
+        directory: join(projectDir, 'memory'),
+        writable: false
+      });
+      try {
+        emit(
+          o.status
+            ? await (o.entry ? memory.inspect(o.entry) : memory.inspectAll())
+            : o.entry
+              ? await memory.read(o.entry)
+              : { libraryId: memory.libraryId, entries: await memory.list() }
+        );
+      } finally {
+        await memory.close();
+      }
+      return 0;
+    }
+    if (command.startsWith('memory ')) {
+      const operation = command === 'memory approve-intent' ? o.operation : command.split(' ')[1];
+      if (
+        !(
+          command === 'memory approve-intent'
+            ? ['save', 'revise', 'forget']
+            : ['save', 'revise', 'forget', 'pause', 'restore', 'pin', 'unpin']
+        ).includes(operation) ||
+        (operation === 'save' && (o.entry || o.revision)) ||
+        (operation === 'forget' && o.text) ||
+        ((operation === 'save' || operation === 'revise') && !o.text) ||
+        (operation !== 'save' && (!o.entry || !o.revision))
+      )
+        fail('CLI_MEMORY_ARGUMENTS');
+      emit(
+        await (
+          command === 'memory approve-intent'
+            ? approveProjectMemoryIntent
+            : applyProjectMemoryIntent
+        )({
+          projectDir,
+          operation,
+          intentId: o.intent,
+          explicit: o['approve-intent'] === true,
+          ...(o.text ? { text: await textFile(o.text, 8000) } : {}),
+          ...(o.entry
+            ? {
+                entryId: o.entry,
+                expectedRevision: integer(o.revision, 1, Number.MAX_SAFE_INTEGER)
+              }
+            : {})
+        })
+      );
+      return 0;
+    }
+    fail('CLI_UNKNOWN_COMMAND');
+  } catch (error) {
+    stderr.write(JSON.stringify(researchError(error)) + '\n');
+    return 1;
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  process.exitCode = await runResearchCli(process.argv.slice(2));
