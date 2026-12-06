@@ -106,9 +106,9 @@ Run `npm test` separately if you are contributing to the repository. `build` che
 
 **Three recent GitHub releases**
 
+- **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · Scheduled research with confirmation and recovery.** Confirm a draft before it runs, then read the saved report and its source conversation. [CLI/API guide](docs/schedule-delivery.md) · [Scheduling walkthrough](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research)
 - **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · Versioned local portfolio ledger.** Confirm local snapshots, compare holdings across dates, and run look-through analysis. [Usage guide](docs/portfolio-ledger.md)
 - **[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · Reproducible financial reports.** Recalculate metrics from archived evidence, retaining source pages and calculation inputs. [Usage guide](docs/financial-report.md)
-- **[v1.0.24](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.24) · Ordered research delivery and recovery.** Commit sections with evidence and charts, then resume interrupted runs without replaying unknown requests. Enable it per project. [Usage guide](docs/research-recovery.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -116,6 +116,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.0.24](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.24) · Ordered research delivery and recovery.** Commit sections with evidence and charts, then resume interrupted runs without replaying unknown requests. Enable it per project. [Usage guide](docs/research-recovery.md)
 
 **[v1.0.23](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.23) · Model routing diagnostics.** Distinguish a request that was never sent, a confirmed rejection, and an unknown outcome. The new fallback pilot is off by default. [Design and boundaries](docs/provider-failover-design.md)
 
