@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "ishares-etf-comparison-receipt@1",
+  "sectorAsOf": "2026-12-03",
+  "retrievedAt": "2026-12-06T10:10:23Z",
+  "feeBasis": "annual-expense-ratio",
+  "convention": "issuer-displayed percent \u00d7 100; no weights normalized; fee disclosure as retrieved",
+  "sources": {
+    "ITOT": {
+      "url": "https://www.ishares.com/us/products/239724/ishares-core-s-p-total-u-s-stock-market-etf",
+      "htmlSha256": "30fc01919763c3152f928318e79f868b8485a8837fc0ae582fdca59be9ec9c98",
+      "csvSha256": "1837709a1a06ec1fc473aafd1e8d302e361859f5d836f831ab5a1993737dcad8",
+      "feeBps": 3,
+      "sectorRows": 12
+    },
+    "IWB": {
+      "url": "https://www.ishares.com/us/products/239707/ishares-russell-1000-etf",
+      "htmlSha256": "a0c5487da4bf040a7c0ee5866f3d942344b5f0a3bc8413381616d8bcb20c3991",
+      "csvSha256": "e7d843784fa5e81a2b34d9403c2b68ba794f5a2f7928d55b3b852721dcb83b4c",
+      "feeBps": 15,
+      "sectorRows": 12
+    }
+  },
+  "reportJsonSha256": "333c113e9425477dfa78f70826804f181c4ba6b42d3427cfae93b9b046c40c31",
+  "reportHtmlSha256": "86e8d4a71914c32ed5a0a253d7eac17ddc088ffd608f74ad88ac671754960783"
+}
