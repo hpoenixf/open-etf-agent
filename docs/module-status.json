@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.0.27",
-  "reviewedSource": "fd432d2874e09d821844db9fc158896aa39eb917",
+  "reviewedVersion": "1.1.0",
+  "reviewedSource": "3fb426ac7abb7081373e222ce9a5034ff73cb8d1",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/schedule-delivery.md",
+  "evidence": "docs/etf-comparison-report.md",
   "layers": [
     {
       "id": "L1",
@@ -212,7 +212,7 @@
         "en": "Opt-in; no hosted scheduler install",
         "zh": "按需启用，不接管托管调度"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule-delivery/service.mjs",
       "kind": "module",
       "article": {
@@ -1212,7 +1212,7 @@
         "en": "Local JSON/CSV; no fetching",
         "zh": "仅本地 JSON/CSV，不自动取数"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/etf-compare-cli.mjs",
       "kind": "call-site",
       "article": {

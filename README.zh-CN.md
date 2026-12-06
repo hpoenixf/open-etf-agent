@@ -20,7 +20,7 @@
 | --- | --- |
 | 看 Runtime 是怎么工作的 | `npm run demo -- --case document-compare`：离线生成一份报告，顺着执行记录回看。不需要模型密钥。 |
 | 体验浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui`：先跑离线工作台。要接真实模型、网页/PDF 取证和金融图表，按 [Owner 工作台配置](docs/local-gui-live.md) 使用自己的授权供应商。 |
-| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)。ETF 对比需自备结构化快照；财报指标需显式指定原文证据位置，不做自动抽取或 OCR。 |
+| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)。核心命令不抓取快照或自动抽取财报指标。可从两份公开基金页面开始，运行[发行人网页对比示例](engineering/acceptance/ishares-etf-comparison/README.md)。 |
 | 管理和分析自己的持仓 | `node src/portfolio-ledger/cli.mjs help`：审核和对比自备 JSON 持仓快照；不对接券商，不是 GUI 账单导入。[持仓账本用法](docs/portfolio-ledger.md) |
 | 部署长期使用 | [受邀账号](docs/verification/v043-account-site.md)、[独立访客服务](docs/guest-mode.md)、[PostgreSQL 持久化](docs/hosted-project-postgres.md)、[可选 Wind 数据](docs/wind-fund-mcp.zh-CN.md)和[定时研究与邮件](docs/local-gui-daily-watch.md)均需配置。Wind 入口按单只基金查询最多 31 个日历日内的未复权交易所收盘价，不是场外基金净值。 |
 
@@ -47,7 +47,7 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 | L5 结果发布与交付 | [Main → Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) |
 | L6 用户界面 | [Loopback Reader](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) |
 
-**当前地图: v1.0.27** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**当前地图: v1.1.0** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 文章关联是阅读导航，不等于实现全文能力或覆盖资格。图中是公开实现范围，不是全功能完成率。真实模型验证只覆盖[各版记录](docs/verification/README.md)中的指定路径；金融语义、生产与浏览器体验不因此获得认证。
 <!-- module-map:end -->
