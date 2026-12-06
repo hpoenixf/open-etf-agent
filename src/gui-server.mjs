@@ -650,7 +650,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   }
   if(consumesDaily&&(dailyAutorun||digestProfile)){dailyLoop=setInterval(()=>{void sweepDaily().catch(()=>{});void sweepDigest().catch(()=>{});},15_000);dailyLoop.unref();}
   let closing;
-  return {handle,setOrigin,mode,sweepDaily,sweepDigest,async close(){
+  return {handle,setOrigin,mode,sweepDaily,sweepDigest,leadershipLost:dailyFence?.leadershipLost,async close(){
     if(!closing){
       clearInterval(dailyLoop);clearInterval(telemetryLoop);clearInterval(admissionLoop);hostSignal.abort();
       closing=Promise.allSettled([...working.values(),dailyFlight,digestFlight,admissionFlight]).then(async()=>{try{daily?.close();}finally{await dailyFence?.close();}});
@@ -661,7 +661,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
 // The split worker reuses the original scheduler, completion path and mail ledger.
 export async function startLocalScheduledWorker(options = {}) {
   const workspace=await createLocalGuiWorkspace({...options,origin:undefined,processRole:'scheduled-worker'});
-  return {mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,close:workspace.close};
+  return {mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,leadershipLost:workspace.leadershipLost,close:workspace.close};
 }
 export async function startLocalGui(options = {}) {
   if(options.processRole==='scheduled-worker')reject(400,'INVALID_GUI_PROCESS_ROLE');

@@ -44,10 +44,24 @@ try {
       providerCalls: 0
     }) + '\n'
   );
-  await new Promise((resolve) => {
-    process.once('SIGINT', resolve);
-    process.once('SIGTERM', resolve);
-  });
+  const { promise: shutdown, resolve: onSignal } = Promise.withResolvers();
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+  try {
+    const result = await Promise.race([
+      shutdown,
+      ...(gui.leadershipLost ? [gui.leadershipLost.then(() => 'lost')] : [])
+    ]);
+    if (result === 'lost') {
+      // The old session cannot recover its advisory lock. Let the service
+      // supervisor start a new process; do not resume with stale leadership.
+      process.stderr.write('SCHEDULED_WORKER_LEADERSHIP_LOST\n');
+      process.exitCode = 1;
+    }
+  } finally {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+  }
 } catch (e) {
   const code = typeof e?.code === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(e.code) ? e.code : null;
   process.stderr.write(
