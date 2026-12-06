@@ -44,6 +44,26 @@ export function evidenceMilestone(messages,{maxRounds,maxTools}){
 export const evidenceAdvisory=level=>MILESTONES.includes(level)?'Evidence acquisition advisory: '+level+'% of the acquisition allowance used. '+guidance[level]+' This is not task progress and does not grant more budget.':null;
 
 export const RESEARCH_CONTROL='research-control@1';
+export const DAILY_BRIEF_BUDGET='daily-brief-budget@1';
+export const DAILY_SEARCH_RECOMMENDED=15;
+export const DAILY_SEARCH_MAX=25;
+export const DAILY_TOOL_MAX=60;
+const dailySearchTools=new Set(['public_web_search','public_web_search_deepseek',
+  'public_web_search_yuanbao','public_web_search_yuanbao_mcp']);
+export const isDailySearchTool=name=>dailySearchTools.has(name);
+export function dailySearchCount(messages){
+ const proposals=new Map(), completed=new Set();
+ for(const m of messages){
+  if(m.role==='assistant')for(const c of m.calls??[])proposals.set(c.id,c.name);
+  if(m.role==='tool'&&m.result?.callId===m.callId&&m.result.dispatched===true&&
+     proposals.has(m.callId)&&isDailySearchTool(m.result.effective?.name??proposals.get(m.callId)))completed.add(m.callId);
+ }
+ return completed.size;
+}
+export function dailyBriefTurn({searches,remainingTools,slots}){
+ if(slots<=2||remainingTools<=0)return 'deliver';
+ return searches>=DAILY_SEARCH_MAX?'close-search':searches>=DAILY_SEARCH_RECOMMENDED?'recommend-close':null;
+}
 export function complexFiling(text){
  if(typeof text!=='string')return false;
  const ownerRequest=text.slice(0,2000);
