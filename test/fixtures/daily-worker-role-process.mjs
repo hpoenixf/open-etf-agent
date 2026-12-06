@@ -46,10 +46,16 @@ const options = {
     });
   }
 };
-const host =
-  role === 'scheduled-worker'
-    ? await startLocalScheduledWorker(options)
-    : await startLocalGui({ ...options, processRole: 'web' });
+let host;
+try {
+  host =
+    role === 'scheduled-worker'
+      ? await startLocalScheduledWorker(options)
+      : await startLocalGui({ ...options, processRole: role });
+} catch (error) {
+  await new Promise((resolve) => process.send({ error: error.code ?? error.message }, resolve));
+  process.exit(1);
+}
 process.send({ type: 'ready', origin: host.origin, pid: process.pid });
 process.on('message', async ({ id, command, at }) => {
   try {
