@@ -1,6 +1,6 @@
 import {isAbsolute} from 'node:path';
 import {createOwnerPortfolioTool,readPrivatePortfolioJson} from '../src/owner-portfolio-snapshot.mjs';
-import {projectPortfolioLookThrough} from '../src/portfolio-look-through.mjs';
+import {projectPortfolioLookThrough} from '../src/portfolio-ledger/portfolio-look-through.mjs';
 
 const [statement,flag,composition,...rest]=process.argv.slice(2);
 const lookThrough=flag==='--composition'&&typeof composition==='string'&&isAbsolute(composition)&&!rest.length;

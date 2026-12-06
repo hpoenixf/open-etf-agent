@@ -10,9 +10,14 @@ permissions:
   contents: read
 
 jobs:
-  runtime:
+  runtime_shard:
+    name: Runtime tests (${{ matrix.index }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       NODE_OPTIONS: --max-old-space-size=512
     steps:
@@ -25,10 +30,27 @@ jobs:
           node-version: '26.11.1'
           package-manager-cache: false
       - name: Check reviewed six-layer documentation
+        if: matrix.index == 1
         run: npm run docs:check
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check source formatting and lint
+        if: matrix.index == 1
+        run: npm run format:check && npm run lint
       - name: Build native ESM artifacts
         run: npm run build
-      - name: Run the complete Runtime suite
-        run: npm test
+      - name: Run one isolated runtime shard
+        env:
+          SHARD_INDEX: ${{ matrix.index }}
+        run: node scripts/ci/runtime-suite.mjs "$SHARD_INDEX" 8
+
+  runtime:
+    # Keep the existing branch-protection check name; a skipped/failed shard must not appear green.
+    needs: runtime_shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all runtime shards
+        env:
+          SHARDS_RESULT: ${{ needs.runtime_shard.result }}
+        run: test "$SHARDS_RESULT" = success

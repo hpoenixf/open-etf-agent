@@ -9,7 +9,8 @@ if (threads.isMainThread) {
   const Worker = threads.Worker;
   threads.Worker = class extends Worker {
     constructor(file, options) {
-      const isDriver = file instanceof URL && basename(fileURLToPath(file)) === 'postgres-client-worker.mjs';
+      const isDriver =
+        file instanceof URL && basename(fileURLToPath(file)) === 'postgres-client-worker.mjs';
       super(file, isDriver ? { ...options, execArgv: ['--require', __filename] } : options);
     }
   };

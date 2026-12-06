@@ -1,0 +1,11 @@
+src/gui/vendor/**
+
+# Historical v0.1 live validation checks immutable Git blob bytes.
+test/fixtures/pinned-v01/**
+
+# These legacy acceptance tests compare exact source text, not just behavior.
+# Remove these exceptions only after independent behavioral replacements land.
+src/gui-server.mjs
+src/conversation.mjs
+src/guest-ui/guest.mjs
+src/gui/gui.mjs

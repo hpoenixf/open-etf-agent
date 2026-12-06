@@ -16,16 +16,24 @@ const help = [
   'npm run -s eval -- replay <fixture-run.json> [--artifact-root <directory>]',
   'npm run -s eval -- compare-replay <baseline.json> <candidate.json>',
   'npm run -s eval -- export-live <campaign.json> <receipt-directory> <candidate-commit>',
-  'Local fixture checks or read-only receipt export; no model calls, keys or GUI.',
+  'Local fixture checks or read-only receipt export; no model calls, keys or GUI.'
 ].join('\n');
-const invalid = () => { throw new Error('INVALID_ARGUMENT: run with --help'); };
-const print = value => process.stdout.write(JSON.stringify(value, null, 2) + '\n');
+const invalid = () => {
+  throw new Error('INVALID_ARGUMENT: run with --help');
+};
+const print = (value) => process.stdout.write(JSON.stringify(value, null, 2) + '\n');
 
 async function run(args) {
   const options = new Map();
   for (let i = 0; i < args.length; i += 2) {
     const [name, value] = args.slice(i, i + 2);
-    if (!['--case', '--output'].includes(name) || options.has(name) || !value || value.startsWith('--')) invalid();
+    if (
+      !['--case', '--output'].includes(name) ||
+      options.has(name) ||
+      !value ||
+      value.startsWith('--')
+    )
+      invalid();
     options.set(name, value);
   }
   const choice = options.get('--case') ?? 'all';
@@ -38,7 +46,15 @@ async function run(args) {
   const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url));
   let output;
   try {
-    output = (await promisify(execFile)(process.execPath, [cli, '--case', choice === 'all' ? 'document-compare' : choice, '--output', join(directory, 'artifacts')])).stdout;
+    output = (
+      await promisify(execFile)(process.execPath, [
+        cli,
+        '--case',
+        choice === 'all' ? 'document-compare' : choice,
+        '--output',
+        join(directory, 'artifacts')
+      ])
+    ).stdout;
   } catch (error) {
     // The producer returns 1 with a structured receipt on individual case failures.
     if (error.code !== 1 || !error.stdout) throw new Error('FIXTURE_RUNNER_FAILED');
@@ -51,18 +67,25 @@ async function run(args) {
   print(report);
   try {
     const observation = await buildEvalObservation(fixture, report);
-    await publishImmutable(directory, 'eval-observations.json', JSON.stringify(observation, null, 2) + '\n');
+    await publishImmutable(
+      directory,
+      'eval-observations.json',
+      JSON.stringify(observation, null, 2) + '\n'
+    );
   } catch {
     process.stderr.write('EVAL_OBSERVATION_EXPORT_FAILED: HTTP evaluation is unchanged\n');
   }
-  const selected = report.cases.filter(row => choice === 'all' || row.caseId === choice);
-  if (selected.some(row => row.status !== 'passed')) process.exitCode = 1;
+  const selected = report.cases.filter((row) => choice === 'all' || row.caseId === choice);
+  if (selected.some((row) => row.status !== 'passed')) process.exitCode = 1;
 }
 
 async function loadReport(path) {
   const absolute = resolve(path);
   await safeDirectory(dirname(absolute));
-  const file = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const file = await open(
+    absolute,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  );
   try {
     // The receipt consists of four small evidence rows; never load report bodies.
     const max = 128 * 1024;
@@ -77,32 +100,62 @@ async function loadReport(path) {
     }
     if (n > max) throw new Error('INVALID_EVAL_REPORT');
     const report = JSON.parse(bytes.subarray(0, n).toString('utf8'));
-    if (report?.transport !== 'actual-loopback-http' || report.denominator !== 4 || report.modelCalls !== 0
-        || !Array.isArray(report.cases) || report.cases.length !== ids.length) throw new Error('INVALID_EVAL_REPORT');
-    const rows = new Map(report.cases.map(r => [r?.caseId, r]));
+    if (
+      report?.transport !== 'actual-loopback-http' ||
+      report.denominator !== 4 ||
+      report.modelCalls !== 0 ||
+      !Array.isArray(report.cases) ||
+      report.cases.length !== ids.length
+    )
+      throw new Error('INVALID_EVAL_REPORT');
+    const rows = new Map(report.cases.map((r) => [r?.caseId, r]));
     for (const id of ids) {
       const r = rows.get(id);
-      if (!r || r.semanticStatus !== 'unreviewed' || !['passed','failed','not-run'].includes(r.status)
-          || (r.status === 'passed' && (r.reportBytesVerified !== true
-              || ![r.sourceWindowsVerified, r.attachmentsVerified].every(x => Number.isSafeInteger(x) && x >= 0)
-              || !/^artifact:sha256:[0-9a-f]{64}$/.test(r.artifactId) || !/^revision:sha256:[0-9a-f]{64}$/.test(r.revisionId) || !/^[0-9a-f]{64}$/.test(r.sha256)))
-          || (r.status === 'failed' && typeof r.code !== 'string')) throw new Error('INVALID_EVAL_REPORT');
+      if (
+        !r ||
+        r.semanticStatus !== 'unreviewed' ||
+        !['passed', 'failed', 'not-run'].includes(r.status) ||
+        (r.status === 'passed' &&
+          (r.reportBytesVerified !== true ||
+            ![r.sourceWindowsVerified, r.attachmentsVerified].every(
+              (x) => Number.isSafeInteger(x) && x >= 0
+            ) ||
+            !/^artifact:sha256:[0-9a-f]{64}$/.test(r.artifactId) ||
+            !/^revision:sha256:[0-9a-f]{64}$/.test(r.revisionId) ||
+            !/^[0-9a-f]{64}$/.test(r.sha256))) ||
+        (r.status === 'failed' && typeof r.code !== 'string')
+      )
+        throw new Error('INVALID_EVAL_REPORT');
     }
     return rows;
-  } finally { await file.close(); }
+  } finally {
+    await file.close();
+  }
 }
 
 async function compare(args) {
-  if (args.length !== 2 || args.some(x => !x || x.startsWith('--'))) invalid();
+  if (args.length !== 2 || args.some((x) => !x || x.startsWith('--'))) invalid();
   const [before, after] = await Promise.all(args.map(loadReport));
-  const cases = ids.map(caseId => {
-    const a = before.get(caseId).status, b = after.get(caseId).status;
-    const change = a === 'not-run' || b === 'not-run' ? 'not-comparable'
-      : a === b ? 'unchanged' : b === 'failed' ? 'regression' : 'recovered';
-    return {caseId, baseline: a, candidate: b, change};
+  const cases = ids.map((caseId) => {
+    const a = before.get(caseId).status,
+      b = after.get(caseId).status;
+    const change =
+      a === 'not-run' || b === 'not-run'
+        ? 'not-comparable'
+        : a === b
+          ? 'unchanged'
+          : b === 'failed'
+            ? 'regression'
+            : 'recovered';
+    return { caseId, baseline: a, candidate: b, change };
   });
-  print({denominator: 4, comparable: cases.filter(x => x.change !== 'not-comparable').length, cases, semanticStatus: 'unreviewed'});
-  if (cases.some(x => x.change === 'regression')) process.exitCode = 1;
+  print({
+    denominator: 4,
+    comparable: cases.filter((x) => x.change !== 'not-comparable').length,
+    cases,
+    semanticStatus: 'unreviewed'
+  });
+  if (cases.some((x) => x.change === 'regression')) process.exitCode = 1;
 }
 
 try {
@@ -111,27 +164,44 @@ try {
   else if (command === 'run') await run(args);
   else if (command === 'compare') await compare(args);
   else if (command === 'replay') {
-    if (![1, 3].includes(args.length) || !args[0] || args[0].startsWith('--')
-        || (args.length === 3 && (args[1] !== '--artifact-root' || args[2].startsWith('--') || !args[2]))) invalid();
+    if (
+      ![1, 3].includes(args.length) ||
+      !args[0] ||
+      args[0].startsWith('--') ||
+      (args.length === 3 && (args[1] !== '--artifact-root' || args[2].startsWith('--') || !args[2]))
+    )
+      invalid();
     print(await replayEvaluation(args[0], args[2]));
-  }
-  else if (command === 'compare-replay') {
-    if (args.length !== 2 || args.some(arg => !arg || arg.startsWith('--'))) invalid();
+  } else if (command === 'compare-replay') {
+    if (args.length !== 2 || args.some((arg) => !arg || arg.startsWith('--'))) invalid();
     const comparison = await compareEvaluationReplays(...args);
     print(comparison);
-    if (comparison.comparable === 0 || comparison.cases.some(row => row.change === 'regression')) process.exitCode = 1;
-  }
-  else if (command === 'export-live') {
-    if(args.length!==3||args.some(x=>!x||x.startsWith('--')))invalid();
+    if (comparison.comparable === 0 || comparison.cases.some((row) => row.change === 'regression'))
+      process.exitCode = 1;
+  } else if (command === 'export-live') {
+    if (args.length !== 3 || args.some((x) => !x || x.startsWith('--'))) invalid();
     let result;
-    try {result=await exportLiveCampaign({casesPath:args[0],receiptDir:args[1],sourceCommit:args[2]});}
-    catch (error) {const code=/^[A-Z][A-Z_]{1,63}$/.test(error?.message)?error.message:'INPUT_UNAVAILABLE_OR_MALFORMED';throw Error('LIVE_EVAL_EXPORT_FAILED: '+code);}
+    try {
+      result = await exportLiveCampaign({
+        casesPath: args[0],
+        receiptDir: args[1],
+        sourceCommit: args[2]
+      });
+    } catch (error) {
+      const code = /^[A-Z][A-Z_]{1,63}$/.test(error?.message)
+        ? error.message
+        : 'INPUT_UNAVAILABLE_OR_MALFORMED';
+      throw Error('LIVE_EVAL_EXPORT_FAILED: ' + code);
+    }
     print(result);
-  }
-  else invalid();
+  } else invalid();
 } catch (error) {
-  const message = /^INVALID_ARGUMENT|^INVALID_EVAL_REPORT|^INVALID_REPLAY_INPUT|^FIXTURE_RUNNER_FAILED|^LIVE_EVAL_EXPORT_FAILED/.test(error.message)
-    ? error.message : 'EVAL_CLI_FAILED: check input, directory and fixture runner';
+  const message =
+    /^INVALID_ARGUMENT|^INVALID_EVAL_REPORT|^INVALID_REPLAY_INPUT|^FIXTURE_RUNNER_FAILED|^LIVE_EVAL_EXPORT_FAILED/.test(
+      error.message
+    )
+      ? error.message
+      : 'EVAL_CLI_FAILED: check input, directory and fixture runner';
   process.stderr.write(message + '\n');
   process.exitCode = 2;
 }
