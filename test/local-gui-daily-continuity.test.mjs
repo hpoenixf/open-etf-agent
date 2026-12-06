@@ -135,7 +135,8 @@ test('daily brief Skill is selected only at the scheduler boundary and preserves
  let manualDispatch;const manualSeen=new Promise(resolve=>{manualDispatch=resolve;});
  const question='跟踪纳指 ETF 和红利低波 ETF 各自重要的新消息。';
  const body='# 纳指 ETF\n\n公告提示了溢价风险。接下来核对 IOPV。\n\n# 红利低波 ETF\n\n暂未核实到足以改变判断的新消息。';
- const gui=await startLocalGui({projectDir,liveConfig,env:{...env,ETF_GUI_DAILY_WATCH_SKILL:'daily-watch-brief'},dailyClock:()=>now,
+ // Give this Skill-selection fixture an acquisition turn before the two reserved closeout slots.
+ const gui=await startLocalGui({projectDir,liveConfig:{...liveConfig,limits:{...liveConfig.limits,model:3}},env:{...env,ETF_GUI_DAILY_WATCH_SKILL:'daily-watch-brief'},dailyClock:()=>now,
   async fetchImpl(_endpoint,options){const request=JSON.parse(options.body),prompt=request.messages[0].content;prompts.push(prompt);
    const hasSkill=request.tools.some(t=>t.function.name==='read_research_skill');
    assert.equal(hasSkill,!prompt.startsWith('Manual news question'));
