@@ -1,4 +1,4 @@
-import { fetchWindFundDailyClose } from './wind-fund.mjs';
+import { fetchWindFundDailyClose } from './adapters/wind/wind-fund.mjs';
 
 export const OWNER_WIND_TOOL_NAMES = Object.freeze(['wind_fund_daily_close']);
 const fail = code => { throw Object.assign(new Error(code), { code }); };

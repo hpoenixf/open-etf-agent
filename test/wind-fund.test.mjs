@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchWindFundDailyClose } from '../src/wind-fund.mjs';
+import { fetchWindFundDailyClose } from '../src/adapters/wind/wind-fund.mjs';
 
 const query = { windCode: '588200.SH', beginDate: '2026-06-01', endDate: '2026-06-03' };
 const apiKey = 'synthetic-test-key';

@@ -1,4 +1,4 @@
-import { fetchWindFundDailyClose } from './wind-fund.mjs';
+import { fetchWindFundDailyClose } from './adapters/wind/wind-fund.mjs';
 
 const usage = 'Usage: npm run wind:fund -- <Wind-listed-fund-code> <YYYY-MM-DD> <YYYY-MM-DD>\nAuthorization: supply your own WIND_API_KEY to this process. This performs a real Wind request.\n';
 if (process.argv.slice(2).join(' ') === '--help') {
