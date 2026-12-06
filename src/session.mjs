@@ -26,6 +26,7 @@ import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, validatePublication, v
 import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
 import { cancelSessionRootSync } from './session-cancellation.mjs';
+import { readSessionRowViewSync } from './session-row-view.mjs';
 
 // Only an original writable Session instance can hold the terminal proof lock.
 const terminalAdmissionOwners=new WeakMap(),activeAdmissionOwners=new WeakMap(),dispatchOwners=new WeakMap();
@@ -403,13 +404,33 @@ export async function openSession({ directory, clock = Date.now, leaseMs = 1000,
  const observe = postgres === undefined ? transaction : db.consistentRead;
  const getRun = runId => { if (!identifier(runId)) fail('INVALID_RUN_ID'); const row = db.row('SELECT * FROM runs WHERE run_id=$1', runId); if (!row) fail('UNKNOWN_RUN'); return row; };
  const getRoot = rootId => { const row = db.row('SELECT * FROM roots WHERE root_id=$1', rootId); if (!row) fail('CORRUPT_ROOT'); return row; };
+ const viewValidators = {
+  definition(bytes) {
+   const definition = parsed(bytes, 65536);
+   encodeDefinition(definition);
+   return definition;
+  },
+  snapshot(bytes) {
+   const snapshot = parsed(bytes, MAX_CHECKPOINT_JSON);
+   encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
+   return snapshot;
+  },
+  correspondence: validateRunRoot
+ };
+ function validateViewProfile(row, state) {
+  const { snapshot, definition } = state;
+  if (ordinary) {
+   validateRuntimeCheckpoint(snapshot, definition);
+   responseFacts(row, state);
+  }
+  if (protectedProfile) {
+   validateRuntimeCheckpoint(snapshot, definition);
+   protectedScope(row);
+   if (snapshot.host) validateProtectedHostSnapshot(snapshot.host, outputProtection(row));
+  }
+ }
  function view(row) {
-  const root = getRoot(row.root_id); const definition = parsed(row.definition, 65536); encodeDefinition(definition); const snapshot = parsed(row.snapshot, MAX_CHECKPOINT_JSON); encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
-  validateRunRoot(row, root, definition, snapshot);
-  const state = { runId: row.run_id, rootId: row.root_id, parentRunId: row.parent_run_id, directory: row.directory, definition, snapshot, status: row.status, rootStatus: root.status, owner: row.owner, fence: row.fence, leaseUntil: row.lease_until, rootUsage: { model: root.model_used, tool: root.tool_used } };
-  if(ordinary){validateRuntimeCheckpoint(snapshot,definition);responseFacts(row,state);}
-  if(protectedProfile){validateRuntimeCheckpoint(snapshot,definition);protectedScope(row);if(snapshot.host)validateProtectedHostSnapshot(snapshot.host,outputProtection(row));}
-  return state;
+  return readSessionRowViewSync(db, row, viewValidators, validateViewProfile);
  }
  function validateInteractionRows(slots,current){const facts=slots.map(slot=>{const fact=parsed(slot.fact);if(slot.ordinal!==fact.ordinal||slot.question_id!==fact.questionId||slot.response_id!==(fact.receipt?.responseId??null))fail('INVALID_HUMAN_INTERACTION');return fact;});return validateInteractionFacts(facts,current);}
  function interactionFacts(row,state){return validateInteractionRows(db.rows('SELECT * FROM human_interactions WHERE run_id=$1 ORDER BY ordinal', row.run_id),state??view(row));}
