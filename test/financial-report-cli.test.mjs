@@ -7,9 +7,9 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {syntheticCatalog,makeSyntheticPlan} from '../scripts/financial-report-demo.mjs';
-import {digest,jsonBytes,readJson,loadFinancialDisclosure,readFinancialPage} from '../src/financial-report-evidence.mjs';
-import {compileFinancialDataset,parseFinancialNumber} from '../src/financial-report-metrics.mjs';
-import {verifyFinancialReport} from '../src/financial-report-report.mjs';
+import {digest,jsonBytes,readJson,loadFinancialDisclosure,readFinancialPage} from '../src/finance/report/financial-report-evidence.mjs';
+import {compileFinancialDataset,parseFinancialNumber} from '../src/finance/report/financial-report-metrics.mjs';
+import {verifyFinancialReport} from '../src/finance/report/financial-report-report.mjs';
 import {pdf} from './fixtures/native-table-pdf.mjs';
 
 const cli=fileURLToPath(new URL('../src/financial-report-cli.mjs',import.meta.url));

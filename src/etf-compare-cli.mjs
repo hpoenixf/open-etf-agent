@@ -1,10 +1,10 @@
 import {createHash} from 'node:crypto';
-import {renderEtfComparisonReport} from './etf-compare-report.mjs';
+import {renderEtfComparisonReport} from './finance/etf-compare-report.mjs';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {extname} from 'node:path';
 import {parseArgs} from 'node:util';
-import {compareEtfSnapshots,parseEtfSnapshot} from './etf-compare.mjs';
+import {compareEtfSnapshots,parseEtfSnapshot} from './finance/etf-compare.mjs';
 
 const usage='Usage: node src/etf-compare-cli.mjs --left FILE --right FILE --start YYYY-MM-DD --end YYYY-MM-DD [--format json|html]\n';
 async function load(path){

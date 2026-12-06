@@ -1,7 +1,7 @@
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {readFinancialPage,loadFinancialDisclosure,fail} from '../src/financial-report-evidence.mjs';
-import {lockFinancialReport,generateFinancialReport,verifyFinancialReport} from '../src/financial-report-report.mjs';
+import {readFinancialPage,loadFinancialDisclosure,fail} from '../src/finance/report/financial-report-evidence.mjs';
+import {lockFinancialReport,generateFinancialReport,verifyFinancialReport} from '../src/finance/report/financial-report-report.mjs';
 
 // The source-byte pins prevent a later publisher revision from silently reusing
 // this sample's reviewed selectors. No publisher document is distributed here.

@@ -1,4 +1,4 @@
-import {projectFundStatement} from './owner-portfolio-snapshot.mjs';
+import {projectFundStatement} from '../owner-portfolio-snapshot.mjs';
 
 const day=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&
  Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;

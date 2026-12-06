@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
-import {calculateChange} from './calculation.mjs';
-import {sha256} from './source.mjs';
+import {calculateChange} from '../../calculation.mjs';
+import {sha256} from '../../source.mjs';
 import {digest, fail, keys, label, plain, validId, validHash, period} from './financial-report-evidence.mjs';
 
 export const FINANCIAL_ARITHMETIC='IEEE-754 binary64; no rounding applied; display rounding never feeds computation';
