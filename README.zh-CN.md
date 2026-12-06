@@ -20,7 +20,7 @@
 | --- | --- |
 | 看 Runtime 是怎么工作的 | `npm run demo -- --case document-compare`：离线生成一份报告，顺着执行记录回看。不需要模型密钥。 |
 | 体验浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui`：先跑离线工作台。要接真实模型、网页/PDF 取证和金融图表，按 [Owner 工作台配置](docs/local-gui-live.md) 使用自己的授权供应商。 |
-| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)。核心命令不抓取快照或自动抽取财报指标。可从两份公开基金页面开始，运行[发行人网页对比示例](engineering/acceptance/ishares-etf-comparison/README.md)。 |
+| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)。核心命令不抓取快照或自动抽取财报指标。可手动保存两份 iShares 网页，运行[固定 ITOT/IWB 样例](engineering/acceptance/ishares-etf-comparison/README.md)。 |
 | 管理和分析自己的持仓 | `node src/portfolio-ledger/cli.mjs help`：审核和对比自备 JSON 持仓快照；不对接券商，不是 GUI 账单导入。[持仓账本用法](docs/portfolio-ledger.md) |
 | 部署长期使用 | [受邀账号](docs/verification/v043-account-site.md)、[独立访客服务](docs/guest-mode.md)、[PostgreSQL 持久化](docs/hosted-project-postgres.md)、[可选 Wind 数据](docs/wind-fund-mcp.zh-CN.md)和[定时研究与邮件](docs/local-gui-daily-watch.md)均需配置。Wind 入口按单只基金查询最多 31 个日历日内的未复权交易所收盘价，不是场外基金净值。 |
 
@@ -106,7 +106,7 @@ npm run demo -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
-- **[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · 从发行人网页复算 ETF 对比。** 将两份已保存的 iShares 基金页面转成校验后的输入，输出 JSON、HTML 和来源回执。[操作示例](engineering/acceptance/ishares-etf-comparison/README.md)
+- **[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · ITOT/IWB 固定样本复算。** 这是工程验收示例：把两份手动保存的 iShares 网页转换为现有 CLI 的输入，只比较费率和行业权重，不是通用网页导入器，也没接入 GUI。[操作示例](engineering/acceptance/ishares-etf-comparison/README.md)
 - **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · 可确认、可恢复的定时研究。** 先预览并确认，再执行；执行后可回查原回答和来源对话。[CLI/API 指南](docs/schedule-delivery.md) · [定时研究实战](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research)
 - **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · 本地持仓账本。** 确认持仓快照，比较不同日期的持仓并做穿透分析。[用法](docs/portfolio-ledger.md)
 
