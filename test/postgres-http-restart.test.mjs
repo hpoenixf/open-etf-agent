@@ -9,6 +9,7 @@ import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import pg from 'pg';
 
 const exec = promisify(execFile);
 const serverCli = fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url));
@@ -109,5 +110,82 @@ test('a killed PostgreSQL HTTP host reopens the original report and admission de
     assert.deepEqual(files.filter(name => /\.(?:sqlite3?|db)(?:-(?:wal|shm|journal))?$/i.test(name)), []);
   } finally {
     try { await server?.stop(); } finally { await rm(project, { recursive: true, force: true }); }
+  }
+});
+
+test('the real GUI responds to an independent history request while cancel waits on a Session lock', {
+  skip: !process.env.OPEN_ETF_TEST_POSTGRES_URL ||
+    process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE !== '1'
+    ? 'enable the async migration gate on an isolated PostgreSQL test database' : false,
+  timeout: 60_000,
+}, async () => {
+  const project = await mkdtemp(join(tmpdir(), 'open-etf-http-cancel-'));
+  const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+  const env = { PATH: process.env.PATH, HOME: project,
+    OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres', OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: connectionString };
+  const blocker = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+  const observer = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+  let server, cancelling, locked = false;
+  try {
+    server = await start(project, env);
+    const workspace = await json(await server.request('/api/workspace'), 200);
+    const owner = await json(await server.request('/api/conversations', {}), 201);
+    const other = await json(await server.request('/api/conversations', {}), 201);
+    const path = '/api/conversations/' + owner.id;
+    const input = { messageId: 'cancel-lock-turn', question: 'Read the synthetic fee fixture.',
+      sourceId: workspace.sources[0].id };
+    const submitted = await json(await server.request(path + '/messages', input), 202);
+    let message;
+    const workDeadline = Date.now() + 25_000;
+    do {
+      [message] = (await json(await server.request(path), 200)).messages;
+      if (message?.status === 'completed') break;
+      assert.ok(!['failed', 'cancelled'].includes(message?.status));
+      await sleep(75);
+    } while (Date.now() < workDeadline);
+    assert.equal(message?.status, 'completed', 'use terminal cancellation to isolate blocking from model timing');
+    assert.match(workspace.projectId, /^[a-f0-9-]{36}$/);
+    const scope = createHash('sha256').update(JSON.stringify([workspace.projectId, 'session', submitted.runId])).digest();
+    const key = scope.readBigInt64BE().toString();
+    await Promise.all([blocker.connect(), observer.connect()]);
+    await blocker.query('BEGIN');
+    locked = true;
+    const { rows: [{ pid }] } = await blocker.query('SELECT pg_backend_pid() AS pid');
+    await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [key]);
+    const isBlocked = async () => (await observer.query(`SELECT EXISTS (
+      SELECT 1 FROM pg_stat_activity w WHERE $1::integer = ANY(pg_blocking_pids(w.pid))
+    ) AS value`, [pid])).rows[0].value;
+    let early;
+    cancelling = server.request(path + '/messages/' + input.messageId + '/cancel', {})
+      .then(response => (early = { response }), error => (early = { error }));
+    const waitDeadline = Date.now() + 3000;
+    let observed = await isBlocked();
+    while (!observed && !early && Date.now() < waitDeadline) {
+      await sleep(15);
+      observed = await isBlocked();
+    }
+    assert.equal(observed, true, 'first confirm that the real HTTP cancellation is waiting in PostgreSQL' +
+      (early?.response ? '; cancellation already returned HTTP ' + early.response.status : ''));
+    const second = server.request('/api/conversations/' + other.id)
+      .then(response => ({ response }), error => ({ error }));
+    const outcome = await Promise.race([second, sleep(1500, { timedOut: true }, { ref: false })]);
+    assert.equal(outcome.timedOut, undefined, 'independent history must respond before release of the first request’s lock');
+    assert.ifError(outcome.error);
+    assert.deepEqual((await json(outcome.response, 200)).messages, []);
+    assert.equal(await isBlocked(), true, 'the first request was still blocked when the second completed');
+    await blocker.query('ROLLBACK');
+    locked = false;
+    const cancelled = await cancelling;
+    assert.ifError(cancelled.error);
+    await json(cancelled.response, 200);
+    assert.deepEqual((await json(await server.request(path), 200)).messages, [message]);
+  } finally {
+    try {
+      if (locked) await blocker.query('ROLLBACK');
+      await cancelling;
+    } finally {
+      try { await Promise.all([blocker.end(), observer.end(), server?.stop()]); }
+      finally { await rm(project, { recursive: true, force: true }); }
+    }
   }
 });
