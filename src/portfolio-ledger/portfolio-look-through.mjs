@@ -1,4 +1,4 @@
-import { projectFundStatement } from './owner-portfolio-snapshot.mjs';
+import { projectFundStatement } from '../owner-portfolio-snapshot.mjs';
 
 const day = (s) =>
   typeof s === 'string' &&

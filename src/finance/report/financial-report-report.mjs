@@ -1,9 +1,9 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { sha256 } from './source.mjs';
-import { safeDirectory, ensureSafeDirectory } from './storage-files.mjs';
-import { sealFinancialChartEvidence, compileFinancialChart } from './financial-chart.mjs';
+import { sha256 } from '../../source.mjs';
+import { safeDirectory, ensureSafeDirectory } from '../../storage-files.mjs';
+import { sealFinancialChartEvidence, compileFinancialChart } from '../../financial-chart.mjs';
 import {
   digest,
   jsonBytes,

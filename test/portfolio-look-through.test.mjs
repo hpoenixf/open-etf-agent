@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectPortfolioLookThrough as project } from '../src/portfolio-look-through.mjs';
+import { projectPortfolioLookThrough as project } from '../src/portfolio-ledger/portfolio-look-through.mjs';
 const statement = (a, b) => ({
   schemaVersion: 'fund-valuation-statement@1',
   asOf: '2026-11-29',

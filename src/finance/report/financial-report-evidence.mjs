@@ -2,17 +2,17 @@ import { constants } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { sha256, normalizeDocumentCatalog } from './source.mjs';
-import { ensureSafeDirectory, safeDirectory, publishImmutable } from './storage-files.mjs';
-import { openResearchMaterials } from './research-materials.mjs';
-import { loadProjectSources } from './project-sources.mjs';
-import { queryCurrentKnowledge, readCurrentKnowledgePage } from './current-knowledge.mjs';
-import { prepareLinkedWebPdfSnapshot } from './pdf-input.mjs';
-import { acquireApprovedWebPdf } from './web-transport.mjs';
-import { ownerDocumentUrl } from './web-policy.mjs';
-import { originalReadValue } from './original-read-outcome.mjs';
-import { LINKED_PDF_LIMITS } from './pdf-parse-limits.mjs';
-import { createKnowledgeIndex, queryKnowledge } from './knowledge.mjs';
+import { sha256, normalizeDocumentCatalog } from '../../source.mjs';
+import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../../storage-files.mjs';
+import { openResearchMaterials } from '../../research-materials.mjs';
+import { loadProjectSources } from '../../project-sources.mjs';
+import { queryCurrentKnowledge, readCurrentKnowledgePage } from '../../current-knowledge.mjs';
+import { prepareLinkedWebPdfSnapshot } from '../../pdf-input.mjs';
+import { acquireApprovedWebPdf } from '../../web-transport.mjs';
+import { ownerDocumentUrl } from '../../web-policy.mjs';
+import { originalReadValue } from '../../original-read-outcome.mjs';
+import { LINKED_PDF_LIMITS } from '../../pdf-parse-limits.mjs';
+import { createKnowledgeIndex, queryKnowledge } from '../../knowledge.mjs';
 
 export const FINANCIAL_REPORT_VERSION = 'financial-report@1';
 export const canonical = (value) =>

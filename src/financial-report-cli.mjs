@@ -14,14 +14,14 @@ import {
   readFinancialPage,
   searchFinancialMaterials,
   findFinancialEvidence
-} from './financial-report-evidence.mjs';
+} from './finance/report/financial-report-evidence.mjs';
 import {
   lockFinancialReport,
   generateFinancialReport,
   verifyFinancialReport,
   recomputeFinancialReport,
   traceFinancialValue
-} from './financial-report-report.mjs';
+} from './finance/report/financial-report-report.mjs';
 
 const usage = `Financial report CLI — locked PDF evidence to reproducible report
 

@@ -1,8 +1,8 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {initializeFinancialWorkspace,importFinancialDisclosure,readFinancialPage,fail} from '../src/financial-report-evidence.mjs';
-import {lockFinancialReport,generateFinancialReport,verifyFinancialReport} from '../src/financial-report-report.mjs';
+import {initializeFinancialWorkspace,importFinancialDisclosure,readFinancialPage,fail} from '../src/finance/report/financial-report-evidence.mjs';
+import {lockFinancialReport,generateFinancialReport,verifyFinancialReport} from '../src/finance/report/financial-report-report.mjs';
 
 const fixtureRoot=fileURLToPath(new URL('../fixtures/financial-report/',import.meta.url));
 const yearPeriod=year=>({label:'FY'+year,kind:'annual',start:year+'-01-01',end:year+'-12-31'});

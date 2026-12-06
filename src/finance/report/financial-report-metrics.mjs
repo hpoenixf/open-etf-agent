@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { calculateChange } from './calculation.mjs';
-import { sha256 } from './source.mjs';
+import { calculateChange } from '../../calculation.mjs';
+import { sha256 } from '../../source.mjs';
 import {
   digest,
   fail,
