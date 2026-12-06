@@ -583,7 +583,38 @@ async function assemble(projectDir,definition,{gateway,apiKey,openAIKey,geminiFr
   return{options,store,sources,runId,close:async()=>{try{for(const close of closers.reverse())await close();}finally{try{admission.close();}finally{store.close();}}}};
  }catch(error){try{for(const close of closers.reverse())await close();}catch{}finally{try{admission?.close();}finally{store.close();}}throw error;}
 }
+// These are request choices, not authority. Resolve them against the selected
+// project config and the original immutable task before constructing its definition.
+function resolveSubmittedResearchProfile(policy, scope) {
+ const {dailyBriefBudget,chartSkill,researchDepth,ownerLinkedPdfRevision,skillId,geminiPublicSha256,enableOwnerClarification}=policy;
+ const {prior,config,sourceManifestSha256,schedule,question,memoryMode,reportDelivery,authorization}=scope;
+ const researchProfileRevision=prior?prior.researchProfileRevision:['auto','deep'].includes(researchDepth)?ANALYSIS_RESEARCH_REVISION:undefined;
+ const financialMethodsRevision=prior?prior.financialMethodsRevision:skillId===undefined?undefined:FINANCIAL_METHODS_REVISION;
+ validateFinancialMethods({skillId,financialMethodsRevision,schedule,config});
+ const ownerWebExcerptRevision=prior?prior.ownerWebExcerptRevision:sourceManifestSha256===null&&config.ownerConnectivity?.web===true?([OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)&&agentChartChoice(chartSkill)?OWNER_WEB_EXCERPTS_URL_MISS:OWNER_WEB_EXCERPTS_REDIRECT_MISS):undefined;
+ const ownerEvidenceReadRevision=prior?prior.ownerEvidenceReadRevision:ownerWebExcerptRevision&&config.ownerConnectivity?.evidenceReadOutcomes===true?ORIGINAL_READ_OUTCOME:undefined;
+ validateOwnerWebExcerpts({config,sourceManifestSha256,schedule,ownerWebExcerptRevision,ownerLinkedPdfRevision,ownerEvidenceReadRevision,chartSkill});
+ const chartPromptRevision=prior?prior.chartPromptRevision:inputChartChoice(chartSkill)?INPUT_CHART_PROMPT_REVISION:undefined;
+ validateGeminiConsent({geminiPublicSha256,question,config,sourceManifestSha256,schedule,memoryMode,skillId,chartSkill,ownerLinkedPdfRevision,reportDelivery,authorization});
+ if(enableOwnerClarification!==undefined&&(enableOwnerClarification!==true||!validOwnerClarification({config,authorization,sourceManifestSha256,researchDepth,schedule,reportDelivery,geminiPublicSha256,memoryMode})))fail('PROJECT_RESPONSE_NOT_ENABLED');
+ if(prior&&ownerClarification(prior)!==(enableOwnerClarification===true))fail('PROJECT_TASK_ALREADY_DEFINED');
+ const researchControl=prior?prior.researchControl:agentChartChoice(chartSkill)?RESEARCH_CONTROL:undefined;
+ const dailyBudget=prior?prior.dailyBriefBudget:dailyBriefBudget===true?DAILY_BRIEF_BUDGET:undefined;
+ validateDailyBriefBudget({dailyBriefBudget:dailyBudget,config,sourceManifestSha256,schedule,skillId,chartSkill});
+ return {researchProfileRevision,financialMethodsRevision,ownerWebExcerptRevision,ownerEvidenceReadRevision,chartPromptRevision,researchControl,dailyBudget};
+}
+
 export async function submitResearchTask({projectDir,runId,question,dailyBriefBudget,sourceManifestSha256,authorization,memoryMode,memoryEntryIds,memoryIntents=[],taskTime,schedule,specialistSelection,reportDelivery,expectedConfigSha256,knowledgeVectorEvidence,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,geminiPublicSha256,enableOwnerClarification}){
+ const policy={dailyBriefBudget,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,geminiPublicSha256,enableOwnerClarification};
+ return submitProjectTask({projectDir,runId,question,sourceManifestSha256,authorization,memoryMode,memoryEntryIds,memoryIntents,
+  taskTime,schedule,specialistSelection,reportDelivery,expectedConfigSha256,knowledgeVectorEvidence,policy});
+}
+
+async function submitProjectTask(request){
+ let {projectDir,knowledgeVectorEvidence}=request;
+ const {runId,question,sourceManifestSha256,authorization,memoryMode,memoryEntryIds,memoryIntents,taskTime,schedule,
+  specialistSelection,reportDelivery,expectedConfigSha256,policy}=request;
+ const {chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,geminiPublicSha256,enableOwnerClarification}=policy;
  projectDir=await safeDirectory(projectDir);id(runId);if(typeof question!=='string'||!question.trim()||!(hex(sourceManifestSha256)||sourceManifestSha256===null))fail('PROJECT_TASK_INPUT');
  if(reportDelivery!==undefined&&reportDelivery!=='artifact-required@1')fail('PROJECT_REPORT_DELIVERY');
  if(reportDelivery!==undefined&&schedule)fail('PROJECT_REPORT_DELIVERY_SCHEDULE_UNSUPPORTED');
@@ -628,23 +659,12 @@ export async function submitResearchTask({projectDir,runId,question,dailyBriefBu
   if(frozen.provider.id!=='local-sentence-transformers'||frozen.provider.revision!==config.knowledgeQuery.modelManifestSha256||pageVectorIdentity(frozen)!==config.knowledgeQuery.pageEvidenceSha256)fail('PROJECT_KNOWLEDGE_QUERY_BINDING');
  }
  if(knowledgeVectorEvidence!==undefined&&(!config.capabilities.includes('knowledge')||config.knowledge?.algorithm!=='hybrid'))fail('PROJECT_KNOWLEDGE_VECTOR_CONFIG');
- const researchProfileRevision=prior?prior.researchProfileRevision:['auto','deep'].includes(researchDepth)?ANALYSIS_RESEARCH_REVISION:undefined;
- const financialMethodsRevision=prior?prior.financialMethodsRevision:skillId===undefined?undefined:FINANCIAL_METHODS_REVISION;
- validateFinancialMethods({skillId,financialMethodsRevision,schedule,config});
- const ownerWebExcerptRevision=prior?prior.ownerWebExcerptRevision:sourceManifestSha256===null&&config.ownerConnectivity?.web===true?([OWNER_LINKED_PDF_LOCAL_MISS,OWNER_LINKED_PDF_CELLS,OWNER_LINKED_PDF_INDEXED_CELLS].includes(ownerLinkedPdfRevision)&&agentChartChoice(chartSkill)?OWNER_WEB_EXCERPTS_URL_MISS:OWNER_WEB_EXCERPTS_REDIRECT_MISS):undefined;
- const ownerEvidenceReadRevision=prior?prior.ownerEvidenceReadRevision:ownerWebExcerptRevision&&config.ownerConnectivity?.evidenceReadOutcomes===true?ORIGINAL_READ_OUTCOME:undefined;
- validateOwnerWebExcerpts({config,sourceManifestSha256,schedule,ownerWebExcerptRevision,ownerLinkedPdfRevision,ownerEvidenceReadRevision,chartSkill});
- const chartPromptRevision=prior?prior.chartPromptRevision:inputChartChoice(chartSkill)?INPUT_CHART_PROMPT_REVISION:undefined;
- validateGeminiConsent({geminiPublicSha256,question,config,sourceManifestSha256,schedule,memoryMode,skillId,chartSkill,ownerLinkedPdfRevision,reportDelivery,authorization});
- if(enableOwnerClarification!==undefined&&(enableOwnerClarification!==true||!validOwnerClarification({config,authorization,sourceManifestSha256,researchDepth,schedule,reportDelivery,geminiPublicSha256,memoryMode})))fail('PROJECT_RESPONSE_NOT_ENABLED');
- if(prior&&ownerClarification(prior)!==(enableOwnerClarification===true))fail('PROJECT_TASK_ALREADY_DEFINED');
- const researchControl=prior?prior.researchControl:agentChartChoice(chartSkill)?RESEARCH_CONTROL:undefined;
- const dailyBudget=prior?prior.dailyBriefBudget:dailyBriefBudget===true?DAILY_BRIEF_BUDGET:undefined;
- validateDailyBriefBudget({dailyBriefBudget:dailyBudget,config,sourceManifestSha256,schedule,skillId,chartSkill});
+ const {researchProfileRevision,financialMethodsRevision,ownerWebExcerptRevision,ownerEvidenceReadRevision,chartPromptRevision,researchControl,dailyBudget}=
+  resolveSubmittedResearchProfile(policy,{prior,config,sourceManifestSha256,schedule,question,memoryMode,reportDelivery,authorization});
  const definition={...(dailyBudget?{dailyBriefBudget:dailyBudget}:{}),...(enableOwnerClarification===true?{ownerClarification:OWNER_CLARIFICATION}:{}),...(researchControl?{researchControl}:{}),...(geminiPublicSha256===undefined?{}:{geminiPublicSha256}),...(chartPromptRevision===undefined?{}:{chartPromptRevision}),...(financialMethodsRevision===undefined?{}:{financialMethodsRevision}),...(skillId===undefined?{}:{skillId}),...(ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision}),...(ownerWebExcerptRevision===undefined?{}:{ownerWebExcerptRevision}),...(researchProfileRevision===undefined?{}:{researchProfileRevision}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchDepth===undefined?{}:{researchDepth}),...(chartSkill===undefined?{}:{chartSkill}),...(knowledgeVectorEvidence===undefined?{}:{knowledgeVectorEvidence}),...(prior?(Object.hasOwn(prior,'knowledgeVersion')?{knowledgeVersion:prior.knowledgeVersion}:{}):config.capabilities.includes('knowledge')?{knowledgeVersion:config.knowledge?.algorithm==='hybrid'?HYBRID_KNOWLEDGE_VERSION:config.knowledge?.algorithm==='bm25'?BM25_HEALTH_KNOWLEDGE_VERSION:KNOWLEDGE_VERSION}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(prior?(Object.hasOwn(prior,'hostProjection')?{hostProjection:prior.hostProjection}:{}):{hostProjection:'host-results@3'}),...(prior?(Object.hasOwn(prior,'childInputProjection')?{childInputProjection:prior.childInputProjection}:{}):config.childExecution?{childInputProjection:'host-context@1'}:{}),...(prior?(Object.hasOwn(prior,'reportGuidance')?{reportGuidance:prior.reportGuidance}:{}):{reportGuidance:config.knowledgeQuery?LOCAL_QUERY_GUIDANCE_PROFILE:REPORT_GUIDANCE_PROFILE}),schemaVersion:projectTaskSchema(project.schemaVersion,memoryMode),...(project.schemaVersion===PROJECT_V2?{admission:capacityBinding(config,project.schemaVersion)}:{}),runId,projectId:project.projectId,config,question,sourceManifestSha256,...(selectionMetadata?{specialistSelection:selectionMetadata}:{}),grantId:prior?.grantId??('project-'+randomUUID()),authorization:config.gateway.mode==='live'?{providerApproved:true,dataApproved:true,costApproved:true,...(config.ownerOpenAIResponses&&authorization.openAIApproved===true?{openAIApproved:true}:{})}:null,...(memoryMode===undefined?{}:{memoryMode}),...(memorySelection===undefined?{}:{memorySelection}),memoryLibraryId,memoryIntents:structuredClone(memoryIntents),...(config.capabilities.includes('task-time')?{taskTime:schedule?createTaskTime({anchorInstant:schedule.scheduledInstant,timeZone:schedule.timeZone}):taskTime?createTaskTime({...taskTime,...(prior?.taskTime&&taskTime.anchorInstant===undefined?{anchorInstant:prior.taskTime.anchorInstant}:{})}):(prior?.taskTime??createTaskTime({timeZone:config.timeZone??'UTC'}))}:{}),...(schedule?{schedule:structuredClone(schedule)}:{})};
  if(ownerEvidenceReadRevision!==undefined)definition.ownerEvidenceReadRevision=ownerEvidenceReadRevision;
  if(prior&&hash(prior)!==hash(definition))fail('PROJECT_TASK_ALREADY_DEFINED');
- const opened=await assemble(projectDir,definition,{},!prior);try{if(!prior){try{await immutableJson(join(projectDir,'tasks'),runId+'.json',{definition,definitionSha256:hash(definition)});}catch(error){if(error.code!=='EEXIST')throw error;return submitResearchTask({projectDir,runId,question,dailyBriefBudget,sourceManifestSha256,authorization,memoryMode,memoryEntryIds,memoryIntents,taskTime,schedule,specialistSelection,reportDelivery,expectedConfigSha256,knowledgeVectorEvidence,chartSkill,researchDepth,reasoningEffort,ownerLinkedPdfRevision,skillId,geminiPublicSha256,enableOwnerClarification});}}if(schedule){const confirmed=await confirmScheduledRun(opened.options,schedule);try{await immutableJson(join(projectDir,'tasks'),runId+'.schedule.json',confirmed.reference);}catch(error){if(error.code!=='EEXIST')throw error;const saved=await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json'));if(hash(saved)!==hash(confirmed.reference))fail('PROJECT_SCHEDULE_CHANGED');}return confirmed;}return await submitRun(opened.options);}finally{await opened.close();}
+ const opened=await assemble(projectDir,definition,{},!prior);try{if(!prior){try{await immutableJson(join(projectDir,'tasks'),runId+'.json',{definition,definitionSha256:hash(definition)});}catch(error){if(error.code!=='EEXIST')throw error;return submitProjectTask({...request,projectDir,knowledgeVectorEvidence});}}if(schedule){const confirmed=await confirmScheduledRun(opened.options,schedule);try{await immutableJson(join(projectDir,'tasks'),runId+'.schedule.json',confirmed.reference);}catch(error){if(error.code!=='EEXIST')throw error;const saved=await readProjectJson(join(projectDir,'tasks',runId+'.schedule.json'));if(hash(saved)!==hash(confirmed.reference))fail('PROJECT_SCHEDULE_CHANGED');}return confirmed;}return await submitRun(opened.options);}finally{await opened.close();}
 }
 // Bounded enumeration of original immutable task records, not a second job queue.
 export async function listResearchScheduledTasks({projectDir}){
