@@ -33,3 +33,31 @@ test('selected Skill reaches the model context without menu or depth substitutio
   assert.equal(out.run.status,'completed',JSON.stringify(out.run.snapshot));assert.match((await readResearchReport({projectDir:f.root,runId:'manual-skill'})).report.text,/Markdown/);
  }finally{await f.close();}
 });
+
+test('concurrent exact Skill submissions keep one frozen policy and cannot change its selection',async()=>{
+ const f=await setup();
+ try{
+  const req={projectDir:f.root,runId:'concurrent-skill',question:'What formats does the service offer?',sourceManifestSha256:f.bundle.manifestSha256,skillId:'long-horizon-analysis'};
+  const [a,b]=await Promise.all([submitResearchTask(req),submitResearchTask(req)]);
+  assert.equal(a.runId,req.runId);
+  assert.equal(b.runId,req.runId);
+  const before=await readFile(join(f.root,'tasks',req.runId+'.json'),'utf8');
+  const saved=await inspectResearchTask({projectDir:f.root,runId:req.runId});
+  assert.equal(saved.definition.skillId,req.skillId);
+  assert.equal(saved.definition.financialMethodsRevision,'financial-methods@1');
+  assert.equal(Object.hasOwn(saved.definition,'policy'),false);
+  await assert.rejects(submitResearchTask({...req,skillId:'market-hotspot-analysis'}),{code:'PROJECT_TASK_ALREADY_DEFINED'});
+  assert.equal(await readFile(join(f.root,'tasks',req.runId+'.json'),'utf8'),before);
+ }finally{await f.close();}
+});
+
+test('submit rejects chart before depth and depth before reasoning for the same request',async()=>{
+ const f=await setup();
+ try{
+  const req={projectDir:f.root,runId:'invalid-policy',question:'q',sourceManifestSha256:f.bundle.manifestSha256,reasoningEffort:'high'};
+  await assert.rejects(submitResearchTask({...req,researchDepth:'deep',chartSkill:'invalid'}),{code:'PROJECT_CHART_SKILL_UNAVAILABLE'});
+  await assert.rejects(submitResearchTask({...req,researchDepth:'deep'}),{code:'PROJECT_RESEARCH_DEPTH'});
+  await assert.rejects(submitResearchTask(req),{code:'PROJECT_REASONING_EFFORT_UNSUPPORTED'});
+  await assert.rejects(readFile(join(f.root,'tasks',req.runId+'.json')),{code:'ENOENT'});
+ }finally{await f.close();}
+});

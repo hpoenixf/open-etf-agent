@@ -1,11 +1,12 @@
-import {RESEARCH_CONTROL,DAILY_BRIEF_BUDGET,DAILY_SEARCH_MAX,DAILY_TOOL_MAX,isDailySearchTool,dailySearchCount,dailyBriefTurn,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence,repeatedInvalidChartInput} from './research-control-policy.mjs';
+import { resolveRuntimeResearchProfile } from './runtime-research-profile.mjs';
+import {RESEARCH_CONTROL,DAILY_SEARCH_MAX,isDailySearchTool,dailySearchCount,dailyBriefTurn,omitsToolDebit,evidenceMilestone,evidenceAdvisory,evidenceUsage,complexFiling,closeFilingAcquisition, savedChartCount, FINANCIAL_CHART_VIEW_LIMIT, canOfferFilingChartComposition,filingPdfEvidence,repeatedInvalidChartInput} from './research-control-policy.mjs';
 import {isResearchToolMenu,projectResearchToolMenu} from './research-tool-menu.mjs';
 import {finalizeFilingAnswer} from './filing-answer-finalizer.mjs';
 import {finalizeFromOriginals} from './protected-final-originals.mjs';
 import {currentOwnerRequest} from './conversation-owner-context.mjs';
-import {INPUT_CHART_GUIDANCE,INPUT_CHART_PROMPT_REVISION} from './financial-chart-input.mjs';
+import {INPUT_CHART_GUIDANCE} from './financial-chart-input.mjs';
 import {readResearchNeeds,researchNeedsInstruction,RESEARCH_NEEDS_TOOL} from './research-needs.mjs';
-import {canOfferMidrunIntent,RESEARCH_INTENT_TOOL,validResearchProfile,isDeepResearchNeedsActive,readDeepResearchProgress,deepResearchInstruction} from './research-intent.mjs';
+import {canOfferMidrunIntent,RESEARCH_INTENT_TOOL,isDeepResearchNeedsActive,readDeepResearchProgress,deepResearchInstruction} from './research-intent.mjs';
 import {settleAsyncChildExecutions} from './child-execution.mjs';
 import {publicReportAssessment} from './report-assessment.mjs';
 import {INTERACTION_PROFILE, hasInteractionBinding, validateInteractionCheckpoint, validateInteractionConfig} from './human-interaction.mjs';
@@ -25,7 +26,7 @@ import { projectContext, projectControlProofs, assertContextCapacity } from './c
 import { activateTrustedPlugins, inspectTrustedPlugins } from './plugins.mjs';
 import { sha256, DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog, documentCatalogBinding } from './source.mjs';
 import { PUBLICATION_BINDING, PUBLICATION_TEXT_MAX_BYTES, preparePublication } from './publication.mjs';
-import { isReasoningEffort, projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
+import { projectProviderProtocolDiagnostic, isProviderIdleTransport, PROVIDER_IDLE_CODE } from './gateway.mjs';
 import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
 import { projectSettledModelRejection, isSettledEmptyFinalStop, isKnownAdmissionNonDispatch } from './admission.mjs';
 
@@ -131,7 +132,8 @@ export function materializeScheduledRun(options, reference, observation = {}) {
  const prior=options.durable.store.inspectSchedule(reference);
  return drive(options, true, {kind:'materialize',schedule:prior.envelope.schedule,reference,reportFresh:observation.reportFresh===true});
 }
-async function drive({ question, gateway, outputRoot='runs', requireReport=false, reportDelivery, signal, hostSignal, limits={}, extensions=[], hooks, plugins, rootBudget, allowedTools, allowedDocuments, taskId=null, contextBytes, contextWorkingSetBytes, workingInput, durable, publication = false, pdfInput, taskTime, ordinaryResponse = false, documentProtection = false, documentCatalog, interaction, hostProjection, knowledgeQueryEffects, researchProfile, reasoningEffort, observeToolResult, chartPromptRevision, researchControl, dailyBriefBudget, directResponses, toolMenu }, submitting, scheduleOperation) {
+async function drive(options, submitting, scheduleOperation) {
+  let { question, gateway, outputRoot='runs', requireReport=false, reportDelivery, signal, hostSignal, limits={}, extensions=[], hooks, plugins, rootBudget, allowedTools, allowedDocuments, taskId=null, contextBytes, contextWorkingSetBytes, workingInput, durable, publication = false, pdfInput, taskTime, ordinaryResponse = false, documentProtection = false, documentCatalog, interaction, hostProjection, knowledgeQueryEffects, observeToolResult, directResponses, toolMenu } = options;
   if(pdfInput?.snapshot!==undefined){if(Object.keys(pdfInput).length!==1)throw failure('PDF_INVALID_INPUT');pdfInput=Object.freeze({snapshot:normalizePdfSnapshot(pdfInput.snapshot)});}
   documentCatalog=documentCatalog===undefined?undefined:normalizeDocumentCatalog(documentCatalog);
   if(documentCatalog&&documentProtection)throw failure('CUSTOM_PROTECTED_CATALOG_UNSUPPORTED');
@@ -190,15 +192,10 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
   const publicationBinding = durable?.bindings?.adapters?.find(item => item.id === PUBLICATION_BINDING.id);
   if(typeof publication !== 'boolean' || (publication ? !durable || canonical(publicationBinding) !== canonical(PUBLICATION_BINDING) : publicationBinding !== undefined))throw failure('PUBLICATION_BINDING_MISMATCH');
   if(publication && durable.parentRunId)throw failure('PUBLICATION_SCOPE_MISMATCH');
-  if(researchControl!==undefined&&(researchControl!==RESEARCH_CONTROL||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||requireReport||scheduleOperation||!allowedTools?.includes('render_financial_chart')||!extensions.some(x=>x.name==='render_financial_chart')))throw failure('INVALID_RESEARCH_CONTROL');
-  const dailyBudget=dailyBriefBudget===DAILY_BRIEF_BUDGET;
-  if(dailyBriefBudget!==undefined&&(!dailyBudget||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||
-     requireReport||scheduleOperation||hooks||plugins?.length||ordinaryResponse||researchControl!==undefined||
-     budget.maxTools!==DAILY_TOOL_MAX||durable.rootLimits?.tool!==DAILY_TOOL_MAX))throw failure('INVALID_DAILY_BRIEF_BUDGET');
-  const meteredControl=dailyBudget||researchControl===RESEARCH_CONTROL;
-  if(chartPromptRevision!==undefined&&(chartPromptRevision!==INPUT_CHART_PROMPT_REVISION||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||scheduleOperation||!['read_supplied_chart_data','build_financial_chart'].every(name=>allowedTools?.includes(name)&&extensions.some(x=>x.name===name))))throw failure('INVALID_CHART_PROMPT_REVISION');
-  if(reasoningEffort!==undefined&&(!isReasoningEffort(reasoningEffort)||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||scheduleOperation))throw failure('INVALID_REASONING_EFFORT');
-  if(researchProfile!==undefined&&(!validResearchProfile(researchProfile)||!durable||durable.parentRunId||gateway.mode!=='live'||!publication||scheduleOperation))throw failure('INVALID_RESEARCH_PROFILE');
+  const profile = resolveRuntimeResearchProfile(options, {
+    durable, gateway, publication, requireReport, scheduleOperation, allowedTools, extensions,
+    hooks, plugins, ordinaryResponse, budget,
+  });
   // Worker reuses the original durable Host/working-input lifecycle. Trusted plugin
   // Nested Child ownership remains a separate contract; submit never activates plugins.
   if((submitting||hostSignal!==undefined)&&(!durable||durable.parentRunId))throw failure('UNSUPPORTED_WORKER_CONFIGURATION');
@@ -242,7 +239,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
       } catch (error) { if (error.code !== 'UNKNOWN_RUN') throw error; }
     }
     if (!temporal && taskTime !== undefined) temporal = createTaskTime(taskTime);
-    const config={requireReport,...(dailyBudget?{dailyBriefBudget}:{}),...(toolMenu?{toolMenu}:{}),...(researchControl?{researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(chartPromptRevision?{chartPromptRevision}:{}),...(reasoningEffort===undefined?{}:{reasoningEffort}),...(researchProfile?{researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
+    const config={requireReport,...(profile.daily?{dailyBriefBudget:profile.dailyBriefBudget}:{}),...(toolMenu?{toolMenu}:{}),...(profile.controlled?{researchControl:profile.researchControl}:{}),...(directResponses===true?{directResponses:true}:{}),...(profile.chartPromptRevision?{chartPromptRevision:profile.chartPromptRevision}:{}),...(profile.reasoningEffort===undefined?{}:{reasoningEffort:profile.reasoningEffort}),...(profile.researchProfile?{researchProfile:profile.researchProfile}:{}),...(knowledgeQueryEffects?{knowledgeQueryEffects}:{}),...(reportDelivery===undefined?{}:{reportDelivery}),...(hostProjection?{hostProjection}:{}),...(pdfInput?.snapshot?{pdfSnapshot:pdfSnapshotBinding(pdfInput.snapshot)}:{}),...(documentCatalog?{documentCatalog:documentCatalogBinding(documentCatalog)}:{}),...(protectedMode?{documentProtection:{authorityId:authority.authorityId,libraryId:authority.libraryId}}:{}),...(ordinaryResponse?{ordinaryResponse:multiResponse?INTERACTION_PROFILE:RESPONSE_PROFILE,...(multiResponse?{interaction}:{})}:{}),...(temporal?{taskTime:temporal}:{}),...(publication?{publication:PUBLICATION_BINDING.version}:{}),...(allowedTools?{allowedTools}:{}),...(allowedDocuments?{allowedDocuments}:{}),...(contextBytes===undefined?{}:{contextBytes}),...(contextWorkingSetBytes===undefined?{}:{contextWorkingSetBytes}),taskId,...(workingInput?{workingInput:{...(workingInput.memoryLibrary?{memoryLibraryId:workingInput.memoryLibrary.libraryId}:{}),...(workingInput.compaction?{compaction:{thresholdBytes:workingInput.compaction.thresholdBytes,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs??2000,version:encodedCompaction?'gateway-history-compaction@3':workingInput.compaction.mode==='gateway'?'gateway-history-compaction@2':'history-compaction@1',...(encodedCompaction?{encodedMaxBytes:workingInput.compaction.encodedMaxBytes??gateway.inputBudget?.maxBytes??null}:{}),...(workingInput.compaction.mode==='gateway'?{maxSummaryRounds:workingInput.compaction.maxSummaryRounds??6}:{})}}:{})}}:{})};
     let stored,claim,directory,runId,boundChild=false,deadlineAt=Date.now()+budget.timeoutMs;
     let state={schemaVersion:'runtime-checkpoint@1',phase:'ready',messages:[{role:'user',content:question}],usedIds:[],rounds:0,toolsDispatched:0,proposal:null,cursor:0,result:null,host:null,working:null,gatewayOutcome:'settled',answer:'',status:'failed',code:null,unknownEffects:[],partialEffects:[],hookErrors:[]};
     // This opt-in alone does not take away the original no-question finalizer proof.
@@ -472,11 +469,11 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         }
         if(['ready','working-input'].includes(state.phase)){
           if(state.rounds>=budget.maxRounds)throw failure('ROUND_LIMIT');
-          const controlled=researchControl===RESEARCH_CONTROL;
+          const controlled=profile.controlled;
           const slots=Math.min(budget.maxRounds-state.rounds,(durable?.rootLimits?.model??budget.maxRounds)-rootBudget.snapshot().model);
-          const meteredRemaining=meteredControl?Math.min(budget.maxTools-state.toolsDispatched,(durable.rootLimits?.tool??budget.maxTools)-rootBudget.snapshot().tool):budget.maxTools-state.toolsDispatched;
+          const meteredRemaining=profile.metered?Math.min(budget.maxTools-state.toolsDispatched,(durable.rootLimits?.tool??budget.maxTools)-rootBudget.snapshot().tool):budget.maxTools-state.toolsDispatched;
           const filing=controlled&&complexFiling(currentOwnerRequest(question));
-          const filingEvidence=filing?readDeepResearchProgress(researchProfile,state):null;
+          const filingEvidence=filing?readDeepResearchProgress(profile.researchProfile,state):null;
           const acquisitionCalls=filing?evidenceUsage(state.messages).calls:0;
           const filingCloseout=filingEvidence&&closeFilingAcquisition({filing,originalsRead:filingEvidence.originalsRead,
             acquisitionCalls,slots,modelLimit:durable?.rootLimits?.model??budget.maxRounds});
@@ -493,17 +490,17 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
           const compose=filing&&state.filingCompositionRound===state.rounds;
           const composed=filing&&state.filingCompositionRound!==undefined&&state.filingCompositionRound<state.rounds;
           const stalledChart=controlled&&!requireReport&&!scheduleOperation&&repeatedInvalidChartInput(state.messages);
-          const dailySearches=dailyBudget?dailySearchCount(state.messages):0;
-          const dailyTurn=dailyBudget?dailyBriefTurn({searches:dailySearches,remainingTools:meteredRemaining,slots}):null;
+          const dailySearches=profile.daily?dailySearchCount(state.messages):0;
+          const dailyTurn=profile.daily?dailyBriefTurn({searches:dailySearches,remainingTools:meteredRemaining,slots}):null;
           const phase=dailyTurn==='deliver'?'deliver':controlled?(stalledChart?'deliver':compose&&slots>=2?'compose':slots<=1||chartCapacityReached||reserveFilingFinal||composed?'deliver':meteredRemaining<=0||filingCloseout?'output':slots<=4?'prepare':null):null;
           const pdfRefs=filing&&phase==='deliver'?filingPdfEvidence(currentOwnerRequest(question),state.messages).map(row=>row.sourceRef):[];
           const phaseTools=()=>phase==='deliver'?[]:host.definitions.filter(tool=>
             (tool.name!==RESEARCH_INTENT_TOOL||!controlled||state.rounds===0||
-              (phase!=='output'&&canOfferMidrunIntent(researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
+              (phase!=='output'&&canOfferMidrunIntent(profile.researchProfile,state,rootBudget.snapshot().model+1,durable?.rootLimits?.model??budget.maxRounds,deadlineAt,budget.timeoutMs)))&&
             (phase!=='output'||omitsToolDebit(controlled,tool.name))&&
-            (!dailyBudget||dailySearches<DAILY_SEARCH_MAX||!isDailySearchTool(tool.name))&&
+            (!profile.daily||dailySearches<DAILY_SEARCH_MAX||!isDailySearchTool(tool.name))&&
             (phase!=='compose'||tool.name==='render_financial_chart')&&
-            (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(researchProfile,state.messages))&&
+            (tool.name!==RESEARCH_NEEDS_TOOL||isDeepResearchNeedsActive(profile.researchProfile,state.messages))&&
             (tool.name!=='ask_response'||!ownerClarification||slots>=2&&meteredRemaining>0&&!state.responseQuestion&&!state.unknownEffects.length));
           const toolsForTurn=()=>{
             const eligible=phaseTools();
@@ -515,7 +512,7 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             const lookupMemory=ref=>{if(ref.libraryId!==workingInput.memoryLibrary.libraryId)throw failure('MEMORY_SCOPE_MISMATCH');return workingInput.memoryLibrary.state(ref.id);};
             const memoryMessages=workingInput?.memoryLibrary?await projectMemory({messages:state.messages,lookupState:lookupMemory}):structuredClone(state.messages);
             const mainTools=toolsForTurn();
-            const chartFraming=chartPromptRevision&&['read_supplied_chart_data','build_financial_chart'].every(name=>mainTools.some(tool=>tool.name===name));
+            const chartFraming=profile.chartPromptRevision&&['read_supplied_chart_data','build_financial_chart'].every(name=>mainTools.some(tool=>tool.name===name));
             const workingMessages=projectControlProofs(projectTaskTime(chartFraming?[memoryMessages[0],{role:'system',content:INPUT_CHART_GUIDANCE},...memoryMessages.slice(1)]:memoryMessages, temporal));
             const routeBudget=state.openAISelected?gateway.directResponsesGateway?.inputBudget:gateway.inputBudget;
             const encodedBudget=routeBudget?{additionalBudget:{maxBytes:routeBudget.maxBytes,measure:messages=>routeBudget.measure({messages,tools:mainTools})}}:{};
@@ -548,18 +545,18 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
                   return result?.kind==='final'?result.text:undefined;
                 }catch(error){const diagnostic=projectProviderProtocolDiagnostic(error);if(encodedCompaction&&isKnownAdmissionNonDispatch(error)||!summarySignal.aborted&&!controller.signal.aborted&&diagnostic?.reason==='NON_SUCCESS_FINISH'&&diagnostic.hashScope==='complete-body'){gatewayUnsettled=false;state.gatewayOutcome='settled';}throw error;}
               }:workingInput.compaction.summarize;
-              const compacted=await compactWorkingView({...(managed?{frontier:compactionState.frontier,readNote:host.readWorkingNote,allowSummary:(!dailyBudget||slots>2)&&compactionState.summaryAttempts<maxSummaryRounds&&(!encodedCompaction||highPressure)}:{}),messages:workingMessages,maxBytes:contextBytes??262144,lookupSource:hostProjection?host.lookupContextSource:host.resolveSource,...(hostProjection?{projectOwnedResult:host.projectOwnedResult,projectOwnedCall:host.projectOwnedCall}:{}),...encodedBudget,canCompactHistory:host.canCompactHistory,lookupMemoryState:workingInput.memoryLibrary?lookupMemory:undefined,rootBudget:claim?{claim(kind){state.phase='model-reserved';state.purpose='compaction';state.host=host.snapshot();claim.reserve(kind,state);}}:rootBudget,summarize,reserveSummary,summaryInputFits,...(encodedCompaction&&measured!==null?{pressure:{beforeBytes:measured,noGainHash:compactionState.noGainHash,scope:[workingInput.compaction.thresholdBytes,gateway.inputBudget.maxBytes,contextBytes??262144,contextWorkingSetBytes??null]}}:{}),saveNote:host.persistWorkingNote,signal:controller.signal,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs});
+              const compacted=await compactWorkingView({...(managed?{frontier:compactionState.frontier,readNote:host.readWorkingNote,allowSummary:(!profile.daily||slots>2)&&compactionState.summaryAttempts<maxSummaryRounds&&(!encodedCompaction||highPressure)}:{}),messages:workingMessages,maxBytes:contextBytes??262144,lookupSource:hostProjection?host.lookupContextSource:host.resolveSource,...(hostProjection?{projectOwnedResult:host.projectOwnedResult,projectOwnedCall:host.projectOwnedCall}:{}),...encodedBudget,canCompactHistory:host.canCompactHistory,lookupMemoryState:workingInput.memoryLibrary?lookupMemory:undefined,rootBudget:claim?{claim(kind){state.phase='model-reserved';state.purpose='compaction';state.host=host.snapshot();claim.reserve(kind,state);}}:rootBudget,summarize,reserveSummary,summaryInputFits,...(encodedCompaction&&measured!==null?{pressure:{beforeBytes:measured,noGainHash:compactionState.noGainHash,scope:[workingInput.compaction.thresholdBytes,gateway.inputBudget.maxBytes,contextBytes??262144,contextWorkingSetBytes??null]}}:{}),saveNote:host.persistWorkingNote,signal:controller.signal,summaryTimeoutMs:workingInput.compaction.summaryTimeoutMs});
               if(managed&&state.purpose==='compaction'&&gatewayUnsettled)throw failure('COMPACTION_OUTCOME_UNKNOWN');
               if(managed)state.compactionState={frontier:compacted.frontier??null,summaryAttempts:state.compactionState?.summaryAttempts??compactionState.summaryAttempts,...(encodedCompaction?{noGainHash:compacted.noGainHash??(compacted.observation.status==='applied'?null:compactionState.noGainHash)}:{})};
               requestMessages=contextBytes===undefined&&!hostProjection&&contextWorkingSetBytes===undefined?compacted.messages:await projectContext({olderReadBytes:contextWorkingSetBytes,onFit:fact=>record('context_fit',fact),messages:compacted.messages,maxBytes:contextBytes??1048576,lookupSource:host.lookupContextSource,...(hostProjection?{projectOwnedResult:host.projectOwnedResult,projectOwnedCall:host.projectOwnedCall}:{}),...encodedBudget});noteRef=compacted.noteRef;delete state.purpose;delete state.summaryRequest;await record('working_note',{...compacted.observation,noteRef});
             }
-            const deep=readDeepResearchProgress(researchProfile,state);
+            const deep=readDeepResearchProgress(profile.researchProfile,state);
             if(deep&&phase!=='compose'){
               const modelLimit=durable?.rootLimits?.model??budget.maxRounds;
               // Any optional compaction reservation above already consumed the
               // original budget. No new slot or tool is added/removed here.
               const last=budget.maxRounds-state.rounds===1||modelLimit-rootBudget.snapshot().model===1;
-              const needs=readResearchNeeds(researchProfile,state);
+              const needs=readResearchNeeds(profile.researchProfile,state);
               const brief=researchNeedsInstruction(needs,{last,hasUnavailable:deep.unavailableSourceChecks>0});
               const guidance=deepResearchInstruction(deep,last);
               // Drop a large optional brief before the original evidence advisory.
@@ -725,23 +722,23 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
             continue;
           }
 
-          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1||ownerClarification&&!mainTools.some(t=>t.name==='ask_response'))throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(meteredControl,c.name)).length;
+          if(proposal.kind==='calls'){if(proposal.calls.some(c=>c.name==='ask_response')){if(!ordinaryResponse||proposal.calls.length!==1||ownerClarification&&!mainTools.some(t=>t.name==='ask_response'))throw failure('INVALID_ORDINARY_RESPONSE');validateResponseCall(proposal.calls[0]);if(multiResponse?durable.store.responseHistory(runId).length>=interaction.maxQuestions:durable.store.responseStatus(runId))throw failure('QUESTION_LIMIT');}const ids=new Set();for(const c of proposal.calls){if(state.usedIds.includes(c.id)||ids.has(c.id))throw failure('DUPLICATE_CALL_ID');ids.add(c.id);}const counted=proposal.calls.filter(c=>!omitsToolDebit(profile.metered,c.name)).length;
            // Keep the settled provider proposal intact. In the hook-free owner
            // path, enforce the cap at dispatch so even an acquisition-only
            // group can settle locally and yield to the reserved delivery turn.
-           if(counted>meteredRemaining&&!(meteredControl&&(!hooks||counted<proposal.calls.length)))throw failure('TOOL_LIMIT');}
+           if(counted>meteredRemaining&&!(profile.metered&&(!hooks||counted<proposal.calls.length)))throw failure('TOOL_LIMIT');}
           // Use the original Session codec before mutating the recoverable state.
           // A malformed JS-only Gateway result must not poison its own failure checkpoint.
           if(claim)durable.store.validateCheckpoint({...state,phase:'proposal-sealed',proposal:structuredClone(proposal),cursor:0,result:null,working:null,messages:assistantMessage?[...state.messages,assistantMessage]:state.messages});
           if(advisory&&state.working.messages.some(m=>m.role==='system'&&m.content===advisory))state.evidenceAdvisoryDelivered=stage;
           state.proposal=structuredClone(proposal);state.cursor=0;state.result=null;state.working=null;
           if(assistantMessage)state.messages.push(assistantMessage);
-          await checkpoint('proposal-sealed');await record('model_proposal',{kind:proposal.kind,...(reasoningEffort===undefined||!reservation||reservation.runId!==reservation.rootId||reservation.purpose!==undefined?{}:{reasoningEffort}),callIds:proposal.calls?.map(c=>c.id)||[],usage:proposal.usage??null,cost:null,...(reservation?{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}:{}),durationMs:performance.now()-start});
+          await checkpoint('proposal-sealed');await record('model_proposal',{kind:proposal.kind,...(profile.reasoningEffort===undefined||!reservation||reservation.runId!==reservation.rootId||reservation.purpose!==undefined?{}:{reasoningEffort:profile.reasoningEffort}),callIds:proposal.calls?.map(c=>c.id)||[],usage:proposal.usage??null,cost:null,...(reservation?{modelOrdinal:reservation.modelOrdinal,inputHash:reservation.inputHash}:{}),durationMs:performance.now()-start});
         }
         if(state.proposal.kind==='final'){
           if(state.messages.at(-1)?.result?.validation?.schemaVersion===ORIGINAL_READ_CORRECTION)throw failure('RECOVERY_CORRECTION_MISMATCH');
           const ownerRequest=currentOwnerRequest(question);
-          const final=researchControl===RESEARCH_CONTROL&&complexFiling(ownerRequest)
+          const final=profile.controlled&&complexFiling(ownerRequest)
             ?finalizeFilingAnswer({text:state.proposal.text,question:ownerRequest,messages:state.messages}):null;
           state.answer=final?.text??state.proposal.text;
           if(final?.degraded)await record('filing_answer_degraded',{reason:'missing-final-pdf-citation',excerptCount:final.excerptCount});
@@ -774,15 +771,15 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         if(state.phase!=='result-committed'){
           await record('tool_proposal',{callId:call.id,name:call.name});controller.signal.throwIfAborted();
           if(!state.usedIds.includes(call.id))state.usedIds.push(call.id);
-          const boundedRefusal=meteredControl&&!hooks&&
-            (dailyBudget&&isDailySearchTool(call.name)&&dailySearchCount(state.messages)>=DAILY_SEARCH_MAX||
+          const boundedRefusal=profile.metered&&!hooks&&
+            (profile.daily&&isDailySearchTool(call.name)&&dailySearchCount(state.messages)>=DAILY_SEARCH_MAX||
              !omitsToolDebit(true,call.name)&&(state.toolsDispatched>=budget.maxTools||
                rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools)));
           const result=boundedRefusal?{callId:call.id,status:'rejected',dispatched:false,error:'RESEARCH_TOOL_LIMIT',durationMs:0}:
             await effect(host.execute(call,{signal:controller.signal,onDispatch:({original,effective})=>{
             controller.signal.throwIfAborted();const dispatch={callId:effective.id,name:effective.name,effective,...(effective.name!==original.name?{originalName:original.name}:{})};
-            const free=omitsToolDebit(meteredControl,original.name,effective.name);
-            if(meteredControl&&!free&&(state.toolsDispatched>=budget.maxTools||
+            const free=omitsToolDebit(profile.metered,original.name,effective.name);
+            if(profile.metered&&!free&&(state.toolsDispatched>=budget.maxTools||
               rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools)))throw failure('TOOL_LIMIT');
             const debit=free?0:1,pending={...state,phase:'tool-dispatched',toolsDispatched:state.toolsDispatched+debit,host:host.snapshot(),inFlight:dispatch};
             if(free)claim.dispatchUnmeteredTool(pending);else if(claim)claim.reserve('tool',pending);else rootBudget.claim('tool');
@@ -801,10 +798,10 @@ async function drive({ question, gateway, outputRoot='runs', requireReport=false
         if(result.memoryEffect)state.partialEffects.push({callId:call.id,name:effectiveName,memoryEffect:structuredClone(result.memoryEffect)});
         let correctionOffered=false;
         const candidate=await host.answerCandidate(call,result);
-        const toolDecision=decideRunControl({kind:'tool-result',succeeded:result.status==='succeeded',dispatched:result.dispatched,answerProved:Boolean(candidate),budgetRefusalProved:meteredControl&&
+        const toolDecision=decideRunControl({kind:'tool-result',succeeded:result.status==='succeeded',dispatched:result.dispatched,answerProved:Boolean(candidate),budgetRefusalProved:profile.metered&&
             result.status==='rejected'&&result.dispatched===false&&result.error==='RESEARCH_TOOL_LIMIT'&&
             !gatewayUnsettled&&state.gatewayOutcome==='settled'&&
-            (dailyBudget&&isDailySearchTool(call.name)&&dailySearchCount(state.messages)>=DAILY_SEARCH_MAX||
+            (profile.daily&&isDailySearchTool(call.name)&&dailySearchCount(state.messages)>=DAILY_SEARCH_MAX||
              !omitsToolDebit(true,call.name)&&(state.toolsDispatched>=budget.maxTools||
                rootBudget.snapshot().tool>=(durable.rootLimits?.tool??budget.maxTools))),
           correctionProved:await host.correctionEligible(call,result),ownerWebUrlRefusalProved:!gatewayUnsettled&&state.gatewayOutcome==='settled'&&host.ownerWebUrlRefusalProved(call,result)},
