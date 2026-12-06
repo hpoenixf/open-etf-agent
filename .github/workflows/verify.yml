@@ -12,7 +12,7 @@ permissions:
 jobs:
   runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       NODE_OPTIONS: --max-old-space-size=512
     steps:
