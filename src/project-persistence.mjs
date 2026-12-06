@@ -29,15 +29,20 @@ export function projectPostgres(record, env = process.env) {
     }
     return undefined;
   }
-  if (record.persistence !== PG_PROFILE ||
-      record.schemaVersion !== 'research-project-record@2' || typeof record.projectId !== 'string' ||
-      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(record.projectId)) {
+  if (
+    record.persistence !== PG_PROFILE ||
+    record.schemaVersion !== 'research-project-record@2' ||
+    typeof record.projectId !== 'string' ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(record.projectId)
+  ) {
     fail('PROJECT_PERSISTENCE_BINDING_INVALID');
   }
   const connectionString = env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL;
   if (!connectionString) fail('PROJECT_POSTGRES_URL_REQUIRED');
   let protocol;
-  try { protocol = new URL(connectionString).protocol; } catch {}
+  try {
+    protocol = new URL(connectionString).protocol;
+  } catch {}
   if (protocol !== 'postgres:' && protocol !== 'postgresql:') {
     fail('PROJECT_POSTGRES_URL_INVALID');
   }

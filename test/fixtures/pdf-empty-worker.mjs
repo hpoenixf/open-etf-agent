@@ -1,2 +1,2 @@
 // Process exit without the required parse response.
-process.on('message',()=>process.exit(0));
+process.on('message', () => process.exit(0));

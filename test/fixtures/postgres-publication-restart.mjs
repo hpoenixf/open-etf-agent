@@ -7,9 +7,15 @@ import { openSession } from '../../src/session.mjs';
 const [phase, directory, workspace, existingRunId] = process.argv.slice(2);
 const body = '已确认的合成回答。\nOriginal publication after restart.';
 const bindings = {
-  gateway: { mode: 'fixture', provider: 'local', protocol: 'fixture@1', model: 'pg-publication', version: '1' },
+  gateway: {
+    mode: 'fixture',
+    provider: 'local',
+    protocol: 'fixture@1',
+    model: 'pg-publication',
+    version: '1'
+  },
   plugins: [],
-  adapters: [PUBLICATION_BINDING],
+  adapters: [PUBLICATION_BINDING]
 };
 
 async function exercise() {
@@ -19,8 +25,8 @@ async function exercise() {
     postgres: {
       connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL,
       workspace,
-      namespace: 'publication-restart',
-    },
+      namespace: 'publication-restart'
+    }
   });
   try {
     if (phase === 'other-workspace') {
@@ -42,14 +48,16 @@ async function exercise() {
           publish(prepared) {
             writes += 1;
             writtenReceipt = claim.publish(prepared).receipt;
-            throw Object.assign(new Error('Synthetic lost acknowledgement'), { code: 'FIXTURE_LOST_ACK' });
+            throw Object.assign(new Error('Synthetic lost acknowledgement'), {
+              code: 'FIXTURE_LOST_ACK'
+            });
           },
           confirmInitialPublication(prepared) {
             confirmations += 1;
             return claim.confirmInitialPublication(prepared);
-          },
+          }
         };
-      },
+      }
     };
     const result = await run({
       question: 'Read back the synthetic publication.',
@@ -62,15 +70,17 @@ async function exercise() {
           modelCalls += 1;
           assert.equal(phase, 'publish', 'cold process attempted redispatch');
           return { kind: 'final', text: body };
-        },
+        }
       },
       durable: {
         store: caller,
         bindings,
         grantId: 'pg-publication-restart-test',
         ...(existingRunId ? { runId: existingRunId } : {}),
-        onPublication() { notifications += 1; },
-      },
+        onPublication() {
+          notifications += 1;
+        }
+      }
     });
     assert.equal(result.status, 'completed');
     assert.equal(result.answer, body);
@@ -81,9 +91,12 @@ async function exercise() {
     return {
       runId: result.runId,
       receipt: saved.receipt,
-      revisions: store.publicationRevisions(result.runId).map(record => record.receipt),
+      revisions: store.publicationRevisions(result.runId).map((record) => record.receipt),
       rootUsage: store.inspect(result.runId).rootUsage,
-      modelCalls, writes, confirmations, notifications,
+      modelCalls,
+      writes,
+      confirmations,
+      notifications
     };
   } finally {
     await store.close();
