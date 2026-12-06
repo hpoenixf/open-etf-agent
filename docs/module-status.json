@@ -988,7 +988,7 @@
         "zh": "仅 CLI，不调用模型或 OCR"
       },
       "status": "bounded",
-      "source": "src/financial-report-report.mjs",
+      "source": "src/finance/report/financial-report-report.mjs",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-v01-first-readable-report",

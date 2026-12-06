@@ -26,3 +26,18 @@ establishes equivalent coverage.
 
 This slice does not claim to split the Runtime or Session, model/provider
 decoupling, nonblocking storage, shorter CI wall time, or new capabilities.
+
+The second move puts disclosure evidence, metric extraction, and report
+composition together under `src/finance/report/`, and puts portfolio
+look-through with its ledger implementation under `src/portfolio-ledger/`.
+The root now has 197 top-level `.mjs` files. The current source catalog
+points to the new report path; earlier acquisition/verification receipts
+remain byte-unchanged and refer to their original commit and pathname map.
+Invocations of `src/financial-report-cli.mjs`, the report demo and official
+launchers, and the portfolio CLI/preview are unchanged.
+
+The shared `calculation.mjs` is deliberately left alone: current Runtime,
+tool, and result boundaries consume it and historical delivery/verification
+manifests pin that name. The PDF parser/worker and financial chart files
+likewise remain at prior paths until their worker loading, hosted overlays,
+and exact runtime source contracts can move together.

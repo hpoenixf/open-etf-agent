@@ -158,7 +158,7 @@ Compose source-linked report. **Readable ≠ financially accurate**.  [Start wit
 
 ### Financial Report · Bounded public implementation
 
-Recompute a page-pinned report. **CLI only; no model or OCR**.  [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/3fb426ac7abb7081373e222ce9a5034ff73cb8d1/src/financial-report-report.mjs) · [Scope guide](report-review.md)
+Recompute a page-pinned report. **CLI only; no model or OCR**.  [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/3fb426ac7abb7081373e222ce9a5034ff73cb8d1/src/finance/report/financial-report-report.mjs) · [Scope guide](report-review.md)
 
 ### Artifact / Revision · Bounded public implementation
 

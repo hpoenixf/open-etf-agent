@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {syntheticCatalog} from '../scripts/financial-report-demo.mjs';
-import {loadFinancialDisclosure} from '../src/financial-report-evidence.mjs';
+import {loadFinancialDisclosure} from '../src/finance/report/financial-report-evidence.mjs';
 
 const cli=fileURLToPath(new URL('../src/financial-report-cli.mjs',import.meta.url));
 const network=fileURLToPath(new URL('./fixtures/financial-report-network.mjs',import.meta.url));

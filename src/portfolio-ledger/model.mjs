@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {projectFundStatement} from '../owner-portfolio-snapshot.mjs';
-import {projectPortfolioLookThrough} from '../portfolio-look-through.mjs';
+import {projectPortfolioLookThrough} from './portfolio-look-through.mjs';
 
 export const SCALE=100_000_000n;
 export const digest=value=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:canonical(value)).digest('hex');
