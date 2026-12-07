@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.0",
-  "reviewedSource": "3fb426ac7abb7081373e222ce9a5034ff73cb8d1",
+  "reviewedVersion": "1.1.1",
+  "reviewedSource": "069710148a032f8036beb838f49fbf2b61a51f6b",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/etf-comparison-report.md",
+  "evidence": "docs/local-gui-daily-watch.md",
   "layers": [
     {
       "id": "L1",
@@ -234,8 +234,8 @@
         "en": "News selection and complete digest"
       },
       "boundary": {
-        "zh": "邮件独立授权，默认关闭",
-        "en": "Mail requires explicit opt-in"
+        "zh": "Web 与日报可分进程；邮件需授权",
+        "en": "Separate daily worker; opt-in mail"
       },
       "status": "bounded",
       "source": "src/gui-daily-watch.mjs",
