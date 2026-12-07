@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -15,8 +15,37 @@ const exec = promisify(execFile);
 const serverCli = fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url));
 const researchCli = fileURLToPath(new URL('../src/research-cli.mjs', import.meta.url));
 
-async function start(project, env) {
-  const child = spawn(process.execPath, [serverCli, '--project', project], {
+async function start(project, env, { fixturePause = false } = {}) {
+  // Add a wait only to the offline fixture's model, not to application,
+  // transaction, or HTTP code. The real CLI and runtime still claim the Run.
+  const guiModule = new URL('../src/gui-server.mjs', import.meta.url).href;
+  const loader = `
+    import { registerHooks } from 'node:module';
+    registerHooks({ load(url, context, nextLoad) {
+      const loaded = nextLoad(url, context);
+      if (url !== ${JSON.stringify(guiModule)}) return loaded;
+      const source = typeof loaded.source === 'string' ? loaded.source : Buffer.from(loaded.source).toString();
+      const boundary = 'async next({ messages }) {';
+      if (source.split(boundary).length !== 2) throw new Error('offline fixture boundary changed');
+      return { ...loaded, source: source.replace(boundary, boundary + 'await pauseFixture();') + \`
+        import { mkdir, stat } from 'node:fs/promises';
+        import { setTimeout as sleep } from 'node:timers/promises';
+        async function pauseFixture() {
+          const exists = async (name) => {
+            try { return (await stat(join(process.env.HOME, name))).isDirectory(); }
+            catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+          };
+          if (!(await exists('pause-fixture'))) return;
+          await mkdir(join(process.env.HOME, 'fixture-waiting'), { recursive: true });
+          while (!(await exists('release-fixture'))) await sleep(20);
+        }
+      \` };
+    }});
+  `;
+  const preload = fixturePause
+    ? ['--import', 'data:text/javascript;base64,' + Buffer.from(loader).toString('base64')]
+    : [];
+  const child = spawn(process.execPath, [...preload, serverCli, '--project', project], {
     env,
     stdio: ['ignore', 'pipe', 'ignore']
   });
@@ -151,11 +180,15 @@ test(
   }
 );
 
-// The baseline PostgreSQL qualification requires zero skipped tests. Register
-// this intentionally-red migration gate only when explicitly requested.
-if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
+// Keep the passing waiting-to-start case in its existing CI gate. The
+// running case is independently opt-in until the live writer is migrated.
+for (const running of [false, true]) {
+  const flag = running ? 'OPEN_ETF_TEST_ASYNC_RUNNING_HTTP_GATE' : 'OPEN_ETF_TEST_ASYNC_HTTP_GATE';
+  if (process.env[flag] !== '1') continue;
   test(
-    'the real GUI responds to an independent history request while cancel waits on a Session lock',
+    'the real GUI responds to independent history while cancelling a ' +
+      (running ? 'running' : 'waiting-to-start') +
+      ' turn under a Session lock',
     {
       timeout: 60_000
     },
@@ -179,7 +212,7 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
         duplicateCancellation,
         locked = false;
       try {
-        server = await start(project, env);
+        server = await start(project, env, { fixturePause: running });
         const workspace = await json(await server.request('/api/workspace'), 200);
         const owner = await json(await server.request('/api/conversations', {}), 201);
         const other = await json(await server.request('/api/conversations', {}), 201);
@@ -199,7 +232,7 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
           let message;
           do {
             [message] = (await json(await server.request(conversationPath), 200)).messages;
-            if (message?.status === 'completed') break;
+            if (message?.status === 'completed' && !message.working) break;
             assert.ok(!['failed', 'cancelled'].includes(message?.status));
             await sleep(75);
           } while (Date.now() < deadline);
@@ -208,6 +241,7 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
             'completed',
             'fixture model must finish before testing the lock'
           );
+          assert.equal(message.working, false, 'the independent fixture worker has retired');
           assert.equal(message.runId, submitted.runId);
           return message;
         };
@@ -240,6 +274,29 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
         const otherMessage = await complete(otherPath, { ...input, messageId: 'independent-turn' });
         assert.notEqual(message.runId, otherMessage.runId);
         assert.equal(typeof otherMessage.output?.report?.text, 'string');
+        if (running) {
+          await mkdir(join(project, 'pause-fixture'));
+          await json(
+            await server.request(path + '/messages/' + input.messageId + '/work', {}),
+            202
+          );
+          const observedDebut = join(project, 'fixture-waiting');
+          const deadline = Date.now() + 8000;
+          let waiting = false;
+          while (Date.now() < deadline) {
+            try {
+              waiting = (await stat(observedDebut)).isDirectory();
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+            if (waiting) break;
+            await sleep(20);
+          }
+          assert.ok(waiting, 'real runtime must reach the first fixture model dispatch');
+          const [turn] = (await json(await server.request(path), 200)).messages;
+          assert.equal(turn.status, 'active');
+          assert.equal(turn.working, true);
+        }
         assert.match(workspace.projectId, /^[a-f0-9-]{36}$/);
         const scope = createHash('sha256')
           .update(JSON.stringify([workspace.projectId, 'session', message.runId]))
@@ -284,10 +341,6 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
             (response) => ({ response }),
             (error) => ({ error })
           );
-        const competing = server.request(path + '/messages/' + input.messageId + '/work', {});
-        const competingResult = await Promise.race([competing, sleep(1500, null, { ref: false })]);
-        assert.ok(competingResult, 'competing Web write must not wait on the synchronous bridge');
-        assert.deepEqual(await json(competingResult, 409), { error: 'GUI_WORKER_BUSY' });
         const second = server.request(otherPath).then(
           (response) => ({ response }),
           (error) => ({ error })
@@ -308,6 +361,14 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
           true,
           'the first request was still blocked when the second completed'
         );
+        const competing = server.request(path + '/messages/' + input.messageId + '/work', {}).then(
+          (response) => ({ response }),
+          (error) => ({ error })
+        );
+        const competingResult = await Promise.race([competing, sleep(1500, null, { ref: false })]);
+        assert.ok(competingResult, 'competing Web write must not wait on the synchronous bridge');
+        assert.ifError(competingResult.error);
+        assert.deepEqual(await json(competingResult.response, 409), { error: 'GUI_WORKER_BUSY' });
         await blocker.query('ROLLBACK');
         locked = false;
         const cancelled = await cancelling;
@@ -316,6 +377,21 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
         const duplicate = await duplicateCancellation;
         assert.ifError(duplicate.error);
         assert.deepEqual(await json(duplicate.response, 200), { status: 'cancelled' });
+        if (running) {
+          await mkdir(join(project, 'release-fixture'));
+          const deadline = Date.now() + 8000;
+          let retired = false;
+          while (Date.now() < deadline) {
+            const [turn] = (await json(await server.request(path), 200)).messages;
+            assert.equal(turn.status, 'cancelled');
+            if (!turn.working) {
+              retired = true;
+              break;
+            }
+            await sleep(20);
+          }
+          assert.ok(retired, 'the held worker must retire without completing the cancelled turn');
+        }
         const settled = (await json(await server.request(path), 200)).messages;
         assert.equal(settled.length, 1);
         assert.equal(settled[0].runId, message.runId);
@@ -340,3 +416,4 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
       }
     }
   );
+}
