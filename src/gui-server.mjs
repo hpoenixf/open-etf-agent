@@ -129,7 +129,7 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
     const { manifestSha256, catalog } = await importProjectSources({ projectDir, files: [fileURLToPath(new URL(name, uiRoot))] });
     return { id: manifestSha256, title, documentId: catalog.documents[0].id };
   }));
-  return { projectDir, sources, projectId: project.projectId };
+  return { projectDir, sources, projectId: project.projectId, persistence: project.persistence };
 }
 
 // Trusted server composition only. An account host must authenticate and
@@ -196,7 +196,25 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   let origin=mountOrigin;
   // Explicit owner-only launch opt-in. A conversation remains single-worker so
   // admission does not capture a racing/incomplete predecessor as history.
-  const working=new Map(),submitting=new Set();
+  const working=new Map(),submitting=new Set(),cancelling=new Map();
+  // This slice admits async cancellation only in offline PostgreSQL when no
+  // local worker or submission can write the conversation. Live and scheduled
+  // paths retain their current behavior until their writers are async.
+  const asyncOfflineCancel=!live&&!freeform&&demo.persistence==='postgres@1';
+  const hasConversationWrite=id=>[...working.keys(),...submitting].some(key=>key.split('/')[0]===id);
+  const cancelMessage=(conversationId,messageId)=>{
+    const existing=cancelling.get(conversationId);
+    if(existing){
+      if(existing.messageId!==messageId)reject(409,'GUI_WORKER_BUSY');
+      return existing.promise;
+    }
+    if(!asyncOfflineCancel||hasConversationWrite(conversationId))
+      return cancelConversationMessage({projectDir,conversationId,messageId});
+    const promise=cancelConversationMessage({projectDir,conversationId,messageId,preferAsyncSession:true})
+      .finally(()=>cancelling.delete(conversationId));
+    cancelling.set(conversationId,{messageId,promise});
+    return promise;
+  };
   let admissionLoop,admissionFlight;
   const sweepAdmission=()=>{
     if(!ownerAdmission||hostSignal.signal.aborted)return;
@@ -205,7 +223,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   };
   const used=()=>new Set([...working.keys(),...submitting]).size;
   const reserve=key=>{
-    if(submitting.has(key)||[...working.keys(),...submitting].some(other=>other!==key&&other.split('/')[0]===key.split('/')[0])
+    if(cancelling.has(key.split('/')[0])||submitting.has(key)||[...working.keys(),...submitting].some(other=>other!==key&&other.split('/')[0]===key.split('/')[0])
        ||(!working.has(key)&&used()>=workerCapacity))reject(409,'GUI_WORKER_BUSY');
     submitting.add(key);
   };
@@ -280,7 +298,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   function begin(conversationId, messageId, sourceId) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
-    if (hostSignal.signal.aborted||working.size>=workerCapacity||[...working.keys()].some(other=>other.split('/')[0]===conversationId))reject(409,'GUI_WORKER_BUSY');
+    if (hostSignal.signal.aborted||cancelling.has(conversationId)||working.size>=workerCapacity||[...working.keys()].some(other=>other.split('/')[0]===conversationId))reject(409,'GUI_WORKER_BUSY');
     const source = sourceFor(sourceId);
     if (!freeform&&!source) reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace=telemetry?.start();
@@ -605,7 +623,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       const found = m.messages.find(x => x.messageId === messageId);
       if (!found || found.status === 'admission-pending') reject(404,'NOT_FOUND');
       if (action === 'cancel') {
-        const result = await cancelConversationMessage({ projectDir, conversationId, messageId });
+        const result = await cancelMessage(conversationId,messageId);
         return send(200, { status: result.status ?? 'cancel-requested' });
       }
       if (found.status !== 'active') reject(409,'RUN_NOT_ACTIVE');

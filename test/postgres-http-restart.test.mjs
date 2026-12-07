@@ -176,6 +176,7 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
       const observer = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
       let server,
         cancelling,
+        duplicateCancellation,
         locked = false;
       try {
         server = await start(project, env);
@@ -210,7 +211,32 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
           assert.equal(message.runId, submitted.runId);
           return message;
         };
-        const message = await complete(path, input);
+        // Submit in a separate process so this active, durable turn has no
+        // running GUI worker. It must still be cancellable by the real Web host.
+        const conversationModule = new URL('../src/conversation.mjs', import.meta.url).href;
+        const { stdout } = await exec(
+          process.execPath,
+          [
+            '--input-type=module',
+            '-e',
+            'import { submitConversationMessage } from ' +
+              JSON.stringify(conversationModule) +
+              '; console.log(JSON.stringify(await submitConversationMessage(JSON.parse(process.argv[1]))));',
+            JSON.stringify({
+              projectDir: project,
+              conversationId: owner.id,
+              messageId: input.messageId,
+              text: input.question,
+              sourceManifestSha256: input.sourceId
+            })
+          ],
+          { env }
+        );
+        const message = JSON.parse(stdout);
+        assert.equal(message.status, 'active');
+        const initial = (await json(await server.request(path), 200)).messages[0];
+        assert.equal(initial.status, 'active');
+        assert.equal(initial.working, false);
         const otherMessage = await complete(otherPath, { ...input, messageId: 'independent-turn' });
         assert.notEqual(message.runId, otherMessage.runId);
         assert.equal(typeof otherMessage.output?.report?.text, 'string');
@@ -252,6 +278,16 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
           'first confirm that the real HTTP cancellation is waiting in PostgreSQL' +
             (early?.response ? '; cancellation already returned HTTP ' + early.response.status : '')
         );
+        duplicateCancellation = server
+          .request(path + '/messages/' + input.messageId + '/cancel', {})
+          .then(
+            (response) => ({ response }),
+            (error) => ({ error })
+          );
+        const competing = server.request(path + '/messages/' + input.messageId + '/work', {});
+        const competingResult = await Promise.race([competing, sleep(1500, null, { ref: false })]);
+        assert.ok(competingResult, 'competing Web write must not wait on the synchronous bridge');
+        assert.deepEqual(await json(competingResult, 409), { error: 'GUI_WORKER_BUSY' });
         const second = server.request(otherPath).then(
           (response) => ({ response }),
           (error) => ({ error })
@@ -276,12 +312,24 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
         locked = false;
         const cancelled = await cancelling;
         assert.ifError(cancelled.error);
-        await json(cancelled.response, 200);
-        assert.deepEqual((await json(await server.request(path), 200)).messages, [message]);
+        assert.deepEqual(await json(cancelled.response, 200), { status: 'cancelled' });
+        const duplicate = await duplicateCancellation;
+        assert.ifError(duplicate.error);
+        assert.deepEqual(await json(duplicate.response, 200), { status: 'cancelled' });
+        const settled = (await json(await server.request(path), 200)).messages;
+        assert.equal(settled.length, 1);
+        assert.equal(settled[0].runId, message.runId);
+        assert.equal(settled[0].status, 'cancelled');
+        await json(
+          await server.request(path + '/messages/' + input.messageId + '/cancel', {}),
+          200
+        );
+        assert.deepEqual((await json(await server.request(path), 200)).messages, settled);
       } finally {
         try {
           if (locked) await blocker.query('ROLLBACK');
           await cancelling;
+          await duplicateCancellation;
         } finally {
           try {
             await Promise.all([blocker.end(), observer.end(), server?.stop()]);

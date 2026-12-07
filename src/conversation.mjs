@@ -207,7 +207,11 @@ export async function submitConversationMessage({projectDir,conversationId,messa
  const task=await submitResearchTask({projectDir:loc.projectDir,runId:record.runId,question:record.question,dailyBriefBudget:record.input.dailyResearch!==undefined&&(record.appliedSkillId==='auto'||Boolean(dailyBriefLabel(record.input.text))),sourceManifestSha256:record.input.sourceManifestSha256,authorization,expectedConfigSha256:record.configSha256,chartSkill:record.input.chartSkill,researchDepth:record.input.researchDepth,reasoningEffort:record.input.reasoningEffort,ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision,skillId:record.appliedSkillId??record.input.skillId,geminiPublicSha256:record.input.geminiPublicSha256,enableOwnerClarification:record.input.enableOwnerClarification});await saveAdmission(loc,record);return {conversationId,messageId,runId:record.runId,digest:record.digest,status:task.status};
 }
 export async function workConversationMessage({projectDir,conversationId,messageId,...controls}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);const task=await checkedTask(loc,record);if(task.run.status==='active'&&(await inspectResearchProject({projectDir:loc.projectDir})).configSha256!==record.configSha256)fail('CONVERSATION_EXECUTION_AUTHORITY_CHANGED');return workResearchTask({...controls,projectDir:loc.projectDir,runId:record.runId});}
-export async function cancelConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record);return cancelResearchTask({projectDir:loc.projectDir,runId:record.runId});}
+export async function cancelConversationMessage({projectDir,conversationId,messageId,preferAsyncSession=false}){
+ const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
+ await checkedTask(loc,record);
+ return cancelResearchTask({projectDir:loc.projectDir,runId:record.runId,preferAsyncSession});
+}
 // History needs only file metadata and the first immutable intent, not any Run output.
 export async function readConversationHistoryEntry({projectDir,conversationId}){
  const loc=await location(projectDir,conversationId);

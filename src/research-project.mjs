@@ -108,7 +108,7 @@ import {
 } from './gui-owner-web.mjs';
 import { ORIGINAL_READ_OUTCOME } from './original-read-outcome.mjs';
 import { readOriginalEvidence } from './conversation-owner-read-sources.mjs';
-import { openSession } from './session.mjs';
+import { cancelExistingPostgresSession, openSession } from './session.mjs';
 import { newProjectPersistence, projectPostgres } from './project-persistence.mjs';
 import { submitRun, confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
 import { workRun } from './worker.mjs';
@@ -2803,11 +2803,21 @@ export async function inspectResearchMemory({ projectDir, runId }) {
     useScope: 'selected-typed-input-with-matching-completed-admission-ticket'
   };
 }
-export async function cancelResearchTask({ projectDir, runId }) {
-  const d = await readTask(projectDir, runId),
-    store = await openProjectSession(projectDir, runId, {
-      ...(taskProfile(d) ? { profile: taskProfile(d) } : {})
+export async function cancelResearchTask({ projectDir, runId, preferAsyncSession = false }) {
+  const d = await readTask(projectDir, runId);
+  // Only an execution host that excludes competing local writes may opt in.
+  // Scheduled cancellation owns additional facts and keeps its original path.
+  const binding = preferAsyncSession && !d.schedule ? await postgresBinding(projectDir) : undefined;
+  if (binding)
+    return cancelExistingPostgresSession({
+      directory: paths(projectDir, runId).session,
+      postgres: { ...binding, namespace: runId },
+      profile: taskProfile(d),
+      runId
     });
+  const store = await openProjectSession(projectDir, runId, {
+    ...(taskProfile(d) ? { profile: taskProfile(d) } : {})
+  });
   try {
     if (d.schedule)
       return store.cancelSchedule(
