@@ -47,7 +47,7 @@ GitHub treats embedded SVG as one image, so its cards are not individually click
 | L5 Publication & delivery | [Main → Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) |
 | L6 User interfaces | [Loopback Reader](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) |
 
-**Current map: v1.1.0** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**Current map: v1.1.1** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 Article links are reading navigation, not implementation parity or coverage qualification. This maps public implementation, not completion percentages. Live-model evidence qualifies only the paths in [version records](docs/verification/README.md), not financial accuracy, production or browser experience.
 <!-- module-map:end -->
@@ -106,9 +106,9 @@ Run `npm test` separately if you are contributing to the repository. `build` che
 
 **Three recent GitHub releases**
 
+- **[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · Independent daily worker.** Run Daily Watch and the digest separately from the Web app. A PostgreSQL lease prevents two workers from consuming the same project’s schedules. Combined mode stays the default. [Setup and limits](docs/local-gui-daily-watch.md)
 - **[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · Reproducible ITOT/IWB walkthrough.** This engineering acceptance example converts two manually saved iShares pages to validated inputs for the existing CLI. It compares fees and sector weights; it is not a general issuer-page importer or a GUI feature. [Walkthrough](engineering/acceptance/ishares-etf-comparison/README.md)
 - **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · Scheduled research with confirmation and recovery.** Confirm a draft before it runs, then read the saved report and its source conversation. [CLI/API guide](docs/schedule-delivery.md) · [Scheduling walkthrough](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research)
-- **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · Versioned local portfolio ledger.** Confirm local snapshots, compare holdings across dates, and run look-through analysis. [Usage guide](docs/portfolio-ledger.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -116,6 +116,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · Versioned local portfolio ledger.** Confirm local snapshots, compare holdings across dates, and run look-through analysis. [Usage guide](docs/portfolio-ledger.md)
 
 **[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · Reproducible financial reports.** Recalculate metrics from archived evidence, retaining source pages and calculation inputs. [Usage guide](docs/financial-report.md)
 

@@ -20,15 +20,18 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
     keepAlive: true
   });
   let active = true;
+  const { promise: leadershipLost, resolve: signalLoss } = Promise.withResolvers();
   const lost = () => {
+    if (!active) return;
     active = false;
+    signalLoss();
   };
   client.on('error', lost);
   client.on('end', lost);
   let backend;
   let closing;
   const close = () => {
-    lost();
+    active = false;
     return (closing ??= client.end().catch(() => {}));
   };
   const held = async () => {
@@ -48,6 +51,7 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
     } catch {
       /* An uncertain session is no longer allowed to consume. */
     }
+    lost();
     await close();
     return false;
   };
@@ -60,7 +64,7 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
     if (rows[0]?.acquired !== true) throw failure('SCHEDULED_WORKER_ALREADY_RUNNING');
     backend = rows[0].backend;
     if (!(await held())) throw failure('SCHEDULED_WORKER_FENCE_UNAVAILABLE');
-    return { held, close };
+    return { held, close, leadershipLost };
   } catch (error) {
     await close();
     throw failure(

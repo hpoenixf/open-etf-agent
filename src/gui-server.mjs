@@ -679,7 +679,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   }
   if(consumesDaily&&(dailyAutorun||digestProfile)){dailyLoop=setInterval(()=>{void sweepDaily().catch(()=>{});void sweepDigest().catch(()=>{});void sweepDailyBriefCopies().catch(()=>{});},15_000);dailyLoop.unref();}
   let closing;
-  return {handle,setOrigin,mode,sweepDaily,sweepDigest,sweepDailyBriefCopies,async close(){
+  return {handle,setOrigin,mode,sweepDaily,sweepDigest,sweepDailyBriefCopies,leadershipLost:dailyFence?.leadershipLost,async close(){
     if(!closing){
       clearInterval(dailyLoop);clearInterval(telemetryLoop);clearInterval(admissionLoop);hostSignal.abort();
       closing=Promise.allSettled([...working.values(),dailyFlight,digestFlight,copyFlight,admissionFlight]).then(async()=>{try{daily?.close();}finally{await dailyFence?.close();}});
@@ -690,7 +690,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
 // The split worker reuses the original scheduler, completion path and mail ledger.
 export async function startLocalScheduledWorker(options = {}) {
   const workspace=await createLocalGuiWorkspace({...options,origin:undefined,processRole:'scheduled-worker'});
-  return {mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,sweepDailyBriefCopies:workspace.sweepDailyBriefCopies,close:workspace.close};
+  return {mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,sweepDailyBriefCopies:workspace.sweepDailyBriefCopies,leadershipLost:workspace.leadershipLost,close:workspace.close};
 }
 export async function startLocalGui(options = {}) {
   if(options.processRole==='scheduled-worker')reject(400,'INVALID_GUI_PROCESS_ROLE');
@@ -709,7 +709,7 @@ export async function startLocalGui(options = {}) {
   const origin='http://127.0.0.1:'+server.address().port;
   workspace.setOrigin(origin);
   let closing;
-  return {origin,mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,sweepDailyBriefCopies:workspace.sweepDailyBriefCopies,async close(){
+  return {origin,mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,sweepDailyBriefCopies:workspace.sweepDailyBriefCopies,leadershipLost:workspace.leadershipLost,async close(){
     closing??=Promise.all([
       new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve())),
       workspace.close(),
