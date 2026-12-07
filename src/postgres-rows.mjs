@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
+import {
+  POSTGRES_SCOPE_LOCK,
+  postgresOwnerScope,
+  postgresScopeLockKey,
+  validPostgresScopeName
+} from './postgres-owner-scope.mjs';
 
 const handles = new Map();
 const sessionBindings = new WeakMap();
@@ -173,12 +179,6 @@ export async function verifyPostgresRuntime(connectionString) {
   }
 }
 
-const scopeName = (v) =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  Buffer.byteLength(v) <= 512 &&
-  !/[\u0000-\u001f]/.test(v);
-
 // The same connection owns an entire nested proof. Session obtains its lock
 // before Admission. A callback failure aborts the nested append and outer
 // owner mutation together. Independent processes coordinate in PostgreSQL.
@@ -186,9 +186,9 @@ export async function openPostgresRows(
   binding,
   { kind, profileVersion, readOnly = false, existingOnly = false }
 ) {
-  if (!scopeName(binding?.workspace) || !scopeName(binding?.namespace)) fail('POSTGRES_CONFIG');
-  const identity = JSON.stringify([binding.workspace, kind, binding.namespace]);
-  const scope = createHash('sha256').update(identity).digest('hex');
+  if (!validPostgresScopeName(binding?.workspace) || !validPostgresScopeName(binding?.namespace))
+    fail('POSTGRES_CONFIG');
+  const scope = postgresOwnerScope(binding, kind);
   const { connection, release } = await acquire(binding.connectionString);
   const query = connection.request;
   let closed = false;
@@ -227,10 +227,7 @@ export async function openPostgresRows(
     proofStack.push({ connection, workspace: binding.workspace });
     try {
       activate();
-      if (!reading)
-        query('SELECT pg_advisory_xact_lock($1::bigint)', [
-          Buffer.from(scope.slice(0, 16), 'hex').readBigInt64BE().toString()
-        ]);
+      if (!reading) query(POSTGRES_SCOPE_LOCK, [postgresScopeLockKey(scope)]);
       const result = fn();
       if (result && typeof result.then === 'function') fail('ASYNC_TRANSACTION_REFUSED');
       if (outer && previous !== scope) {

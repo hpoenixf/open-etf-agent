@@ -1,10 +1,12 @@
+import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mjs';
+import { withExistingPostgresSession } from './postgres-async-transaction.mjs';
 import {
   RESEARCH_DELIVERY_SCHEMA,
   hasResearchDelivery,
   hasResearchDeliveryTable,
   readResearchDeliveryParts,
   appendResearchDeliveryPart,
-  validateResearchDeliveryDatabase
+  validateResearchDeliveryDatabaseEffects
 } from './research-delivery-parts.mjs';
 import {
   RESEARCH_CONTROL,
@@ -19,7 +21,7 @@ import {
   knowledgeQuerySchemas,
   hasKnowledgeQueryTables,
   validateKnowledgeQueryConfig,
-  validateKnowledgeQueryDatabase,
+  validateKnowledgeQueryDatabaseEffects,
   createSessionKnowledgeQueries
 } from './knowledge-query-session.mjs';
 import { verifyReportDeliveryState, publicReportAssessment } from './report-assessment.mjs';
@@ -91,20 +93,26 @@ import {
 } from './publication.mjs';
 import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
-import { cancelSessionRootSync, cancelSessionRunSync } from './session-cancellation.mjs';
-import { readSessionRowViewSync } from './session-row-view.mjs';
+import {
+  cancelSessionRootSync,
+  cancelSessionRunAsync,
+  cancelSessionRunSync
+} from './session-cancellation.mjs';
+import { readSessionRowViewAsync, readSessionRowViewSync } from './session-row-view.mjs';
 import {
   DOCUMENT_AUTHORITY_ROWS_SQL,
   validateDocumentAuthorityRows,
   validateProtectedSessionScope,
   protectedSessionArtifactScope,
-  validateProtectedSessionView
+  validateProtectedSessionView,
+  readProtectedSessionViewAsync
 } from './session-protected-view.mjs';
 import {
   RESPONSE_ROW_SQL,
   INTERACTION_ROWS_SQL,
   validateStoredResponse,
-  validateStoredInteractions
+  validateStoredInteractions,
+  readSessionResponseAsync
 } from './session-response-rows.mjs';
 
 // Only an original writable Session instance can hold the terminal proof lock.
@@ -659,8 +667,11 @@ function hasControlTable(connection) {
   return connection.hasTable('session_control_facts');
 }
 function controlFactFrom(connection, runId) {
+  return runSessionEffectsSync(connection, controlFactFromEffects(connection, runId));
+}
+function* controlFactFromEffects(connection, runId) {
   if (!hasControlTable(connection)) return null;
-  const item = connection.row('SELECT * FROM session_control_facts WHERE run_id=$1', runId);
+  const item = yield ['row', 'SELECT * FROM session_control_facts WHERE run_id=$1', runId];
   if (!item) return null;
   const f = parsed(item.fact, 8192);
   fields(
@@ -682,8 +693,8 @@ function controlFactFrom(connection, runId) {
     [],
     'INVALID_CONTROL_FACT'
   );
-  const row = connection.row('SELECT * FROM runs WHERE run_id=$1', runId),
-    root = row && connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id);
+  const row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', runId],
+    root = row && (yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id]);
   if (
     !row ||
     !root ||
@@ -726,12 +737,19 @@ function hasChildOperationTable(connection) {
   return connection.hasTable('child_operation_receipts');
 }
 function childOperationFactFrom(connection, parentRunId, callId) {
+  return runSessionEffectsSync(
+    connection,
+    childOperationFactFromEffects(connection, parentRunId, callId)
+  );
+}
+function* childOperationFactFromEffects(connection, parentRunId, callId) {
   if (!hasChildOperationTable(connection)) return null;
-  const item = connection.row(
+  const item = yield [
+    'row',
     'SELECT * FROM child_operation_receipts WHERE parent_run_id=$1 AND call_id=$2',
     parentRunId,
     callId
-  );
+  ];
   if (!item) return null;
   const f = parsed(item.fact, MAX_CHECKPOINT_JSON);
   fields(
@@ -753,8 +771,8 @@ function childOperationFactFrom(connection, parentRunId, callId) {
     [],
     'INVALID_CHILD_OPERATION_RECEIPT'
   );
-  const parent = connection.row('SELECT * FROM runs WHERE run_id=$1', parentRunId),
-    child = connection.row('SELECT * FROM runs WHERE run_id=$1', item.child_run_id);
+  const parent = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', parentRunId],
+    child = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', item.child_run_id];
   if (
     !parent ||
     !child ||
@@ -834,15 +852,30 @@ function hasProtectedSemantics(value) {
 }
 
 // Synchronous short transactions own facts only. No tool/model callback enters a transaction.
-export async function openSession({
-  directory,
-  clock = Date.now,
-  leaseMs = 1000,
-  profile,
-  readOnly = false,
-  existingOnly = false,
-  postgres
-} = {}) {
+export function openSession(options) {
+  return openSessionOwner(options);
+}
+
+// Used only by callers that have retired competing synchronous writes in this
+// process. Opening the legacy writable owner would take the same lock synchronously.
+export function cancelExistingPostgresSession({ directory, profile, postgres, runId }) {
+  if (postgres === undefined) fail('POSTGRES_CONFIG');
+  if (!identifier(runId)) fail('INVALID_RUN_ID');
+  return openSessionOwner({ directory, profile, postgres, existingOnly: true }, runId);
+}
+
+async function openSessionOwner(
+  {
+    directory,
+    clock = Date.now,
+    leaseMs = 1000,
+    profile,
+    readOnly = false,
+    existingOnly = false,
+    postgres
+  } = {},
+  asyncCancelRunId
+) {
   if (
     typeof readOnly !== 'boolean' ||
     typeof directory !== 'string' ||
@@ -944,10 +977,16 @@ export async function openSession({
     return checkpointBytes(value, terminal, ordinary, interaction);
   };
   function authorityFrom(connection) {
-    return validateDocumentAuthorityRows(connection.rows(DOCUMENT_AUTHORITY_ROWS_SQL), parsed);
+    return runSessionEffectsSync(connection, authorityFromEffects(connection));
+  }
+  function* authorityFromEffects(connection) {
+    return validateDocumentAuthorityRows(yield ['rows', DOCUMENT_AUTHORITY_ROWS_SQL], parsed);
   }
   function grantFrom(connection, documentId) {
-    const row = connection.row('SELECT * FROM document_grants WHERE document_id=$1', documentId);
+    return runSessionEffectsSync(connection, grantFromEffects(connection, documentId));
+  }
+  function* grantFromEffects(connection, documentId) {
+    const row = yield ['row', 'SELECT * FROM document_grants WHERE document_id=$1', documentId];
     if (!row) fail('DOCUMENT_GRANT_UNAVAILABLE');
     const manifest = validateDocumentManifest(parsed(row.manifest, 4096));
     if (
@@ -975,6 +1014,9 @@ export async function openSession({
     };
   }
   function queryFactFrom(connection, item, current = false) {
+    return runSessionEffectsSync(connection, queryFactFromEffects(connection, item, current));
+  }
+  function* queryFactFromEffects(connection, item, current = false) {
     const fact = parsed(item.fact, 4096);
     fields(
       fact,
@@ -991,8 +1033,8 @@ export async function openSession({
       [],
       'INVALID_PROTECTED_QUERY_FACT'
     );
-    const authority = authorityFrom(connection),
-      row = connection.row('SELECT * FROM runs WHERE run_id=$1', item.run_id);
+    const authority = yield* authorityFromEffects(connection),
+      row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', item.run_id];
     if (!row) fail('PROTECTED_SCOPE_MISMATCH');
     const definition = parsed(row.definition, 65536);
     if (
@@ -1016,7 +1058,7 @@ export async function openSession({
         [],
         'INVALID_PROTECTED_QUERY_FACT'
       );
-      const grant = grantFrom(connection, candidate.documentId);
+      const grant = yield* grantFromEffects(connection, candidate.documentId);
       if (
         !definition.config.allowedDocuments.includes(candidate.documentId) ||
         candidate.documentVersion !== grant.manifest.version ||
@@ -1036,23 +1078,24 @@ export async function openSession({
     }
     return fact;
   }
-  function validateProtectedDatabase(connection) {
-    const rows = connection.rows(DOCUMENT_AUTHORITY_ROWS_SQL);
+  function* validateProtectedDatabaseEffects(connection) {
+    const rows = yield ['rows', DOCUMENT_AUTHORITY_ROWS_SQL];
     if (!rows.length) {
       if (
-        connection.row(
+        yield [
+          'row',
           'SELECT 1 FROM document_grants UNION ALL SELECT 1 FROM protected_dependencies UNION ALL SELECT 1 FROM protected_outputs UNION ALL SELECT 1 FROM protected_query_facts UNION ALL SELECT 1 FROM runs'
-        )
+        ]
       )
         fail('DOCUMENT_AUTHORITY_UNAVAILABLE');
       return;
     }
     const authority = validateDocumentAuthorityRows(rows, parsed),
-      grants = connection.rows('SELECT document_id FROM document_grants ORDER BY document_id');
+      grants = yield ['rows', 'SELECT document_id FROM document_grants ORDER BY document_id'];
     if (grants.length !== 2 || grants.map((x) => x.document_id).join(',') !== 'atlas-a,atlas-b')
       fail('CORRUPT_DOCUMENT_GRANT');
-    for (const g of grants) grantFrom(connection, g.document_id);
-    for (const row of connection.rows('SELECT * FROM runs')) {
+    for (const g of grants) yield* grantFromEffects(connection, g.document_id);
+    for (const row of yield ['rows', 'SELECT * FROM runs']) {
       const definition = parsed(row.definition, 65536),
         snapshot = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
       encodeDefinition(definition);
@@ -1060,16 +1103,16 @@ export async function openSession({
       validateRuntimeCheckpoint(snapshot, definition);
       validateRunRoot(
         row,
-        connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),
+        yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id],
         definition,
         snapshot
       );
       validateProtectedSessionView(row, { definition, snapshot }, authority);
     }
-    for (const item of connection.rows('SELECT * FROM protected_query_facts'))
-      queryFactFrom(connection, item);
-    for (const output of connection.rows('SELECT * FROM protected_outputs')) {
-      const row = connection.row('SELECT * FROM runs WHERE run_id=$1', output.run_id);
+    for (const item of yield ['rows', 'SELECT * FROM protected_query_facts'])
+      yield* queryFactFromEffects(connection, item);
+    for (const output of yield ['rows', 'SELECT * FROM protected_outputs']) {
+      const row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', output.run_id];
       if (!row) fail('PROTECTED_SCOPE_MISMATCH');
       validateProtectedOutputFact(parsed(output.fact, PROTECTED_OUTPUT_BYTES), {
         profile: DOCUMENT_REVOCATION_PROFILE,
@@ -1079,11 +1122,11 @@ export async function openSession({
         runId: row.run_id
       });
     }
-    for (const row of connection.rows('SELECT * FROM protected_dependencies')) {
-      const run = connection.row('SELECT * FROM runs WHERE run_id=$1', row.run_id);
+    for (const row of yield ['rows', 'SELECT * FROM protected_dependencies']) {
+      const run = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', row.run_id];
       if (!run) fail('PROTECTED_SCOPE_MISMATCH');
       const fact = parsed(row.fact, 4096),
-        grant = grantFrom(connection, fact.documentId);
+        grant = yield* grantFromEffects(connection, fact.documentId);
       validateProtectedSourceBinding(fact, authority, grant.manifest);
       if (
         row.result_ref !== fact.resultRef ||
@@ -1093,10 +1136,14 @@ export async function openSession({
     }
   }
   function scheduleFact(connection, scheduleId) {
-    const row = connection.row(
+    return runSessionEffectsSync(connection, scheduleFactEffects(connection, scheduleId));
+  }
+  function* scheduleFactEffects(connection, scheduleId) {
+    const row = yield [
+      'row',
       'SELECT * FROM schedule_definitions WHERE schedule_id=$1',
       scheduleId
-    );
+    ];
     if (!row) fail('UNKNOWN_SCHEDULE');
     const envelope = parsed(row.envelope, 131072);
     fields(
@@ -1118,10 +1165,11 @@ export async function openSession({
       row.confirmed_at >= Date.parse(envelope.schedule.scheduledInstant)
     )
       fail('CORRUPT_SCHEDULE');
-    const occurrence = connection.row(
+    const occurrence = yield [
+      'row',
       'SELECT * FROM schedule_occurrences WHERE schedule_id=$1',
       scheduleId
-    );
+    ];
     if (
       !occurrence ||
       !['confirmed', 'materialized', 'missed', 'cancelled', 'revoked'].includes(occurrence.state)
@@ -1155,7 +1203,7 @@ export async function openSession({
       )
         fail('CORRUPT_SCHEDULE');
       if (occurrence.run_id !== prepared.runId) fail('CORRUPT_SCHEDULE');
-      const run = connection.row('SELECT * FROM runs WHERE run_id=$1', occurrence.run_id);
+      const run = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', occurrence.run_id];
       if (
         !run ||
         run.parent_run_id !== null ||
@@ -1168,7 +1216,7 @@ export async function openSession({
       validateRuntimeCheckpoint(snapshot, envelope.definition);
       validateRunRoot(
         run,
-        connection.row('SELECT * FROM roots WHERE root_id=$1', run.root_id),
+        yield ['row', 'SELECT * FROM roots WHERE root_id=$1', run.root_id],
         envelope.definition,
         snapshot
       );
@@ -1184,19 +1232,22 @@ export async function openSession({
       materializedAt: occurrence.materialized_at
     };
   }
-  function validateScheduleDatabase(connection) {
-    for (const row of connection.rows('SELECT schedule_id FROM schedule_definitions'))
-      scheduleFact(connection, row.schedule_id);
+  function* validateScheduleDatabaseEffects(connection) {
+    for (const row of yield ['rows', 'SELECT schedule_id FROM schedule_definitions'])
+      yield* scheduleFactEffects(connection, row.schedule_id);
     if (
-      connection.row(
+      (yield [
+        'row',
         'SELECT 1 FROM schedule_occurrences o LEFT JOIN schedule_definitions d ON d.schedule_id=o.schedule_id WHERE d.schedule_id IS NULL'
-      ) ||
-      connection.row(
+      ]) ||
+      (yield [
+        'row',
         'SELECT 1 FROM runs r LEFT JOIN schedule_occurrences o ON o.run_id=r.run_id WHERE o.run_id IS NULL'
-      ) ||
-      connection.row(
+      ]) ||
+      (yield [
+        'row',
         'SELECT 1 FROM roots r LEFT JOIN runs x ON x.root_id=r.root_id WHERE x.run_id IS NULL'
-      )
+      ])
     )
       fail('CORRUPT_SCHEDULE');
   }
@@ -1240,23 +1291,27 @@ export async function openSession({
     validateContents(connection, version);
   }
   function validateContents(connection, version) {
-    validateKnowledgeQueryDatabase(connection);
-    validateResearchDeliveryDatabase(connection);
+    return runSessionEffectsSync(connection, validateContentsEffects(connection, version));
+  }
+  function* validateContentsEffects(connection, version) {
+    yield* validateKnowledgeQueryDatabaseEffects(connection);
+    yield* validateResearchDeliveryDatabaseEffects(connection);
     if (hasControlTable(connection))
-      for (const row of connection.scan('SELECT run_id FROM session_control_facts'))
-        controlFactFrom(connection, row.run_id);
+      for (const row of yield ['scan', 'SELECT run_id FROM session_control_facts'])
+        yield* controlFactFromEffects(connection, row.run_id);
     if (hasChildOperationTable(connection))
-      for (const row of connection.scan(
+      for (const row of yield [
+        'scan',
         'SELECT parent_run_id,call_id FROM child_operation_receipts'
-      ))
-        childOperationFactFrom(connection, row.parent_run_id, row.call_id);
+      ])
+        yield* childOperationFactFromEffects(connection, row.parent_run_id, row.call_id);
     dynamicKnowledge = version === 7;
     interaction = version === 6;
     ordinary = version === 3 || interaction;
-    if (protectedProfile) validateProtectedDatabase(connection);
-    if (scheduled) validateScheduleDatabase(connection);
+    if (protectedProfile) yield* validateProtectedDatabaseEffects(connection);
+    if (scheduled) yield* validateScheduleDatabaseEffects(connection);
     // Admission (including a hot-journal isolated copy) rejects cross-profile semantics.
-    for (const row of connection.scan('SELECT * FROM runs')) {
+    for (const row of yield ['scan', 'SELECT * FROM runs']) {
       if (dynamicKnowledge) encodeDefinition(parsed(row.definition, 65536));
       if (!ordinary) {
         // Preserve v2's existing deferred malformed-state rejection; only the new
@@ -1281,7 +1336,7 @@ export async function openSession({
         validateRuntimeCheckpoint(snapshot, definition);
         validateRunRoot(
           row,
-          connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),
+          yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id],
           definition,
           snapshot
         );
@@ -1296,26 +1351,28 @@ export async function openSession({
         };
         if (interaction)
           validateStoredInteractions(
-            connection.rows(INTERACTION_ROWS_SQL, row.run_id),
+            yield ['rows', INTERACTION_ROWS_SQL, row.run_id],
             state,
             parsed
           );
-        else validateStoredResponse(connection.row(RESPONSE_ROW_SQL, row.run_id), state, parsed);
+        else validateStoredResponse(yield ['row', RESPONSE_ROW_SQL, row.run_id], state, parsed);
       }
     }
     if (
       interaction &&
-      connection.row(
+      (yield [
+        'row',
         'SELECT 1 FROM human_interactions o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL'
-      )
+      ])
     )
       fail('INVALID_HUMAN_INTERACTION');
     if (
       ordinary &&
       !interaction &&
-      connection.row(
+      (yield [
+        'row',
         'SELECT 1 FROM ordinary_responses o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL'
-      )
+      ])
     )
       fail('INVALID_ORDINARY_RESPONSE');
   }
@@ -1428,6 +1485,21 @@ export async function openSession({
     }
     return { db, transaction };
   }
+  const viewValidators = {
+    definition(bytes) {
+      const definition = parsed(bytes, 65536);
+      encodeDefinition(definition);
+      return definition;
+    },
+    snapshot(bytes) {
+      const snapshot = parsed(bytes, MAX_CHECKPOINT_JSON);
+      encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
+      return snapshot;
+    },
+    correspondence: validateRunRoot
+  };
+  const cancelledCheckpointBytes = (snapshot) =>
+    encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true);
   let db, transaction;
   if (postgres !== undefined) {
     const expected = scheduled
@@ -1441,6 +1513,40 @@ export async function openSession({
             : dynamicKnowledge
               ? 7
               : undefined;
+    if (asyncCancelRunId !== undefined) {
+      if (scheduled) fail('SCHEDULE_PROFILE_REQUIRED');
+      const profileVersions = expected === undefined ? [2, 3, 6, 7] : [expected];
+      return await withExistingPostgresSession(
+        postgres,
+        { profileVersions, readOnly: false },
+        async (tx, tables, version) => {
+          const metadata = {
+            dialect: 'postgres',
+            profileVersion: version,
+            hasTable: (name) => tables.includes(name)
+          };
+          await runSessionEffectsAsync(tx, validateContentsEffects(metadata, version));
+          const row = await cancelSessionRunAsync(
+            tx,
+            asyncCancelRunId,
+            cancelledCheckpointBytes,
+            identifier
+          );
+          if (protectedProfile)
+            return await readProtectedSessionViewAsync(tx, row, {
+              validators: viewValidators,
+              parse: parsed,
+              validateCheckpoint: validateRuntimeCheckpoint
+            });
+          return await readSessionRowViewAsync(tx, row, viewValidators, async (tx, _row, state) => {
+            if (ordinary) {
+              validateRuntimeCheckpoint(state.snapshot, state.definition);
+              await readSessionResponseAsync(tx, state, { interaction, parse: parsed });
+            }
+          });
+        }
+      );
+    }
     db = await openPostgresRows(postgres, {
       kind: 'session',
       profileVersion: expected,
@@ -1477,19 +1583,6 @@ export async function openSession({
     const row = db.row('SELECT * FROM roots WHERE root_id=$1', rootId);
     if (!row) fail('CORRUPT_ROOT');
     return row;
-  };
-  const viewValidators = {
-    definition(bytes) {
-      const definition = parsed(bytes, 65536);
-      encodeDefinition(definition);
-      return definition;
-    },
-    snapshot(bytes) {
-      const snapshot = parsed(bytes, MAX_CHECKPOINT_JSON);
-      encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
-      return snapshot;
-    },
-    correspondence: validateRunRoot
   };
   function validateViewProfile(row, state) {
     const { snapshot, definition } = state;
@@ -1762,8 +1855,6 @@ export async function openSession({
       );
     return { receipt: structuredClone(receipt), idempotent: false };
   }
-  const cancelledCheckpointBytes = (snapshot) =>
-    encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true);
   function cancelRoot(rootId) {
     cancelSessionRootSync(db, rootId, cancelledCheckpointBytes);
   }

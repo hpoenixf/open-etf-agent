@@ -1,26 +1,19 @@
-import { createHash } from 'node:crypto';
 import pg from 'pg';
 import {
   postgresRuntimeClientOptions,
   qualifyPostgresRuntimeClient
 } from './postgres-runtime-client.mjs';
+import {
+  POSTGRES_SCOPE_LOCK,
+  postgresOwnerScope,
+  postgresScopeLockKey,
+  validPostgresScopeName
+} from './postgres-owner-scope.mjs';
 
 const failure = (code) => Object.assign(new Error(code), { code });
 const scopePattern = /^[a-f0-9]{64}$/;
 const sqlStatePattern = /^[A-Z0-9]{5}$/;
 const scopeSetting = "SELECT set_config('open_etf_runtime.scope', $1, true)";
-const scopeLock = 'SELECT pg_advisory_xact_lock($1::bigint)';
-const lockKey = (scope) => Buffer.from(scope.slice(0, 16), 'hex').readBigInt64BE().toString();
-const scopeName = (value) =>
-  typeof value === 'string' &&
-  value.length > 0 &&
-  Buffer.byteLength(value) <= 512 &&
-  !/[\u0000-\u001f]/.test(value);
-const bindingScope = (binding, kind) =>
-  createHash('sha256')
-    .update(JSON.stringify([binding.workspace, kind, binding.namespace]))
-    .digest('hex');
-
 function queryFailure(error) {
   const code = error?.code;
   if (
@@ -55,7 +48,7 @@ export async function runPostgresScopeTransaction(client, { scope, readOnly = fa
     await query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
     transactionOpen = true;
     await query(scopeSetting, [scope]);
-    if (!readOnly) await query(scopeLock, [lockKey(scope)]);
+    if (!readOnly) await query(POSTGRES_SCOPE_LOCK, [postgresScopeLockKey(scope)]);
     active = true;
     const result = await work({
       query(sql, params) {
@@ -134,19 +127,30 @@ export function withPostgresRuntimeScope(connectionString, options, work) {
 
 // Bind an async operation to the exact existing Session owner. A caller
 // cannot supply a raw scope or implicitly create a missing Session profile.
-export function withExistingPostgresSession(session, { profileVersion, readOnly = true }, work) {
+export function withExistingPostgresSession(
+  session,
+  { profileVersion, profileVersions, readOnly = true },
+  work
+) {
+  const allowed =
+    profileVersions === undefined
+      ? [profileVersion]
+      : Array.isArray(profileVersions) && [...profileVersions];
   if (
-    !scopeName(session?.workspace) ||
-    !scopeName(session?.namespace) ||
+    !validPostgresScopeName(session?.workspace) ||
+    !validPostgresScopeName(session?.namespace) ||
     typeof session.connectionString !== 'string' ||
     typeof readOnly !== 'boolean' ||
-    ![2, 3, 4, 5, 6, 7].includes(profileVersion)
+    !allowed ||
+    allowed.length === 0 ||
+    (profileVersion !== undefined && profileVersions !== undefined) ||
+    allowed.some((version) => ![2, 3, 4, 5, 6, 7].includes(version))
   )
     throw failure('POSTGRES_CONFIG');
   return withPostgresRuntimeScope(
     session.connectionString,
     {
-      scope: bindingScope(session, 'session'),
+      scope: postgresOwnerScope(session, 'session'),
       readOnly
     },
     async (transaction, tables) => {
@@ -155,19 +159,19 @@ export function withExistingPostgresSession(session, { profileVersion, readOnly 
       if (
         result.rows.length !== 1 ||
         result.rows[0].kind !== 'session' ||
-        result.rows[0].profile_version !== profileVersion
+        !allowed.includes(result.rows[0].profile_version)
       )
         throw failure('POSTGRES_PROFILE_MISMATCH');
-      return await work(transaction, tables);
+      return await work(transaction, tables, result.rows[0].profile_version);
     }
   );
 }
 
 function assertDispatchBindings(session, admission) {
   if (
-    !scopeName(session?.workspace) ||
-    !scopeName(session?.namespace) ||
-    !scopeName(admission?.namespace) ||
+    !validPostgresScopeName(session?.workspace) ||
+    !validPostgresScopeName(session?.namespace) ||
+    !validPostgresScopeName(admission?.namespace) ||
     session.workspace !== admission.workspace ||
     typeof session.connectionString !== 'string' ||
     session.connectionString !== admission.connectionString
@@ -188,8 +192,8 @@ export async function runPostgresDispatchProof(
   updateAdmission
 ) {
   assertDispatchBindings(session, admission);
-  const sessionScope = bindingScope(session, 'session');
-  const admissionScope = bindingScope(admission, 'admission');
+  const sessionScope = postgresOwnerScope(session, 'session');
+  const admissionScope = postgresOwnerScope(admission, 'admission');
   return runPostgresScopeTransaction(client, { scope: sessionScope }, async (transaction) => {
     let phase = 'session';
     const view = (expected) => ({
@@ -205,7 +209,7 @@ export async function runPostgresDispatchProof(
       } finally {
         phase = 'switching';
       }
-      await transaction.query(scopeLock, [lockKey(admissionScope)]);
+      await transaction.query(POSTGRES_SCOPE_LOCK, [postgresScopeLockKey(admissionScope)]);
       await transaction.query(scopeSetting, [admissionScope]);
       phase = 'admission';
       return await updateAdmission(view('admission'), state);

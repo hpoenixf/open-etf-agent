@@ -13,6 +13,8 @@ import {
   withPostgresDispatchProof
 } from '../src/postgres-async-transaction.mjs';
 
+import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres-owner-scope.mjs';
+
 const scope = 'a'.repeat(64);
 const valid = { scope };
 const result = { rows: [{ value: 1 }], rowCount: 1 };
@@ -326,4 +328,19 @@ test('full run cancellation selects a child, settles its root, then rereads the 
     cancelSessionRunAsync({ query: async () => ({ rows: [] }) }, runId, encode, valid),
     { code: 'UNKNOWN_RUN' }
   );
+});
+
+test('owner scope and advisory lock stay compatible with existing persisted rows', async () => {
+  const binding = { workspace: 'scope-fixture', namespace: 'r1' };
+  const session = postgresOwnerScope(binding, 'session');
+  assert.equal(session, '902416cfcaa1ad05927555ba76c75ff98c7a0f5488805892df4c91ad36168589');
+  assert.equal(postgresScopeLockKey(session), '-8060292351372710651');
+  assert.notEqual(postgresOwnerScope(binding, 'admission'), session);
+  assert.notEqual(postgresOwnerScope({ ...binding, namespace: 'r2' }, 'session'), session);
+  const h = harness();
+  await runPostgresScopeTransaction(h.client, { scope: session }, async () => {});
+  assert.deepEqual(h.calls[2], [
+    'SELECT pg_advisory_xact_lock($1::bigint)',
+    ['-8060292351372710651']
+  ]);
 });

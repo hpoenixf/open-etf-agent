@@ -16,8 +16,8 @@ import {
 
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { cancelRuntimeCheckpoint, run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
+import { cancelExistingPostgresSession, openSession } from '../src/session.mjs';
+import { run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
 import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
 import { readProtectedSessionViewAsync } from '../src/session-protected-view.mjs';
 import { gateway, initialize, options as protectedOptions } from './protected-runtime-fixture.mjs';
@@ -530,15 +530,14 @@ test(
         owner.close();
       }
     }
-    const mutate = (encode) =>
-      withExistingPostgresSession(asyncBinding, { profileVersion: 2, readOnly: false }, (tx) =>
-        cancelSessionRunAsync(tx, 'child', encode, (runId) => runId === 'child')
-      );
-    const settled = await mutate((bytes) =>
-      JSON.stringify(cancelRuntimeCheckpoint(JSON.parse(bytes)))
-    );
-    const again = await mutate(() => assert.fail('terminal checkpoints must not be rewritten'));
-    assert.equal(again.snapshot, settled.snapshot);
+    const cancel = (postgres) =>
+      cancelExistingPostgresSession({ directory, postgres, runId: 'child' });
+    await assert.rejects(cancel({ ...asyncBinding, workspace: scopeId() }), {
+      code: 'SESSION_NOT_FOUND'
+    });
+    const settled = await cancel(asyncBinding);
+    const again = await cancel(asyncBinding);
+    assert.deepEqual(again, settled);
     assert.equal(settled.owner, null);
 
     const read = async (postgres) => {
@@ -551,6 +550,7 @@ test(
     };
     const actual = await read(asyncBinding);
     assert.deepEqual(actual, await read(syncBinding));
+    assert.deepEqual(actual[1], settled);
     assert.equal(actual[1].snapshot.gatewayOutcome, 'unknown');
     assert.deepEqual(actual[1].rootUsage, { model: 1, tool: 0 });
   }

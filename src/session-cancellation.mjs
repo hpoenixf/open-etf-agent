@@ -1,3 +1,5 @@
+import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mjs';
+
 // Both adapters execute these effects under the original Session write lock.
 // The owner supplies the existing checked checkpoint transformation.
 function* cancelRootEffects(rootId, cancelledSnapshot) {
@@ -28,40 +30,23 @@ function* cancelRunEffects(runId, cancelledSnapshot, validRunId) {
   return settled;
 }
 
-function runSync(db, effects) {
-  let result;
-  for (let next = effects.next(); ; next = effects.next(result)) {
-    if (next.done) return next.value;
-    const [method, sql, ...params] = next.value;
-    result = db[method](sql, ...params);
-  }
-}
-
-async function runAsync(transaction, effects) {
-  let result;
-  for (let next = effects.next(); ; next = effects.next(result)) {
-    if (next.done) return next.value;
-    const [method, sql, ...params] = next.value;
-    const response = await transaction.query(sql, params);
-    result =
-      method === 'row' ? response.rows[0] : method === 'rows' ? response.rows : response.rowCount;
-  }
-}
-
 export function cancelSessionRootSync(db, rootId, cancelledSnapshot) {
-  return runSync(db, cancelRootEffects(rootId, cancelledSnapshot));
+  return runSessionEffectsSync(db, cancelRootEffects(rootId, cancelledSnapshot));
 }
 
 export function cancelSessionRootAsync(transaction, rootId, cancelledSnapshot) {
-  return runAsync(transaction, cancelRootEffects(rootId, cancelledSnapshot));
+  return runSessionEffectsAsync(transaction, cancelRootEffects(rootId, cancelledSnapshot));
 }
 
 export function cancelSessionRunSync(db, runId, cancelledSnapshot, validRunId) {
-  return runSync(db, cancelRunEffects(runId, cancelledSnapshot, validRunId));
+  return runSessionEffectsSync(db, cancelRunEffects(runId, cancelledSnapshot, validRunId));
 }
 
 // Executes only inside the existing Session owner's write transaction. The
 // caller must validate the retained profile and the settled row before commit.
 export function cancelSessionRunAsync(transaction, runId, cancelledSnapshot, validRunId) {
-  return runAsync(transaction, cancelRunEffects(runId, cancelledSnapshot, validRunId));
+  return runSessionEffectsAsync(
+    transaction,
+    cancelRunEffects(runId, cancelledSnapshot, validRunId)
+  );
 }
