@@ -170,19 +170,34 @@ test('provider object key order cannot break successful cold readback', async (t
 });
 test('noncooperative timeout settles local wait as unknown and late output cannot publish evidence', async (t) => {
   const a = await setup(t);
-  let resolve;
-  const pending = new Promise((r) => {
-    resolve = r;
-  });
-  await assert.rejects(acquireKnowledgeVectors({ ...a, timeoutMs: 20, embed: () => pending }), {
-    code: 'EMBEDDING_ACQUISITION_INCOMPLETE'
-  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const outcome = assert.rejects(
+    acquireKnowledgeVectors({
+      ...a,
+      timeoutMs: 20,
+      embed: () => {
+        entered.resolve();
+        return pending.promise;
+      }
+    }),
+    { code: 'EMBEDDING_ACQUISITION_INCOMPLETE' }
+  );
+  // The unknown outcome requires an adapter invocation. Never let filesystem
+  // time for the durable attempt determine which side of that boundary we test.
+  await Promise.race([
+    entered.promise,
+    outcome.then(() => assert.fail('acquisition ended before adapter invocation'))
+  ]);
+  t.mock.timers.tick(20);
+  await outcome;
   assert.equal((await inspectKnowledgeAcquisition(a)).status, 'unknown');
-  resolve([
+  pending.resolve([
     [1, 0],
     [1, 0]
   ]);
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setImmediate(r));
   assert.equal((await inspectKnowledgeAcquisition(a)).status, 'unknown');
   await assert.rejects(
     readFile(join(a.projectDir, 'knowledge-acquisitions', a.acquisitionId, 'evidence.json')),
