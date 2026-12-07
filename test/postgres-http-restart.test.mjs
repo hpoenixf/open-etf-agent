@@ -216,7 +216,7 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
         assert.equal(typeof otherMessage.output?.report?.text, 'string');
         assert.match(workspace.projectId, /^[a-f0-9-]{36}$/);
         const scope = createHash('sha256')
-          .update(JSON.stringify([workspace.projectId, 'session', submitted.runId]))
+          .update(JSON.stringify([workspace.projectId, 'session', message.runId]))
           .digest();
         const key = scope.readBigInt64BE().toString();
         await Promise.all([blocker.connect(), observer.connect()]);
