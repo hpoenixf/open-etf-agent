@@ -90,7 +90,17 @@ if [[ "$mode" == --async-http-gate ]]; then
     test/postgres-http-restart.test.mjs >"$fixture_dir/http-gate.tap" 2>&1 || gate_result=$?
   awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^(not )?ok [0-9]+ - /' \
     "$fixture_dir/http-gate.tap"
-  if ((gate_result)); then exit "$gate_result"; fi
+  if ((gate_result)); then
+    # Only print fixed failure descriptions, never the raw TAP or database URL.
+    if grep -Fq 'independent history must respond before release of the first request’s lock' "$fixture_dir/http-gate.tap"; then
+      echo 'HTTP cancellation gate: independent history timed out while the Session lock was held' >&2
+    elif grep -Fq 'first confirm that the real HTTP cancellation is waiting in PostgreSQL' "$fixture_dir/http-gate.tap"; then
+      echo 'HTTP cancellation gate: did not observe cancellation waiting in PostgreSQL' >&2
+    else
+      echo 'HTTP cancellation gate: failed without reaching a classified lock assertion' >&2
+    fi
+    exit "$gate_result"
+  fi
   awk -v name="$gate_name" '
     /^ok [0-9]+ - / {
       line=$0
