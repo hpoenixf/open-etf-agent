@@ -31,6 +31,8 @@ import { readGuiResearchProgress, readGuiReasoningEffort } from './gui-progress.
 import { createGoHealth } from './go-health.mjs';
 import { prepareGuiLiveConfig } from './gui-live-config.mjs';
 import { prepareOwnerLangfuse } from './gui-langfuse.mjs';
+import { projectPostgres } from './project-persistence.mjs';
+import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs';
 
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
@@ -134,7 +136,9 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, processRole = 'combined' } = {}) {
+  if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
+  const consumesDaily=processRole!=='web';
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig,env);
   const mode = live?'live-research':'offline-demo';
   const goHealth=live?.openAIKey||live?.geminiFreeKey?createGoHealth({fetchImpl}):undefined;
@@ -162,7 +166,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     [route, { bytes: await readFile(new URL(name, uiRoot)), type }]
   )));
   const hostSignal = new AbortController();
-  const dailyConfigVersion=freeform?dailyWatchConfigVersion(await inspectResearchProject({projectDir})):null;
+  const dailyProject=freeform?await inspectResearchProject({projectDir}):null;
+  const dailyConfigVersion=dailyProject?dailyWatchConfigVersion(dailyProject):null;
   const labeledDailyBriefOnly=env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE==='labeled';
   const dailyBriefSkill=freeform&&env.ETF_GUI_DAILY_AUTORUN==='1'&&env.ETF_GUI_DAILY_WATCH_SKILL==='daily-watch-brief'
     ?await (await createSkillCatalog({root:fileURLToPath(new URL('./owner-skills/',import.meta.url)),maxBytes:3000})).read('daily-watch-brief'):undefined;
@@ -191,6 +196,13 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const digestVersion=digestProfile?.version??null;
   const digestConsentToken=digestProfile?randomUUID():null;
   const dailyAutorun=!!daily&&env.ETF_GUI_DAILY_AUTORUN==='1';
+  if(processRole==='scheduled-worker'&&!dailyAutorun&&!digestProfile){daily?.close();reject(400,'SCHEDULED_WORKER_NOT_CONFIGURED');}
+  let dailyFence;
+  try {
+    const postgres=consumesDaily&&(dailyAutorun||digestProfile)?projectPostgres(dailyProject):null;
+    if(postgres)dailyFence=await acquirePostgresScheduledWorker(postgres);
+  }catch(error){daily?.close();throw error;}
+  const holdsDailyFence=async()=>!dailyFence||await dailyFence.held();
   let dailyLoop=null,dailyFlight=null,digestFlight=null;
   const publicSources = demo.sources.map(({ id, title }) => ({ id, title }));
   let origin=mountOrigin;
@@ -328,6 +340,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         if(['accepted','unknown','not-dispatched'].includes(delivery.status)){daily.emailSettlement(previous,delivery.status);continue;}
         if(digestProfile){daily.emailSettlement(previous,'not-dispatched');continue;}
         if(!daily.emailConfirmed(previous.watchId,previous.date,emailVersion,{fullWatchEmail:!!fullWatch})){daily.emailSettlement(previous,'not-dispatched');continue;}
+        if(!(await holdsDailyFence())||hostSignal.signal.aborted)return;
         const result=await deliveryHook({projectDir,...previous,signal:hostSignal.signal});
         if(result?.status==='not-started')continue;
         daily.emailSettlement(previous,result?.status==='not-configured'?'not-dispatched':result?.status??'unknown');
@@ -339,8 +352,9 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     }
   }
   async function sweepDigest(){
-    if(!digestProfile||digestFlight||hostSignal.signal.aborted)return;
+    if(!consumesDaily||!digestProfile||digestFlight||hostSignal.signal.aborted)return;
     const work=(async()=>{
+      if(!(await holdsDailyFence()))return;
       for(const previous of daily.digest.pending()){
         // A killed sender might have durable acceptance in the outbox.
         // Settle the owner view if known, never replay a claimed day.
@@ -350,7 +364,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         }catch{ /* Hold ambiguous original identity. */ }
       }
       await sweepDailyEmail(); // Observe old per-watch receipts; never send them in digest mode.
-      if(hostSignal.signal.aborted)return;
+      if(!(await holdsDailyFence())||hostSignal.signal.aborted)return;
       const slot=daily.digest.claim(digestVersion,dailyConfigVersion,dailyAutorun);
       if(!slot)return;
       try{
@@ -366,8 +380,9 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     try{await work;}finally{if(digestFlight===work)digestFlight=null;}
   }
   async function sweepDaily(){
-    if(!dailyAutorun||dailyFlight||hostSignal.signal.aborted)return;
+    if(!consumesDaily||!dailyAutorun||dailyFlight||hostSignal.signal.aborted)return;
     const work=(async()=>{
+      if(!(await holdsDailyFence()))return;
       for(const previous of daily.pending()){
         let runId=previous.runId;
         try{
@@ -385,6 +400,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       }
       await sweepDailyEmail();
       if(used()||hostSignal.signal.aborted||!isDeepStrictEqual((await inspectResearchProject({projectDir})).config,expectedConfig)||used()||hostSignal.signal.aborted)return;
+      if(!(await holdsDailyFence())||used()||hostSignal.signal.aborted)return;
       const occurrence=daily.claim(dailyConfigVersion,{perWatchEmail:!digestProfile,fullWatchEmail:!!fullWatch,emailVersion});
       if(!occurrence)return;
       const {conversationId,messageId,question}=occurrence;
@@ -408,6 +424,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           }
         }
         daily.freezeBaseline(occurrence,baseline);
+        if(!(await holdsDailyFence())||hostSignal.signal.aborted){daily.settlement(occurrence,'unknown');return;}
         const turn=await submitConversationMessage({projectDir,conversationId,messageId,text:question,sourceManifestSha256:null,
           dailyResearch:{watchId:occurrence.watchId,date:occurrence.date,revision:occurrence.revision,baseline},
           dailyBrief:dailyBriefSkill&&(!labeledDailyBriefOnly||dailyBriefLabel(question))?{skill:dailyBriefSkill,asOf:new Date((dailyClock??Date.now)()).toISOString()}:undefined,
@@ -631,17 +648,23 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     telemetryLoop=setInterval(()=>{void telemetry.sweep(projectDir).catch(()=>{});},3600000);
     telemetryLoop.unref();
   }
-  if(dailyAutorun||digestProfile){dailyLoop=setInterval(()=>{void sweepDaily().catch(()=>{});void sweepDigest().catch(()=>{});},15_000);dailyLoop.unref();}
+  if(consumesDaily&&(dailyAutorun||digestProfile)){dailyLoop=setInterval(()=>{void sweepDaily().catch(()=>{});void sweepDigest().catch(()=>{});},15_000);dailyLoop.unref();}
   let closing;
-  return {handle,setOrigin,mode,sweepDaily,sweepDigest,async close(){
+  return {handle,setOrigin,mode,sweepDaily,sweepDigest,leadershipLost:dailyFence?.leadershipLost,async close(){
     if(!closing){
       clearInterval(dailyLoop);clearInterval(telemetryLoop);clearInterval(admissionLoop);hostSignal.abort();
-      closing=Promise.allSettled([...working.values(),dailyFlight,digestFlight,admissionFlight]).then(()=>daily?.close());
+      closing=Promise.allSettled([...working.values(),dailyFlight,digestFlight,admissionFlight]).then(async()=>{try{daily?.close();}finally{await dailyFence?.close();}});
     }
     await closing;
   }};
 }
+// The split worker reuses the original scheduler, completion path and mail ledger.
+export async function startLocalScheduledWorker(options = {}) {
+  const workspace=await createLocalGuiWorkspace({...options,origin:undefined,processRole:'scheduled-worker'});
+  return {mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,leadershipLost:workspace.leadershipLost,close:workspace.close};
+}
 export async function startLocalGui(options = {}) {
+  if(options.processRole==='scheduled-worker')reject(400,'INVALID_GUI_PROCESS_ROLE');
   const {port = 0} = options;
   if (!Number.isInteger(port) || port < 0 || port > 65535) reject(400, 'INVALID_GUI_PORT');
   const workspace=await createLocalGuiWorkspace({...options,origin:undefined});
@@ -657,7 +680,7 @@ export async function startLocalGui(options = {}) {
   const origin='http://127.0.0.1:'+server.address().port;
   workspace.setOrigin(origin);
   let closing;
-  return {origin,mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,async close(){
+  return {origin,mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,leadershipLost:workspace.leadershipLost,async close(){
     closing??=Promise.all([
       new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve())),
       workspace.close(),
