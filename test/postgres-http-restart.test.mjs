@@ -183,25 +183,37 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
         const owner = await json(await server.request('/api/conversations', {}), 201);
         const other = await json(await server.request('/api/conversations', {}), 201);
         const path = '/api/conversations/' + owner.id;
+        const otherPath = '/api/conversations/' + other.id;
         const input = {
           messageId: 'cancel-lock-turn',
           question: 'Read the synthetic fee fixture.',
           sourceId: workspace.sources[0].id
         };
-        const submitted = await json(await server.request(path + '/messages', input), 202);
-        let message;
-        const workDeadline = Date.now() + 25_000;
-        do {
-          [message] = (await json(await server.request(path), 200)).messages;
-          if (message?.status === 'completed') break;
-          assert.ok(!['failed', 'cancelled'].includes(message?.status));
-          await sleep(75);
-        } while (Date.now() < workDeadline);
-        assert.equal(
-          message?.status,
-          'completed',
-          'use terminal cancellation to isolate blocking from model timing'
-        );
+        const complete = async (conversationPath, messageInput) => {
+          const submitted = await json(
+            await server.request(conversationPath + '/messages', messageInput),
+            202
+          );
+          const deadline = Date.now() + 25_000;
+          let message;
+          do {
+            [message] = (await json(await server.request(conversationPath), 200)).messages;
+            if (message?.status === 'completed') break;
+            assert.ok(!['failed', 'cancelled'].includes(message?.status));
+            await sleep(75);
+          } while (Date.now() < deadline);
+          assert.equal(
+            message?.status,
+            'completed',
+            'fixture model must finish before testing the lock'
+          );
+          assert.equal(message.runId, submitted.runId);
+          return message;
+        };
+        const message = await complete(path, input);
+        const otherMessage = await complete(otherPath, { ...input, messageId: 'independent-turn' });
+        assert.notEqual(message.runId, otherMessage.runId);
+        assert.equal(typeof otherMessage.output?.report?.text, 'string');
         assert.match(workspace.projectId, /^[a-f0-9-]{36}$/);
         const scope = createHash('sha256')
           .update(JSON.stringify([workspace.projectId, 'session', submitted.runId]))
@@ -240,7 +252,7 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
           'first confirm that the real HTTP cancellation is waiting in PostgreSQL' +
             (early?.response ? '; cancellation already returned HTTP ' + early.response.status : '')
         );
-        const second = server.request('/api/conversations/' + other.id).then(
+        const second = server.request(otherPath).then(
           (response) => ({ response }),
           (error) => ({ error })
         );
@@ -254,7 +266,7 @@ if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
           'independent history must respond before release of the first request’s lock'
         );
         assert.ifError(outcome.error);
-        assert.deepEqual((await json(outcome.response, 200)).messages, []);
+        assert.deepEqual((await json(outcome.response, 200)).messages, [otherMessage]);
         assert.equal(
           await isBlocked(),
           true,

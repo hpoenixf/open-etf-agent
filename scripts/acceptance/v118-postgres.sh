@@ -5,8 +5,8 @@ umask 077
 # This qualification owns its database and accepts no external connection string.
 cd "$(git rev-parse --show-toplevel)"
 mode=${1:-qualify}
-if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project ]]; then
-  echo 'Usage: v118-postgres.sh [--restore-project]' >&2
+if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mode" != --async-http-gate ]]; then
+  echo 'Usage: v118-postgres.sh [--restore-project | --async-http-gate]' >&2
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
@@ -79,6 +79,35 @@ if [[ "$mode" == --restore-project ]]; then
   restore_project_checkpoint
   exit
 fi
+if [[ "$mode" == --async-http-gate ]]; then
+  # This narrow gate owns the same isolated database. The baseline suite must
+  # not turn green on its behalf when this specific test is unregistered.
+  gate_name='the real GUI responds to an independent history request while cancel waits on a Session lock'
+  gate_result=0
+  env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" \
+    OPEN_ETF_TEST_POSTGRES_URL="$url" OPEN_ETF_TEST_ASYNC_HTTP_GATE=1 \
+    node --test --test-reporter=tap --test-name-pattern="^$gate_name$" \
+    test/postgres-http-restart.test.mjs >"$fixture_dir/http-gate.tap" 2>&1 || gate_result=$?
+  awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^(not )?ok [0-9]+ - /' \
+    "$fixture_dir/http-gate.tap"
+  if ((gate_result)); then exit "$gate_result"; fi
+  awk -v name="$gate_name" '
+    /^ok [0-9]+ - / {
+      line=$0
+      sub(/^ok [0-9]+ - /, "", line)
+      if (line == name) named++
+    }
+    /^# tests [0-9]+$/ { tests=$3 }
+    /^# pass [0-9]+$/ { passed=$3 }
+    END { exit !(tests == 1 && passed == 1 && named == 1) }
+  ' "$fixture_dir/http-gate.tap" || {
+    echo 'The required PostgreSQL HTTP cancellation case did not pass' >&2
+    exit 1
+  }
+  printf 'Verified PostgreSQL HTTP cancellation gate at %s\n' "$(git rev-parse HEAD)"
+  exit
+fi
+
 admin_psql -d "$database" -v app_role="$role" <<'SQL'
 CREATE SCHEMA fixture_probe;
 CREATE TABLE fixture_probe.commits (id integer PRIMARY KEY);
