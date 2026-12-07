@@ -186,9 +186,9 @@ for (const running of [false, true]) {
   const flag = running ? 'OPEN_ETF_TEST_ASYNC_RUNNING_HTTP_GATE' : 'OPEN_ETF_TEST_ASYNC_HTTP_GATE';
   if (process.env[flag] !== '1') continue;
   test(
-    'the real GUI responds to independent history while cancelling a ' +
-      (running ? 'running' : 'waiting-to-start') +
-      ' turn under a Session lock',
+    running
+      ? 'the real GUI responds to independent history while cancelling a running turn under a Session lock'
+      : 'the real GUI responds to an independent history request while cancel waits on a Session lock',
     {
       timeout: 60_000
     },
