@@ -57,3 +57,7 @@ jobs:
       - name: Check nonblocking HTTP cancellation on the migration draft
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 116 }}
         run: bash scripts/acceptance/v118-postgres.sh --async-http-gate
+
+      - name: Check nonblocking HTTP cancellation while research is running
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 116 }}
+        run: bash scripts/acceptance/v118-postgres.sh --async-running-http-gate
