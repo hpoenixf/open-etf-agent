@@ -17,7 +17,8 @@ const researchCli = fileURLToPath(new URL('../src/research-cli.mjs', import.meta
 
 async function start(project, env) {
   const child = spawn(process.execPath, [serverCli, '--project', project], {
-    env, stdio: ['ignore', 'pipe', 'ignore'],
+    env,
+    stdio: ['ignore', 'pipe', 'ignore']
   });
   const exited = new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -37,11 +38,16 @@ async function start(project, env) {
         return exited;
       },
       async request(path, input) {
-        const init = input === undefined ? {} : {
-          method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(input),
-        };
+        const init =
+          input === undefined
+            ? {}
+            : {
+                method: 'POST',
+                headers: { origin, 'content-type': 'application/json' },
+                body: JSON.stringify(input)
+              };
         return fetch(origin + path, { ...init, signal: AbortSignal.timeout(10_000) });
-      },
+      }
     };
   } catch (error) {
     child.kill('SIGKILL');
@@ -58,135 +64,219 @@ async function json(response, status) {
   return response.json();
 }
 
-test('a killed PostgreSQL HTTP host reopens the original report and admission debits through a new process', {
-  skip: process.env.OPEN_ETF_TEST_POSTGRES_URL ? false : 'requires an isolated PostgreSQL test database',
-  timeout: 110_000,
-}, async () => {
-  const project = await mkdtemp(join(tmpdir(), 'open-etf-http-pg-'));
-  const env = {
-    PATH: process.env.PATH,
-    HOME: project,
-    OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
-    OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_TEST_POSTGRES_URL,
-  };
-  let server;
-  try {
-    server = await start(project, env);
-    const workspace = await json(await server.request('/api/workspace'), 200);
-    const conversation = await json(await server.request('/api/conversations', {}), 201);
-    const path = '/api/conversations/' + conversation.id;
-    const input = { messageId: 'cold-turn', question: 'Read the synthetic fee fixture.', sourceId: workspace.sources[0].id };
-    const submitted = await json(await server.request(path + '/messages', input), 202);
-    let message;
-    const deadline = Date.now() + 35_000;
-    do {
-      const history = await json(await server.request(path), 200);
-      [message] = history.messages;
-      if (message?.status === 'completed') break;
-      assert.ok(!['failed', 'cancelled'].includes(message?.status), 'synthetic run ended before publication');
-      await sleep(100);
-    } while (Date.now() < deadline);
-    assert.equal(message?.status, 'completed');
-    assert.equal(message.runId, submitted.runId);
-    const report = message.output.report;
-    assert.equal(createHash('sha256').update(report.text).digest('hex'), report.sha256);
-    const ledger = async () => JSON.parse((await exec(process.execPath, [
-      researchCli, 'capacity', 'inspect', '--project', project, '--run', submitted.runId,
-    ], { env, timeout: 12_000 })).stdout);
-    const before = await ledger();
-    assert.deepEqual(before.requests.map(entry => [entry.runId, entry.modelOrdinal, entry.state]),
-      [1, 2, 3].map(index => [submitted.runId, index, 'completed']));
+test(
+  'a killed PostgreSQL HTTP host reopens the original report and admission debits through a new process',
+  {
+    skip: process.env.OPEN_ETF_TEST_POSTGRES_URL
+      ? false
+      : 'requires an isolated PostgreSQL test database',
+    timeout: 110_000
+  },
+  async () => {
+    const project = await mkdtemp(join(tmpdir(), 'open-etf-http-pg-'));
+    const env = {
+      PATH: process.env.PATH,
+      HOME: project,
+      OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+      OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_TEST_POSTGRES_URL
+    };
+    let server;
+    try {
+      server = await start(project, env);
+      const workspace = await json(await server.request('/api/workspace'), 200);
+      const conversation = await json(await server.request('/api/conversations', {}), 201);
+      const path = '/api/conversations/' + conversation.id;
+      const input = {
+        messageId: 'cold-turn',
+        question: 'Read the synthetic fee fixture.',
+        sourceId: workspace.sources[0].id
+      };
+      const submitted = await json(await server.request(path + '/messages', input), 202);
+      let message;
+      const deadline = Date.now() + 35_000;
+      do {
+        const history = await json(await server.request(path), 200);
+        [message] = history.messages;
+        if (message?.status === 'completed') break;
+        assert.ok(
+          !['failed', 'cancelled'].includes(message?.status),
+          'synthetic run ended before publication'
+        );
+        await sleep(100);
+      } while (Date.now() < deadline);
+      assert.equal(message?.status, 'completed');
+      assert.equal(message.runId, submitted.runId);
+      const report = message.output.report;
+      assert.equal(createHash('sha256').update(report.text).digest('hex'), report.sha256);
+      const ledger = async () =>
+        JSON.parse(
+          (
+            await exec(
+              process.execPath,
+              [researchCli, 'capacity', 'inspect', '--project', project, '--run', submitted.runId],
+              { env, timeout: 12_000 }
+            )
+          ).stdout
+        );
+      const before = await ledger();
+      assert.deepEqual(
+        before.requests.map((entry) => [entry.runId, entry.modelOrdinal, entry.state]),
+        [1, 2, 3].map((index) => [submitted.runId, index, 'completed'])
+      );
 
-    assert.equal((await server.stop()).signal, 'SIGKILL');
-    server = await start(project, env);
-    const history = await json(await server.request(path), 200);
-    assert.deepEqual(history.messages, [message]);
-    const attachment = await server.request(path + '/messages/' + input.messageId + '/report.md');
-    assert.equal(attachment.status, 200);
-    assert.equal(await attachment.text(), report.text);
-    assert.equal((await json(await server.request(path + '/messages', input), 202)).runId, submitted.runId);
-    assert.deepEqual(await ledger(), before);
-    const files = await readdir(project, { recursive: true });
-    assert.deepEqual(files.filter(name => /\.(?:sqlite3?|db)(?:-(?:wal|shm|journal))?$/i.test(name)), []);
-  } finally {
-    try { await server?.stop(); } finally { await rm(project, { recursive: true, force: true }); }
+      assert.equal((await server.stop()).signal, 'SIGKILL');
+      server = await start(project, env);
+      const history = await json(await server.request(path), 200);
+      assert.deepEqual(history.messages, [message]);
+      const attachment = await server.request(path + '/messages/' + input.messageId + '/report.md');
+      assert.equal(attachment.status, 200);
+      assert.equal(await attachment.text(), report.text);
+      assert.equal(
+        (await json(await server.request(path + '/messages', input), 202)).runId,
+        submitted.runId
+      );
+      assert.deepEqual(await ledger(), before);
+      const files = await readdir(project, { recursive: true });
+      assert.deepEqual(
+        files.filter((name) => /\.(?:sqlite3?|db)(?:-(?:wal|shm|journal))?$/i.test(name)),
+        []
+      );
+    } finally {
+      try {
+        await server?.stop();
+      } finally {
+        await rm(project, { recursive: true, force: true });
+      }
+    }
   }
-});
+);
 
 // The baseline PostgreSQL qualification requires zero skipped tests. Register
 // this intentionally-red migration gate only when explicitly requested.
 if (process.env.OPEN_ETF_TEST_ASYNC_HTTP_GATE === '1')
-test('the real GUI responds to an independent history request while cancel waits on a Session lock', {
-  timeout: 60_000,
-}, async () => {
-  const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
-  assert.ok(connectionString, 'the opt-in migration gate needs an isolated PostgreSQL test URL');
-  const project = await mkdtemp(join(tmpdir(), 'open-etf-http-cancel-'));
-  const env = { PATH: process.env.PATH, HOME: project,
-    OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres', OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: connectionString };
-  const blocker = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
-  const observer = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
-  let server, cancelling, locked = false;
-  try {
-    server = await start(project, env);
-    const workspace = await json(await server.request('/api/workspace'), 200);
-    const owner = await json(await server.request('/api/conversations', {}), 201);
-    const other = await json(await server.request('/api/conversations', {}), 201);
-    const path = '/api/conversations/' + owner.id;
-    const input = { messageId: 'cancel-lock-turn', question: 'Read the synthetic fee fixture.',
-      sourceId: workspace.sources[0].id };
-    const submitted = await json(await server.request(path + '/messages', input), 202);
-    let message;
-    const workDeadline = Date.now() + 25_000;
-    do {
-      [message] = (await json(await server.request(path), 200)).messages;
-      if (message?.status === 'completed') break;
-      assert.ok(!['failed', 'cancelled'].includes(message?.status));
-      await sleep(75);
-    } while (Date.now() < workDeadline);
-    assert.equal(message?.status, 'completed', 'use terminal cancellation to isolate blocking from model timing');
-    assert.match(workspace.projectId, /^[a-f0-9-]{36}$/);
-    const scope = createHash('sha256').update(JSON.stringify([workspace.projectId, 'session', submitted.runId])).digest();
-    const key = scope.readBigInt64BE().toString();
-    await Promise.all([blocker.connect(), observer.connect()]);
-    await blocker.query('BEGIN');
-    locked = true;
-    const { rows: [{ pid }] } = await blocker.query('SELECT pg_backend_pid() AS pid');
-    await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [key]);
-    const isBlocked = async () => (await observer.query(`SELECT EXISTS (
+  test(
+    'the real GUI responds to an independent history request while cancel waits on a Session lock',
+    {
+      timeout: 60_000
+    },
+    async () => {
+      const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+      assert.ok(
+        connectionString,
+        'the opt-in migration gate needs an isolated PostgreSQL test URL'
+      );
+      const project = await mkdtemp(join(tmpdir(), 'open-etf-http-cancel-'));
+      const env = {
+        PATH: process.env.PATH,
+        HOME: project,
+        OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+        OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: connectionString
+      };
+      const blocker = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+      const observer = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
+      let server,
+        cancelling,
+        locked = false;
+      try {
+        server = await start(project, env);
+        const workspace = await json(await server.request('/api/workspace'), 200);
+        const owner = await json(await server.request('/api/conversations', {}), 201);
+        const other = await json(await server.request('/api/conversations', {}), 201);
+        const path = '/api/conversations/' + owner.id;
+        const input = {
+          messageId: 'cancel-lock-turn',
+          question: 'Read the synthetic fee fixture.',
+          sourceId: workspace.sources[0].id
+        };
+        const submitted = await json(await server.request(path + '/messages', input), 202);
+        let message;
+        const workDeadline = Date.now() + 25_000;
+        do {
+          [message] = (await json(await server.request(path), 200)).messages;
+          if (message?.status === 'completed') break;
+          assert.ok(!['failed', 'cancelled'].includes(message?.status));
+          await sleep(75);
+        } while (Date.now() < workDeadline);
+        assert.equal(
+          message?.status,
+          'completed',
+          'use terminal cancellation to isolate blocking from model timing'
+        );
+        assert.match(workspace.projectId, /^[a-f0-9-]{36}$/);
+        const scope = createHash('sha256')
+          .update(JSON.stringify([workspace.projectId, 'session', submitted.runId]))
+          .digest();
+        const key = scope.readBigInt64BE().toString();
+        await Promise.all([blocker.connect(), observer.connect()]);
+        await blocker.query('BEGIN');
+        locked = true;
+        const {
+          rows: [{ pid }]
+        } = await blocker.query('SELECT pg_backend_pid() AS pid');
+        await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [key]);
+        const isBlocked = async () =>
+          (
+            await observer.query(
+              `SELECT EXISTS (
       SELECT 1 FROM pg_stat_activity w WHERE $1::integer = ANY(pg_blocking_pids(w.pid))
-    ) AS value`, [pid])).rows[0].value;
-    let early;
-    cancelling = server.request(path + '/messages/' + input.messageId + '/cancel', {})
-      .then(response => (early = { response }), error => (early = { error }));
-    const waitDeadline = Date.now() + 3000;
-    let observed = await isBlocked();
-    while (!observed && !early && Date.now() < waitDeadline) {
-      await sleep(15);
-      observed = await isBlocked();
+    ) AS value`,
+              [pid]
+            )
+          ).rows[0].value;
+        let early;
+        cancelling = server.request(path + '/messages/' + input.messageId + '/cancel', {}).then(
+          (response) => (early = { response }),
+          (error) => (early = { error })
+        );
+        const waitDeadline = Date.now() + 3000;
+        let observed = await isBlocked();
+        while (!observed && !early && Date.now() < waitDeadline) {
+          await sleep(15);
+          observed = await isBlocked();
+        }
+        assert.equal(
+          observed,
+          true,
+          'first confirm that the real HTTP cancellation is waiting in PostgreSQL' +
+            (early?.response ? '; cancellation already returned HTTP ' + early.response.status : '')
+        );
+        const second = server.request('/api/conversations/' + other.id).then(
+          (response) => ({ response }),
+          (error) => ({ error })
+        );
+        const outcome = await Promise.race([
+          second,
+          sleep(1500, { timedOut: true }, { ref: false })
+        ]);
+        assert.equal(
+          outcome.timedOut,
+          undefined,
+          'independent history must respond before release of the first request’s lock'
+        );
+        assert.ifError(outcome.error);
+        assert.deepEqual((await json(outcome.response, 200)).messages, []);
+        assert.equal(
+          await isBlocked(),
+          true,
+          'the first request was still blocked when the second completed'
+        );
+        await blocker.query('ROLLBACK');
+        locked = false;
+        const cancelled = await cancelling;
+        assert.ifError(cancelled.error);
+        await json(cancelled.response, 200);
+        assert.deepEqual((await json(await server.request(path), 200)).messages, [message]);
+      } finally {
+        try {
+          if (locked) await blocker.query('ROLLBACK');
+          await cancelling;
+        } finally {
+          try {
+            await Promise.all([blocker.end(), observer.end(), server?.stop()]);
+          } finally {
+            await rm(project, { recursive: true, force: true });
+          }
+        }
+      }
     }
-    assert.equal(observed, true, 'first confirm that the real HTTP cancellation is waiting in PostgreSQL' +
-      (early?.response ? '; cancellation already returned HTTP ' + early.response.status : ''));
-    const second = server.request('/api/conversations/' + other.id)
-      .then(response => ({ response }), error => ({ error }));
-    const outcome = await Promise.race([second, sleep(1500, { timedOut: true }, { ref: false })]);
-    assert.equal(outcome.timedOut, undefined, 'independent history must respond before release of the first request’s lock');
-    assert.ifError(outcome.error);
-    assert.deepEqual((await json(outcome.response, 200)).messages, []);
-    assert.equal(await isBlocked(), true, 'the first request was still blocked when the second completed');
-    await blocker.query('ROLLBACK');
-    locked = false;
-    const cancelled = await cancelling;
-    assert.ifError(cancelled.error);
-    await json(cancelled.response, 200);
-    assert.deepEqual((await json(await server.request(path), 200)).messages, [message]);
-  } finally {
-    try {
-      if (locked) await blocker.query('ROLLBACK');
-      await cancelling;
-    } finally {
-      try { await Promise.all([blocker.end(), observer.end(), server?.stop()]); }
-      finally { await rm(project, { recursive: true, force: true }); }
-    }
-  }
-});
+  );

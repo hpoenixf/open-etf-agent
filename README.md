@@ -20,7 +20,7 @@
 | --- | --- |
 | Learn how a Runtime works | `npm run demo -- --case document-compare` creates an offline report and an execution trail. No model key. |
 | Try the browser research workspace | `npm run gui -- --project ./test-output/local-gui` starts the offline workspace. For live research with web/PDF evidence and financial charts, follow the [Owner setup](docs/local-gui-live.md) with your own authorized provider. |
-| Recompute ETF or financial figures | `node src/etf-compare-cli.mjs --help` for ETF comparisons; `node src/financial-report-cli.mjs --help` for [reproducible financial reports](docs/financial-report.md). Bring structured ETF snapshots or specify exact filing evidence locations. The core commands do not fetch ETF snapshots or automatically extract filing metrics. Try the [saved issuer-page comparison](engineering/acceptance/ishares-etf-comparison/README.md) to start from two public fund pages. |
+| Recompute ETF or financial figures | `node src/etf-compare-cli.mjs --help` for ETF comparisons; `node src/financial-report-cli.mjs --help` for [reproducible financial reports](docs/financial-report.md). Bring structured ETF snapshots or specify exact filing evidence locations. The core commands do not fetch ETF snapshots or automatically extract filing metrics. Follow the [fixed ITOT/IWB example](engineering/acceptance/ishares-etf-comparison/README.md) with two manually saved iShares pages. |
 | Manage and analyze your own holdings | `node src/portfolio-ledger/cli.mjs help` reviews and compares user-supplied JSON snapshots; no brokerage sync or GUI statement import. [Ledger guide](docs/portfolio-ledger.md) |
 | Deploy for ongoing use | [Invite-only accounts](docs/verification/v043-account-site.md), [isolated Guest service](docs/guest-mode.md), [PostgreSQL persistence](docs/hosted-project-postgres.md), [optional Wind data](docs/wind-fund-mcp.md) and [scheduled research and email](docs/local-gui-daily-watch.md) each require operator configuration. The Wind entry covers unadjusted exchange closes for one fund over at most 31 calendar days, not fund NAV. |
 
@@ -106,9 +106,9 @@ Run `npm test` separately if you are contributing to the repository. `build` che
 
 **Three recent GitHub releases**
 
+- **[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · Reproducible ITOT/IWB walkthrough.** This engineering acceptance example converts two manually saved iShares pages to validated inputs for the existing CLI. It compares fees and sector weights; it is not a general issuer-page importer or a GUI feature. [Walkthrough](engineering/acceptance/ishares-etf-comparison/README.md)
 - **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · Scheduled research with confirmation and recovery.** Confirm a draft before it runs, then read the saved report and its source conversation. [CLI/API guide](docs/schedule-delivery.md) · [Scheduling walkthrough](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research)
 - **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · Versioned local portfolio ledger.** Confirm local snapshots, compare holdings across dates, and run look-through analysis. [Usage guide](docs/portfolio-ledger.md)
-- **[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · Reproducible financial reports.** Recalculate metrics from archived evidence, retaining source pages and calculation inputs. [Usage guide](docs/financial-report.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -116,6 +116,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · Reproducible financial reports.** Recalculate metrics from archived evidence, retaining source pages and calculation inputs. [Usage guide](docs/financial-report.md)
 
 **[v1.0.24](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.24) · Ordered research delivery and recovery.** Commit sections with evidence and charts, then resume interrupted runs without replaying unknown requests. Enable it per project. [Usage guide](docs/research-recovery.md)
 

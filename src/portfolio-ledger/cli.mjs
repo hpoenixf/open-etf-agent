@@ -1,9 +1,9 @@
-import {resolve,isAbsolute} from 'node:path';
-import {createPortfolioLedger} from './store.mjs';
-import {createPortfolioConversationTool} from './query.mjs';
-import {readPrivatePortfolioJson} from '../owner-portfolio-snapshot.mjs';
+import { resolve, isAbsolute } from 'node:path';
+import { createPortfolioLedger } from './store.mjs';
+import { createPortfolioConversationTool } from './query.mjs';
+import { readPrivatePortfolioJson } from '../owner-portfolio-snapshot.mjs';
 
-const usage=`Portfolio lifecycle (local OS owner only)
+const usage = `Portfolio lifecycle (local OS owner only)
   node src/portfolio-ledger/cli.mjs preflight --store /private/ledger --input /private/statement.json
   node src/portfolio-ledger/cli.mjs inspect --store /private/ledger --draft DRAFT
   node src/portfolio-ledger/cli.mjs review --store /private/ledger --draft DRAFT --hash INPUT_SHA --ack /private/review.json
@@ -19,45 +19,106 @@ Acknowledgement file: {"acknowledge":["ANOMALY:account/fund", ...]}.
 Explicit review and confirmation are separate commands; neither imports by itself.
 Private input and composition files require mode 0600. Store directory requires 0700.
 `;
-const specifications={preflight:['input'],inspect:['draft'],review:['draft','hash','ack'],confirm:['draft','hash','review'],cancel:['draft','hash'],
-  overview:['as-of?','version?'],compare:['before','after'],
-  'look-through':['composition','dimension?','as-of?','version?'],query:['question','composition?'],history:[],audit:[]};
-try{
-  const [command,...argv]=process.argv.slice(2);
-  if(!command||command==='help'||command==='--help'){process.stdout.write(usage);}
-  else{
-    if(!Object.hasOwn(specifications,command)||argv.length%2)throw new Error('INVALID_PORTFOLIO_COMMAND');
-    const opts={};for(let i=0;i<argv.length;i+=2){if(!/^--[a-z-]+$/.test(argv[i])||Object.hasOwn(opts,argv[i].slice(2)))throw new Error('INVALID_PORTFOLIO_OPTIONS');opts[argv[i].slice(2)]=argv[i+1];}
-    const fields=['store',...specifications[command]],allowed=new Set(fields.map(x=>x.replace(/\?$/,'')));
-    if(Object.keys(opts).some(x=>!allowed.has(x))||fields.some(x=>!x.endsWith('?')&&!opts[x]))throw new Error('INVALID_PORTFOLIO_OPTIONS');
-    for(const key of ['store','input','ack','composition'])if(opts[key]&&!isAbsolute(opts[key]))throw new Error('PORTFOLIO_ABSOLUTE_PATH_REQUIRED');
-    if(typeof process.getuid!=='function')throw new Error('PORTFOLIO_LOCAL_OWNER_UNSUPPORTED');
-    const context=Object.freeze({}),ownerId='local-os:'+process.getuid(),workspaceId='portfolio-local';
-    const ledger=createPortfolioLedger({directory:resolve(opts.store),ownerId,workspaceId,
-      authorize:value=>value===context?{kind:'owner',ownerId,workspaceId,portfolioAccess:true}:null});
-    const selector={...(opts['as-of']?{asOf:opts['as-of']}:{}),...(opts.version?{versionId:opts.version}:{})};
-    const composition=opts.composition?()=>readPrivatePortfolioJson(opts.composition):undefined;
-    let result;
-    if(command==='preflight')result=await ledger.prepareFile(context,opts.input);
-    if(command==='inspect')result=await ledger.inspectDraft(context,opts.draft);
-    if(command==='review'){
-      const ack=await readPrivatePortfolioJson(opts.ack);
-      if(!ack||Object.keys(ack).join(',')!=='acknowledge')throw new Error('INVALID_PORTFOLIO_ACKNOWLEDGEMENT');
-      result=await ledger.review(context,{draftId:opts.draft,inputSha256:opts.hash,acknowledge:ack.acknowledge});
+const specifications = {
+  preflight: ['input'],
+  inspect: ['draft'],
+  review: ['draft', 'hash', 'ack'],
+  confirm: ['draft', 'hash', 'review'],
+  cancel: ['draft', 'hash'],
+  overview: ['as-of?', 'version?'],
+  compare: ['before', 'after'],
+  'look-through': ['composition', 'dimension?', 'as-of?', 'version?'],
+  query: ['question', 'composition?'],
+  history: [],
+  audit: []
+};
+try {
+  const [command, ...argv] = process.argv.slice(2);
+  if (!command || command === 'help' || command === '--help') {
+    process.stdout.write(usage);
+  } else {
+    if (!Object.hasOwn(specifications, command) || argv.length % 2)
+      throw new Error('INVALID_PORTFOLIO_COMMAND');
+    const opts = {};
+    for (let i = 0; i < argv.length; i += 2) {
+      if (!/^--[a-z-]+$/.test(argv[i]) || Object.hasOwn(opts, argv[i].slice(2)))
+        throw new Error('INVALID_PORTFOLIO_OPTIONS');
+      opts[argv[i].slice(2)] = argv[i + 1];
     }
-    if(command==='confirm')result=await ledger.confirm(context,{draftId:opts.draft,inputSha256:opts.hash,reviewSha256:opts.review});
-    if(command==='cancel')result=await ledger.cancel(context,{draftId:opts.draft,inputSha256:opts.hash});
-    if(command==='overview')result=await ledger.overview(context,selector);
-    if(command==='compare')result=await ledger.compare(context,{before:{asOf:opts.before},after:{asOf:opts.after}});
-    if(command==='look-through')result=await ledger.lookThrough(context,selector,composition,opts.dimension??'asset');
-    if(command==='query')result=await createPortfolioConversationTool({ledger,readCompositions:composition}).execute(context,{question:opts.question});
-    if(command==='history')result=await ledger.history(context);
-    if(command==='audit')result=await ledger.auditTrail(context);
-    process.stdout.write(JSON.stringify(result,null,2)+'\n');
-    if(['denied','unavailable','needs-clarification','empty','not-found'].includes(result.status))process.exitCode=1;
+    const fields = ['store', ...specifications[command]],
+      allowed = new Set(fields.map((x) => x.replace(/\?$/, '')));
+    if (
+      Object.keys(opts).some((x) => !allowed.has(x)) ||
+      fields.some((x) => !x.endsWith('?') && !opts[x])
+    )
+      throw new Error('INVALID_PORTFOLIO_OPTIONS');
+    for (const key of ['store', 'input', 'ack', 'composition'])
+      if (opts[key] && !isAbsolute(opts[key])) throw new Error('PORTFOLIO_ABSOLUTE_PATH_REQUIRED');
+    if (typeof process.getuid !== 'function') throw new Error('PORTFOLIO_LOCAL_OWNER_UNSUPPORTED');
+    const context = Object.freeze({}),
+      ownerId = 'local-os:' + process.getuid(),
+      workspaceId = 'portfolio-local';
+    const ledger = createPortfolioLedger({
+      directory: resolve(opts.store),
+      ownerId,
+      workspaceId,
+      authorize: (value) =>
+        value === context ? { kind: 'owner', ownerId, workspaceId, portfolioAccess: true } : null
+    });
+    const selector = {
+      ...(opts['as-of'] ? { asOf: opts['as-of'] } : {}),
+      ...(opts.version ? { versionId: opts.version } : {})
+    };
+    const composition = opts.composition
+      ? () => readPrivatePortfolioJson(opts.composition)
+      : undefined;
+    let result;
+    if (command === 'preflight') result = await ledger.prepareFile(context, opts.input);
+    if (command === 'inspect') result = await ledger.inspectDraft(context, opts.draft);
+    if (command === 'review') {
+      const ack = await readPrivatePortfolioJson(opts.ack);
+      if (!ack || Object.keys(ack).join(',') !== 'acknowledge')
+        throw new Error('INVALID_PORTFOLIO_ACKNOWLEDGEMENT');
+      result = await ledger.review(context, {
+        draftId: opts.draft,
+        inputSha256: opts.hash,
+        acknowledge: ack.acknowledge
+      });
+    }
+    if (command === 'confirm')
+      result = await ledger.confirm(context, {
+        draftId: opts.draft,
+        inputSha256: opts.hash,
+        reviewSha256: opts.review
+      });
+    if (command === 'cancel')
+      result = await ledger.cancel(context, { draftId: opts.draft, inputSha256: opts.hash });
+    if (command === 'overview') result = await ledger.overview(context, selector);
+    if (command === 'compare')
+      result = await ledger.compare(context, {
+        before: { asOf: opts.before },
+        after: { asOf: opts.after }
+      });
+    if (command === 'look-through')
+      result = await ledger.lookThrough(context, selector, composition, opts.dimension ?? 'asset');
+    if (command === 'query')
+      result = await createPortfolioConversationTool({
+        ledger,
+        readCompositions: composition
+      }).execute(context, { question: opts.question });
+    if (command === 'history') result = await ledger.history(context);
+    if (command === 'audit') result = await ledger.auditTrail(context);
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    if (
+      ['denied', 'unavailable', 'needs-clarification', 'empty', 'not-found'].includes(result.status)
+    )
+      process.exitCode = 1;
   }
-}catch(error){
+} catch (error) {
   // Errors are stable codes, not SQL, arbitrary filesystem paths or source rows.
-  const code=/^[A-Z][A-Z0-9_]+$/.test(error.message)?error.message:'PORTFOLIO_OPERATION_FAILED';
-  process.stderr.write(JSON.stringify({status:'failed',code})+'\n');process.exitCode=2;
+  const code = /^[A-Z][A-Z0-9_]+$/.test(error.message)
+    ? error.message
+    : 'PORTFOLIO_OPERATION_FAILED';
+  process.stderr.write(JSON.stringify({ status: 'failed', code }) + '\n');
+  process.exitCode = 2;
 }

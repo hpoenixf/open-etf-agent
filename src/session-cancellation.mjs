@@ -6,8 +6,12 @@ function* cancelRootEffects(rootId, cancelledSnapshot) {
   if (root.status !== 'active') return;
   const active = yield ['rows', "SELECT * FROM runs WHERE root_id=$1 AND status='active'", rootId];
   for (const row of active) {
-    yield ['change', "UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2",
-      cancelledSnapshot(row.snapshot), row.run_id];
+    yield [
+      'change',
+      "UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2",
+      cancelledSnapshot(row.snapshot),
+      row.run_id
+    ];
   }
   yield ['change', "UPDATE roots SET status='cancelled' WHERE root_id=$1", rootId];
 }
@@ -39,7 +43,8 @@ async function runAsync(transaction, effects) {
     if (next.done) return next.value;
     const [method, sql, ...params] = next.value;
     const response = await transaction.query(sql, params);
-    result = method === 'row' ? response.rows[0] : method === 'rows' ? response.rows : response.rowCount;
+    result =
+      method === 'row' ? response.rows[0] : method === 'rows' ? response.rows : response.rowCount;
   }
 }
 

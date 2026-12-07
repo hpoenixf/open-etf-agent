@@ -1,17 +1,21 @@
-import {createActionConfirmations} from '../../src/action-confirmation.mjs';
-import {reminderConfirmationAdapter} from '../../src/reminder-confirmation.mjs';
+import { createActionConfirmations } from '../../src/action-confirmation.mjs';
+import { reminderConfirmationAdapter } from '../../src/reminder-confirmation.mjs';
 
 const [store, id, revision, checkpoint] = process.argv.slice(2);
 const adapter = reminderConfirmationAdapter(store);
 const execute = adapter.execute;
-adapter.execute = async draft => {
+adapter.execute = async (draft) => {
   if (checkpoint === 'after-native-commit') await execute(draft);
   // The parent kills this process at a specified boundary with SIGKILL.
   // Keep a handle open after acknowledging that boundary.
   setInterval(() => {}, 60_000);
-  process.send({checkpoint});
+  process.send({ checkpoint });
   return new Promise(() => {});
 };
-const actions = createActionConfirmations({directory: store, workspaceId: 'local-cli',
-  conversationId: 'synthetic', adapter});
-await actions.decide({id, revision, choice: 'confirm'});
+const actions = createActionConfirmations({
+  directory: store,
+  workspaceId: 'local-cli',
+  conversationId: 'synthetic',
+  adapter
+});
+await actions.decide({ id, revision, choice: 'confirm' });
