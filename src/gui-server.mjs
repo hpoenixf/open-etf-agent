@@ -680,7 +680,7 @@ export async function startLocalGui(options = {}) {
   const origin='http://127.0.0.1:'+server.address().port;
   workspace.setOrigin(origin);
   let closing;
-  return {origin,mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,async close(){
+  return {origin,mode:workspace.mode,sweepDaily:workspace.sweepDaily,sweepDigest:workspace.sweepDigest,leadershipLost:workspace.leadershipLost,async close(){
     closing??=Promise.all([
       new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve())),
       workspace.close(),

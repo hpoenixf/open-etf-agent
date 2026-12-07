@@ -245,52 +245,65 @@ for (const postgres of [false, true]) {
               "SELECT pid FROM pg_stat_activity WHERE application_name = 'open-etf-daily-fence'"
             )
           ).rows.map(({ pid }) => pid);
-        const before = new Set(await activity());
         const config = resolve(dir, 'fixture-live-config.json');
         await writeFile(config, JSON.stringify(liveConfig), { mode: 0o600 });
-        const cli = spawn(
-          process.execPath,
-          [
-            '--import',
-            'data:text/javascript,globalThis.fetch=async()=>{throw Error("NETWORK_NOT_ALLOWED_IN_FIXTURE")}',
-            fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url)),
-            '--project',
-            dir,
-            '--live-config',
-            config,
-            '--role',
-            'scheduled-worker'
-          ],
-          {
-            env: {
-              ...env,
-              OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
-              OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: testPostgresUrl
+        for (const dedicated of [true, false]) {
+          // The default CLI has no --role flag and must also fail visibly on loss.
+          const before = new Set(await activity());
+          const cli = spawn(
+            process.execPath,
+            [
+              '--import',
+              'data:text/javascript,globalThis.fetch=async()=>{throw Error("NETWORK_NOT_ALLOWED_IN_FIXTURE")}',
+              fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url)),
+              '--project',
+              dir,
+              '--live-config',
+              config,
+              ...(dedicated ? ['--role', 'scheduled-worker'] : [])
+            ],
+            {
+              env: {
+                ...env,
+                OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+                OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: testPostgresUrl
+              }
             }
-          }
-        );
-        children.push(cli);
-        const exited = once(cli, 'exit');
-        let stderr = '';
-        cli.stderr.setEncoding('utf8').on('data', (chunk) => {
-          stderr += chunk;
-        });
-        const ready = await Promise.race([
-          once(cli.stdout, 'data').then(([chunk]) => JSON.parse(String(chunk))),
-          exited.then(([code]) => {
-            throw Error(`Worker exited before startup: ${code} ${stderr}`);
-          })
-        ]);
-        assert.equal(ready.role, 'scheduled-worker');
-        const newPids = (await activity()).filter((pid) => !before.has(pid));
-        assert.equal(newPids.length, 1);
-        assert.equal(
-          (await db.query('SELECT pg_terminate_backend($1) AS terminated', [newPids[0]])).rows[0]
-            .terminated,
-          true
-        );
-        assert.deepEqual(await exited, [1, null]);
-        assert.match(stderr, /SCHEDULED_WORKER_LEADERSHIP_LOST/);
+          );
+          children.push(cli);
+          const exited = once(cli, 'exit');
+          let stderr = '';
+          cli.stderr.setEncoding('utf8').on('data', (chunk) => {
+            stderr += chunk;
+          });
+          const ready = await Promise.race([
+            once(cli.stdout, 'data').then(([chunk]) => JSON.parse(String(chunk))),
+            exited.then(([code]) => {
+              throw Error(`Worker exited before startup: ${code} ${stderr}`);
+            })
+          ]);
+          assert.equal(ready.role, dedicated ? 'scheduled-worker' : undefined);
+          assert.equal(typeof ready.origin, dedicated ? 'undefined' : 'string');
+          const newPids = (await activity()).filter((pid) => !before.has(pid));
+          assert.equal(newPids.length, 1);
+          assert.equal(
+            (await db.query('SELECT pg_terminate_backend($1) AS terminated', [newPids[0]])).rows[0]
+              .terminated,
+            true
+          );
+          const timeoutSignal = AbortSignal.timeout(5000);
+          const lost = await Promise.race([
+            exited,
+            once(timeoutSignal, 'abort').then(() => {
+              assert.fail(
+                `${dedicated ? 'dedicated Worker' : 'default combined CLI'} stayed alive after PostgreSQL released its fence`
+              );
+            })
+          ]);
+          assert.deepEqual(lost, [1, null]);
+          assert.match(stderr, /SCHEDULED_WORKER_LEADERSHIP_LOST/);
+          assert.deepEqual((await read(second)).items[0].history, history);
+        }
 
         const restarted = await launch('scheduled-worker');
         assert.deepEqual(await restarted.send('sweep', due), { id: 1, calls: 0, mail: [] });
