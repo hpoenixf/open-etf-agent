@@ -677,7 +677,7 @@ test(
           async (tx) =>
             (await tx.query('SELECT COUNT(*) AS count FROM publication_versions')).rows[0].count
         ),
-        '0'
+        0
       );
       await locker.query('ROLLBACK');
       const published = await pending;
