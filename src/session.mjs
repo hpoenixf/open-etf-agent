@@ -1643,7 +1643,7 @@ async function openSessionOwner(
     const row = getRun(runId);
     return checkWriter(row, getRoot(row.root_id), owner, fence, checkDeadline);
   }
-  async function withClaimedPostgresWriter(runId, owner, fence, checkDeadline, effect) {
+  async function withExistingPostgresRun(runId, effect) {
     if (closed) fail('SESSION_CLOSED');
     return await withExistingPostgresSession(
       postgres,
@@ -1652,12 +1652,16 @@ async function openSessionOwner(
         if (closed) fail('SESSION_CLOSED');
         const row = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows[0];
         if (!row) fail('UNKNOWN_RUN');
-        const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id]))
-          .rows[0];
-        checkWriter(row, root, owner, fence, checkDeadline);
         return await effect(tx, row);
       }
     );
+  }
+  async function withClaimedPostgresWriter(runId, owner, fence, checkDeadline, effect) {
+    return await withExistingPostgresRun(runId, async (tx, row) => {
+      const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])).rows[0];
+      checkWriter(row, root, owner, fence, checkDeadline);
+      return await effect(tx, row);
+    });
   }
   function validateCheckpointTransition(row, snapshot, readView) {
     const proof = snapshot.result?.validation;
@@ -3311,6 +3315,19 @@ async function openSessionOwner(
                   const until = now() + leaseMs;
                   await tx.query('UPDATE runs SET lease_until=$1 WHERE run_id=$2', [until, runId]);
                   return until;
+                });
+              },
+              async releaseAsync() {
+                return await withExistingPostgresRun(runId, async (tx, row) => {
+                  if (row.owner === null && row.fence === fence) return false;
+                  const root = (
+                    await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])
+                  ).rows[0];
+                  checkWriter(row, root, owner, fence, false);
+                  await tx.query('UPDATE runs SET owner=NULL,lease_until=0 WHERE run_id=$1', [
+                    runId
+                  ]);
+                  return true;
                 });
               },
               async finishAsync(snapshot) {

@@ -1418,7 +1418,9 @@ async function drive(
           asyncCheckpoint &&
           (typeof claim.checkpointAsync !== 'function' ||
             typeof claim.readAsync !== 'function' ||
-            typeof claim.renewAsync !== 'function')
+            typeof claim.renewAsync !== 'function' ||
+            typeof claim.finishAsync !== 'function' ||
+            typeof claim.releaseAsync !== 'function')
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
         const current = claim.read();
@@ -3357,7 +3359,7 @@ async function drive(
         }
       }
       if (asyncCheckpoint) {
-        // Drain the last renewal before taking any synchronous terminal write.
+        // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);
         if (pendingRenewal) await pendingRenewal;
@@ -3503,7 +3505,8 @@ async function drive(
       }
       if (awaitingResponse) {
         try {
-          claim.release();
+          if (asyncCheckpoint) await claim.releaseAsync();
+          else claim.release();
           const current = durable.store.inspect(runId);
           // Cancellation may release the original claim while release hooks run.
           // A no-op release is not evidence that the question is still available.
@@ -3530,7 +3533,7 @@ async function drive(
         let leaseReleased = false;
         if (effectsStopped) {
           try {
-            leaseReleased = claim.release();
+            leaseReleased = asyncCheckpoint ? await claim.releaseAsync() : claim.release();
           } catch {}
         }
         const original = durable.store.inspect(runId);
@@ -3547,7 +3550,8 @@ async function drive(
           state.phase = 'terminal';
           state.host = host?.snapshot() ?? state.host;
           state.outcome = outcome;
-          claim.finish(state);
+          if (asyncCheckpoint) await claim.finishAsync(state);
+          else claim.finish(state);
         } catch (error) {
           let proof;
           if (
@@ -3578,7 +3582,8 @@ async function drive(
         } finally {
           if (!verifiedFinish) {
             try {
-              claim.release();
+              if (asyncCheckpoint) await claim.releaseAsync();
+              else claim.release();
             } catch {}
           }
         }

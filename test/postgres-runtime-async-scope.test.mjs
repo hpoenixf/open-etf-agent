@@ -657,6 +657,7 @@ test(
       const successor = store.claim('root', 'successor');
       await assert.rejects(claim.readAsync(), { code: 'STALE_WRITER' });
       await assert.rejects(claim.renewAsync(), { code: 'STALE_WRITER' });
+      await assert.rejects(claim.releaseAsync(), { code: 'STALE_WRITER' });
       assert.deepEqual(await successor.readAsync(), successor.read());
       const cancelled = await cancelExistingPostgresSession({ directory, postgres, runId: 'root' });
       await assert.rejects(claim.checkpointAsync(snapshot), { code: 'RUN_CANCELLED' });
@@ -688,6 +689,27 @@ test(
       assert.equal(result.leaseUntil, 0);
       assert.deepEqual(store.inspect(finishRun), result);
       await assert.rejects(finishing.finishAsync(terminal), { code: 'RUN_TERMINAL' });
+      assert.equal(await finishing.releaseAsync(), false);
+      const releaseRun = 'release-root';
+      store.create({ runId: releaseRun, directory, definition, snapshot });
+      const releasing = store.claim(releaseRun, 'releaser');
+      await locker.query('BEGIN');
+      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+        scope.readBigInt64BE().toString()
+      ]);
+      pending = releasing.releaseAsync();
+      void pending.catch(() => {});
+      const releaseLimit = Date.now() + 3000;
+      while (!(await blocked()) && Date.now() < releaseLimit) await delay(15);
+      assert.equal(await blocked(), true, 'async release waits without blocking independent reads');
+      assert.equal(other.inspect('root').status, 'active');
+      await locker.query('ROLLBACK');
+      assert.equal(await pending, true);
+      assert.equal(await releasing.releaseAsync(), false);
+      const released = store.inspect(releaseRun);
+      assert.equal(released.owner, null);
+      assert.equal(released.leaseUntil, 0);
+      assert.deepEqual(released.snapshot, snapshot);
     } finally {
       await locker.query('ROLLBACK').catch(() => {});
       await pending?.catch(() => {});
