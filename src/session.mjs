@@ -3313,6 +3313,40 @@ async function openSessionOwner(
                   return until;
                 });
               },
+              async finishAsync(snapshot) {
+                const encoded = encodeCheckpoint(snapshot, true);
+                return await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  false,
+                  async (tx, row) => {
+                    if (
+                      row.parent_run_id === null &&
+                      snapshot.status === 'completed' &&
+                      (
+                        await tx.query(
+                          "SELECT 1 FROM runs WHERE root_id=$1 AND run_id<>$2 AND status='active'",
+                          [rootId, runId]
+                        )
+                      ).rows.length
+                    )
+                      fail('ACTIVE_CHILD');
+                    const [finished] = (
+                      await tx.query(
+                        'UPDATE runs SET snapshot=$1,status=$2,owner=NULL,lease_until=0 WHERE run_id=$3 RETURNING *',
+                        [encoded, snapshot.status, runId]
+                      )
+                    ).rows;
+                    if (row.parent_run_id === null)
+                      await tx.query('UPDATE roots SET status=$1 WHERE root_id=$2', [
+                        snapshot.status,
+                        rootId
+                      ]);
+                    return await asyncView(tx, finished);
+                  }
+                );
+              },
               async checkpointAsync(snapshot) {
                 const encoded = encodeCheckpoint(snapshot);
                 return await withClaimedPostgresWriter(

@@ -664,6 +664,30 @@ test(
       await assert.rejects(claim.renewAsync(), { code: 'RUN_CANCELLED' });
       assert.deepEqual(store.inspect('root'), cancelled);
       assert.deepEqual(cancelled.rootUsage, { model: 0, tool: 0 });
+      const terminal = { ...snapshot, phase: 'terminal', status: 'failed', code: 'TEST_FAILURE' };
+      await assert.rejects(successor.finishAsync(terminal), { code: 'RUN_CANCELLED' });
+      const finishRun = 'finish-root';
+      store.create({ runId: finishRun, directory, definition, snapshot });
+      const finishing = store.claim(finishRun, 'finisher');
+      await locker.query('BEGIN');
+      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+        scope.readBigInt64BE().toString()
+      ]);
+      pending = finishing.finishAsync(terminal);
+      void pending.catch(() => {});
+      const finishLimit = Date.now() + 3000;
+      while (!(await blocked()) && Date.now() < finishLimit) await delay(15);
+      assert.equal(await blocked(), true, 'async terminal write must wait inside PostgreSQL');
+      assert.equal(other.inspect('root').status, 'active');
+      assert.equal(await blocked(), true, 'independent read completed before terminal write');
+      await locker.query('ROLLBACK');
+      const result = await pending;
+      assert.equal(result.status, 'failed');
+      assert.equal(result.rootStatus, 'failed');
+      assert.equal(result.owner, null);
+      assert.equal(result.leaseUntil, 0);
+      assert.deepEqual(store.inspect(finishRun), result);
+      await assert.rejects(finishing.finishAsync(terminal), { code: 'RUN_TERMINAL' });
     } finally {
       await locker.query('ROLLBACK').catch(() => {});
       await pending?.catch(() => {});
