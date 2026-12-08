@@ -1685,6 +1685,21 @@ async function drive(
         return reservedView;
       }
     }
+    const usesAsyncInitialPublication = () =>
+      asyncCheckpoint &&
+      !boundChild &&
+      !protectedMode &&
+      !scheduleOperation &&
+      !requireReport &&
+      reportDelivery === undefined &&
+      noResponsePublication();
+
+    async function confirmCurrentPublicationAsync(receipt) {
+      await claim.readAsync();
+      await durable.store.confirmPublicationAsync(receipt);
+      controller.signal.throwIfAborted();
+    }
+
     async function publishAnswer(assessment) {
       await settleAsyncChildExecutions(extensions, {
         phase: 'before-final',
@@ -1699,9 +1714,18 @@ async function drive(
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
+      const asyncPublication = !assessment && usesAsyncInitialPublication();
+      if (
+        asyncPublication &&
+        (typeof claim.publishAsync !== 'function' ||
+          typeof claim.confirmInitialPublicationAsync !== 'function' ||
+          typeof durable.store.confirmPublicationAsync !== 'function')
+      )
+        throw failure('ASYNC_PUBLICATION_UNAVAILABLE');
+
       let committed;
       try {
-        committed = claim.publish(prepared);
+        committed = asyncPublication ? await claim.publishAsync(prepared) : claim.publish(prepared);
       } catch (error) {
         let proof;
         if (
@@ -1713,11 +1737,13 @@ async function drive(
           !requireReport &&
           reportDelivery === undefined &&
           !state.partialEffects.length &&
-          typeof claim.confirmInitialPublication === 'function'
+          (asyncPublication || typeof claim.confirmInitialPublication === 'function')
         ) {
           controller.signal.throwIfAborted();
           try {
-            proof = claim.confirmInitialPublication(prepared);
+            proof = asyncPublication
+              ? await claim.confirmInitialPublicationAsync(prepared)
+              : claim.confirmInitialPublication(prepared);
           } catch {
             /* No readable owner proof: keep the original failure. */
           }
@@ -1748,8 +1774,11 @@ async function drive(
         }
       }
       controller.signal.throwIfAborted();
-      claim.read();
-      durable.store.confirmPublication(committed.receipt);
+      if (asyncPublication) await confirmCurrentPublicationAsync(committed.receipt);
+      else {
+        claim.read();
+        durable.store.confirmPublication(committed.receipt);
+      }
       // There is no more model/tool dispatch on this sealed-final path. Keep
       // user cancellation and fence protection, not a notification-owned deadline.
       clearTimeout(timer);
@@ -1760,8 +1789,11 @@ async function drive(
           controller.signal
         );
         controller.signal.throwIfAborted();
-        claim.read();
-        durable.store.confirmPublication(committed.receipt);
+        if (asyncPublication) await confirmCurrentPublicationAsync(committed.receipt);
+        else {
+          claim.read();
+          durable.store.confirmPublication(committed.receipt);
+        }
         if (!confirmed) {
           const notificationDecision = decideRunControl({ kind: 'committed-notification' });
           if (notificationDecision.action !== 'continue')
@@ -1770,7 +1802,8 @@ async function drive(
         }
       }
       controller.signal.throwIfAborted();
-      claim.read();
+      if (asyncPublication) await claim.readAsync();
+      else claim.read();
     }
 
     // The original fenced claim owns asynchronous finalization too. Keep its
@@ -3474,8 +3507,11 @@ async function drive(
       ) {
         let proof, saved;
         try {
-          saved = durable.store.confirmPublication(state.publication);
-          const current = claim.read(),
+          const asyncPublication = usesAsyncInitialPublication();
+          saved = asyncPublication
+            ? await durable.store.confirmPublicationAsync(state.publication)
+            : durable.store.confirmPublication(state.publication);
+          const current = asyncPublication ? await claim.readAsync() : claim.read(),
             snapshot = current.snapshot;
           boundToOriginal(current);
           if (
