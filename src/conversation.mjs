@@ -47,8 +47,8 @@ async function messageFiles(loc,{chronological=false}={}){
  }
  return rows.sort((a,b)=>a.written<b.written?-1:a.written>b.written?1:a.name<b.name?-1:a.name>b.name?1:0);
 }
-async function findAdmittedTask(loc,record){
- try{return await checkedTask(loc,record);}
+async function findAdmittedTask(loc,record,options){
+ try{return await checkedTask(loc,record,options);}
  catch(e){if(!['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))throw e;return null;}
 }
 export async function inspectConversation({projectDir,conversationId,chronological=false}){
@@ -63,15 +63,25 @@ export async function inspectConversation({projectDir,conversationId,chronologic
 }
 // Share the already verified conversation, intent and Run within this one GET.
 // Never cache validation or reuse a snapshot across reads, owners or requests.
+function dailyHistoryRead(record){
+ return {displayCompletedHistory:record.input.sourceManifestSha256===null&&
+   record.input.dailyResearch!==undefined&&Boolean(dailyBriefLabel(record.input.text))};
+}
+export async function readConversationDisplayRun({projectDir,conversationId,messageId}){
+ const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
+ if(record.messageId!==messageId)fail('CONVERSATION_MESSAGE_CHANGED');
+ return (await findAdmittedTask(loc,record,dailyHistoryRead(record)))?.run??null;
+}
 export async function* readConversationDisplayTurns({projectDir,conversationId,isWorking=()=>false}){
  const loc=await location(projectDir,conversationId);
  for(const {name} of await messageFiles(loc,{chronological:true})){
   const messageId=name.slice(0,-5),workerWasRunning=isWorking(messageId);
   const record=await intent(loc,messageId);
-  const task=await findAdmittedTask(loc,record),run=task?.run;
+  const options=dailyHistoryRead(record);
+  const task=await findAdmittedTask(loc,record,options),run=task?.run;
   let output=null,outputError=null,chartViews=[];
   if(run){
-   try{output=await readResearchOutput({projectDir:loc.projectDir,runId:record.runId});}
+   try{output=await readResearchOutput({projectDir:loc.projectDir,runId:record.runId,...options});}
    catch(e){if(e.code!=='PROJECT_REPORT_NOT_READY')outputError='OUTPUT_READ_FAILED';}
    if(record.input.chartSkill&&run.status==='completed'){
     try{chartViews=ownerChartChoice(record.input.chartSkill)?await readOwnerChartViews(run,{operatorText:record.input.text,chartSkill:record.input.chartSkill}):[];}
@@ -250,13 +260,13 @@ export async function readConversationCharts({projectDir,conversationId,messageI
  return ownerChartChoice(record.input.chartSkill)?await readOwnerChartViews(run,{operatorText:record.input.text,chartSkill:record.input.chartSkill}):[];
 }
 export async function readConversationInput({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);return {text:record.input.text,...(record.input.skillId===undefined?{}:{skillId:record.input.skillId}),...(record.input.ownerLinkedPdfRevision===undefined?{}:{ownerLinkedPdfRevision:record.input.ownerLinkedPdfRevision}),sourceManifestSha256:record.input.sourceManifestSha256,...(record.input.chartSkill?{chartSkill:record.input.chartSkill}:{}),...(record.input.researchDepth===undefined?{}:{researchDepth:record.input.researchDepth}),...(record.input.reasoningEffort===undefined?{}:{reasoningEffort:record.input.reasoningEffort})};}
-export async function readConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record);const output=await readResearchOutput({projectDir:loc.projectDir,runId:record.runId});return {conversationId,messageId,input:record.input,digest:record.digest,output};}
+export async function readConversationMessage({projectDir,conversationId,messageId}){const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);await checkedTask(loc,record,dailyHistoryRead(record));const output=await readResearchOutput({projectDir:loc.projectDir,runId:record.runId,...dailyHistoryRead(record)});return {conversationId,messageId,input:record.input,digest:record.digest,output};}
 // Exact canonical answer only: no aggregate History, report, or Progress reads.
 export async function readConversationBody({projectDir,conversationId,messageId}){
  const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
  if(record.messageId!==messageId)fail('CONVERSATION_MESSAGE_CHANGED');
- await checkedTask(loc,record);
- const {status,publication}=await readResearchPublication({projectDir:loc.projectDir,runId:record.runId});
+ await checkedTask(loc,record,dailyHistoryRead(record));
+ const {status,publication}=await readResearchPublication({projectDir:loc.projectDir,runId:record.runId,...dailyHistoryRead(record)});
  if(!publication)return {conversationId,messageId,status,body:null};
  if(publication.receipt.runId!==record.runId||publication.receipt.rootId!==record.runId)fail('CONVERSATION_TASK_MISMATCH');
  const text=publication.content.text;
@@ -269,8 +279,8 @@ export async function readConversationBody({projectDir,conversationId,messageId}
 export async function readConversationSources({projectDir,conversationId,messageId}){
  const loc=await location(projectDir,conversationId),record=await intent(loc,messageId);
  if(record.messageId!==messageId)fail('CONVERSATION_MESSAGE_CHANGED');
- const {definition,run}=await checkedTask(loc,record);
- const {status,publication}=await readResearchPublication({projectDir:loc.projectDir,runId:record.runId});
+ const {definition,run}=await checkedTask(loc,record,dailyHistoryRead(record));
+ const {status,publication}=await readResearchPublication({projectDir:loc.projectDir,runId:record.runId,...dailyHistoryRead(record)});
  if(!publication)return {status,published:false};
  if(publication.receipt.runId!==record.runId||publication.receipt.rootId!==record.runId)fail('CONVERSATION_TASK_MISMATCH');
  let sources;
@@ -281,7 +291,7 @@ export async function readConversationSources({projectDir,conversationId,message
 
 function admissionFact(record,task){return {schemaVersion:'conversation-admission@1',intentDigest:record.digest,taskDefinitionHash:hash(canonical(task.definition)),sessionDefinitionHash:hash(canonical(task.run.definition))};}
 async function saveAdmission(loc,record){const task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});await immutable(loc.directory,record.messageId+'.admitted.json',admissionFact(record,task));}
-async function checkedTask(loc,record){const admission=await readProjectJson(join(loc.directory,record.messageId+'.admitted.json'));let task;try{task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId});}catch(e){if(['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))fail('CONVERSATION_ADMITTED_SESSION_UNAVAILABLE');throw e;}if(!same(admission,admissionFact(record,task))||hash(canonical(task.definition.config))!==record.configSha256||task.definition.projectId!==loc.meta.projectId||task.definition.question!==record.question||(task.definition.ownerClarification===OWNER_CLARIFICATION)!==(record.input.enableOwnerClarification===true)||task.definition.geminiPublicSha256!==record.input.geminiPublicSha256||task.definition.sourceManifestSha256!==record.input.sourceManifestSha256||task.definition.ownerLinkedPdfRevision!==record.input.ownerLinkedPdfRevision||task.definition.skillId!==(record.appliedSkillId??record.input.skillId)||task.definition.chartSkill!==record.input.chartSkill||task.definition.researchDepth!==record.input.researchDepth||task.definition.reasoningEffort!==record.input.reasoningEffort)fail('CONVERSATION_TASK_MISMATCH');return task;}
+async function checkedTask(loc,record,options){const admission=await readProjectJson(join(loc.directory,record.messageId+'.admitted.json'));let task;try{task=await inspectResearchTask({projectDir:loc.projectDir,runId:record.runId,...options});}catch(e){if(['ENOENT','SESSION_NOT_FOUND','UNKNOWN_RUN'].includes(e.code))fail('CONVERSATION_ADMITTED_SESSION_UNAVAILABLE');throw e;}if(!same(admission,admissionFact(record,task))||hash(canonical(task.definition.config))!==record.configSha256||task.definition.projectId!==loc.meta.projectId||task.definition.question!==record.question||(task.definition.ownerClarification===OWNER_CLARIFICATION)!==(record.input.enableOwnerClarification===true)||task.definition.geminiPublicSha256!==record.input.geminiPublicSha256||task.definition.sourceManifestSha256!==record.input.sourceManifestSha256||task.definition.ownerLinkedPdfRevision!==record.input.ownerLinkedPdfRevision||task.definition.skillId!==(record.appliedSkillId??record.input.skillId)||task.definition.chartSkill!==record.input.chartSkill||task.definition.researchDepth!==record.input.researchDepth||task.definition.reasoningEffort!==record.input.reasoningEffort)fail('CONVERSATION_TASK_MISMATCH');return task;}
 
 
 // Clarification is routed to the original persisted question, never inferred

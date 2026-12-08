@@ -2724,11 +2724,12 @@ export async function workResearchTask({
     }
   }
 }
-export async function inspectResearchTask({ projectDir, runId }) {
+export async function inspectResearchTask({ projectDir, runId, displayCompletedHistory = false }) {
   const d = await readTask(projectDir, runId);
   const store = await openProjectSession(projectDir, runId, {
     ...(taskProfile(d) ? { profile: taskProfile(d) } : {}),
-    readOnly: true
+    readOnly: true,
+    displayCompletedHistory
   });
   try {
     const actual = d.schedule ? scheduleRunId(d.schedule) : runId;
@@ -2828,8 +2829,12 @@ export async function respondResearchTask({ projectDir, runId, questionId, respo
     store.close();
   }
 }
-export async function readResearchReport({ projectDir, runId }) {
-  const { definition, run } = await inspectResearchTask({ projectDir, runId });
+export async function readResearchReport({ projectDir, runId, displayCompletedHistory = false }) {
+  const { definition, run } = await inspectResearchTask({
+    projectDir,
+    runId,
+    displayCompletedHistory
+  });
   const receipt = run?.snapshot?.publication?.receipt ?? run?.snapshot?.host?.receipt;
   if (!receipt) fail('PROJECT_REPORT_NOT_READY');
   const store = await openArtifactStore({ directory: run.directory, readOnly: true });
@@ -3252,10 +3257,17 @@ function visibleResearchOutput(view, run) {
   };
 }
 // Publication owns delivered answer bytes. No failed proposal is a delivery.
-async function readVerifiedPublication(projectDir, runId, definition, run) {
+async function readVerifiedPublication(
+  projectDir,
+  runId,
+  definition,
+  run,
+  displayCompletedHistory
+) {
   const store = await openProjectSession(projectDir, runId, {
     ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}),
-    readOnly: true
+    readOnly: true,
+    displayCompletedHistory
   });
   try {
     const publication = store.publication(run.runId);
@@ -3265,14 +3277,32 @@ async function readVerifiedPublication(projectDir, runId, definition, run) {
     store.close();
   }
 }
-export async function readResearchPublication({ projectDir, runId }) {
-  const { definition, run } = await inspectResearchTask({ projectDir, runId });
+export async function readResearchPublication({
+  projectDir,
+  runId,
+  displayCompletedHistory = false
+}) {
+  const { definition, run } = await inspectResearchTask({
+    projectDir,
+    runId,
+    displayCompletedHistory
+  });
   if (!run) fail('PROJECT_REPORT_NOT_READY');
-  const publication = await readVerifiedPublication(projectDir, runId, definition, run);
+  const publication = await readVerifiedPublication(
+    projectDir,
+    runId,
+    definition,
+    run,
+    displayCompletedHistory
+  );
   return { status: run.status, publication };
 }
-export async function readResearchDelivery({ projectDir, runId }) {
-  const { definition, run } = await inspectResearchTask({ projectDir, runId });
+export async function readResearchDelivery({ projectDir, runId, displayCompletedHistory = false }) {
+  const { definition, run } = await inspectResearchTask({
+    projectDir,
+    runId,
+    displayCompletedHistory
+  });
   if (!run)
     return {
       schemaVersion: 'research-delivery@1',
@@ -3283,7 +3313,8 @@ export async function readResearchDelivery({ projectDir, runId }) {
     };
   const store = await openProjectSession(projectDir, runId, {
     ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}),
-    readOnly: true
+    readOnly: true,
+    displayCompletedHistory
   });
   try {
     return {
@@ -3298,11 +3329,11 @@ export async function readResearchDelivery({ projectDir, runId }) {
     store.close();
   }
 }
-export async function readResearchOutput({ projectDir, runId }) {
-  const delivery = await readResearchDelivery({ projectDir, runId });
+export async function readResearchOutput({ projectDir, runId, displayCompletedHistory = false }) {
+  const delivery = await readResearchDelivery({ projectDir, runId, displayCompletedHistory });
   let output;
   try {
-    output = await readResearchFinalOutput({ projectDir, runId });
+    output = await readResearchFinalOutput({ projectDir, runId, displayCompletedHistory });
   } catch (error) {
     if (error.code !== 'PROJECT_REPORT_NOT_READY' || !delivery.parts.length) throw error;
     output = {
@@ -3318,20 +3349,33 @@ export async function readResearchOutput({ projectDir, runId }) {
   }
   return delivery.parts.length ? { ...output, delivery } : output;
 }
-async function readResearchFinalOutput({ projectDir, runId }) {
-  const { definition, run } = await inspectResearchTask({ projectDir, runId });
-  if (!run) return readResearchReport({ projectDir, runId });
-  const publication = await readVerifiedPublication(projectDir, runId, definition, run);
+async function readResearchFinalOutput({ projectDir, runId, displayCompletedHistory = false }) {
+  const { definition, run } = await inspectResearchTask({
+    projectDir,
+    runId,
+    displayCompletedHistory
+  });
+  if (!run) return readResearchReport({ projectDir, runId, displayCompletedHistory });
+  const publication = await readVerifiedPublication(
+    projectDir,
+    runId,
+    definition,
+    run,
+    displayCompletedHistory
+  );
   if (!publication)
     return visibleResearchOutput(
-      { kind: 'report', ...(await readResearchReport({ projectDir, runId })) },
+      {
+        kind: 'report',
+        ...(await readResearchReport({ projectDir, runId, displayCompletedHistory }))
+      },
       run
     );
   let report = null,
     reportError = null;
   if (run.snapshot.host?.receipt) {
     try {
-      report = await readResearchReport({ projectDir, runId });
+      report = await readResearchReport({ projectDir, runId, displayCompletedHistory });
     } catch {
       reportError = 'REPORT_ARTIFACT_UNAVAILABLE';
     }

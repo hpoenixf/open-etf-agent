@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { readConversationBody, workConversationMessage } from '../src/conversation.mjs';
 import { startLocalGui } from '../src/gui-server.mjs';
 import { dailyBriefTurn, dailySearchCount } from '../src/research-control-policy.mjs';
 
@@ -181,6 +184,77 @@ test('real Daily Watch path preserves final body after 25 search and 60 tool cal
   assert.deepEqual([searchCalls, readCalls, modelCalls], [25, 35, 13]);
   assert.ok(sawSoft && sawSearchClosed && sawToolFree);
   await gui.close();
+  // Simulate a newer Worker preserving the same original publication but
+  // including an additive field in its Session definition and admission.
+  const sessionFile = join(projectDir, 'sessions', row.runId, 'session.sqlite');
+  const admissionFile = join(
+    projectDir,
+    'conversations',
+    row.conversationId,
+    row.messageId + '.admitted.json'
+  );
+  const admission = JSON.parse(await readFile(admissionFile, 'utf8'));
+  const canonical = (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]])
+        )
+      : value;
+  const updateDefinition = async (change) => {
+    const db = new DatabaseSync(sessionFile);
+    try {
+      const definition = JSON.parse(
+        db.prepare('SELECT definition FROM runs WHERE run_id=?').get(row.runId).definition
+      );
+      change(definition);
+      const payload = JSON.stringify(definition, canonical);
+      db.prepare('UPDATE runs SET definition=? WHERE run_id=?').run(payload, row.runId);
+      const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+      admission.sessionDefinitionHash = hash(payload);
+      const version = db
+        .prepare('SELECT binding FROM publication_versions WHERE run_id=? AND revision=1')
+        .get(row.runId);
+      const binding = JSON.stringify(
+        { ...JSON.parse(version.binding), definitionHash: hash(payload) },
+        canonical
+      );
+      const bindingHash = hash(binding);
+      db.prepare(
+        'UPDATE publication_versions SET binding=?,binding_hash=? WHERE run_id=? AND revision=1'
+      ).run(binding, bindingHash, row.runId);
+      const event = JSON.parse(
+        db.prepare('SELECT event FROM publication_events WHERE run_id=?').get(row.runId).event
+      );
+      event.receipt.bindingHash = bindingHash;
+      db.prepare('UPDATE publication_events SET event=? WHERE run_id=?').run(
+        JSON.stringify(event),
+        row.runId
+      );
+      await writeFile(admissionFile, JSON.stringify(admission));
+    } finally {
+      db.close();
+    }
+  };
+  await updateDefinition((definition) => {
+    definition.config.futureBriefPresentationBudget = { revision: 2, tokenHint: 4000 };
+  });
+  await assert.rejects(
+    workConversationMessage({
+      projectDir,
+      conversationId: row.conversationId,
+      messageId: row.messageId
+    }),
+    { code: 'INVALID_DEFINITION' }
+  );
+
+  const exact = await readConversationBody({
+    projectDir,
+    conversationId: row.conversationId,
+    messageId: row.messageId
+  });
+  assert.equal(exact.body.text, answers);
   const cold = await startLocalGui(app);
   instances.push(cold);
   await cold.sweepDaily();
@@ -194,5 +268,27 @@ test('real Daily Watch path preserves final body after 25 search and 60 tool cal
   );
   assert.equal(result.status, 200);
   assert.equal((await result.json()).body.text, answers);
+  const detail = await fetch(cold.origin + '/api/conversations/' + row.conversationId);
+  assert.equal(detail.status, 200);
+  const [shown] = (await detail.json()).messages;
+  assert.equal(shown.status, 'completed');
+  assert.ok(JSON.stringify(shown.output).includes(answers));
+  assert.equal(shown.error, null);
+  const progress = await fetch(result.url.replace(/\/body$/, '/progress'));
+  assert.equal(progress.status, 200);
+  const sources = await fetch(result.url.replace(/\/body$/, '/sources'));
+  assert.equal(sources.status, 200);
+
+  // A hash mismatch or invalid known field must not be treated as additive.
+  await writeFile(
+    admissionFile,
+    JSON.stringify({ ...admission, sessionDefinitionHash: '0'.repeat(64) })
+  );
+  assert.equal((await fetch(result.url)).status, 503);
+  await updateDefinition((definition) => {
+    definition.config.dailyBriefBudget = 'invalid-known-value';
+  });
+  assert.equal((await fetch(result.url)).status, 503);
+
   assert.deepEqual([searchCalls, readCalls, modelCalls], [25, 35, 13]);
 });

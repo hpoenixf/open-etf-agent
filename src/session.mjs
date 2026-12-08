@@ -260,38 +260,39 @@ function validateConfig(
   protectedProfile = false,
   interaction = false,
   dynamicKnowledge = false,
-  ownerClarification = false
+  ownerClarification = false,
+  allowAdditionalConfig = false
 ) {
-  fields(
-    value,
-    [],
-    [
-      'directResponses',
-      'chartPromptRevision',
-      'researchControl',
-      'dailyBriefBudget',
-      'toolMenu',
-      'knowledgeQueryEffects',
-      'researchProfile',
-      'reasoningEffort',
-      'requireReport',
-      'reportDelivery',
-      'hostProjection',
-      'allowedTools',
-      'allowedDocuments',
-      'documentCatalog',
-      'pdfSnapshot',
-      'contextBytes',
-      'contextWorkingSetBytes',
-      'taskId',
-      'workingInput',
-      'publication',
-      'taskTime',
-      ...(ordinary ? ['ordinaryResponse'] : []),
-      ...(interaction ? ['interaction'] : []),
-      ...(protectedProfile ? ['documentProtection'] : [])
-    ]
-  );
+  const knownConfig = [
+    'directResponses',
+    'chartPromptRevision',
+    'researchControl',
+    'dailyBriefBudget',
+    'toolMenu',
+    'knowledgeQueryEffects',
+    'researchProfile',
+    'reasoningEffort',
+    'requireReport',
+    'reportDelivery',
+    'hostProjection',
+    'allowedTools',
+    'allowedDocuments',
+    'documentCatalog',
+    'pdfSnapshot',
+    'contextBytes',
+    'contextWorkingSetBytes',
+    'taskId',
+    'workingInput',
+    'publication',
+    'taskTime',
+    ...(ordinary ? ['ordinaryResponse'] : []),
+    ...(interaction ? ['interaction'] : []),
+    ...(protectedProfile ? ['documentProtection'] : [])
+  ];
+  // A completed history read does not execute options. Keep the original
+  // full definition for admission digests and still validate all known fields.
+  if (!allowAdditionalConfig) fields(value, [], knownConfig);
+  else if (!object(value)) fail('INVALID_DEFINITION');
   if (
     value.toolMenu !== undefined &&
     (!isResearchToolMenu(value.toolMenu) || protectedProfile || !Array.isArray(value.allowedTools))
@@ -499,7 +500,8 @@ function definitionBytes(
   ordinary = false,
   protectedProfile = false,
   interaction = false,
-  dynamicKnowledge = false
+  dynamicKnowledge = false,
+  allowAdditionalConfig = false
 ) {
   fields(value, [
     'question',
@@ -563,7 +565,8 @@ function definitionBytes(
     protectedProfile,
     interaction,
     dynamicKnowledge,
-    ownerClarification
+    ownerClarification,
+    allowAdditionalConfig
   );
   if (interaction) validateInteractionDefinition(value);
   else validateResponseProfile(value, ordinary);
@@ -828,11 +831,14 @@ export async function openSession({
   leaseMs = 1000,
   profile,
   readOnly = false,
+  displayCompletedHistory = false,
   existingOnly = false,
   postgres
 } = {}) {
   if (
     typeof readOnly !== 'boolean' ||
+    typeof displayCompletedHistory !== 'boolean' ||
+    (displayCompletedHistory && !readOnly) ||
     typeof directory !== 'string' ||
     typeof clock !== 'function' ||
     !Number.isSafeInteger(leaseMs) ||
@@ -1501,7 +1507,20 @@ export async function openSession({
   function view(row) {
     const root = getRoot(row.root_id);
     const definition = parsed(row.definition, 65536);
-    encodeDefinition(definition);
+    if (
+      displayCompletedHistory &&
+      !ordinary &&
+      !protectedProfile &&
+      !scheduled &&
+      !dynamicKnowledge &&
+      row.parent_run_id === null &&
+      row.root_id === row.run_id &&
+      row.status === 'completed' &&
+      root.status === 'completed' &&
+      definition.config?.publication === 'publication@1'
+    )
+      definitionBytes(definition, false, false, false, false, true);
+    else encodeDefinition(definition);
     const snapshot = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
     encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
     validateRunRoot(row, root, definition, snapshot);

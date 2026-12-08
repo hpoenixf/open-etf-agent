@@ -13,7 +13,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
+  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayRun, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -475,10 +475,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         const progressMatch=progressPath.exec(req.url);
         if(progressMatch){
           const [,conversationId,messageId]=progressMatch;
-          const conversation=await inspectConversation({projectDir,conversationId});
-          const turn=conversation.messages.find(entry=>entry.messageId===messageId);
-          if(!turn)reject(404,'NOT_FOUND');
-          const run=turn.status==='admission-pending'?null:(await inspectResearchTask({projectDir,runId:turn.runId})).run;
+          const run=await readConversationDisplayRun({projectDir,conversationId,messageId});
           const timeline=await readGuiResearchProgress(projectDir,run);
           const input=await readConversationInput({projectDir,conversationId,messageId});
           const researchIntent=observedResearchRoute(input,run);
