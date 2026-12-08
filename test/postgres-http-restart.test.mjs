@@ -28,7 +28,7 @@ async function start(project, env, { fixturePause = false } = {}) {
       const boundary = 'async next({ messages }) {';
       if (source.split(boundary).length !== 2) throw new Error('offline fixture boundary changed');
       return { ...loaded, source: source.replace(boundary, boundary + 'await pauseFixture();') + \`
-        import { mkdir, stat } from 'node:fs/promises';
+        import { mkdir, mkdtemp, stat } from 'node:fs/promises';
         import { setTimeout as sleep } from 'node:timers/promises';
         async function pauseFixture() {
           const exists = async (name) => {
@@ -36,8 +36,10 @@ async function start(project, env, { fixturePause = false } = {}) {
             catch (e) { if (e.code === 'ENOENT') return false; throw e; }
           };
           if (!(await exists('pause-fixture'))) return;
+          await mkdtemp(join(process.env.HOME, 'fixture-dispatch-'));
           await mkdir(join(process.env.HOME, 'fixture-waiting'), { recursive: true });
           while (!(await exists('release-fixture'))) await sleep(20);
+          await mkdir(join(process.env.HOME, 'fixture-returning'), { recursive: true });
         }
       \` };
     }});
@@ -341,7 +343,27 @@ for (const running of [false, true]) {
             (response) => ({ response }),
             (error) => ({ error })
           );
-        const second = server.request(otherPath).then(
+        if (running) await mkdir(join(project, 'release-fixture'));
+        const deadlineForHistory = AbortSignal.timeout(1500);
+        const second = (async () => {
+          if (running) {
+            const returning = join(project, 'fixture-returning');
+            // The same Web process must resume its model while cancellation is
+            // queued. Let the Runtime continue before asking for history, so
+            // this check also catches a synchronous checkpoint after model return.
+            while (!deadlineForHistory.aborted) {
+              try {
+                await stat(returning);
+                break;
+              } catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+              }
+              await sleep(15, undefined, { signal: deadlineForHistory });
+            }
+            deadlineForHistory.throwIfAborted();
+          }
+          return server.request(otherPath);
+        })().then(
           (response) => ({ response }),
           (error) => ({ error })
         );
@@ -352,7 +374,12 @@ for (const running of [false, true]) {
         assert.equal(
           outcome.timedOut,
           undefined,
-          'independent history must respond before release of the first request’s lock'
+          'independent history must respond after releasing the model and before unlocking PostgreSQL'
+        );
+        assert.notEqual(
+          outcome.error?.name,
+          'AbortError',
+          'the model fixture must be able to return while cancellation waits in PostgreSQL'
         );
         assert.ifError(outcome.error);
         assert.deepEqual((await json(outcome.response, 200)).messages, [otherMessage]);
@@ -378,7 +405,6 @@ for (const running of [false, true]) {
         assert.ifError(duplicate.error);
         assert.deepEqual(await json(duplicate.response, 200), { status: 'cancelled' });
         if (running) {
-          await mkdir(join(project, 'release-fixture'));
           const deadline = Date.now() + 8000;
           let retired = false;
           while (Date.now() < deadline) {
@@ -401,6 +427,19 @@ for (const running of [false, true]) {
           200
         );
         assert.deepEqual((await json(await server.request(path), 200)).messages, settled);
+        if (running) {
+          assert.equal(
+            (await readdir(project)).filter((name) => name.startsWith('fixture-dispatch-')).length,
+            1,
+            'cancelling the turn must not replay its model call'
+          );
+          await server.stop();
+          server = await start(project, env);
+          assert.deepEqual((await json(await server.request(path), 200)).messages, settled);
+          assert.deepEqual((await json(await server.request(otherPath), 200)).messages, [
+            otherMessage
+          ]);
+        }
       } finally {
         try {
           if (locked) await blocker.query('ROLLBACK');
