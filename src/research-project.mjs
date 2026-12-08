@@ -1462,6 +1462,7 @@ async function assemble(
     ownerWindFetch,
     observeGuiRun,
     ownerAdmission = false,
+    checkpointAccess,
     onDelivery
   } = {},
   allowSessionCreation = false
@@ -1478,6 +1479,17 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
+  if (
+    checkpointAccess !== undefined &&
+    (checkpointAccess !== 'postgres-async@1' ||
+      !dispatch ||
+      !binding ||
+      definition.schedule ||
+      definition.sourceManifestSha256 === null ||
+      definition.reportDelivery !== undefined ||
+      definition.config.gateway.mode !== 'fixture')
+  )
+    fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
   const config = definition.config,
     caps = config.capabilities,
     p = paths(projectDir, definition.runId);
@@ -2191,6 +2203,7 @@ async function assemble(
       hostSignal,
       signal,
       durable: {
+        ...(checkpointAccess === undefined ? {} : { checkpointAccess }),
         store,
         runId,
         grantId: definition.grantId,

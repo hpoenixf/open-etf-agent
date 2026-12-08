@@ -197,18 +197,17 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   // Explicit owner-only launch opt-in. A conversation remains single-worker so
   // admission does not capture a racing/incomplete predecessor as history.
   const working=new Map(),submitting=new Set(),cancelling=new Map();
-  // This slice admits async cancellation only in offline PostgreSQL when no
-  // local worker or submission can write the conversation. Live and scheduled
-  // paths retain their current behavior until their writers are async.
+  // Offline PostgreSQL worker checkpoints and cancellation can wait without
+  // blocking the Web process. Keep the legacy path during submit and for live work.
   const asyncOfflineCancel=!live&&!freeform&&demo.persistence==='postgres@1';
-  const hasConversationWrite=id=>[...working.keys(),...submitting].some(key=>key.split('/')[0]===id);
+  const hasConversationSubmission=id=>[...submitting].some(key=>key.split('/')[0]===id);
   const cancelMessage=(conversationId,messageId)=>{
     const existing=cancelling.get(conversationId);
     if(existing){
       if(existing.messageId!==messageId)reject(409,'GUI_WORKER_BUSY');
       return existing.promise;
     }
-    if(!asyncOfflineCancel||hasConversationWrite(conversationId))
+    if(!asyncOfflineCancel||hasConversationSubmission(conversationId))
       return cancelConversationMessage({projectDir,conversationId,messageId});
     const promise=cancelConversationMessage({projectDir,conversationId,messageId,preferAsyncSession:true})
       .finally(()=>cancelling.delete(conversationId));
@@ -304,7 +303,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const trace=telemetry?.start();
     const perform = () =>
       workConversationMessage({ projectDir, conversationId, messageId,
-        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source)}), hostSignal: hostSignal.signal });
+        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source),...(asyncOfflineCancel?{checkpointAccess:'postgres-async@1'}:{})}), hostSignal: hostSignal.signal });
     const start = Promise.resolve().then(perform);
     // Trusted in-process fixture hook; normal workers take the original path.
     const p = (afterConversationWork ? start.then(() => afterConversationWork({conversationId,messageId})) : start)
