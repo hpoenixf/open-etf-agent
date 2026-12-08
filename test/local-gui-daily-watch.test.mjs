@@ -352,7 +352,7 @@ test('pause/edit without configured mail preserves prior explicit preference', a
   assert.equal((await edit.json()).emailEnabled, true);
 });
 
-test('operator selects authorized OpenAI first for a new labeled brief only', async (t) => {
+test('operator selects authorized OpenAI first for new ordinary chat and labeled briefs without replay', async (t) => {
   let now = at('22T07:55:00');
   const calls = [];
   const setup = await workspace(t);
@@ -361,6 +361,7 @@ test('operator selects authorized OpenAI first for a new labeled brief only', as
     env: {
       ...env,
       ETF_GUI_DAILY_OPENAI_FIRST: '1',
+      ETF_GUI_CHAT_OPENAI_FIRST: '1',
       ETF_OPENAI_API_KEY: 'synthetic-openai-route-key'
     },
     liveConfig: {
@@ -389,6 +390,21 @@ test('operator selects authorized OpenAI first for a new labeled brief only', as
     }
   };
   const g = await setup.launch(options);
+  const conversation = (await g.post('/api/conversations', {}).then((r) => r.json())).id;
+  const endpoint = '/api/conversations/' + conversation;
+  const input = { question: 'Synthetic ordinary chat', messageId: 'synthetic-chat' };
+  assert.equal((await g.post(endpoint + '/messages', input)).status, 202);
+  for (let i = 0; i < 80; i++) {
+    const { messages } = await g.get(endpoint).then((r) => r.json());
+    if (messages[0]?.status === 'completed' && !messages[0]?.working) break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  const manual = (await g.get(endpoint).then((r) => r.json())).messages[0];
+  assert.equal(manual.status, 'completed');
+  assert.match(manual.output.answer, /synthetic completed OpenAI brief/);
+  assert.equal((await g.post(endpoint + '/messages', input)).status, 202);
+  assert.deepEqual(calls, [['api.openai.com', 'POST']]);
+  calls.length = 0;
   for (const [question, localTime] of [
     ['【早报】合成验收', '08:00'],
     ['Gold', '08:01']

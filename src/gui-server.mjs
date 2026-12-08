@@ -145,9 +145,11 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   // An operator disabling the expired primary is a pre-dispatch policy for
   // new labeled briefs; it is not a retry or a reclassification of HTTP 403.
   const dailyOpenAIFirst=env.ETF_GUI_DAILY_OPENAI_FIRST==='1';
-  if(dailyOpenAIFirst&&(!live?.openAIKey||!live.config.ownerOpenAIResponses))
-    reject(500,'DAILY_OPENAI_PRIMARY_NOT_CONFIGURED');
-  const dailyOpenAIHealth=dailyOpenAIFirst?Object.freeze({
+  const chatOpenAIFirst=env.ETF_GUI_CHAT_OPENAI_FIRST==='1';
+  const preferOpenAI=chatOpenAIFirst||dailyOpenAIFirst;
+  if(preferOpenAI&&(!live?.openAIKey||!live.config.ownerOpenAIResponses))
+    reject(500,'OPENAI_PRIMARY_NOT_CONFIGURED');
+  const openAIFirstHealth=preferOpenAI?Object.freeze({
     observe:goHealth.observe,
     async outage(signal){signal?.throwIfAborted();return true;}
   }):undefined;
@@ -298,7 +300,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       return {id,name,pages};
     } catch(e) { if(e.code==='ENOENT')return null; throw e; }
   }
-  function begin(conversationId, messageId, sourceId, preferDailyOpenAI = false) {
+  function begin(conversationId, messageId, sourceId, preferDirectOpenAI = false) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
     if (hostSignal.signal.aborted||working.size>=workerCapacity||[...working.keys()].some(other=>other.split('/')[0]===conversationId))reject(409,'GUI_WORKER_BUSY');
@@ -307,7 +309,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const trace=telemetry?.start();
     const perform = () =>
       workConversationMessage({ projectDir, conversationId, messageId,
-        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth:preferDailyOpenAI?dailyOpenAIHealth:goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source)}), hostSignal: hostSignal.signal });
+        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth:preferDirectOpenAI?openAIFirstHealth:goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source)}), hostSignal: hostSignal.signal });
     const start = Promise.resolve().then(perform);
     // Trusted in-process fixture hook; normal workers take the original path.
     const p = (afterConversationWork ? start.then(() => afterConversationWork({conversationId,messageId})) : start)
@@ -621,7 +623,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
             text: input.question, sourceManifestSha256: sourceId, skillId:input.skillId,approveGeminiPublic:input.approveGeminiPublic,
             ownerLinkedPdfRevision:retry?priorInput?.ownerLinkedPdfRevision:live&&freeform&&!attachment&&!input.approveGeminiPublic&&connectivity.linkedPdf===true?(linkedChartComputeMode(chartSkill)?OWNER_LINKED_PDF_INDEXED_CELLS:agentChartChoice(chartSkill)?OWNER_LINKED_PDF_LOCAL_MISS:OWNER_LINKED_PDF_REVISION):undefined,...(chartSkill?{chartSkill}:{}),...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}),...(input.reasoningEffort===undefined?{}:{reasoningEffort:input.reasoningEffort}),
             ...(live?{authorization:{providerApproved:true,dataApproved:true,costApproved:true,...(goHealth&&!attachment?{openAIApproved:true}:{})}}:{}) });
-          if (m.status === 'active' && !retry) begin(conversationId,input.messageId,sourceId);
+          if (m.status === 'active' && !retry) begin(conversationId,input.messageId,sourceId,chatOpenAIFirst&&freeform&&sourceId===null);
           return send(202,{ id:m.messageId,runId:m.runId,status:m.status });
         } finally { submitting.delete(inputKey); }
       }
