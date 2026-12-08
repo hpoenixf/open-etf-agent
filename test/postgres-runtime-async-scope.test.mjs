@@ -848,8 +848,11 @@ test(
       let initialAsyncRead = false;
       options.durable.store = {
         ...store,
-        claim(...args) {
-          const owner = store.claim(...args);
+        claim() {
+          assert.fail('Runtime used the synchronous lease acquisition bridge');
+        },
+        async claimAsync(...args) {
+          const owner = await store.claimAsync(...args);
           return {
             ...owner,
             read() {

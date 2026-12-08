@@ -44,9 +44,12 @@ async function exercise() {
         assert.notEqual(phase, 'publish', 'active Runtime must confirm through native PostgreSQL');
         return store.confirmPublication(...args);
       },
-      claim(...args) {
+      claim() {
+        assert.fail('Runtime used the synchronous lease acquisition bridge');
+      },
+      async claimAsync(...args) {
         assert.equal(phase, 'publish', 'terminal read attempted a new claim');
-        const claim = store.claim(...args);
+        const claim = await store.claimAsync(...args);
         return {
           ...claim,
           publish() {

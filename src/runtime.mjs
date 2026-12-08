@@ -1171,6 +1171,10 @@ async function drive(
       )
         throw failure('RUN_BINDINGS_MISMATCH');
     }
+    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
+    if (asyncCheckpoint && typeof durable.store.claimAsync !== 'function')
+      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+
     if (submitting) {
       const original = () => {
         const saved = durable.store.inspect(durable.runId);
@@ -1384,7 +1388,9 @@ async function drive(
           semanticStatus: 'unreviewed'
         };
       }
-      claim = durable.store.claim(runId, durable.owner ?? randomUUID());
+      claim = asyncCheckpoint
+        ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+        : durable.store.claim(runId, durable.owner ?? randomUUID());
     } else {
       const root = await ensureSafeDirectory(outputRoot);
       directory = await mkdtemp(join(root, 'run-'));
@@ -1408,10 +1414,11 @@ async function drive(
           snapshot: state
         });
         deadlineAt = created.definition.deadlineAt;
-        claim = durable.store.claim(runId, durable.owner ?? randomUUID());
+        claim = asyncCheckpoint
+          ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+          : durable.store.claim(runId, durable.owner ?? randomUUID());
       }
     }
-    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
     if (claim) {
       try {
         if (
