@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { preparePublication, PUBLICATION_BINDING } from '../src/publication.mjs';
 import { readAdmissionReservation } from '../src/admission-reservation.mjs';
 import { cancelSessionRunAsync } from '../src/session-cancellation.mjs';
 import { admissionTransitionStatement } from '../src/admission-transition.mjs';
@@ -585,7 +586,7 @@ test(
             version: '1'
           },
           plugins: [],
-          adapters: []
+          adapters: [PUBLICATION_BINDING]
         },
         limits: { maxRounds: 4, maxTools: 4, timeoutMs: 30000 },
         rootLimits: { model: 3, tool: 3 },
@@ -595,6 +596,11 @@ test(
       const snapshot = { schemaVersion: 'runtime-checkpoint@1', phase: 'ready' };
       for (const owner of [store, other])
         owner.create({ runId: 'root', directory, definition, snapshot });
+      const prepared = preparePublication({
+        runId: 'root',
+        rootId: 'root',
+        text: '  Synthetic body.\n'
+      });
       const nextSnapshot = { ...snapshot, logSequence: 1 };
       const readPersisted = () =>
         withExistingPostgresSession(postgres, { profileVersion: 2 }, async (tx) => {
@@ -654,6 +660,39 @@ test(
       assert.deepEqual(await readPersisted(), { snapshot: nextSnapshot, leaseUntil: 30100 });
       assert.deepEqual(await claim.readAsync(), claim.read());
 
+      await lock();
+      pending = claim.publishAsync(prepared);
+      void pending.catch(() => {});
+      assert.equal(await observeBlock(), true, 'fenced publication waits in PostgreSQL');
+      assert.equal(other.inspect('root').status, 'active');
+      assert.equal(
+        await blocked(),
+        true,
+        'independent Session can read before publication commits'
+      );
+      assert.equal(
+        await withExistingPostgresSession(
+          postgres,
+          { profileVersion: 2 },
+          async (tx) =>
+            (await tx.query('SELECT COUNT(*) AS count FROM publication_versions')).rows[0].count
+        ),
+        '0'
+      );
+      await locker.query('ROLLBACK');
+      const published = await pending;
+      assert.equal(published.idempotent, false);
+      const saved = await store.confirmPublicationAsync(published.receipt);
+      assert.deepEqual(saved, store.confirmPublication(published.receipt));
+      assert.equal(saved.content.text, prepared.content.text);
+      assert.deepEqual(await claim.publishAsync(prepared), { ...published, idempotent: true });
+      const altered = { ...published.receipt, bindingHash: '0'.repeat(64) };
+      await assert.rejects(store.confirmPublicationAsync(altered), {
+        code: 'PUBLICATION_IDENTITY_UNAVAILABLE'
+      });
+      assert.equal(store.publicationRevisions('root').length, 1);
+      assert.equal(await claim.confirmInitialPublicationAsync(prepared), null);
+
       // The same claim renews under a real lock without stopping another Session.
       clock = 210;
       await locker.query('BEGIN');
@@ -680,6 +719,8 @@ test(
       await assert.rejects(claim.releaseAsync(), { code: 'STALE_WRITER' });
       assert.deepEqual(await successor.readAsync(), successor.read());
       const cancelled = await cancelExistingPostgresSession({ directory, postgres, runId: 'root' });
+      await assert.rejects(claim.publishAsync(prepared), { code: 'RUN_CANCELLED' });
+      assert.deepEqual(await store.confirmPublicationAsync(published.receipt), saved);
       await assert.rejects(claim.checkpointAsync(snapshot), { code: 'RUN_CANCELLED' });
       await assert.rejects(claim.readAsync(), { code: 'RUN_CANCELLED' });
       await assert.rejects(claim.renewAsync(), { code: 'RUN_CANCELLED' });

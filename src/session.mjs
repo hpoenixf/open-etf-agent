@@ -1793,8 +1793,7 @@ async function openSessionOwner(
     }
   }
   // Publication remains a narrow body owner inside the existing Session transaction.
-  function publicationScope(row) {
-    const state = view(row);
+  function publicationScope(row, state = view(row)) {
     if (row.parent_run_id !== null || row.root_id !== row.run_id)
       fail('PUBLICATION_SCOPE_MISMATCH');
     const bound = state.definition.bindings.adapters.find(
@@ -1886,6 +1885,21 @@ async function openSessionOwner(
       row.run_id
     );
     const slot = db.row('SELECT event FROM publication_events WHERE run_id=$1', row.run_id);
+    return decodePublicationFacts(row, versions, slot);
+  }
+  async function publicationFactsAsync(tx, row, state) {
+    publicationScope(row, state);
+    const versions = (
+      await tx.query('SELECT * FROM publication_versions WHERE run_id=$1 ORDER BY revision', [
+        row.run_id
+      ])
+    ).rows;
+    const [slot] = (
+      await tx.query('SELECT event FROM publication_events WHERE run_id=$1', [row.run_id])
+    ).rows;
+    return decodePublicationFacts(row, versions, slot);
+  }
+  function decodePublicationFacts(row, versions, slot) {
     if (!versions.length) {
       if (slot) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
       return [];
@@ -1943,21 +1957,8 @@ async function openSessionOwner(
       fail('PUBLICATION_IDENTITY_UNAVAILABLE');
     }
   }
-  function commitPublication(row, proposed, expectedRevision) {
-    publicationScope(row);
-    if (protectedProfile && !currentDependencies(row).length) fail('PROTECTED_DEPENDENCY_REQUIRED');
-    const protectedOutput = protectedProfile ? requiredReport(row) : null;
-    const prepared = validatePublication(proposed);
-    if (prepared.content.assessment) verifyReportDeliveryState(view(row), prepared);
-    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
-      fail('PUBLICATION_SCOPE_MISMATCH');
+  function planPublication(row, prepared, expectedRevision, versions, protectedOutput) {
     const replacing = expectedRevision !== undefined;
-    if (
-      replacing &&
-      (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || expectedRevision > 3)
-    )
-      fail('INVALID_PUBLICATION_REVISION');
-    const versions = publicationFacts(row);
     const current = versions.at(-1);
     if (replacing && !current) fail('PUBLICATION_NOT_FOUND');
     if (replacing && current.receipt.revision !== expectedRevision)
@@ -1986,31 +1987,81 @@ async function openSessionOwner(
       payloadHash: prepared.payloadHash,
       bindingHash
     });
-    const event = committedPublicationEvent({ receipt, content: prepared.content });
-    db.change(
-      'INSERT INTO publication_versions(run_id,root_id,revision,body,payload_hash,binding,binding_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      row.run_id,
-      row.root_id,
-      receipt.revision,
-      json(prepared.content, MAX_PUBLICATION_JSON),
-      receipt.payloadHash,
-      json(binding, 1024),
-      bindingHash
+    const event = json(
+      committedPublicationEvent({ receipt, content: prepared.content }),
+      MAX_PUBLICATION_JSON
     );
-    if (current) {
-      const changed = db.change(
-        'UPDATE publication_events SET event=$1 WHERE run_id=$2',
-        json(event, MAX_PUBLICATION_JSON),
-        row.run_id
-      );
-      if (changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
-    } else
-      db.change(
-        'INSERT INTO publication_events(run_id,event) VALUES($1,$2)',
-        row.run_id,
-        json(event, MAX_PUBLICATION_JSON)
-      );
-    return { receipt: structuredClone(receipt), idempotent: false };
+    return {
+      receipt,
+      idempotent: false,
+      operations: [
+        [
+          'INSERT INTO publication_versions(run_id,root_id,revision,body,payload_hash,binding,binding_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [
+            row.run_id,
+            row.root_id,
+            receipt.revision,
+            json(prepared.content, MAX_PUBLICATION_JSON),
+            receipt.payloadHash,
+            json(binding, 1024),
+            bindingHash
+          ],
+          false
+        ],
+        current
+          ? ['UPDATE publication_events SET event=$1 WHERE run_id=$2', [event, row.run_id], true]
+          : [
+              'INSERT INTO publication_events(run_id,event) VALUES($1,$2)',
+              [row.run_id, event],
+              false
+            ]
+      ]
+    };
+  }
+  function commitPublication(row, proposed, expectedRevision) {
+    publicationScope(row);
+    if (protectedProfile && !currentDependencies(row).length) fail('PROTECTED_DEPENDENCY_REQUIRED');
+    const protectedOutput = protectedProfile ? requiredReport(row) : null;
+    const prepared = validatePublication(proposed);
+    if (prepared.content.assessment) verifyReportDeliveryState(view(row), prepared);
+    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
+      fail('PUBLICATION_SCOPE_MISMATCH');
+    if (
+      expectedRevision !== undefined &&
+      (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || expectedRevision > 3)
+    )
+      fail('INVALID_PUBLICATION_REVISION');
+    const {
+      operations = [],
+      receipt,
+      idempotent
+    } = planPublication(row, prepared, expectedRevision, publicationFacts(row), protectedOutput);
+    for (const [sql, args, requireOne] of operations) {
+      const changed = db.change(sql, ...args);
+      if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+    }
+    return { receipt: structuredClone(receipt), idempotent };
+  }
+  function matchPublication(identity, versions) {
+    const value = versions.find((item) => item.receipt.revision === identity.revision);
+    if (!value || canonical(value.receipt) !== canonical(identity))
+      fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+    return structuredClone(value);
+  }
+  async function confirmPublicationAsync(receipt) {
+    const identity = validatePublicationReceipt(receipt);
+    if (closed) fail('SESSION_CLOSED');
+    return await withExistingPostgresSession(
+      postgres,
+      { profileVersion: db.profileVersion },
+      async (tx) => {
+        if (closed) fail('SESSION_CLOSED');
+        const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [identity.runId])).rows;
+        if (!row) fail('UNKNOWN_RUN');
+        const state = await asyncView(tx, row);
+        return matchPublication(identity, await publicationFactsAsync(tx, row, state));
+      }
+    );
   }
   function cancelRoot(rootId) {
     cancelSessionRootSync(db, rootId, cancelledCheckpointBytes);
@@ -2785,15 +2836,13 @@ async function openSessionOwner(
     },
     confirmPublication(receipt) {
       const identity = validatePublicationReceipt(receipt);
-      return transaction(() => {
-        const value = publicationFacts(getRun(identity.runId)).find(
-          (item) => item.receipt.revision === identity.revision
-        );
-        if (!value || canonical(value.receipt) !== canonical(identity))
-          fail('PUBLICATION_IDENTITY_UNAVAILABLE');
-        return structuredClone(value);
-      });
+      return transaction(() =>
+        matchPublication(identity, publicationFacts(getRun(identity.runId)))
+      );
     },
+    ...(postgres !== undefined && !scheduled && !protectedProfile
+      ? { confirmPublicationAsync }
+      : {}),
     listChildren(parentRunId) {
       return transaction(() => {
         getRun(parentRunId);
@@ -3020,6 +3069,54 @@ async function openSessionOwner(
       // successfully returns. It proves caller acknowledgement loss, not an
       // ambiguous native COMMIT, a prior writer, or anything after process death.
       let initialPublicationAck;
+      function publicationWitness(row, prepared, result, readView) {
+        if (
+          !result.idempotent &&
+          result.receipt.revision === 1 &&
+          !scheduled &&
+          !protectedProfile
+        ) {
+          const { definition, snapshot } = readView();
+          if (
+            (!ordinary ||
+              (hasOwnerClarification(definition.bindings) &&
+                snapshot.responseQuestion === undefined)) &&
+            !definition.config.requireReport &&
+            definition.config.reportDelivery === undefined &&
+            !definition.bindings.adapters.some((binding) =>
+              ['serial-child-execution', 'async-child-execution'].includes(binding.id)
+            ) &&
+            snapshot.phase === 'proposal-sealed' &&
+            snapshot.proposal?.kind === 'final' &&
+            snapshot.proposal.text === prepared.content.text &&
+            !prepared.content.assessment &&
+            snapshot.gatewayOutcome === 'settled' &&
+            !snapshot.inFlight &&
+            !snapshot.unknownEffects.length &&
+            !snapshot.partialEffects.length
+          ) {
+            return {
+              prepared: canonical(prepared),
+              snapshot: row.snapshot,
+              definition: row.definition,
+              receipt: structuredClone(result.receipt)
+            };
+          }
+        }
+      }
+      function confirmPublicationWitness(witness, prepared, values) {
+        const saved = values[0];
+        if (
+          values.length !== 1 ||
+          canonical(saved.receipt) !== canonical(witness.receipt) ||
+          canonical(saved.content) !== canonical(prepared.content)
+        )
+          return null;
+        return {
+          kind: 'same-fence-initial-publication-committed',
+          receipt: structuredClone(saved.receipt)
+        };
+      }
       const requireReservationBudget = (root, kind, snapshot, readDefinition) => {
         const preserveMain =
           kind === 'model' &&
@@ -3654,39 +3751,7 @@ async function openSessionOwner(
           const committed = transaction(() => {
             const row = writer(runId, owner, fence);
             const result = commitPublication(row, prepared);
-            if (
-              !result.idempotent &&
-              result.receipt.revision === 1 &&
-              !scheduled &&
-              !protectedProfile
-            ) {
-              const { definition, snapshot } = view(row);
-              if (
-                (!ordinary ||
-                  (hasOwnerClarification(definition.bindings) &&
-                    snapshot.responseQuestion === undefined)) &&
-                !definition.config.requireReport &&
-                definition.config.reportDelivery === undefined &&
-                !definition.bindings.adapters.some((binding) =>
-                  ['serial-child-execution', 'async-child-execution'].includes(binding.id)
-                ) &&
-                snapshot.phase === 'proposal-sealed' &&
-                snapshot.proposal?.kind === 'final' &&
-                snapshot.proposal.text === prepared.content.text &&
-                !prepared.content.assessment &&
-                snapshot.gatewayOutcome === 'settled' &&
-                !snapshot.inFlight &&
-                !snapshot.unknownEffects.length &&
-                !snapshot.partialEffects.length
-              ) {
-                candidate = {
-                  prepared: canonical(prepared),
-                  snapshot: row.snapshot,
-                  definition: row.definition,
-                  receipt: structuredClone(result.receipt)
-                };
-              }
-            }
+            candidate = publicationWitness(row, prepared, result, () => view(row));
             return result;
           });
           if (candidate) initialPublicationAck = candidate;
@@ -3700,20 +3765,67 @@ async function openSessionOwner(
             const row = writer(runId, owner, fence);
             if (row.snapshot !== witness.snapshot || row.definition !== witness.definition)
               return null;
-            const values = publicationFacts(row),
-              saved = values[0];
-            if (
-              values.length !== 1 ||
-              canonical(saved.receipt) !== canonical(witness.receipt) ||
-              canonical(saved.content) !== canonical(prepared.content)
-            )
-              return null;
-            return {
-              kind: 'same-fence-initial-publication-committed',
-              receipt: structuredClone(saved.receipt)
-            };
+            return confirmPublicationWitness(witness, prepared, publicationFacts(row));
           });
         },
+        ...(postgres !== undefined && !scheduled && !protectedProfile
+          ? {
+              async publishAsync(proposed) {
+                initialPublicationAck = undefined;
+                let candidate;
+                const committed = await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  true,
+                  async (tx, row) => {
+                    const state = await asyncView(tx, row);
+                    publicationScope(row, state);
+                    const prepared = validatePublication(proposed);
+                    if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
+                    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
+                      fail('PUBLICATION_SCOPE_MISMATCH');
+                    const versions = await publicationFactsAsync(tx, row, state);
+                    const {
+                      operations = [],
+                      receipt,
+                      idempotent
+                    } = planPublication(row, prepared, undefined, versions, null);
+                    for (const [sql, args, requireOne] of operations) {
+                      const changed = (await tx.query(sql, args)).rowCount;
+                      if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+                    }
+                    const result = { receipt: structuredClone(receipt), idempotent };
+                    candidate = publicationWitness(row, proposed, result, () => state);
+                    return result;
+                  }
+                );
+                if (candidate) initialPublicationAck = candidate;
+                return committed;
+              },
+              async confirmInitialPublicationAsync(prepared) {
+                const witness = initialPublicationAck;
+                if (!witness || canonical(validatePublication(prepared)) !== witness.prepared)
+                  return null;
+                return await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  true,
+                  async (tx, row) => {
+                    if (row.snapshot !== witness.snapshot || row.definition !== witness.definition)
+                      return null;
+                    const state = await asyncView(tx, row);
+                    return confirmPublicationWitness(
+                      witness,
+                      prepared,
+                      await publicationFactsAsync(tx, row, state)
+                    );
+                  }
+                );
+              }
+            }
+          : {}),
         replacePublication(prepared, expectedRevision) {
           if (expectedRevision === undefined) fail('INVALID_PUBLICATION_REVISION');
           return transaction(() =>
@@ -3839,6 +3951,7 @@ async function openSessionOwner(
         publicationRevisions: store.publicationRevisions,
         publicationEvent: store.publicationEvent,
         confirmPublication: store.confirmPublication,
+        ...(store.confirmPublicationAsync ? { confirmPublicationAsync } : {}),
         inspect: store.inspect,
         findChild: store.findChild,
         listChildren: store.listChildren,
