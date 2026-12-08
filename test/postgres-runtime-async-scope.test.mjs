@@ -595,7 +595,6 @@ test(
       const snapshot = { schemaVersion: 'runtime-checkpoint@1', phase: 'ready' };
       for (const owner of [store, other])
         owner.create({ runId: 'root', directory, definition, snapshot });
-      const claim = store.claim('root', 'worker');
       const nextSnapshot = { ...snapshot, logSequence: 1 };
       const readPersisted = () =>
         withExistingPostgresSession(postgres, { profileVersion: 2 }, async (tx) => {
@@ -604,18 +603,17 @@ test(
           ).rows;
           return { snapshot: JSON.parse(row.snapshot), leaseUntil: row.lease_until };
         });
-      assert.deepEqual(await readPersisted(), { snapshot, leaseUntil: 30100 });
       await Promise.all([locker.connect(), observer.connect()]);
-      await locker.query('BEGIN');
       const [{ pid }] = (await locker.query('SELECT pg_backend_pid() AS pid')).rows;
       const scope = createHash('sha256')
         .update(JSON.stringify([postgres.workspace, 'session', postgres.namespace]))
         .digest();
-      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
-        scope.readBigInt64BE().toString()
-      ]);
-      pending = claim.checkpointAsync(nextSnapshot);
-      void pending.catch(() => {});
+      const lock = async () => {
+        await locker.query('BEGIN');
+        await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+          scope.readBigInt64BE().toString()
+        ]);
+      };
       const blocked = async () =>
         (
           await observer.query(
@@ -623,8 +621,30 @@ test(
             [pid]
           )
         ).rows[0].result;
-      const until = Date.now() + 3000;
-      while (!(await blocked()) && Date.now() < until) await delay(15);
+      const observeBlock = async () => {
+        const until = Date.now() + 3000;
+        while (!(await blocked()) && Date.now() < until) await delay(15);
+        return await blocked();
+      };
+      await lock();
+      pending = store.claimAsync('root', 'worker');
+      void pending.catch(() => {});
+      assert.equal(await observeBlock(), true, 'async claim must wait inside PostgreSQL');
+      assert.equal(other.inspect('root').status, 'active');
+      assert.equal(await blocked(), true, 'independent Session can read before claim is granted');
+      assert.deepEqual(await readPersisted(), { snapshot, leaseUntil: 0 });
+      await locker.query('ROLLBACK');
+      const claim = await pending;
+      const claimed = await claim.readAsync();
+      assert.equal(claimed.owner, 'worker');
+      assert.equal(claimed.fence, 1);
+      assert.deepEqual(await readPersisted(), { snapshot, leaseUntil: 30100 });
+      await assert.rejects(store.claimAsync('root', 'other-worker'), { code: 'LEASE_BUSY' });
+      assert.deepEqual(await claim.readAsync(), claimed);
+      await lock();
+      pending = claim.checkpointAsync(nextSnapshot);
+      void pending.catch(() => {});
+      await observeBlock();
       assert.equal(await blocked(), true, 'async checkpoint must wait inside PostgreSQL');
       assert.equal(other.inspect('root').status, 'active');
       assert.equal(await blocked(), true, 'independent history read finished before release');

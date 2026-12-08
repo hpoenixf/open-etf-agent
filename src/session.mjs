@@ -2978,6 +2978,43 @@ async function openSessionOwner(
         );
         return view(getRun(runId));
       });
+      return claimHandles.make(runId, owner, initial);
+    },
+    ...(postgres !== undefined && !readOnly && !scheduled
+      ? {
+          async claimAsync(runId, owner) {
+            if (!identifier(owner)) fail('INVALID_OWNER');
+            const initial = await withExistingPostgresRun(runId, async (tx, row) => {
+              const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id]))
+                .rows[0];
+              if (!root) fail('CORRUPT_ROOT');
+              if (row.status === 'cancelled' || root.status === 'cancelled') fail('RUN_CANCELLED');
+              if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
+              await asyncView(tx, row);
+              const time = now();
+              if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');
+              const [claimed] = (
+                await tx.query(
+                  'UPDATE runs SET owner=$1,fence=fence+1,lease_until=$2 WHERE run_id=$3 RETURNING *',
+                  [owner, time + leaseMs, runId]
+                )
+              ).rows;
+              return await asyncView(tx, claimed);
+            });
+            return claimHandles.make(runId, owner, initial);
+          }
+        }
+      : {}),
+    close() {
+      if (!closed) {
+        db.close();
+        closed = true;
+      }
+    }
+  };
+  // Mint both claim handles from an acknowledged transaction, never from caller-provided state.
+  const claimHandles = {
+    make(runId, owner, initial) {
       const { rootId, fence } = initial;
       // This claim-local witness is minted only after its storage transaction
       // successfully returns. It proves caller acknowledgement loss, not an
@@ -3775,12 +3812,6 @@ async function openSessionOwner(
           snapshot: () => store.inspect(runId).rootUsage
         })
       });
-    },
-    close() {
-      if (!closed) {
-        db.close();
-        closed = true;
-      }
     }
   };
   if (readOnly)
