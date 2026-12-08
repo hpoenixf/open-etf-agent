@@ -596,7 +596,15 @@ test(
       for (const owner of [store, other])
         owner.create({ runId: 'root', directory, definition, snapshot });
       const claim = store.claim('root', 'worker');
-      const baseline = claim.checkpoint(snapshot);
+      const nextSnapshot = { ...snapshot, logSequence: 1 };
+      const readPersisted = () =>
+        withExistingPostgresSession(postgres, { profileVersion: 2 }, async (tx) => {
+          const [row] = (
+            await tx.query('SELECT snapshot, lease_until FROM runs WHERE run_id=$1', ['root'])
+          ).rows;
+          return { snapshot: JSON.parse(row.snapshot), leaseUntil: row.lease_until };
+        });
+      assert.deepEqual(await readPersisted(), { snapshot, leaseUntil: 30100 });
       await Promise.all([locker.connect(), observer.connect()]);
       await locker.query('BEGIN');
       const [{ pid }] = (await locker.query('SELECT pg_backend_pid() AS pid')).rows;
@@ -606,7 +614,7 @@ test(
       await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
         scope.readBigInt64BE().toString()
       ]);
-      pending = claim.checkpointAsync(snapshot);
+      pending = claim.checkpointAsync(nextSnapshot);
       void pending.catch(() => {});
       const blocked = async () =>
         (
@@ -620,8 +628,10 @@ test(
       assert.equal(await blocked(), true, 'async checkpoint must wait inside PostgreSQL');
       assert.equal(other.inspect('root').status, 'active');
       assert.equal(await blocked(), true, 'independent history read finished before release');
+      assert.deepEqual(await readPersisted(), { snapshot, leaseUntil: 30100 });
       await locker.query('ROLLBACK');
-      assert.deepEqual(await pending, baseline);
+      assert.deepEqual((await pending).snapshot, nextSnapshot);
+      assert.deepEqual(await readPersisted(), { snapshot: nextSnapshot, leaseUntil: 30100 });
       assert.deepEqual(await claim.readAsync(), claim.read());
 
       // The same claim renews under a real lock without stopping another Session.
@@ -639,7 +649,9 @@ test(
       assert.equal(await blocked(), true, 'independent history is readable during renewal');
       await locker.query('ROLLBACK');
       assert.equal(await pending, 30210);
-      assert.equal(claim.renew(), 30210);
+      assert.deepEqual(await readPersisted(), { snapshot: nextSnapshot, leaseUntil: 30210 });
+      clock = 30150;
+      assert.throws(() => store.claim('root', 'contender'), { code: 'LEASE_BUSY' });
       assert.deepEqual(await claim.readAsync(), claim.read());
       clock = 30210;
       const successor = store.claim('root', 'successor');
