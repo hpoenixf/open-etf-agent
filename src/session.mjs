@@ -1659,7 +1659,7 @@ async function openSessionOwner(
         prior.proposal?.calls?.length !== 1 ||
         call?.name !== 'read_result' ||
         call.arguments.resultRef !== proof.resultRef ||
-        proof.runId !== runId ||
+        proof.runId !== row.run_id ||
         proof.grantId !== definition.grantId ||
         !source ||
         source.recordSha256 !== proof.sourceRecordSha256 ||
@@ -1691,7 +1691,7 @@ async function openSessionOwner(
         call?.name !== 'save_report' ||
         canonical(snapshot.proposal) !== canonical(prior.proposal) ||
         snapshot.cursor !== prior.cursor ||
-        proof.runId !== runId ||
+        proof.runId !== row.run_id ||
         proof.grantId !== definition.grantId ||
         proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
         canonical(proof.basis) !== canonical(prior.host?.results) ||
