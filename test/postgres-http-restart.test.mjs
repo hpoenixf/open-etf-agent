@@ -10,12 +10,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import pg from 'pg';
+import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres-owner-scope.mjs';
 
 const exec = promisify(execFile);
 const serverCli = fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url));
 const researchCli = fileURLToPath(new URL('../src/research-cli.mjs', import.meta.url));
 
-async function start(project, env, { fixturePause = false } = {}) {
+async function start(project, env, { fixturePause = false, ownerFreeform = false } = {}) {
   // Add a wait only to the offline fixture's model, not to application,
   // transaction, or HTTP code. The real CLI and runtime still claim the Run.
   const guiModule = new URL('../src/gui-server.mjs', import.meta.url).href;
@@ -47,7 +48,34 @@ async function start(project, env, { fixturePause = false } = {}) {
   const preload = fixturePause
     ? ['--import', 'data:text/javascript;base64,' + Buffer.from(loader).toString('base64')]
     : [];
-  const child = spawn(process.execPath, [...preload, serverCli, '--project', project], {
+  const ownerFixture = `
+    import { startLocalGui } from ${JSON.stringify(guiModule)};
+    const server = await startLocalGui({
+      projectDir: process.argv[1],
+      liveConfig: {
+        gateway: {
+          provider: 'opencode-go-owner',
+          endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+          model: 'synthetic-owner-lock',
+          apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+        },
+        limits: { model: 2 }
+      },
+      env: { ...process.env, ETF_GUI_PROVIDER_KEY: 'fixture-not-secret' },
+      fetchImpl: async (_url, { body }) => {
+        const question = JSON.parse(body).messages.findLast((m) => m.role === 'user').content.split(String.fromCharCode(10))[0];
+        return Response.json({ choices: [{
+          message: { role: 'assistant', content: 'Fixture response: ' + question },
+          finish_reason: 'stop'
+        }] });
+      }
+    });
+    console.log(JSON.stringify({mode: 'live-research', origin: server.origin}));
+  `;
+  const args = ownerFreeform
+    ? ['--input-type=module', '-e', ownerFixture, project]
+    : [...preload, serverCli, '--project', project];
+  const child = spawn(process.execPath, args, {
     env,
     stdio: ['ignore', 'pipe', 'ignore']
   });
@@ -61,7 +89,7 @@ async function start(project, env, { fixturePause = false } = {}) {
     const first = await lines[Symbol.asyncIterator]().next();
     assert.equal(first.done, false, 'offline HTTP process exited before becoming ready');
     const { mode, origin } = JSON.parse(first.value);
-    assert.equal(mode, 'offline-demo');
+    assert.equal(mode, ownerFreeform ? 'live-research' : 'offline-demo');
     assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     return {
       async stop() {
@@ -459,6 +487,151 @@ for (const running of [false, true]) {
             await rm(project, { recursive: true, force: true });
           }
         }
+      }
+    }
+  );
+}
+
+// Opt in separately: this exercises new-turn admission, not cancellation.
+// The model transport is always synthetic, including in the live-config branch.
+const ownerGate = process.env.OPEN_ETF_TEST_ASYNC_OWNER_HTTP_GATE === '1';
+const ownerSmoke = process.env.OPEN_ETF_TEST_OWNER_HTTP_SMOKE === '1';
+if (ownerGate || ownerSmoke) {
+  test(
+    'Owner freeform history remains responsive while a new turn waits on its Admission owner',
+    {
+      timeout: 55_000
+    },
+    async () => {
+      const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+      if (ownerGate) assert.ok(connectionString, 'requires an isolated PostgreSQL test database');
+      const project = await mkdtemp(join(tmpdir(), 'open-etf-http-owner-'));
+      const env = {
+        PATH: process.env.PATH,
+        HOME: project,
+        ...(ownerGate
+          ? {
+              OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+              OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: connectionString
+            }
+          : {})
+      };
+      const blocker = ownerGate
+        ? new pg.Client({ connectionString, connectionTimeoutMillis: 5000 })
+        : null;
+      const observer = ownerGate
+        ? new pg.Client({ connectionString, connectionTimeoutMillis: 5000 })
+        : null;
+      let server,
+        pending,
+        locked = false;
+      const eventually = async (read, label, within = 8000) => {
+        const deadline = Date.now() + within;
+        do {
+          const result = await read();
+          if (result) return result;
+          await sleep(25);
+        } while (Date.now() < deadline);
+        assert.fail(label);
+      };
+      try {
+        server = await start(project, env, { ownerFreeform: true });
+        const workspace = await json(await server.request('/api/workspace'), 200);
+        const newConversation = async () =>
+          '/api/conversations/' +
+          (await json(await server.request('/api/conversations', {}), 201)).id;
+        const first = await newConversation(),
+          independent = await newConversation();
+        const inputFor = (messageId) => ({ messageId, question: 'Synthetic turn ' + messageId });
+        const read = async (path) => (await json(await server.request(path), 200)).messages;
+        const ready = (path) =>
+          eventually(async () => {
+            const [message] = await read(path);
+            assert.notEqual(message?.status, 'failed', 'synthetic Owner turn unexpectedly failed');
+            return message?.status === 'completed' && !message.working ? message : null;
+          }, 'synthetic Owner turn did not complete');
+        await json(await server.request(independent + '/messages', inputFor('prior')), 202);
+        const prior = await ready(independent);
+        assert.equal(prior.output.answer, 'Fixture response: Synthetic turn prior');
+
+        let isBlocked;
+        if (ownerGate) {
+          const [registration, ...others] = await readdir(join(project, 'admission-owners'));
+          assert.match(registration, /^endpoint-[a-f0-9]{64}\.json$/);
+          assert.deepEqual(others, []);
+          const scope = postgresOwnerScope(
+            {
+              workspace: workspace.projectId,
+              namespace: registration.slice(0, -5)
+            },
+            'admission'
+          );
+          await Promise.all([blocker.connect(), observer.connect()]);
+          await blocker.query('BEGIN');
+          locked = true;
+          const {
+            rows: [{ pid }]
+          } = await blocker.query('SELECT pg_backend_pid() AS pid');
+          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+            postgresScopeLockKey(scope)
+          ]);
+          isBlocked = async () =>
+            (
+              await observer.query(
+                'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::integer = ANY(pg_blocking_pids(pid))) AS value',
+                [pid]
+              )
+            ).rows[0].value;
+        }
+
+        pending = server.request(first + '/messages', inputFor('contended')).then(
+          (response) => ({ response }),
+          (error) => ({ error })
+        );
+        if (ownerGate) {
+          await eventually(
+            isBlocked,
+            'did not observe a real Owner request waiting on the Admission lock',
+            4000
+          );
+          const outcome = await Promise.race([
+            read(independent).then(
+              (messages) => ({ messages }),
+              (error) => ({ error })
+            ),
+            sleep(1500, { timedOut: true }, { ref: false })
+          ]);
+          assert.equal(
+            outcome.timedOut,
+            undefined,
+            'independent history exceeded 1.5 seconds under the Admission lock'
+          );
+          assert.ifError(outcome.error);
+          assert.deepEqual(outcome.messages, [prior]);
+          assert.equal(
+            await isBlocked(),
+            true,
+            'Admission lock released before independent history responded'
+          );
+          await blocker.query('ROLLBACK');
+          locked = false;
+        }
+        const submitted = await pending;
+        assert.ifError(submitted.error);
+        const { runId } = await json(submitted.response, 202);
+        const completed = await ready(first);
+        assert.equal(completed.runId, runId);
+        assert.equal(completed.output.answer, 'Fixture response: Synthetic turn contended');
+        assert.deepEqual(await read(first), [completed]);
+        await server.stop();
+        server = await start(project, env, { ownerFreeform: true });
+        assert.deepEqual(await read(first), [completed]);
+      } finally {
+        if (locked) await blocker.query('ROLLBACK').catch(() => {});
+        await server?.stop();
+        await pending;
+        await Promise.allSettled([blocker?.end(), observer?.end()]);
+        await rm(project, { recursive: true, force: true });
       }
     }
   );
