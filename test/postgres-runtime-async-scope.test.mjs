@@ -565,7 +565,8 @@ test(
     t.after(() => rm(directory, { recursive: true, force: true }));
     const postgres = { connectionString, workspace: scopeId(), namespace: 'claimed-checkpoint' };
     const independent = { ...postgres, workspace: scopeId() };
-    const options = { directory, clock: () => 100, leaseMs: 30000 };
+    let clock = 100;
+    const options = { directory, clock: () => clock, leaseMs: 30000 };
     const store = await openSession({ ...options, postgres });
     const other = await openSession({ ...options, postgres: independent });
     const locker = new pg.Client({ connectionString });
@@ -621,8 +622,34 @@ test(
       assert.equal(await blocked(), true, 'independent history read finished before release');
       await locker.query('ROLLBACK');
       assert.deepEqual(await pending, baseline);
+      assert.deepEqual(await claim.readAsync(), claim.read());
+
+      // The same claim renews under a real lock without stopping another Session.
+      clock = 210;
+      await locker.query('BEGIN');
+      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+        scope.readBigInt64BE().toString()
+      ]);
+      pending = claim.renewAsync();
+      void pending.catch(() => {});
+      const renewalLimit = Date.now() + 3000;
+      while (!(await blocked()) && Date.now() < renewalLimit) await delay(15);
+      assert.equal(await blocked(), true, 'async renewal must wait inside PostgreSQL');
+      assert.equal(other.inspect('root').status, 'active');
+      assert.equal(await blocked(), true, 'independent history is readable during renewal');
+      await locker.query('ROLLBACK');
+      assert.equal(await pending, 30210);
+      assert.equal(claim.renew(), 30210);
+      assert.deepEqual(await claim.readAsync(), claim.read());
+      clock = 30210;
+      const successor = store.claim('root', 'successor');
+      await assert.rejects(claim.readAsync(), { code: 'STALE_WRITER' });
+      await assert.rejects(claim.renewAsync(), { code: 'STALE_WRITER' });
+      assert.deepEqual(await successor.readAsync(), successor.read());
       const cancelled = await cancelExistingPostgresSession({ directory, postgres, runId: 'root' });
       await assert.rejects(claim.checkpointAsync(snapshot), { code: 'RUN_CANCELLED' });
+      await assert.rejects(claim.readAsync(), { code: 'RUN_CANCELLED' });
+      await assert.rejects(claim.renewAsync(), { code: 'RUN_CANCELLED' });
       assert.deepEqual(store.inspect('root'), cancelled);
       assert.deepEqual(cancelled.rootUsage, { model: 0, tool: 0 });
     } finally {

@@ -1643,6 +1643,22 @@ async function openSessionOwner(
     const row = getRun(runId);
     return checkWriter(row, getRoot(row.root_id), owner, fence, checkDeadline);
   }
+  async function withClaimedPostgresWriter(runId, owner, fence, checkDeadline, effect) {
+    if (closed) fail('SESSION_CLOSED');
+    return await withExistingPostgresSession(
+      postgres,
+      { profileVersion: db.profileVersion, readOnly: false },
+      async (tx) => {
+        if (closed) fail('SESSION_CLOSED');
+        const row = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows[0];
+        if (!row) fail('UNKNOWN_RUN');
+        const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id]))
+          .rows[0];
+        checkWriter(row, root, owner, fence, checkDeadline);
+        return await effect(tx, row);
+      }
+    );
+  }
   function validateCheckpointTransition(row, snapshot, readView) {
     const proof = snapshot.result?.validation;
     if (proof?.schemaVersion === ORIGINAL_READ_CORRECTION) {
@@ -3285,23 +3301,26 @@ async function openSessionOwner(
         },
         ...(postgres !== undefined && !readOnly
           ? {
-              // A Runtime owner may opt in once its competing Session writers
-              // no longer synchronously wait on the same PostgreSQL scope.
+              // These operations share the synchronous writer's owner, fence,
+              // lease and deadline rules. Runtime wiring is still opt-in.
+              async readAsync() {
+                return await withClaimedPostgresWriter(runId, owner, fence, false, asyncView);
+              },
+              async renewAsync() {
+                return await withClaimedPostgresWriter(runId, owner, fence, false, async (tx) => {
+                  const until = now() + leaseMs;
+                  await tx.query('UPDATE runs SET lease_until=$1 WHERE run_id=$2', [until, runId]);
+                  return until;
+                });
+              },
               async checkpointAsync(snapshot) {
                 const encoded = encodeCheckpoint(snapshot);
-                if (closed) fail('SESSION_CLOSED');
-                return await withExistingPostgresSession(
-                  postgres,
-                  { profileVersion: db.profileVersion, readOnly: false },
-                  async (tx) => {
-                    if (closed) fail('SESSION_CLOSED');
-                    const runSql = 'SELECT * FROM runs WHERE run_id=$1';
-                    const row = (await tx.query(runSql, [runId])).rows[0];
-                    if (!row) fail('UNKNOWN_RUN');
-                    const root = (
-                      await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])
-                    ).rows[0];
-                    checkWriter(row, root, owner, fence);
+                return await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  true,
+                  async (tx, row) => {
                     const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
                     const needsBasis = Boolean(
                       snapshot.result?.deliveryAssessment ||
@@ -3313,7 +3332,10 @@ async function openSessionOwner(
                       return basis;
                     });
                     await tx.query('UPDATE runs SET snapshot=$1 WHERE run_id=$2', [encoded, runId]);
-                    return await asyncView(tx, (await tx.query(runSql, [runId])).rows[0]);
+                    return await asyncView(
+                      tx,
+                      (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows[0]
+                    );
                   }
                 );
               }
