@@ -142,6 +142,15 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig,env);
   const mode = live?'live-research':'offline-demo';
   const goHealth=live?.openAIKey||live?.geminiFreeKey?createGoHealth({fetchImpl}):undefined;
+  // An operator disabling the expired primary is a pre-dispatch policy for
+  // new labeled briefs; it is not a retry or a reclassification of HTTP 403.
+  const dailyOpenAIFirst=env.ETF_GUI_DAILY_OPENAI_FIRST==='1';
+  if(dailyOpenAIFirst&&(!live?.openAIKey||!live.config.ownerOpenAIResponses))
+    reject(500,'DAILY_OPENAI_PRIMARY_NOT_CONFIGURED');
+  const dailyOpenAIHealth=dailyOpenAIFirst?Object.freeze({
+    observe:goHealth.observe,
+    async outage(signal){signal?.throwIfAborted();return true;}
+  }):undefined;
   const telemetry=live?prepareOwnerLangfuse(env,langfuseOptions):null;
   let telemetryLoop;
   const expectedConfig=live?.config??validatedConfig;
@@ -289,7 +298,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       return {id,name,pages};
     } catch(e) { if(e.code==='ENOENT')return null; throw e; }
   }
-  function begin(conversationId, messageId, sourceId) {
+  function begin(conversationId, messageId, sourceId, preferDailyOpenAI = false) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
     if (hostSignal.signal.aborted||working.size>=workerCapacity||[...working.keys()].some(other=>other.split('/')[0]===conversationId))reject(409,'GUI_WORKER_BUSY');
@@ -298,7 +307,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const trace=telemetry?.start();
     const perform = () =>
       workConversationMessage({ projectDir, conversationId, messageId,
-        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source)}), hostSignal: hostSignal.signal });
+        ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth:preferDailyOpenAI?dailyOpenAIHealth:goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source)}), hostSignal: hostSignal.signal });
     const start = Promise.resolve().then(perform);
     // Trusted in-process fixture hook; normal workers take the original path.
     const p = (afterConversationWork ? start.then(() => afterConversationWork({conversationId,messageId})) : start)
@@ -423,15 +432,16 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
             // Skip it; still answer today's question using current evidence.
           }
         }
-        daily.freezeBaseline(occurrence,baseline);
+        const preferDailyOpenAI=dailyOpenAIFirst&&Boolean(dailyBriefLabel(question));
+        await daily.freezeBaseline(occurrence,baseline);
         if(!(await holdsDailyFence())||hostSignal.signal.aborted){daily.settlement(occurrence,'unknown');return;}
         const turn=await submitConversationMessage({projectDir,conversationId,messageId,text:question,sourceManifestSha256:null,
           dailyResearch:{watchId:occurrence.watchId,date:occurrence.date,revision:occurrence.revision,baseline},
           dailyBrief:dailyBriefSkill&&(!labeledDailyBriefOnly||dailyBriefLabel(question))?{skill:dailyBriefSkill,asOf:new Date((dailyClock??Date.now)()).toISOString()}:undefined,
-          authorization:{providerApproved:true,dataApproved:true,costApproved:true}});
+          authorization:{providerApproved:true,dataApproved:true,costApproved:true,...(preferDailyOpenAI?{openAIApproved:true}:{})}});
         runId=turn.runId;
         daily.settlement(occurrence,'submitted',runId);
-        if(turn.status==='active'&&!hostSignal.signal.aborted)runWork=begin(conversationId,messageId,null);
+        if(turn.status==='active'&&!hostSignal.signal.aborted)runWork=begin(conversationId,messageId,null,preferDailyOpenAI);
       }catch{daily.settlement(occurrence,'unknown',runId);return;}finally{submitting.delete(dailyKey);}
       await runWork;
       const {run}=await inspectResearchTask({projectDir,runId});

@@ -351,3 +351,67 @@ test('pause/edit without configured mail preserves prior explicit preference', a
   assert.equal(edit.status, 200);
   assert.equal((await edit.json()).emailEnabled, true);
 });
+
+test('operator selects authorized OpenAI first for a new labeled brief only', async (t) => {
+  let now = at('22T07:55:00');
+  const calls = [];
+  const setup = await workspace(t);
+  const options = {
+    dailyClock: () => now,
+    env: {
+      ...env,
+      ETF_GUI_DAILY_OPENAI_FIRST: '1',
+      ETF_OPENAI_API_KEY: 'synthetic-openai-route-key'
+    },
+    liveConfig: {
+      ...fixed,
+      gateway: { ...fixed.gateway, model: 'glm-5.3-flash' },
+      limits: { model: 12, maxRounds: 12, maxTools: 12, tool: 12 },
+      openAIBackup: { profile: 'owner-gpt-6-1-terra@1', maxOutputTokens: 4096, maxAttempts: 5 }
+    },
+    async fetchImpl(url, { method }) {
+      calls.push([url.hostname, method]);
+      if (url.hostname === 'opencode.ai') return result('synthetic ordinary watch');
+      assert.equal(url.href, 'https://api.openai.com/v1/responses');
+      return Response.json({
+        object: 'response',
+        model: 'gpt-6.1-terra',
+        status: 'completed',
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            status: 'completed',
+            content: [{ type: 'output_text', text: 'synthetic completed OpenAI brief' }]
+          }
+        ]
+      });
+    }
+  };
+  const g = await setup.launch(options);
+  for (const [question, localTime] of [
+    ['【早报】合成验收', '08:00'],
+    ['Gold', '08:01']
+  ]) {
+    assert.equal((await g.post(collection, { question, localTime, enabled: true })).status, 201);
+  }
+  now = at('22T08:00:00');
+  await g.sweepDaily();
+  const brief = (await g.daily()).items.find((x) => x.question.startsWith('【早报】'));
+  assert.deepEqual(calls, [['api.openai.com', 'POST']]);
+  assert.equal(brief.history[0].status, 'completed');
+  const turn = (
+    await g.get('/api/conversations/' + brief.history[0].conversationId).then((r) => r.json())
+  ).messages[0];
+  assert.match(turn.output.answer, /synthetic completed OpenAI brief/);
+  await g.close();
+  const cold = await setup.launch(options);
+  await cold.sweepDaily();
+  assert.deepEqual(calls, [['api.openai.com', 'POST']]);
+  now = at('22T08:01:00');
+  await cold.sweepDaily();
+  assert.deepEqual(calls, [
+    ['api.openai.com', 'POST'],
+    ['opencode.ai', 'POST']
+  ]);
+});
