@@ -673,3 +673,72 @@ test(
     }
   }
 );
+
+test(
+  'a selected PostgreSQL Runtime waits at proposal checkpoint without stopping the event loop',
+  realDatabase,
+  async (t) => {
+    await mkdir('test-output', { recursive: true });
+    const directory = await mkdtemp(resolve('test-output/pg-runtime-checkpoint-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const postgres = { connectionString, workspace: scopeId(), namespace: 'runtime-checkpoint' };
+    const store = await openSession({
+      directory,
+      leaseMs: 30000,
+      profile: DOCUMENT_REVOCATION_PROFILE,
+      postgres
+    });
+    const locker = new pg.Client({ connectionString });
+    const observer = new pg.Client({ connectionString });
+    const atModel = Promise.withResolvers();
+    const modelMayReturn = Promise.withResolvers();
+    let pending;
+    try {
+      await initialize(store);
+      await Promise.all([locker.connect(), observer.connect()]);
+      const [{ pid }] = (await locker.query('SELECT pg_backend_pid() AS pid')).rows;
+      const scope = createHash('sha256')
+        .update(JSON.stringify([postgres.workspace, 'session', postgres.namespace]))
+        .digest();
+      const model = gateway({
+        async before(calls) {
+          if (calls !== 1) return;
+          atModel.resolve();
+          await modelMayReturn.promise;
+        }
+      });
+      const options = protectedOptions(store, resolve(directory, 'runs'), model);
+      options.durable.checkpointAccess = 'postgres-async@1';
+      pending = run(options);
+      void pending.then(() => atModel.reject(new Error('run quit before model')), atModel.reject);
+      await atModel.promise;
+      await locker.query('BEGIN');
+      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+        scope.readBigInt64BE().toString()
+      ]);
+      modelMayReturn.resolve();
+      const blocked = async () =>
+        (
+          await observer.query(
+            'SELECT EXISTS (SELECT 1 FROM pg_stat_activity w WHERE $1::integer = ANY(pg_blocking_pids(w.pid))) AS result',
+            [pid]
+          )
+        ).rows[0].result;
+      const until = Date.now() + 3000;
+      while (!(await blocked()) && Date.now() < until) await delay(15);
+      assert.equal(await blocked(), true, 'the proposal checkpoint is waiting on a real lock');
+      assert.equal(model.calls, 1, 'the next model dispatch must not overtake the checkpoint');
+      await locker.query('ROLLBACK');
+      const result = await pending;
+      assert.equal(result.status, 'completed', result.code);
+      assert.equal(result.answer, 'Report saved.');
+      assert.deepEqual(store.inspect(result.runId).rootUsage, { model: 4, tool: 3 });
+    } finally {
+      await locker.query('ROLLBACK').catch(() => {});
+      modelMayReturn.resolve();
+      await pending?.catch(() => {});
+      await Promise.all([locker.end(), observer.end()]);
+      store.close();
+    }
+  }
+);

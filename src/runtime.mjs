@@ -671,6 +671,8 @@ async function drive(
       durable.bindings.gateway.mode !== gateway.mode)
   )
     throw failure('INVALID_DURABLE_CONFIGURATION');
+  if (durable?.checkpointAccess !== undefined && durable.checkpointAccess !== 'postgres-async@1')
+    throw failure('INVALID_CHECKPOINT_ACCESS');
   if (
     pdfInput !== undefined &&
     !pdfInput?.snapshot &&
@@ -1409,8 +1411,14 @@ async function drive(
         claim = durable.store.claim(runId, durable.owner ?? randomUUID());
       }
     }
+    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
     if (claim) {
       try {
+        if (
+          asyncCheckpoint &&
+          (typeof claim.checkpointAsync !== 'function' || typeof claim.readAsync !== 'function')
+        )
+          throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
         const current = claim.read();
         boundToOriginal(current);
         if (current.runId !== runId) throw failure('RUN_BINDINGS_MISMATCH');
@@ -1625,7 +1633,8 @@ async function drive(
           if (reserve) {
             reservedView = claim.reserve(reserve, state);
             if (reserve === 'model') gatewayUnsettled = true;
-          } else claim.checkpoint(state);
+          } else if (asyncCheckpoint) await claim.checkpointAsync(state);
+          else claim.checkpoint(state);
         } catch (error) {
           state.phase = previousPhase;
           throw error;
@@ -1648,7 +1657,8 @@ async function drive(
           );
         // Recheck the original fence after asynchronous observation/control.
         // An independently cancelled Child must not dispatch after this await.
-        claim.read();
+        if (asyncCheckpoint) await claim.readAsync();
+        else claim.read();
         return reservedView;
       }
     }
