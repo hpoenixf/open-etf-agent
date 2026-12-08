@@ -158,7 +158,14 @@ test(
       assert.equal((await server.stop()).signal, 'SIGKILL');
       server = await start(project, env);
       const history = await json(await server.request(path), 200);
-      assert.deepEqual(history.messages, [message]);
+      assert.equal(history.messages.length, 1);
+      // Publication can be durable before the old process releases its
+      // in-memory work slot. Never require that slot to survive a SIGKILL.
+      const { working: beforeWorking, ...beforeHistory } = message;
+      const { working: afterWorking, ...afterHistory } = history.messages[0];
+      assert.equal(typeof beforeWorking, 'boolean');
+      assert.equal(afterWorking, false);
+      assert.deepEqual(afterHistory, beforeHistory);
       const attachment = await server.request(path + '/messages/' + input.messageId + '/report.md');
       assert.equal(attachment.status, 200);
       assert.equal(await attachment.text(), report.text);
