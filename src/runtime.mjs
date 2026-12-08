@@ -1649,7 +1649,10 @@ async function drive(
         let reservedView;
         try {
           if (reserve) {
-            reservedView = claim.reserve(reserve, state);
+            reservedView =
+              asyncCheckpoint && typeof claim.reserveAsync === 'function'
+                ? await claim.reserveAsync(reserve, state)
+                : claim.reserve(reserve, state);
             if (reserve === 'model') gatewayUnsettled = true;
           } else if (asyncCheckpoint) await claim.checkpointAsync(state);
           else claim.checkpoint(state);

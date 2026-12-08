@@ -690,6 +690,35 @@ test(
       assert.deepEqual(store.inspect(finishRun), result);
       await assert.rejects(finishing.finishAsync(terminal), { code: 'RUN_TERMINAL' });
       assert.equal(await finishing.releaseAsync(), false);
+      const reserveRun = 'reserve-root';
+      store.create({ runId: reserveRun, directory, definition, snapshot });
+      const reserving = store.claim(reserveRun, 'reserver');
+      const reserved = { ...snapshot, phase: 'model-reserved', rounds: 1 };
+      await locker.query('BEGIN');
+      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+        scope.readBigInt64BE().toString()
+      ]);
+      pending = reserving.reserveAsync('model', reserved);
+      void pending.catch(() => {});
+      const reserveLimit = Date.now() + 3000;
+      while (!(await blocked()) && Date.now() < reserveLimit) await delay(15);
+      assert.equal(await blocked(), true, 'reservation must wait inside PostgreSQL');
+      assert.equal(other.inspect('root').status, 'active');
+      assert.equal(await blocked(), true, 'the independent read completed before reservation');
+      await locker.query('ROLLBACK');
+      const reservedView = await pending;
+      assert.deepEqual(reservedView.snapshot, reserved);
+      assert.deepEqual(reservedView.rootUsage, { model: 1, tool: 0 });
+      assert.deepEqual(store.inspect(reserveRun), reservedView);
+      const full = await reserving.reserveAsync('model');
+      assert.deepEqual(full.rootUsage, { model: 2, tool: 0 });
+      const exhausted = await reserving.reserveAsync('model');
+      await assert.rejects(reserving.reserveAsync('model', snapshot), {
+        code: 'ROOT_BUDGET_EXHAUSTED'
+      });
+      assert.deepEqual(store.inspect(reserveRun), exhausted);
+      await reserving.releaseAsync();
+
       const releaseRun = 'release-root';
       store.create({ runId: releaseRun, directory, definition, snapshot });
       const releasing = store.claim(releaseRun, 'releaser');

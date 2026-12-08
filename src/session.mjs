@@ -1660,7 +1660,7 @@ async function openSessionOwner(
     return await withExistingPostgresRun(runId, async (tx, row) => {
       const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])).rows[0];
       checkWriter(row, root, owner, fence, checkDeadline);
-      return await effect(tx, row);
+      return await effect(tx, row, root);
     });
   }
   function validateCheckpointTransition(row, snapshot, readView) {
@@ -2983,6 +2983,15 @@ async function openSessionOwner(
       // successfully returns. It proves caller acknowledgement loss, not an
       // ambiguous native COMMIT, a prior writer, or anything after process death.
       let initialPublicationAck;
+      const requireReservationBudget = (root, kind, snapshot, readDefinition) => {
+        const preserveMain =
+          kind === 'model' &&
+          snapshot?.purpose === 'compaction' &&
+          readDefinition().config.workingInput?.compaction?.version ===
+            'gateway-history-compaction@3';
+        if (root[kind + '_used'] + (preserveMain ? 1 : 0) >= root[kind + '_limit'])
+          fail('ROOT_BUDGET_EXHAUSTED');
+      };
       const reserve = (kind, snapshot) => {
         if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
         const encoded = snapshot === undefined ? undefined : encodeCheckpoint(snapshot);
@@ -3027,13 +3036,7 @@ async function openSessionOwner(
             }
           }
           const root = getRoot(row.root_id);
-          const preserveMain =
-            kind === 'model' &&
-            snapshot?.purpose === 'compaction' &&
-            view(row).definition.config.workingInput?.compaction?.version ===
-              'gateway-history-compaction@3';
-          if (root[kind + '_used'] + (preserveMain ? 1 : 0) >= root[kind + '_limit'])
-            fail('ROOT_BUDGET_EXHAUSTED');
+          requireReservationBudget(root, kind, snapshot, () => view(row).definition);
           db.change(`UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=$1`, rootId);
           if (encoded !== undefined)
             db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
@@ -3307,6 +3310,39 @@ async function openSessionOwner(
           ? {
               // These operations share the synchronous writer's owner, fence,
               // lease and deadline rules. Runtime wiring is still opt-in.
+              ...(db.profileVersion === SCHEMA_VERSION
+                ? {
+                    async reserveAsync(kind, snapshot) {
+                      if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
+                      const encoded =
+                        snapshot === undefined ? undefined : encodeCheckpoint(snapshot);
+                      return await withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row, root) => {
+                          requireReservationBudget(root, kind, snapshot, () =>
+                            parsed(row.definition, 65536)
+                          );
+                          await tx.query(
+                            `UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=$1`,
+                            [rootId]
+                          );
+                          if (encoded !== undefined) {
+                            [row] = (
+                              await tx.query(
+                                'UPDATE runs SET snapshot=$1 WHERE run_id=$2 RETURNING *',
+                                [encoded, runId]
+                              )
+                            ).rows;
+                          }
+                          return await asyncView(tx, row);
+                        }
+                      );
+                    }
+                  }
+                : {}),
               async readAsync() {
                 return await withClaimedPostgresWriter(runId, owner, fence, false, asyncView);
               },
