@@ -1500,6 +1500,20 @@ async function openSessionOwner(
   };
   const cancelledCheckpointBytes = (snapshot) =>
     encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true);
+  const asyncView = async (tx, row) => {
+    if (protectedProfile)
+      return await readProtectedSessionViewAsync(tx, row, {
+        validators: viewValidators,
+        parse: parsed,
+        validateCheckpoint: validateRuntimeCheckpoint
+      });
+    return await readSessionRowViewAsync(tx, row, viewValidators, async (tx, _row, state) => {
+      if (ordinary) {
+        validateRuntimeCheckpoint(state.snapshot, state.definition);
+        await readSessionResponseAsync(tx, state, { interaction, parse: parsed });
+      }
+    });
+  };
   let db, transaction;
   if (postgres !== undefined) {
     const expected = scheduled
@@ -1532,18 +1546,7 @@ async function openSessionOwner(
             cancelledCheckpointBytes,
             identifier
           );
-          if (protectedProfile)
-            return await readProtectedSessionViewAsync(tx, row, {
-              validators: viewValidators,
-              parse: parsed,
-              validateCheckpoint: validateRuntimeCheckpoint
-            });
-          return await readSessionRowViewAsync(tx, row, viewValidators, async (tx, _row, state) => {
-            if (ordinary) {
-              validateRuntimeCheckpoint(state.snapshot, state.definition);
-              await readSessionResponseAsync(tx, state, { interaction, parse: parsed });
-            }
-          });
+          return await asyncView(tx, row);
         }
       );
     }
@@ -1623,9 +1626,10 @@ async function openSessionOwner(
     if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
     return root;
   }
-  function writer(runId, owner, fence, checkDeadline = true) {
-    const row = getRun(runId);
-    const root = active(row);
+  function checkWriter(row, root, owner, fence, checkDeadline = true) {
+    if (!root) fail('CORRUPT_ROOT');
+    if (row.status === 'cancelled' || root.status === 'cancelled') fail('RUN_CANCELLED');
+    if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
     const time = now();
     if (row.owner !== owner || row.fence !== fence || row.lease_until <= time) fail('STALE_WRITER');
     if (
@@ -1634,6 +1638,139 @@ async function openSessionOwner(
     )
       fail('DEADLINE_EXPIRED');
     return row;
+  }
+  function writer(runId, owner, fence, checkDeadline = true) {
+    const row = getRun(runId);
+    return checkWriter(row, getRoot(row.root_id), owner, fence, checkDeadline);
+  }
+  function validateCheckpointTransition(row, snapshot, readView) {
+    const proof = snapshot.result?.validation;
+    if (proof?.schemaVersion === ORIGINAL_READ_CORRECTION) {
+      const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
+      const definition = parsed(row.definition, 65536);
+      const call = prior.proposal?.calls?.[0];
+      const source = prior.host?.results?.find(
+        (entry) => entry.kind === 'source' && entry.resultRef === proof.resultRef
+      );
+      if (
+        definition.config.hostProjection !== 'host-results@3' ||
+        prior.phase !== 'proposal-sealed' ||
+        prior.cursor !== 0 ||
+        prior.proposal?.calls?.length !== 1 ||
+        call?.name !== 'read_result' ||
+        call.arguments.resultRef !== proof.resultRef ||
+        proof.runId !== runId ||
+        proof.grantId !== definition.grantId ||
+        !source ||
+        source.recordSha256 !== proof.sourceRecordSha256 ||
+        proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
+        prior.inFlight ||
+        prior.gatewayOutcome !== 'settled' ||
+        prior.unknownEffects.length ||
+        prior.partialEffects.length ||
+        snapshot.phase !== 'result-committed' ||
+        snapshot.cursor !== 0 ||
+        snapshot.result.dispatched !== false ||
+        snapshot.result.callId !== call.id ||
+        snapshot.toolsDispatched !== prior.toolsDispatched ||
+        canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+        canonical(snapshot.host) !== canonical(prior.host)
+      ) {
+        fail('ORIGINAL_READ_CORRECTION_TRANSITION');
+      }
+    }
+    if (proof?.schemaVersion === 'builtin-report-reference-validation@1') {
+      const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
+        definition = parsed(row.definition, 65536),
+        call = prior.proposal?.calls?.[prior.cursor];
+      if (
+        snapshot.phase !== 'result-committed' ||
+        prior.phase !== 'proposal-sealed' ||
+        prior.cursor !== 0 ||
+        prior.proposal?.calls?.length !== 1 ||
+        call?.name !== 'save_report' ||
+        canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+        snapshot.cursor !== prior.cursor ||
+        proof.runId !== runId ||
+        proof.grantId !== definition.grantId ||
+        proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
+        canonical(proof.basis) !== canonical(prior.host?.results) ||
+        canonical(snapshot.host) !== canonical(prior.host) ||
+        prior.host?.saveAttempted !== false ||
+        prior.host?.receipt !== null ||
+        prior.inFlight ||
+        prior.gatewayOutcome !== 'settled' ||
+        prior.unknownEffects?.length ||
+        prior.partialEffects?.length ||
+        snapshot.result.dispatched !== false ||
+        snapshot.result.callId !== call.id
+      )
+        fail('REFERENCE_CORRECTION_TRANSITION');
+    }
+    if (snapshot.result?.deliveryAssessment) {
+      const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
+        call = prior.proposal?.calls?.[prior.cursor];
+      if (
+        prior.phase !== 'proposal-sealed' ||
+        prior.cursor !== 0 ||
+        prior.proposal?.calls?.length !== 1 ||
+        snapshot.phase !== 'result-committed' ||
+        snapshot.cursor !== 0 ||
+        canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+        canonical(snapshot.messages) !== canonical(prior.messages) ||
+        canonical(snapshot.host) !== canonical(prior.host) ||
+        snapshot.toolsDispatched !== prior.toolsDispatched ||
+        snapshot.rounds !== prior.rounds ||
+        canonical(snapshot.usedIds) !==
+          canonical([...prior.usedIds, ...(prior.usedIds.includes(call?.id) ? [] : [call?.id])])
+      )
+        fail('REPORT_DELIVERY_TRANSITION');
+      const consumed = {
+        ...snapshot,
+        phase: 'result-consumed',
+        cursor: 1,
+        result: null,
+        messages: [...snapshot.messages, { role: 'tool', callId: call.id, result: snapshot.result }]
+      };
+      verifyReportDeliveryState(
+        { ...readView(), snapshot: consumed },
+        {
+          content: {
+            text: call.arguments.text,
+            assessment: publicReportAssessment(
+              snapshot.result.deliveryAssessment,
+              call.arguments.text
+            )
+          }
+        }
+      );
+    }
+    const previous = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
+    if (previous.result?.deliveryAssessment && snapshot.phase === 'result-consumed') {
+      if (
+        canonical(snapshot.messages) !==
+          canonical([
+            ...previous.messages,
+            { role: 'tool', callId: previous.result.callId, result: previous.result }
+          ]) ||
+        canonical(snapshot.host) !== canonical(previous.host) ||
+        canonical(snapshot.proposal) !== canonical(previous.proposal)
+      )
+        fail('REPORT_DELIVERY_TRANSITION');
+      const call = previous.proposal.calls[0];
+      verifyReportDeliveryState(
+        { ...readView(), snapshot },
+        {
+          content: {
+            text: call.arguments.text,
+            assessment: publicReportAssessment(
+              previous.result.deliveryAssessment,
+              call.arguments.text
+            )
+          }
+        }
+      );
+    }
   }
   // Publication remains a narrow body owner inside the existing Session transaction.
   function publicationScope(row) {
@@ -3146,143 +3283,47 @@ async function openSessionOwner(
             return view(getRun(runId));
           });
         },
+        ...(postgres !== undefined && !readOnly
+          ? {
+              // A Runtime owner may opt in once its competing Session writers
+              // no longer synchronously wait on the same PostgreSQL scope.
+              async checkpointAsync(snapshot) {
+                const encoded = encodeCheckpoint(snapshot);
+                if (closed) fail('SESSION_CLOSED');
+                return await withExistingPostgresSession(
+                  postgres,
+                  { profileVersion: db.profileVersion, readOnly: false },
+                  async (tx) => {
+                    if (closed) fail('SESSION_CLOSED');
+                    const runSql = 'SELECT * FROM runs WHERE run_id=$1';
+                    const row = (await tx.query(runSql, [runId])).rows[0];
+                    if (!row) fail('UNKNOWN_RUN');
+                    const root = (
+                      await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])
+                    ).rows[0];
+                    checkWriter(row, root, owner, fence);
+                    const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
+                    const needsBasis = Boolean(
+                      snapshot.result?.deliveryAssessment ||
+                      (prior.result?.deliveryAssessment && snapshot.phase === 'result-consumed')
+                    );
+                    const basis = needsBasis ? await asyncView(tx, row) : undefined;
+                    validateCheckpointTransition(row, snapshot, () => {
+                      if (!basis) fail('REPORT_DELIVERY_TRANSITION');
+                      return basis;
+                    });
+                    await tx.query('UPDATE runs SET snapshot=$1 WHERE run_id=$2', [encoded, runId]);
+                    return await asyncView(tx, (await tx.query(runSql, [runId])).rows[0]);
+                  }
+                );
+              }
+            }
+          : {}),
         checkpoint(snapshot) {
           const encoded = encodeCheckpoint(snapshot);
           return transaction(() => {
-            const row = writer(runId, owner, fence),
-              proof = snapshot.result?.validation;
-            if (proof?.schemaVersion === ORIGINAL_READ_CORRECTION) {
-              const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
-              const definition = parsed(row.definition, 65536);
-              const call = prior.proposal?.calls?.[0];
-              const source = prior.host?.results?.find(
-                (entry) => entry.kind === 'source' && entry.resultRef === proof.resultRef
-              );
-              if (
-                definition.config.hostProjection !== 'host-results@3' ||
-                prior.phase !== 'proposal-sealed' ||
-                prior.cursor !== 0 ||
-                prior.proposal?.calls?.length !== 1 ||
-                call?.name !== 'read_result' ||
-                call.arguments.resultRef !== proof.resultRef ||
-                proof.runId !== runId ||
-                proof.grantId !== definition.grantId ||
-                !source ||
-                source.recordSha256 !== proof.sourceRecordSha256 ||
-                proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
-                prior.inFlight ||
-                prior.gatewayOutcome !== 'settled' ||
-                prior.unknownEffects.length ||
-                prior.partialEffects.length ||
-                snapshot.phase !== 'result-committed' ||
-                snapshot.cursor !== 0 ||
-                snapshot.result.dispatched !== false ||
-                snapshot.result.callId !== call.id ||
-                snapshot.toolsDispatched !== prior.toolsDispatched ||
-                canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-                canonical(snapshot.host) !== canonical(prior.host)
-              ) {
-                fail('ORIGINAL_READ_CORRECTION_TRANSITION');
-              }
-            }
-            if (proof?.schemaVersion === 'builtin-report-reference-validation@1') {
-              const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
-                definition = parsed(row.definition, 65536),
-                call = prior.proposal?.calls?.[prior.cursor];
-              if (
-                snapshot.phase !== 'result-committed' ||
-                prior.phase !== 'proposal-sealed' ||
-                prior.cursor !== 0 ||
-                prior.proposal?.calls?.length !== 1 ||
-                call?.name !== 'save_report' ||
-                canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-                snapshot.cursor !== prior.cursor ||
-                proof.runId !== runId ||
-                proof.grantId !== definition.grantId ||
-                proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
-                canonical(proof.basis) !== canonical(prior.host?.results) ||
-                canonical(snapshot.host) !== canonical(prior.host) ||
-                prior.host?.saveAttempted !== false ||
-                prior.host?.receipt !== null ||
-                prior.inFlight ||
-                prior.gatewayOutcome !== 'settled' ||
-                prior.unknownEffects?.length ||
-                prior.partialEffects?.length ||
-                snapshot.result.dispatched !== false ||
-                snapshot.result.callId !== call.id
-              )
-                fail('REFERENCE_CORRECTION_TRANSITION');
-            }
-            if (snapshot.result?.deliveryAssessment) {
-              const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
-                call = prior.proposal?.calls?.[prior.cursor];
-              if (
-                prior.phase !== 'proposal-sealed' ||
-                prior.cursor !== 0 ||
-                prior.proposal?.calls?.length !== 1 ||
-                snapshot.phase !== 'result-committed' ||
-                snapshot.cursor !== 0 ||
-                canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-                canonical(snapshot.messages) !== canonical(prior.messages) ||
-                canonical(snapshot.host) !== canonical(prior.host) ||
-                snapshot.toolsDispatched !== prior.toolsDispatched ||
-                snapshot.rounds !== prior.rounds ||
-                canonical(snapshot.usedIds) !==
-                  canonical([
-                    ...prior.usedIds,
-                    ...(prior.usedIds.includes(call?.id) ? [] : [call?.id])
-                  ])
-              )
-                fail('REPORT_DELIVERY_TRANSITION');
-              const consumed = {
-                ...snapshot,
-                phase: 'result-consumed',
-                cursor: 1,
-                result: null,
-                messages: [
-                  ...snapshot.messages,
-                  { role: 'tool', callId: call.id, result: snapshot.result }
-                ]
-              };
-              verifyReportDeliveryState(
-                { ...view(row), snapshot: consumed },
-                {
-                  content: {
-                    text: call.arguments.text,
-                    assessment: publicReportAssessment(
-                      snapshot.result.deliveryAssessment,
-                      call.arguments.text
-                    )
-                  }
-                }
-              );
-            }
-            const previous = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
-            if (previous.result?.deliveryAssessment && snapshot.phase === 'result-consumed') {
-              if (
-                canonical(snapshot.messages) !==
-                  canonical([
-                    ...previous.messages,
-                    { role: 'tool', callId: previous.result.callId, result: previous.result }
-                  ]) ||
-                canonical(snapshot.host) !== canonical(previous.host) ||
-                canonical(snapshot.proposal) !== canonical(previous.proposal)
-              )
-                fail('REPORT_DELIVERY_TRANSITION');
-              const call = previous.proposal.calls[0];
-              verifyReportDeliveryState(
-                { ...view(row), snapshot },
-                {
-                  content: {
-                    text: call.arguments.text,
-                    assessment: publicReportAssessment(
-                      previous.result.deliveryAssessment,
-                      call.arguments.text
-                    )
-                  }
-                }
-              );
-            }
+            const row = writer(runId, owner, fence);
+            validateCheckpointTransition(row, snapshot, () => view(row));
             db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
             return view(getRun(runId));
           });

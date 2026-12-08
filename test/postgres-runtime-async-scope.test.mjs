@@ -555,3 +555,82 @@ test(
     assert.deepEqual(actual[1].rootUsage, { model: 1, tool: 0 });
   }
 );
+
+test(
+  'a claimed async checkpoint waits without blocking another Session and cannot overwrite cancellation',
+  realDatabase,
+  async (t) => {
+    await mkdir('test-output', { recursive: true });
+    const directory = await mkdtemp(resolve('test-output/pg-claimed-checkpoint-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const postgres = { connectionString, workspace: scopeId(), namespace: 'claimed-checkpoint' };
+    const independent = { ...postgres, workspace: scopeId() };
+    const options = { directory, clock: () => 100, leaseMs: 30000 };
+    const store = await openSession({ ...options, postgres });
+    const other = await openSession({ ...options, postgres: independent });
+    const locker = new pg.Client({ connectionString });
+    const observer = new pg.Client({ connectionString });
+    let pending;
+    try {
+      const definition = {
+        question: 'Synthetic checkpoint.',
+        grantId: 'checkpoint-grant',
+        bindings: {
+          gateway: {
+            mode: 'fixture',
+            provider: 'local',
+            protocol: 'fixture@1',
+            model: 'synthetic',
+            version: '1'
+          },
+          plugins: [],
+          adapters: []
+        },
+        limits: { maxRounds: 4, maxTools: 4, timeoutMs: 30000 },
+        rootLimits: { model: 3, tool: 3 },
+        deadlineAt: 60000,
+        config: {}
+      };
+      const snapshot = { schemaVersion: 'runtime-checkpoint@1', phase: 'ready' };
+      for (const owner of [store, other])
+        owner.create({ runId: 'root', directory, definition, snapshot });
+      const claim = store.claim('root', 'worker');
+      const baseline = claim.checkpoint(snapshot);
+      await Promise.all([locker.connect(), observer.connect()]);
+      await locker.query('BEGIN');
+      const [{ pid }] = (await locker.query('SELECT pg_backend_pid() AS pid')).rows;
+      const scope = createHash('sha256')
+        .update(JSON.stringify([postgres.workspace, 'session', postgres.namespace]))
+        .digest();
+      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+        scope.readBigInt64BE().toString()
+      ]);
+      pending = claim.checkpointAsync(snapshot);
+      void pending.catch(() => {});
+      const blocked = async () =>
+        (
+          await observer.query(
+            'SELECT EXISTS (SELECT 1 FROM pg_stat_activity w WHERE $1::integer = ANY(pg_blocking_pids(w.pid))) AS result',
+            [pid]
+          )
+        ).rows[0].result;
+      const until = Date.now() + 3000;
+      while (!(await blocked()) && Date.now() < until) await delay(15);
+      assert.equal(await blocked(), true, 'async checkpoint must wait inside PostgreSQL');
+      assert.equal(other.inspect('root').status, 'active');
+      assert.equal(await blocked(), true, 'independent history read finished before release');
+      await locker.query('ROLLBACK');
+      assert.deepEqual(await pending, baseline);
+      const cancelled = await cancelExistingPostgresSession({ directory, postgres, runId: 'root' });
+      await assert.rejects(claim.checkpointAsync(snapshot), { code: 'RUN_CANCELLED' });
+      assert.deepEqual(store.inspect('root'), cancelled);
+      assert.deepEqual(cancelled.rootUsage, { model: 0, tool: 0 });
+    } finally {
+      await locker.query('ROLLBACK').catch(() => {});
+      await pending?.catch(() => {});
+      await Promise.all([locker.end(), observer.end()]);
+      store.close();
+      other.close();
+    }
+  }
+);
