@@ -1416,7 +1416,9 @@ async function drive(
       try {
         if (
           asyncCheckpoint &&
-          (typeof claim.checkpointAsync !== 'function' || typeof claim.readAsync !== 'function')
+          (typeof claim.checkpointAsync !== 'function' ||
+            typeof claim.readAsync !== 'function' ||
+            typeof claim.renewAsync !== 'function')
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
         const current = claim.read();
@@ -1527,16 +1529,30 @@ async function drive(
       () => controller.abort(ownDeadline),
       Math.max(1, deadlineAt - Date.now())
     );
-    let heartbeat;
+    let heartbeat, pendingRenewal;
+    const reportRenewalFailure = (error) => {
+      controller.abort(
+        failure(error.code === 'RUN_CANCELLED' ? 'CANCELLED' : error.code || 'LEASE_LOST')
+      );
+    };
     if (claim)
       heartbeat = setInterval(
         () => {
-          try {
-            claim.renew();
-          } catch (error) {
-            controller.abort(
-              failure(error.code === 'RUN_CANCELLED' ? 'CANCELLED' : error.code || 'LEASE_LOST')
-            );
+          if (asyncCheckpoint) {
+            // Never queue another lease writer while the previous one waits in PostgreSQL.
+            if (!pendingRenewal && !controller.signal.aborted)
+              pendingRenewal = claim
+                .renewAsync()
+                .catch(reportRenewalFailure)
+                .finally(() => {
+                  pendingRenewal = undefined;
+                });
+          } else {
+            try {
+              claim.renew();
+            } catch (error) {
+              reportRenewalFailure(error);
+            }
           }
         },
         Math.max(10, Math.floor(durable.store.leaseMs / 3))
@@ -3339,6 +3355,12 @@ async function drive(
             secondary('hook-release', 'HOOK_RELEASE_FAILED', false);
           }
         }
+      }
+      if (asyncCheckpoint) {
+        // Drain the last renewal before taking any synchronous terminal write.
+        // Keep cancellation observable while the database transaction completes.
+        clearInterval(heartbeat);
+        if (pendingRenewal) await pendingRenewal;
       }
       // Keep external cancellation observable through asynchronous cleanup/release.
       // Finalization does not grant time or revive an old writer.

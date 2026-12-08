@@ -675,7 +675,7 @@ test(
 );
 
 test(
-  'a selected PostgreSQL Runtime waits at proposal checkpoint without stopping the event loop',
+  'a selected PostgreSQL Runtime renews and checkpoints without stopping the event loop',
   realDatabase,
   async (t) => {
     await mkdir('test-output', { recursive: true });
@@ -684,7 +684,7 @@ test(
     const postgres = { connectionString, workspace: scopeId(), namespace: 'runtime-checkpoint' };
     const store = await openSession({
       directory,
-      leaseMs: 30000,
+      leaseMs: 6000,
       profile: DOCUMENT_REVOCATION_PROFILE,
       postgres
     });
@@ -712,21 +712,45 @@ test(
       pending = run(options);
       void pending.then(() => atModel.reject(new Error('run quit before model')), atModel.reject);
       await atModel.promise;
-      await locker.query('BEGIN');
-      await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
-        scope.readBigInt64BE().toString()
-      ]);
-      modelMayReturn.resolve();
+      const lock = async () => {
+        await locker.query('BEGIN');
+        await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+          scope.readBigInt64BE().toString()
+        ]);
+      };
       const blocked = async () =>
-        (
-          await observer.query(
-            'SELECT EXISTS (SELECT 1 FROM pg_stat_activity w WHERE $1::integer = ANY(pg_blocking_pids(w.pid))) AS result',
-            [pid]
-          )
-        ).rows[0].result;
-      const until = Date.now() + 3000;
-      while (!(await blocked()) && Date.now() < until) await delay(15);
-      assert.equal(await blocked(), true, 'the proposal checkpoint is waiting on a real lock');
+        Number(
+          (
+            await observer.query(
+              'SELECT count(*) FROM pg_stat_activity w WHERE $1::integer = ANY(pg_blocking_pids(w.pid))',
+              [pid]
+            )
+          ).rows[0].count
+        );
+      const waitBlocked = async (message) => {
+        const until = Date.now() + 3500;
+        while (!(await blocked()) && Date.now() < until) await delay(15);
+        assert.equal(await blocked(), 1, message);
+      };
+      const readLease = async () =>
+        await withExistingPostgresSession(postgres, { profileVersion: 4 }, async (tx) => {
+          const [row] = (await tx.query('SELECT lease_until FROM runs')).rows;
+          return row.lease_until;
+        });
+
+      const originalLease = await readLease();
+      await lock();
+      await waitBlocked('the Runtime heartbeat waits in PostgreSQL while the model is paused');
+      assert.equal(await readLease(), originalLease, 'the blocked renewal has not committed');
+      assert.equal(await blocked(), 1, 'an independent read completed before unlock');
+      await locker.query('ROLLBACK');
+      const renewalLimit = Date.now() + 1000;
+      while ((await readLease()) === originalLease && Date.now() < renewalLimit) await delay(15);
+      assert.ok((await readLease()) > originalLease, 'the Runtime actually renewed its lease');
+
+      await lock();
+      modelMayReturn.resolve();
+      await waitBlocked('the proposal checkpoint waits on a real lock');
       assert.equal(model.calls, 1, 'the next model dispatch must not overtake the checkpoint');
       await locker.query('ROLLBACK');
       const result = await pending;
