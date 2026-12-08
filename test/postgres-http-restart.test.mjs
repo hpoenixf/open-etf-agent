@@ -502,7 +502,7 @@ if (ownerGate || ownerSmoke) {
     {
       timeout: 55_000
     },
-    async () => {
+    async (t) => {
       const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
       if (ownerGate) assert.ok(connectionString, 'requires an isolated PostgreSQL test database');
       const project = await mkdtemp(join(tmpdir(), 'open-etf-http-owner-'));
@@ -555,6 +555,14 @@ if (ownerGate || ownerSmoke) {
         assert.equal(prior.output.answer, 'Fixture response: Synthetic turn prior');
 
         let isBlocked;
+        const baselineMs = [];
+        if (ownerGate) {
+          for (let count = 0; count < 3; count++) {
+            const start = performance.now();
+            assert.deepEqual(await read(independent), [prior]);
+            baselineMs.push(Math.round(performance.now() - start));
+          }
+        }
         if (ownerGate) {
           const [registration, ...others] = await readdir(join(project, 'admission-owners'));
           assert.match(registration, /^endpoint-[a-f0-9]{64}\.json$/);
@@ -594,27 +602,43 @@ if (ownerGate || ownerSmoke) {
             'did not observe a real Owner request waiting on the Admission lock',
             4000
           );
-          const outcome = await Promise.race([
-            read(independent).then(
-              (messages) => ({ messages }),
-              (error) => ({ error })
-            ),
-            sleep(1500, { timedOut: true }, { ref: false })
+          const historyStart = performance.now();
+          const readUnderLock = read(independent).then(
+            (messages) => ({ messages, historyMs: Math.round(performance.now() - historyStart) }),
+            (error) => ({ error })
+          );
+          // Hold the test lock longer only to measure the pending request. The
+          // 1.5 s gate below is unchanged; completion after release cannot pass.
+          const beforeRelease = await Promise.race([
+            readUnderLock,
+            sleep(3000, null, { ref: false })
           ]);
-          assert.equal(
-            outcome.timedOut,
-            undefined,
-            'independent history exceeded 1.5 seconds under the Admission lock'
-          );
-          assert.ifError(outcome.error);
-          assert.deepEqual(outcome.messages, [prior]);
-          assert.equal(
-            await isBlocked(),
-            true,
-            'Admission lock released before independent history responded'
-          );
+          const waitingAtRelease = await isBlocked();
+          const heldMs = Math.round(performance.now() - historyStart);
           await blocker.query('ROLLBACK');
           locked = false;
+          const measured = beforeRelease ?? (await readUnderLock);
+          assert.ifError(measured.error);
+          assert.deepEqual(measured.messages, [prior]);
+          t.diagnostic(
+            'owner_http_timing_ms ' +
+              JSON.stringify({
+                baselineMs,
+                heldMs,
+                historyMs: measured.historyMs,
+                completedWhileLocked: beforeRelease !== null && waitingAtRelease,
+                waitingAtRelease
+              })
+          );
+          assert.equal(
+            waitingAtRelease,
+            true,
+            'the test writer must still be waiting before unlock'
+          );
+          assert.ok(
+            beforeRelease !== null && measured.historyMs <= 1500,
+            'independent history exceeded 1.5 seconds under the Admission lock'
+          );
         }
         const submitted = await pending;
         assert.ifError(submitted.error);
