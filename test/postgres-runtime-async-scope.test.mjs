@@ -784,6 +784,25 @@ test(
       });
       const options = protectedOptions(store, resolve(directory, 'runs'), model);
       options.durable.checkpointAccess = 'postgres-async@1';
+      let initialAsyncRead = false;
+      options.durable.store = {
+        ...store,
+        claim(...args) {
+          const owner = store.claim(...args);
+          return {
+            ...owner,
+            read() {
+              assert.ok(initialAsyncRead, 'the initial owner snapshot must not use a sync bridge');
+              return owner.read();
+            },
+            async readAsync() {
+              const snapshot = await owner.readAsync();
+              initialAsyncRead = true;
+              return snapshot;
+            }
+          };
+        }
+      };
       pending = run(options);
       void pending.then(() => atModel.reject(new Error('run quit before model')), atModel.reject);
       await atModel.promise;

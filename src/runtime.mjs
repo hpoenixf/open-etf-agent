@@ -1423,7 +1423,7 @@ async function drive(
             typeof claim.releaseAsync !== 'function')
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
-        const current = claim.read();
+        const current = asyncCheckpoint ? await claim.readAsync() : claim.read();
         boundToOriginal(current);
         if (current.runId !== runId) throw failure('RUN_BINDINGS_MISMATCH');
         state = structuredClone(current.snapshot);
@@ -1432,7 +1432,9 @@ async function drive(
         boundChild = current.parentRunId !== null;
       } catch (error) {
         try {
-          claim.release();
+          if (asyncCheckpoint && typeof claim.releaseAsync === 'function')
+            await claim.releaseAsync();
+          else claim.release();
         } catch {}
         throw error;
       }
