@@ -19,7 +19,12 @@ const researchCli = fileURLToPath(new URL('../src/research-cli.mjs', import.meta
 async function start(
   project,
   env,
-  { fixturePause = false, ownerFreeform = false, openAIFirst = false } = {}
+  {
+    fixturePause = false,
+    ownerFreeform = false,
+    openAIFirst = false,
+    pauseFinalDispatch = false
+  } = {}
 ) {
   // Add a wait only to the offline fixture's model, not to application,
   // transaction, or HTTP code. The real CLI and runtime still claim the Run.
@@ -53,11 +58,30 @@ async function start(
     ? ['--import', 'data:text/javascript;base64,' + Buffer.from(loader).toString('base64')]
     : [];
   const ownerFixture = `
-    import { mkdir, stat } from 'node:fs/promises';
+    import { registerHooks } from 'node:module';
+    import { mkdir, mkdtemp, stat } from 'node:fs/promises';
     import { join } from 'node:path';
     import { setTimeout as sleep } from 'node:timers/promises';
     import assert from 'node:assert/strict';
-    import { startLocalGui } from ${JSON.stringify(guiModule)};
+    const admissionModule = ${JSON.stringify(new URL('../src/admission.mjs', import.meta.url).href)};
+    if (${pauseFinalDispatch}) registerHooks({ load(url, context, nextLoad) {
+      const loaded = nextLoad(url, context);
+      if (url !== admissionModule) return loaded;
+      const source = typeof loaded.source === 'string' ? loaded.source : Buffer.from(loaded.source).toString();
+      const boundary = '          if (postgres === undefined) {\\n            await transition(requestId, reservation,';
+      if (source.split(boundary).length !== 2) throw new Error('dispatch fixture boundary changed');
+      return { ...loaded, source: source.replace(boundary, '          await globalThis.pauseOwnerDispatch();\\n' + boundary) };
+    }});
+    const hasMarker = async (name) => {
+      try { return (await stat(join(process.env.HOME, name))).isDirectory(); }
+      catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+    };
+    globalThis.pauseOwnerDispatch = async () => {
+      if (!(await hasMarker('pause-owner-dispatch'))) return;
+      await mkdir(join(process.env.HOME, 'owner-dispatch-admitted'), { recursive: true });
+      while (!(await hasMarker('release-owner-dispatch'))) await sleep(15);
+    };
+    const { startLocalGui } = await import(${JSON.stringify(guiModule)});
     const preferOpenAI = ${openAIFirst};
     const goEndpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';
     const openAIEndpoint = 'https://api.openai.com/v1/responses';
@@ -99,6 +123,8 @@ async function start(
             await sleep(20);
           }
         }
+        if (question === 'Synthetic turn dispatch-cancel')
+          await mkdtemp(join(process.env.HOME, 'dispatch-cancel-post-'));
         if (preferOpenAI) {
           assert.equal(payload.model, 'gpt-6.1-terra');
           await mkdir(join(process.env.HOME, 'posted-' + question));
@@ -568,6 +594,7 @@ if (ownerGate || ownerSmoke) {
       let server,
         slotHost,
         pending,
+        cancellingDispatch,
         locked = false;
       const eventually = async (read, label, within = 8000) => {
         const deadline = Date.now() + within;
@@ -579,7 +606,11 @@ if (ownerGate || ownerSmoke) {
         assert.fail(label);
       };
       try {
-        server = await start(project, env, { ownerFreeform: true, openAIFirst });
+        server = await start(project, env, {
+          ownerFreeform: true,
+          openAIFirst,
+          pauseFinalDispatch: ownerGate && !openAIFirst
+        });
         const workspace = await json(await server.request('/api/workspace'), 200);
         const newConversation = async (host = server) =>
           '/api/conversations/' +
@@ -766,6 +797,98 @@ if (ownerGate || ownerSmoke) {
           assert.equal(resumed.output.answer, 'Fixture response: Synthetic turn waiting-slot');
           assert.deepEqual(await read(queued), [resumed]);
         }
+        if (ownerGate && !openAIFirst) {
+          // Park the original Web process after enqueue/acquire and before its real
+          // final transaction. The database locks, Cancel and History are unmodified.
+          const active = await newConversation();
+          await mkdir(join(project, 'pause-owner-dispatch'));
+          const admitted = await json(
+            await server.request(active + '/messages', inputFor('dispatch-cancel')),
+            202
+          );
+          await eventually(
+            () => stat(join(project, 'owner-dispatch-admitted')).catch(() => null),
+            'fixture did not reach the final dispatch boundary'
+          );
+          await blocker.query('BEGIN');
+          locked = true;
+          await blocker.query("SELECT set_config('open_etf_runtime.scope', $1, true)", [scope]);
+          const ticket = await blocker.query(
+            "SELECT request_id FROM open_etf_runtime.requests WHERE scope=$1 AND run_id=$2 AND state='admitted' FOR UPDATE",
+            [scope, admitted.runId]
+          );
+          assert.equal(ticket.rowCount, 1);
+          await mkdir(join(project, 'release-owner-dispatch'));
+          const blockedDispatch = await eventually(async () => {
+            const result = await observer.query(
+              'SELECT pid FROM pg_stat_activity WHERE $1::integer = ANY(pg_blocking_pids(pid))',
+              [blocker.processID]
+            );
+            return result.rows[0]?.pid;
+          }, 'did not see final dispatch wait on the held ticket');
+          const sessionKey = postgresScopeLockKey(
+            postgresOwnerScope(
+              { workspace: workspace.projectId, namespace: admitted.runId },
+              'session'
+            )
+          );
+          const {
+            rows: [proof]
+          } = await observer.query('SELECT pg_try_advisory_xact_lock($1::bigint) AS acquired', [
+            sessionKey
+          ]);
+          assert.equal(proof.acquired, false, 'dispatch must hold the real Session fence');
+          cancellingDispatch = server.request(active + '/messages/dispatch-cancel/cancel', {}).then(
+            (response) => ({ response }),
+            (error) => ({ error })
+          );
+          await eventually(
+            async () => {
+              const result = await observer.query(
+                'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::integer = ANY(pg_blocking_pids(pid))) AS value',
+                [blockedDispatch]
+              );
+              return result.rows[0].value;
+            },
+            'same-run Cancel or heartbeat did not reach the Session lock behind final dispatch',
+            2000
+          );
+          const started = performance.now();
+          const independentRead = read(independent).then(
+            (messages) => ({ messages, elapsed: Math.round(performance.now() - started) }),
+            (error) => ({ error })
+          );
+          const whileLocked = await Promise.race([
+            independentRead,
+            sleep(1500, null, { ref: false })
+          ]);
+          assert.ok(
+            whileLocked,
+            'final dispatch and same-run Cancel blocked independent history for 1.5 seconds'
+          );
+          assert.ifError(whileLocked.error);
+          assert.deepEqual(whileLocked.messages, [prior]);
+          assert.ok(whileLocked.elapsed <= 1500);
+          assert.equal(await isBlocked(), true, 'history must return before releasing the ticket');
+          t.diagnostic('owner_final_dispatch_history_ms ' + whileLocked.elapsed);
+          await blocker.query('ROLLBACK');
+          locked = false;
+          const cancelled = await cancellingDispatch;
+          assert.ifError(cancelled.error);
+          assert.ok([200, 409].includes(cancelled.response.status));
+          const terminal = await eventually(async () => {
+            const [turn] = await read(active);
+            return turn && !turn.working && ['completed', 'cancelled'].includes(turn.status)
+              ? turn
+              : null;
+          }, 'the original dispatch/cancel race did not reach a durable terminal result');
+          assert.equal(terminal.runId, admitted.runId);
+          assert.ok(
+            (await readdir(project)).filter((name) => name.startsWith('dispatch-cancel-post-'))
+              .length <= 1
+          );
+          assert.equal((await read(active)).length, 1);
+        }
         await server.stop();
         server = await start(project, env, { ownerFreeform: true, openAIFirst });
         assert.deepEqual(await read(first), [completed]);
@@ -774,6 +897,7 @@ if (ownerGate || ownerSmoke) {
         if (slotHost) await slotHost.stop();
         await server?.stop();
         await pending;
+        await cancellingDispatch;
         await Promise.allSettled([blocker?.end(), observer?.end()]);
         await rm(project, { recursive: true, force: true });
       }
