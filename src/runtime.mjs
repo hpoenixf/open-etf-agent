@@ -3137,7 +3137,7 @@ async function drive(
               : await effect(
                   host.execute(call, {
                     signal: controller.signal,
-                    onDispatch: ({ original, effective }) => {
+                    onDispatch: async ({ original, effective }) => {
                       controller.signal.throwIfAborted();
                       const dispatch = {
                         callId: effective.id,
@@ -3162,9 +3162,18 @@ async function drive(
                           host: host.snapshot(),
                           inFlight: dispatch
                         };
-                      if (free) claim.dispatchUnmeteredTool(pending);
-                      else if (claim) claim.reserve('tool', pending);
-                      else rootBudget.claim('tool');
+                      if (free) {
+                        if (
+                          asyncCheckpoint &&
+                          typeof claim.dispatchUnmeteredToolAsync === 'function'
+                        )
+                          await claim.dispatchUnmeteredToolAsync(pending);
+                        else claim.dispatchUnmeteredTool(pending);
+                      } else if (claim) {
+                        if (asyncCheckpoint && typeof claim.reserveAsync === 'function')
+                          await claim.reserveAsync('tool', pending);
+                        else claim.reserve('tool', pending);
+                      } else rootBudget.claim('tool');
                       state.toolsDispatched += debit;
                       inFlight = dispatch;
                       state.phase = 'tool-dispatched';
