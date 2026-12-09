@@ -1,0 +1,63 @@
+name: Clean no-key Quickstart
+
+on:
+  push:
+    branches: [wip/dot-v113-typescript]
+  pull_request:
+    paths:
+      - .github/workflows/quickstart.yml
+      - scripts/ci/quickstart-smoke.mjs
+      - scripts/deploy/build-open-release.sh
+      - scripts/build.mjs
+      - package*.json
+      - src/**/*.mts
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart:
+    name: Quickstart · ${{ matrix.os }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: '26.8.1'
+          - os: macos-latest
+            node: '26.11.1'
+          - os: ubuntu-latest
+            node: '26.11.1'
+            release: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Time a fresh install, build and original README demo
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          npm ci --ignore-scripts --no-audit --no-fund
+          install=$((SECONDS - start))
+          start_build=$SECONDS
+          npm run build
+          build=$((SECONDS - start_build))
+          node scripts/ci/quickstart-smoke.mjs
+          echo "quickstart_install_s=$install quickstart_build_s=$build quickstart_total_s=$((SECONDS - start))"
+      - name: Build and extract the real release archive without dev dependencies
+        if: matrix.release == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/open-etf-package.XXXXXX")
+          bash scripts/deploy/build-open-release.sh "$PWD" "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$scratch/out"
+          mkdir "$scratch/extracted"
+          tar xzf "$scratch/out/open-etf-agent.tar.gz" -C "$scratch/extracted"
+          node scripts/ci/quickstart-smoke.mjs "$scratch/extracted"
