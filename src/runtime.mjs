@@ -87,11 +87,8 @@ import {
   normalizeDocumentCatalog,
   documentCatalogBinding
 } from './source.mjs';
-import {
-  PUBLICATION_BINDING,
-  PUBLICATION_TEXT_MAX_BYTES,
-  preparePublication
-} from './publication.mjs';
+import { PUBLICATION_BINDING, preparePublication } from './publication.mjs';
+import { validateProposal } from './runtime-proposal.mts';
 import {
   isReasoningEffort,
   projectProviderProtocolDiagnostic,
@@ -138,28 +135,6 @@ const canonical = (value) =>
         )
       : v
   );
-function validateProposal(p) {
-  if (
-    p?.kind === 'final' &&
-    typeof p.text === 'string' &&
-    Buffer.byteLength(p.text) <= PUBLICATION_TEXT_MAX_BYTES
-  )
-    return;
-  if (p?.kind !== 'calls' || !Array.isArray(p.calls) || !p.calls.length || p.calls.length > 16)
-    throw failure('INVALID_PROPOSAL');
-  for (const c of p.calls)
-    if (
-      !c ||
-      typeof c.id !== 'string' ||
-      !c.id ||
-      c.id.length > 200 ||
-      typeof c.name !== 'string' ||
-      !c.arguments ||
-      typeof c.arguments !== 'object' ||
-      Array.isArray(c.arguments)
-    )
-      throw failure('INVALID_CALL');
-}
 async function bounded(promise, signal) {
   signal.throwIfAborted();
   let cancel;
