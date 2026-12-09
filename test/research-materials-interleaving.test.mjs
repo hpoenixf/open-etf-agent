@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { safeDirectory, publishImmutable } from '../src/storage-files.mjs';
+import { resolveStorageDirectory } from '../src/storage-path.mts';
 import { importProjectSources, loadProjectSources } from '../src/project-sources.mjs';
 import { sha256 } from '../src/source.mjs';
 // Execute the unchanged production function body with controlled native I/O
@@ -134,8 +135,8 @@ test('actual process SIGKILL after native seal link recovers the committed versi
       .replace(/^import .*;\n/gm, '')
       .replace('export async function', 'async function');
     const target = join(root, '.materials-registration', '00000003.json');
-    const script = `import * as fs from 'node:fs/promises';import {constants} from 'node:fs';import * as path from 'node:path';import {randomUUID} from 'node:crypto';import {sha256} from ${JSON.stringify(new URL('../src/source.mjs', import.meta.url).href)};import {importProjectSources,loadProjectSources} from ${JSON.stringify(new URL('../src/project-sources.mjs', import.meta.url).href)};
- const deps={lstat:fs.lstat,realpath:fs.realpath,open:fs.open,link:async(a,b)=>{await fs.link(a,b);if(b===${JSON.stringify(target)})process.kill(process.pid,'SIGKILL');},unlink:fs.unlink,mkdir:fs.mkdir,resolve:path.resolve,join:path.join,dirname:path.dirname,randomUUID};
+    const script = `import * as fs from 'node:fs/promises';import {constants} from 'node:fs';import * as path from 'node:path';import {randomUUID} from 'node:crypto';import {resolveStorageDirectory} from ${JSON.stringify(new URL('../src/storage-path.mts', import.meta.url).href)};import {sha256} from ${JSON.stringify(new URL('../src/source.mjs', import.meta.url).href)};import {importProjectSources,loadProjectSources} from ${JSON.stringify(new URL('../src/project-sources.mjs', import.meta.url).href)};
+ const deps={lstat:fs.lstat,realpath:fs.realpath,open:fs.open,link:async(a,b)=>{await fs.link(a,b);if(b===${JSON.stringify(target)})process.kill(process.pid,'SIGKILL');},unlink:fs.unlink,mkdir:fs.mkdir,resolveStorageDirectory,join:path.join,dirname:path.dirname,randomUUID};
  const storage=new Function(...Object.keys(deps),${JSON.stringify(storageBody + ';return {safeDirectory,publishImmutable};')})(...Object.values(deps));
  const materialDeps={open:fs.open,constants,mkdir:fs.mkdir,lstat:fs.lstat,readdir:fs.readdir,unlink:fs.unlink,join:path.join,resolve:path.resolve,dirname:path.dirname,basename:path.basename,...storage,importProjectSources,loadProjectSources,sha256};
  const openStore=new Function(...Object.keys(materialDeps),${JSON.stringify(materialBody + ';return openResearchMaterials;')})(...Object.values(materialDeps));const store=await openStore(${JSON.stringify({ projectDir: root, projectId: 'synthetic' })});await store.import(${JSON.stringify({ id: 'm', file, expectedRevision: 1 })});`;
@@ -183,7 +184,7 @@ test('cancellation during the final directory check is observed before native li
       },
       unlink: fs.unlink,
       mkdir: fs.mkdir,
-      resolve,
+      resolveStorageDirectory,
       join,
       dirname,
       randomUUID
