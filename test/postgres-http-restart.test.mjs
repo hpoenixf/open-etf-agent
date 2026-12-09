@@ -615,11 +615,23 @@ if (ownerGate || ownerSmoke) {
           scope = postgresOwnerScope(
             {
               workspace: workspace.projectId,
-              namespace: registration.slice(0, -5)
+              // Routing chooses Responses before enqueue, so the Go
+              // registration is not the queue owner for an OpenAI-first turn.
+              namespace: openAIFirst ? 'owner-openai-gpt-6-1-terra-1' : registration.slice(0, -5)
             },
             'admission'
           );
           await Promise.all([blocker.connect(), observer.connect()]);
+          await observer.query("SELECT set_config('open_etf_runtime.scope', $1, false)", [scope]);
+          const priorOwner = await observer.query(
+            "SELECT EXISTS (SELECT 1 FROM open_etf_runtime.requests WHERE scope=$1 AND run_id=$2 AND state='completed') AS value",
+            [scope, prior.runId]
+          );
+          assert.equal(
+            priorOwner.rows[0].value,
+            true,
+            'selected lock scope did not own prior turn'
+          );
           await blocker.query('BEGIN');
           locked = true;
           const {
@@ -714,30 +726,19 @@ if (ownerGate || ownerSmoke) {
             await server.request(queued + '/messages', inputFor('waiting-slot')),
             202
           );
-          const queueScope = openAIFirst
-            ? postgresOwnerScope(
-                { workspace: workspace.projectId, namespace: 'owner-openai-gpt-6-1-terra-1' },
-                'admission'
-              )
-            : scope;
-          await observer.query("SELECT set_config('open_etf_runtime.scope', $1, false)", [
-            queueScope
-          ]);
           await eventually(
             async () =>
               (
                 await observer.query(
                   "SELECT EXISTS (SELECT 1 FROM open_etf_runtime.requests WHERE scope=$1 AND run_id=$2 AND state='queued') AS value",
-                  [queueScope, second.runId]
+                  [scope, second.runId]
                 )
               ).rows[0].value,
             'the FIFO ticket was not durably queued before locking'
           );
           await blocker.query('BEGIN');
           locked = true;
-          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
-            postgresScopeLockKey(queueScope)
-          ]);
+          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [lockKey]);
           await eventually(
             isBlocked,
             'did not observe the queued FIFO writer waiting on its lock',

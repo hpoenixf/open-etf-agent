@@ -111,6 +111,8 @@ if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$
       echo 'HTTP cancellation gate: did not observe cancellation waiting in PostgreSQL' >&2
     elif grep -Fq 'independent history exceeded 1.5 seconds under the Admission lock' "$fixture_dir/http-gate.tap"; then
       echo 'Owner HTTP gate: independent history exceeded 1.5 seconds while the Admission lock was held' >&2
+    elif grep -Fq 'selected lock scope did not own prior turn' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: the prior turn was not settled by the selected Admission owner' >&2
     elif grep -Fq 'did not observe a real Owner request waiting on the Admission lock' "$fixture_dir/http-gate.tap"; then
       echo 'Owner HTTP gate: did not observe a new Owner request waiting on the Admission lock' >&2
     elif grep -Fq 'independent history exceeded 1.5 seconds during FIFO acquisition' "$fixture_dir/http-gate.tap"; then
