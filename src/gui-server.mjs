@@ -200,7 +200,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const copyHook=copyAdapter?createScheduledReportEmailHook({
     dailyBriefCopyPrimary:()=>ownerMailbox,
     resolveConfirmedDestination:async({watchId,date})=>!hostSignal.signal.aborted
-      &&daily.emailConfirmed(watchId,date,emailVersion,{fullWatchEmail:!!fullWatch,copy:true})
+      &&await daily.emailConfirmed(watchId,date,emailVersion,{fullWatchEmail:!!fullWatch,copy:true})
       &&await holdsDailyFence()?copyAdapter.resolveDestination():null,
     transport:copyAdapter.transport,fullReportOrigin:fullWatch?.ownerOrigin,
   }):undefined;
@@ -369,7 +369,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const work=(async()=>{
       const now=(dailyClock??Date.now)();
       const since=Math.max(copyAdapter.since,now-2*86400000);
-      for(const entry of daily.completedBriefCopies(since,now)){
+      for(const entry of await daily.completedBriefCopies(since,now)){
         if(hostSignal.signal.aborted)return;
         try{
           const receipt=await inspectScheduledEmailDelivery({directory:join(projectDir,DAILY_BRIEF_COPY_OUTBOX),occurrenceId:entry.watchId+':'+entry.date});
