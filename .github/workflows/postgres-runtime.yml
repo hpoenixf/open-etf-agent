@@ -2,7 +2,7 @@ name: PostgreSQL runtime qualification
 
 on:
   push:
-    branches: [main]
+    branches: [main, wip/dot-v114-postgres-lock-followup]
     paths:
       - '.github/workflows/postgres-runtime.yml'
       - 'scripts/deploy/postgres-runtime.sql'
@@ -49,6 +49,9 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build native ESM artifacts
         run: npm run build
+      - name: Reproduce scheduled heartbeat contention
+        if: github.ref_name == 'wip/dot-v114-postgres-lock-followup'
+        run: bash scripts/acceptance/v118-postgres.sh --scheduled-heartbeat-gate
       - name: Qualify isolated PostgreSQL 17 with an unprivileged application role
         run: bash scripts/acceptance/v118-postgres.sh
       - name: Read the paired project after a clean PostgreSQL restore

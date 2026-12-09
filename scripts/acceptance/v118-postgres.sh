@@ -5,8 +5,8 @@ umask 077
 # This qualification owns its database and accepts no external connection string.
 cd "$(git rev-parse --show-toplevel)"
 mode=${1:-qualify}
-if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mode" != --async-http-gate && "$mode" != --async-running-http-gate && "$mode" != --async-owner-http-gate && "$mode" != --async-openai-http-gate ]]; then
-  echo 'Usage: v118-postgres.sh [--restore-project | --async-http-gate | --async-running-http-gate | --async-owner-http-gate | --async-openai-http-gate]' >&2
+if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mode" != --async-http-gate && "$mode" != --async-running-http-gate && "$mode" != --async-owner-http-gate && "$mode" != --async-openai-http-gate && "$mode" != --scheduled-heartbeat-gate ]]; then
+  echo 'Usage: v118-postgres.sh [--restore-project | --async-http-gate | --async-running-http-gate | --async-owner-http-gate | --async-openai-http-gate | --scheduled-heartbeat-gate]' >&2
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
@@ -73,6 +73,25 @@ REVOKE ALL ON DATABASE :"fixture_db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"fixture_db" TO :"app_role";
 SQL
 admin_psql -d "$database" -v runtime_role="$role" -f - < "$schema"
+if [[ "$mode" == --scheduled-heartbeat-gate ]]; then
+  result=0
+  env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" \
+    OPEN_ETF_TEST_SCHEDULE_HEARTBEAT_GATE=1 node --test --test-reporter=tap \
+    test/postgres-runtime-scheduled-heartbeat.test.mjs >"$fixture_dir/heartbeat.tap" 2>&1 || result=$?
+  awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^(not )?ok [0-9]+ - /' \
+    "$fixture_dir/heartbeat.tap"
+  for detail in \
+    'independent watchdog acquired a real PostgreSQL lock' \
+    'scheduled heartbeat did not remain observable while PostgreSQL held the lock' \
+    'independent read exceeded 1.5 seconds' \
+    'independent read must complete before unlocking the heartbeat' \
+    'scheduled heartbeat did not advance the lease'; do
+    if grep -Fq "$detail" "$fixture_dir/heartbeat.tap"; then printf '%s\n' "$detail"; fi
+  done
+  (( result == 0 )) || exit "$result"
+  grep -Fxq '# pass 1' "$fixture_dir/heartbeat.tap"
+  exit
+fi
 if [[ "$mode" == --restore-project ]]; then
   # The restore drill reuses only this freshly provisioned container and role.
   source scripts/acceptance/v118-project-restore.sh
