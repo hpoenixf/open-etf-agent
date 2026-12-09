@@ -1,7 +1,8 @@
 import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mjs';
 import {
   withExistingPostgresSession,
-  withPostgresDispatchProof
+  withPostgresDispatchProof,
+  withPostgresDispatchSessionTurn
 } from './postgres-async-transaction.mjs';
 import {
   RESEARCH_DELIVERY_SCHEMA,
@@ -3360,6 +3361,13 @@ async function openSessionOwner(
             return until;
           });
         },
+        ...(postgres !== undefined && !scheduled
+          ? {
+              renewAfterDispatch() {
+                return withPostgresDispatchSessionTurn(postgres, () => this.renew());
+              }
+            }
+          : {}),
         rejectProposalGroup(snapshot) {
           const encoded = encodeCheckpoint(snapshot);
           return transaction(() => {

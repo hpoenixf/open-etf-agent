@@ -109,6 +109,7 @@ import {
 import { ORIGINAL_READ_OUTCOME } from './original-read-outcome.mjs';
 import { readOriginalEvidence } from './conversation-owner-read-sources.mjs';
 import { cancelExistingPostgresSession, openSession } from './session.mjs';
+import { withPostgresDispatchSessionTurn } from './postgres-async-transaction.mjs';
 import { newProjectPersistence, projectPostgres } from './project-persistence.mjs';
 import { submitRun, confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
 import { workRun } from './worker.mjs';
@@ -2820,26 +2821,33 @@ export async function cancelResearchTask({ projectDir, runId, preferAsyncSession
   const d = await readTask(projectDir, runId);
   // Only an execution host that excludes competing local writes may opt in.
   // Scheduled cancellation owns additional facts and keeps its original path.
-  const binding = preferAsyncSession && !d.schedule ? await postgresBinding(projectDir) : undefined;
-  if (binding)
+  const binding = await postgresBinding(projectDir);
+  const owner = binding ? { ...binding, namespace: runId } : undefined;
+  if (preferAsyncSession && owner && !d.schedule)
     return cancelExistingPostgresSession({
       directory: paths(projectDir, runId).session,
-      postgres: { ...binding, namespace: runId },
+      postgres: owner,
       profile: taskProfile(d),
       runId
     });
-  const store = await openProjectSession(projectDir, runId, {
-    ...(taskProfile(d) ? { profile: taskProfile(d) } : {})
-  });
-  try {
-    if (d.schedule)
-      return store.cancelSchedule(
-        await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
-      );
-    return store.cancel(runId);
-  } finally {
-    store.close();
-  }
+  const cancel = async () => {
+    const store = await openProjectSession(
+      projectDir,
+      runId,
+      { ...(taskProfile(d) ? { profile: taskProfile(d) } : {}) },
+      { binding: binding ?? null }
+    );
+    try {
+      if (d.schedule)
+        return store.cancelSchedule(
+          await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
+        );
+      return store.cancel(runId);
+    } finally {
+      store.close();
+    }
+  };
+  return owner && !d.schedule ? withPostgresDispatchSessionTurn(owner, cancel) : cancel();
 }
 export async function respondResearchTask({ projectDir, runId, questionId, responseId, text }) {
   const d = await readTask(projectDir, runId);

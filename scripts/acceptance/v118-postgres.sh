@@ -113,8 +113,8 @@ if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$
       echo 'Owner HTTP gate: same-run Cancel blocked independent history during final dispatch' >&2
     elif grep -Fq 'did not see final dispatch wait on the held ticket' "$fixture_dir/http-gate.tap"; then
       echo 'Owner HTTP gate: the final dispatch did not reach the held ticket' >&2
-    elif grep -Fq 'same-run Cancel or heartbeat did not reach the Session lock' "$fixture_dir/http-gate.tap"; then
-      echo 'Owner HTTP gate: the competing same-run writer did not reach the Session lock' >&2
+    elif grep -Fq 'same-run Cancel did not reach the Web handler' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: same-run Cancel did not enter the Web handler' >&2
     elif grep -Fq 'dispatch must hold the real Session fence' "$fixture_dir/http-gate.tap"; then
       echo 'Owner HTTP gate: final dispatch did not hold the expected Session lock' >&2
     elif grep -Fq 'independent history exceeded 1.5 seconds under the Admission lock' "$fixture_dir/http-gate.tap"; then

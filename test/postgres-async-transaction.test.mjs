@@ -10,7 +10,8 @@ import {
 import {
   runPostgresScopeTransaction,
   runPostgresDispatchProof,
-  withPostgresDispatchProof
+  withPostgresDispatchProof,
+  withPostgresDispatchSessionTurn
 } from '../src/postgres-async-transaction.mjs';
 
 import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres-owner-scope.mjs';
@@ -343,4 +344,29 @@ test('owner scope and advisory lock stay compatible with existing persisted rows
     'SELECT pg_advisory_xact_lock($1::bigint)',
     ['-8060292351372710651']
   ]);
+});
+
+test('legacy same-Session writers await the native dispatch turn without blocking other owners', async () => {
+  const session = {
+    connectionString: 'postgresql://fixture/test',
+    workspace: 'w',
+    namespace: 'run'
+  };
+  const gate = Promise.withResolvers();
+  const events = [];
+  const dispatch = withPostgresDispatchSessionTurn(session, async () => {
+    events.push('dispatch-started');
+    await gate.promise;
+    throw new Error('simulated original failure');
+  });
+  const failure = assert.rejects(dispatch, /simulated original failure/);
+  const cancel = withPostgresDispatchSessionTurn({ ...session }, () => events.push('cancel'));
+  const renew = withPostgresDispatchSessionTurn({ ...session }, () => events.push('renew'));
+  await withPostgresDispatchSessionTurn({ ...session, namespace: 'other' }, () =>
+    events.push('independent')
+  );
+  assert.deepEqual(events, ['dispatch-started', 'independent']);
+  gate.resolve();
+  await Promise.all([failure, cancel, renew]);
+  assert.deepEqual(events, ['dispatch-started', 'independent', 'cancel', 'renew']);
 });

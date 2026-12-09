@@ -1549,11 +1549,10 @@ async function drive(
     if (claim)
       heartbeat = setInterval(
         () => {
-          if (asyncCheckpoint) {
-            // Never queue another lease writer while the previous one waits in PostgreSQL.
+          if (asyncCheckpoint || typeof claim.renewAfterDispatch === 'function') {
+            // Never queue another lease writer while the previous one waits.
             if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = claim
-                .renewAsync()
+              pendingRenewal = (asyncCheckpoint ? claim.renewAsync() : claim.renewAfterDispatch())
                 .catch(reportRenewalFailure)
                 .finally(() => {
                   pendingRenewal = undefined;
@@ -3412,7 +3411,7 @@ async function drive(
           }
         }
       }
-      if (asyncCheckpoint) {
+      if (asyncCheckpoint || typeof claim?.renewAfterDispatch === 'function') {
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);

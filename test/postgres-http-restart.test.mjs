@@ -66,8 +66,13 @@ async function start(
     const admissionModule = ${JSON.stringify(new URL('../src/admission.mjs', import.meta.url).href)};
     if (${pauseFinalDispatch}) registerHooks({ load(url, context, nextLoad) {
       const loaded = nextLoad(url, context);
-      if (url !== admissionModule) return loaded;
+      if (url !== admissionModule && url !== ${JSON.stringify(guiModule)}) return loaded;
       const source = typeof loaded.source === 'string' ? loaded.source : Buffer.from(loaded.source).toString();
+      if (url !== admissionModule) {
+        const cancel = '        const result = await cancelMessage(conversationId,messageId);';
+        if (source.split(cancel).length !== 2) throw new Error('cancel fixture boundary changed');
+        return { ...loaded, source: source.replace(cancel, '        await globalThis.observeOwnerCancel(messageId);\\n' + cancel) };
+      }
       const boundary = '          if (postgres === undefined) {\\n            await transition(requestId, reservation,';
       if (source.split(boundary).length !== 2) throw new Error('dispatch fixture boundary changed');
       return { ...loaded, source: source.replace(boundary, '          await globalThis.pauseOwnerDispatch();\\n' + boundary) };
@@ -75,6 +80,9 @@ async function start(
     const hasMarker = async (name) => {
       try { return (await stat(join(process.env.HOME, name))).isDirectory(); }
       catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+    };
+    globalThis.observeOwnerCancel = async (id) => {
+      if (id === 'dispatch-cancel') await mkdir(join(process.env.HOME, 'owner-cancel-entered'));
     };
     globalThis.pauseOwnerDispatch = async () => {
       if (!(await hasMarker('pause-owner-dispatch'))) return;
@@ -819,7 +827,7 @@ if (ownerGate || ownerSmoke) {
           );
           assert.equal(ticket.rowCount, 1);
           await mkdir(join(project, 'release-owner-dispatch'));
-          const blockedDispatch = await eventually(async () => {
+          await eventually(async () => {
             const result = await observer.query(
               'SELECT pid FROM pg_stat_activity WHERE $1::integer = ANY(pg_blocking_pids(pid))',
               [blocker.processID]
@@ -843,16 +851,14 @@ if (ownerGate || ownerSmoke) {
             (error) => ({ error })
           );
           await eventually(
-            async () => {
-              const result = await observer.query(
-                'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::integer = ANY(pg_blocking_pids(pid))) AS value',
-                [blockedDispatch]
-              );
-              return result.rows[0].value;
-            },
-            'same-run Cancel or heartbeat did not reach the Session lock behind final dispatch',
+            () => stat(join(project, 'owner-cancel-entered')).catch(() => null),
+            'same-run Cancel did not reach the Web handler while dispatch held the Session lock',
             2000
           );
+          let cancelReturned = false;
+          void cancellingDispatch.then(() => {
+            cancelReturned = true;
+          });
           const started = performance.now();
           const independentRead = read(independent).then(
             (messages) => ({ messages, elapsed: Math.round(performance.now() - started) }),
@@ -870,6 +876,11 @@ if (ownerGate || ownerSmoke) {
           assert.deepEqual(whileLocked.messages, [prior]);
           assert.ok(whileLocked.elapsed <= 1500);
           assert.equal(await isBlocked(), true, 'history must return before releasing the ticket');
+          assert.equal(
+            cancelReturned,
+            false,
+            'Cancel must not claim completion before releasing the ticket'
+          );
           t.diagnostic('owner_final_dispatch_history_ms ' + whileLocked.elapsed);
           await blocker.query('ROLLBACK');
           locked = false;
