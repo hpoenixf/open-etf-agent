@@ -9,6 +9,8 @@ import { readAdmissionReservation } from './admission-reservation.mjs';
 import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
+import { withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
+import { postgresOwnerScope } from './postgres-owner-scope.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { lstatSync, openSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -165,6 +167,21 @@ export async function createSharedAdmission({
     return { db, transaction };
   }
   let db, transaction;
+  const checkGroup = (group) => {
+    if (
+      group.route_id !== routeId ||
+      group.max_queue !== maxQueue ||
+      (requestedCapacity !== undefined &&
+        group.capacity_limit !== null &&
+        group.capacity_limit !== requestedCapacity)
+    )
+      fail('ADMISSION_GROUP_MISMATCH');
+    if (group.capacity_limit !== null) capacity = group.capacity_limit;
+  };
+  const postgresScope = postgres ? postgresOwnerScope(postgres, 'admission') : undefined;
+  const nativeAdmission = (work, readOnly = false) =>
+    withPostgresRuntimeScope(postgres.connectionString, { scope: postgresScope, readOnly }, work);
+
   if (postgres !== undefined) {
     db = await openPostgresRows(postgres, {
       kind: 'admission',
@@ -174,32 +191,46 @@ export async function createSharedAdmission({
     });
     transaction = db.transaction;
     try {
-      transaction(() => {
-        const group = db.row(
-          'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1'
-        );
-        if (!group) {
-          if (readOnly || existingOnly) fail('ADMISSION_OWNER_MISSING');
-          db.change(
-            'INSERT INTO capacity(id, route_id, max_queue, capacity_limit) VALUES (1, $1, $2, $3)',
-            routeId,
-            maxQueue,
-            requestedCapacity ?? null
-          );
-        } else {
-          if (
-            group.route_id !== routeId ||
-            group.max_queue !== maxQueue ||
-            (requestedCapacity !== undefined &&
-              group.capacity_limit !== null &&
-              group.capacity_limit !== requestedCapacity)
-          )
-            fail('ADMISSION_GROUP_MISMATCH');
-          if (group.capacity_limit !== null) capacity = group.capacity_limit;
-          else if (!readOnly && requestedCapacity !== undefined)
-            db.change('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', requestedCapacity);
+      const capacitySql = 'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1';
+      if (existingOnly) {
+        // Existing owners require no bootstrap write. Only the first worker
+        // that freezes a capacity does a write, with a fresh check under lock.
+        const readCapacity = async ({ query }) => {
+          const {
+            rows: [group]
+          } = await query(capacitySql);
+          if (!group) fail('ADMISSION_OWNER_MISSING');
+          checkGroup(group);
+          return group;
+        };
+        const group = await nativeAdmission(readCapacity, true);
+        if (!readOnly && requestedCapacity !== undefined && group.capacity_limit === null) {
+          await nativeAdmission(async (scope) => {
+            const locked = await readCapacity(scope);
+            if (locked.capacity_limit === null)
+              await scope.query('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', [
+                requestedCapacity
+              ]);
+          });
         }
-      });
+      } else {
+        transaction(() => {
+          const group = db.row(capacitySql);
+          if (!group) {
+            if (readOnly) fail('ADMISSION_OWNER_MISSING');
+            db.change(
+              'INSERT INTO capacity(id, route_id, max_queue, capacity_limit) VALUES (1, $1, $2, $3)',
+              routeId,
+              maxQueue,
+              requestedCapacity ?? null
+            );
+          } else {
+            checkGroup(group);
+            if (group.capacity_limit === null && !readOnly && requestedCapacity !== undefined)
+              db.change('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', requestedCapacity);
+          }
+        });
+      }
     } catch (error) {
       db.close();
       throw error;
@@ -513,59 +544,84 @@ export async function createSharedAdmission({
       )
         fail('ADMISSION_STATE_CONFLICT');
     });
-  // Only work proven not dispatched expires. Unknown remote work has no TTL.
-  const expireWaiting = () =>
-    db.change(
-      "UPDATE requests SET state='cancelled',updated_at=$1 WHERE state IN ('queued','admitted') AND deadline_at<=$2",
-      Date.now(),
-      Date.now()
-    );
-  const enqueue = (reservation, modelRoute) =>
-    transaction(() => {
-      expireWaiting();
-      const identity = reservationId(reservation);
-      const existing = db.row('SELECT request_id FROM requests WHERE reservation_id=$1', identity);
-      if (existing)
-        throw Object.assign(new Error('ADMISSION_ALREADY_RECORDED'), {
-          code: 'ADMISSION_ALREADY_RECORDED',
-          ticketId: existing.request_id
-        });
-      if (
-        maxAttempts !== undefined &&
-        db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
-      )
-        throw nonDispatchError('ADMISSION_PROVIDER_ATTEMPT_LIMIT');
-      if (db.row("SELECT count(*) AS n FROM requests WHERE state='queued'").n >= maxQueue)
-        throw nonDispatchError('ADMISSION_QUEUE_FULL');
-      const requestId = randomUUID();
-      const now = Date.now();
-      db.change(
-        "INSERT INTO requests(request_id,reservation_id,root_id,run_id,model_ordinal,round,input_hash,owner,fence,deadline_at,state,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12)",
-        requestId,
-        identity,
-        reservation.rootId,
-        reservation.runId,
-        reservation.modelOrdinal,
-        reservation.round,
-        reservation.inputHash,
-        reservation.owner,
-        reservation.fence,
-        now + queueTimeoutMs,
-        now,
-        now
-      );
-      if (modelRoute) {
-        if (!db.hasTable('fallback_routes'))
-          db.exec(
-            "CREATE TABLE IF NOT EXISTS fallback_routes (request_id TEXT PRIMARY KEY REFERENCES requests(request_id), model TEXT NOT NULL CHECK(model IN ('mimo-v2.6-flash','gpt-6.1-terra'))) STRICT"
-          );
-        db.change('INSERT INTO fallback_routes VALUES ($1,$2)', requestId, modelRoute);
+  // Local and PostgreSQL use the same queue policy. Only the adapter
+  // deciding how to execute each statement differs.
+  const expireWaitingSql =
+    "UPDATE requests SET state='cancelled',updated_at=$1 WHERE state IN ('queued','admitted') AND deadline_at<=$2";
+  function* enqueueSteps(reservation, modelRoute) {
+    const cutoff = Date.now();
+    yield ['change', expireWaitingSql, cutoff, cutoff];
+    const identity = reservationId(reservation);
+    const existing = yield [
+      'row',
+      'SELECT request_id FROM requests WHERE reservation_id=$1',
+      identity
+    ];
+    if (existing)
+      throw Object.assign(new Error('ADMISSION_ALREADY_RECORDED'), {
+        code: 'ADMISSION_ALREADY_RECORDED',
+        ticketId: existing.request_id
+      });
+    if (maxAttempts !== undefined) {
+      const count = yield ['row', 'SELECT count(*) AS n FROM requests'];
+      if (count.n >= maxAttempts) throw nonDispatchError('ADMISSION_PROVIDER_ATTEMPT_LIMIT');
+    }
+    const queued = yield ['row', "SELECT count(*) AS n FROM requests WHERE state='queued'"];
+    if (queued.n >= maxQueue) throw nonDispatchError('ADMISSION_QUEUE_FULL');
+    const requestId = randomUUID();
+    const now = Date.now();
+    yield [
+      'change',
+      "INSERT INTO requests(request_id,reservation_id,root_id,run_id,model_ordinal,round,input_hash,owner,fence,deadline_at,state,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12)",
+      requestId,
+      identity,
+      reservation.rootId,
+      reservation.runId,
+      reservation.modelOrdinal,
+      reservation.round,
+      reservation.inputHash,
+      reservation.owner,
+      reservation.fence,
+      now + queueTimeoutMs,
+      now,
+      now
+    ];
+    if (modelRoute) {
+      if (!(yield ['hasTable', 'fallback_routes']))
+        yield [
+          'exec',
+          "CREATE TABLE IF NOT EXISTS fallback_routes (request_id TEXT PRIMARY KEY REFERENCES requests(request_id), model TEXT NOT NULL CHECK(model IN ('mimo-v2.6-flash','gpt-6.1-terra'))) STRICT"
+        ];
+      yield ['change', 'INSERT INTO fallback_routes VALUES ($1,$2)', requestId, modelRoute];
+    }
+    return { requestId, deadline: now + queueTimeoutMs };
+  }
+  const enqueue = (reservation, modelRoute) => {
+    const steps = enqueueSteps(reservation, modelRoute);
+    if (postgres === undefined)
+      return transaction(() => {
+        let next = steps.next();
+        while (!next.done) {
+          const [method, ...args] = next.value;
+          next = steps.next(db[method](...args));
+        }
+        return next.value;
+      });
+    return nativeAdmission(async ({ query }, tables) => {
+      let next = steps.next();
+      while (!next.done) {
+        const [method, sql, ...params] = next.value;
+        if (method === 'exec') fail('ADMISSION_FALLBACK_TABLE_MISSING');
+        const value = method === 'hasTable' ? tables.includes(sql) : await query(sql, params);
+        next = steps.next(method === 'row' ? value.rows[0] : value);
       }
-      return { requestId, deadline: now + queueTimeoutMs };
+      return next.value;
     });
+  };
   const acquire = (requestId) =>
     transaction(() => {
-      expireWaiting();
+      const cutoff = Date.now();
+      db.change(expireWaitingSql, cutoff, cutoff);
       if (activeCount() >= capacity) return false;
       const first = db.row(
         "SELECT request_id FROM requests WHERE state='queued' ORDER BY sequence LIMIT 1"
@@ -1157,7 +1213,7 @@ export async function createSharedAdmission({
             (!Array.isArray(input.tools) || input.tools.length !== 0)
           )
             fail('ADMISSION_RESERVATION_MISMATCH');
-          const { requestId, deadline } = enqueue(
+          const { requestId, deadline } = await enqueue(
             reservation,
             alternate ? GO_MIMO_MODEL : modelRoute
           );

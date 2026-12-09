@@ -271,7 +271,7 @@ export async function openPostgresRows(
       const version = profileVersion ?? 2;
       query('INSERT INTO owner_bindings(kind, profile_version) VALUES ($1, $2)', [kind, version]);
       return version;
-    });
+    }, readOnly || existingOnly);
     return {
       dialect: 'postgres',
       profileVersion: actualVersion,
