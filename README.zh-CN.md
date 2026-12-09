@@ -106,9 +106,9 @@ npm run demo -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL 并发与恢复。** 同一 Web 进程里，取消等待最终派发时，其他对话仍可读取历史。派发仍由会话锁保护，工具等预算预留落库后再执行。[发布说明与验收](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2)
 - **[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · 独立日报进程。** 每日追踪和摘要可与 Web 分开运行；PostgreSQL 租约避免两个进程消费同一项目的计划。默认仍以原来的合并模式启动。[部署方式与范围](docs/local-gui-daily-watch.md)
 - **[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · ITOT/IWB 固定样本复算。** 这是工程验收示例：把两份手动保存的 iShares 网页转换为现有 CLI 的输入，只比较费率和行业权重，不是通用网页导入器，也没接入 GUI。[操作示例](engineering/acceptance/ishares-etf-comparison/README.md)
-- **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · 可确认、可恢复的定时研究。** 先预览并确认，再执行；执行后可回查原回答和来源对话。[CLI/API 指南](docs/schedule-delivery.md) · [定时研究实战](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -116,6 +116,8 @@ npm run demo -- --case document-compare
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · 可确认、可恢复的定时研究。** 先预览并确认，再执行；执行后可回查原回答和来源对话。[CLI/API 指南](docs/schedule-delivery.md) · [定时研究实战](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research)
 
 **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · 本地持仓账本。** 确认持仓快照，比较不同日期的持仓并做穿透分析。[用法](docs/portfolio-ledger.md)
 
