@@ -4,6 +4,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { validateSource } from './source.mjs';
 import { validateSourceDescriptor } from './results.mjs';
 import { webProvenanceSha256 } from './web-source.mjs';
+import {
+  RESEARCH_DELIVERY_LIMITS,
+  validDeliveryId as id,
+  exactDeliveryFields as exact,
+  validateDeliveryArguments
+} from './research-delivery-contract.mts';
+
+export { RESEARCH_DELIVERY_LIMITS, validateDeliveryArguments };
 
 // Delivery facts live in the original Session transaction. They do not own a
 // worker, a queue, a model budget or a second task lifecycle.
@@ -15,15 +23,6 @@ export const RESEARCH_DELIVERY_BINDING = Object.freeze({
 export const RESEARCH_DELIVERY_TOOL = 'send_answer_part';
 export const RESEARCH_DELIVERY_SCHEMA =
   'CREATE TABLE research_delivery_parts (run_id TEXT NOT NULL REFERENCES runs(run_id), ordinal INTEGER NOT NULL, part_id TEXT NOT NULL, call_id TEXT NOT NULL, fact TEXT NOT NULL, PRIMARY KEY(run_id,ordinal), UNIQUE(run_id,part_id), UNIQUE(run_id,call_id)) STRICT';
-export const RESEARCH_DELIVERY_LIMITS = Object.freeze({
-  parts: 32,
-  textBytes: 65536,
-  partBytes: 786432,
-  totalBytes: 8388608,
-  citations: 8,
-  charts: 4
-});
-
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });
 };
@@ -40,12 +39,6 @@ export const deliveryCanonical = (value) =>
   );
 export const deliverySha256 = (value) => createHash('sha256').update(value).digest('hex');
 const hash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-const id = (value) =>
-  typeof value === 'string' &&
-  /^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,199}$/.test(value) &&
-  !value.includes('://');
-const exact = (value, names) =>
-  object(value) && Object.keys(value).sort().join(',') === [...names].sort().join(',');
 const same = (a, b) => deliveryCanonical(a) === deliveryCanonical(b);
 
 export function hasResearchDeliveryTable(db) {
@@ -57,38 +50,6 @@ export function hasResearchDelivery(definition) {
     definition?.bindings?.adapters?.some((binding) => same(binding, RESEARCH_DELIVERY_BINDING)) ===
     true
   );
-}
-
-export function validateDeliveryArguments(args) {
-  if (
-    !exact(args, ['partId', 'text', 'sourceRefs', 'chartCallIds']) ||
-    !id(args.partId) ||
-    typeof args.text !== 'string' ||
-    !args.text.trim() ||
-    !args.text.isWellFormed() ||
-    args.text.includes('\0') ||
-    Buffer.byteLength(args.text) > RESEARCH_DELIVERY_LIMITS.textBytes
-  )
-    fail('INVALID_DELIVERY_PART');
-  for (const [key, maximum] of [
-    ['sourceRefs', RESEARCH_DELIVERY_LIMITS.citations],
-    ['chartCallIds', RESEARCH_DELIVERY_LIMITS.charts]
-  ]) {
-    if (
-      !Array.isArray(args[key]) ||
-      args[key].length > maximum ||
-      new Set(args[key]).size !== args[key].length ||
-      args[key].some(
-        (value) =>
-          typeof value !== 'string' ||
-          !value ||
-          Buffer.byteLength(value) > 300 ||
-          /[\u0000-\u001f]/.test(value)
-      )
-    )
-      fail('INVALID_DELIVERY_PART');
-  }
-  return structuredClone(args);
 }
 
 // Only results consumed before this delivery call supply evidence. Later model
