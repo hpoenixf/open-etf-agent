@@ -1,9 +1,10 @@
 import { sync } from './sync-module-map.mjs';
 // Refresh the reviewed module presentation during normal release builds.
 await sync();
-import { mkdir, readdir, copyFile, lstat } from 'node:fs/promises';
+import { mkdir, readdir, copyFile, lstat, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { stripTypeScriptTypes } from 'node:module';
 import { safeDirectory } from '../src/tools.mjs';
 
 async function copyTree(folder, targetDirectory) {
@@ -15,8 +16,13 @@ async function copyTree(folder, targetDirectory) {
     try { if ((await lstat(target)).isSymbolicLink()) throw new Error('Refuse symlink build target'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (stat.isDirectory()) { await copyTree(source, target); continue; }
     if (!stat.isFile()) throw new Error('Build accepts ordinary files only');
-    if ((filename.endsWith('.mjs') || filename.endsWith('.mts'))) {
-      const checked = spawnSync(process.execPath, ['--check', source], { encoding: 'utf8', timeout: 5000 });
+    if (filename.endsWith('.mjs') || filename.endsWith('.mts')) {
+      const typed = filename.endsWith('.mts');
+      // Check the same stripped ESM syntax that the native loader will execute.
+      // Node --check on an .mts path can parse import-free TypeScript as JS.
+      const input = typed ? stripTypeScriptTypes(await readFile(source, 'utf8')) : undefined;
+      const args = typed ? ['--input-type=module', '--check'] : ['--check', source];
+      const checked = spawnSync(process.execPath, args, { input, encoding: 'utf8', timeout: 5000 });
       if (checked.status !== 0) throw new Error(`Syntax check failed: ${source}`);
     }
     await copyFile(source, target);
