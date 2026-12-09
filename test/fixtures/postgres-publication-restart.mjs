@@ -40,21 +40,37 @@ async function exercise() {
     let writtenReceipt;
     const caller = {
       ...store,
-      claim(...args) {
+      confirmPublication(...args) {
+        assert.notEqual(phase, 'publish', 'active Runtime must confirm through native PostgreSQL');
+        return store.confirmPublication(...args);
+      },
+      claim() {
+        assert.fail('Runtime used the synchronous lease acquisition bridge');
+      },
+      async claimAsync(...args) {
         assert.equal(phase, 'publish', 'terminal read attempted a new claim');
-        const claim = store.claim(...args);
+        const claim = await store.claimAsync(...args);
         return {
           ...claim,
-          publish(prepared) {
+          publish() {
+            assert.fail('active Runtime used the synchronous publication bridge');
+          },
+          confirmInitialPublication() {
+            assert.fail('active Runtime used the synchronous publication witness');
+          },
+          async publishAsync(prepared) {
             writes += 1;
-            writtenReceipt = claim.publish(prepared).receipt;
+            writtenReceipt = (await claim.publishAsync(prepared)).receipt;
             throw Object.assign(new Error('Synthetic lost acknowledgement'), {
               code: 'FIXTURE_LOST_ACK'
             });
           },
-          confirmInitialPublication(prepared) {
+          async confirmInitialPublicationAsync(prepared) {
             confirmations += 1;
-            return claim.confirmInitialPublication(prepared);
+            const proof = await claim.confirmInitialPublicationAsync(prepared);
+            assert.equal(proof?.kind, 'same-fence-initial-publication-committed');
+            assert.deepEqual(proof.receipt, writtenReceipt);
+            return proof;
           }
         };
       }
@@ -76,7 +92,7 @@ async function exercise() {
         store: caller,
         bindings,
         grantId: 'pg-publication-restart-test',
-        ...(existingRunId ? { runId: existingRunId } : {}),
+        ...(existingRunId ? { runId: existingRunId } : { checkpointAccess: 'postgres-async@1' }),
         onPublication() {
           notifications += 1;
         }

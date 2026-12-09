@@ -1,3 +1,4 @@
+import { runSessionEffectsSync } from './session-row-effects.mjs';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { validateSource } from './source.mjs';
@@ -310,11 +311,15 @@ function identityFor(fact) {
 }
 
 export function readResearchDeliveryParts(db, row) {
+  return runSessionEffectsSync(db, readResearchDeliveryPartsEffects(db, row));
+}
+function* readResearchDeliveryPartsEffects(db, row) {
   if (!hasResearchDeliveryTable(db)) return [];
-  const records = db.rows(
+  const records = yield [
+    'rows',
     'SELECT * FROM research_delivery_parts WHERE run_id=$1 ORDER BY ordinal',
     row.run_id
-  );
+  ];
   if (records.length > RESEARCH_DELIVERY_LIMITS.parts) fail('DELIVERY_PART_BOUND');
   const run = runFrom(row);
   let previousHash = null,
@@ -436,23 +441,28 @@ export function appendResearchDeliveryPart(db, row, call) {
 }
 
 export function validateResearchDeliveryDatabase(db) {
+  return runSessionEffectsSync(db, validateResearchDeliveryDatabaseEffects(db));
+}
+export function* validateResearchDeliveryDatabaseEffects(db) {
   if (!hasResearchDeliveryTable(db)) {
     if (db.dialect === 'postgres')
-      for (const row of db.scan('SELECT definition FROM runs')) {
+      for (const row of yield ['scan', 'SELECT definition FROM runs']) {
         if (hasResearchDelivery(JSON.parse(row.definition))) fail('DELIVERY_SCHEMA_NOT_INSTALLED');
       }
     return;
   }
   if (
-    db.row(
+    yield [
+      'row',
       'SELECT 1 FROM research_delivery_parts p LEFT JOIN runs r ON r.run_id=p.run_id WHERE r.run_id IS NULL'
-    )
+    ]
   )
     fail('DELIVERY_INTEGRITY_FAILED');
-  for (const row of db.scan(
+  for (const row of yield [
+    'scan',
     'SELECT * FROM runs WHERE run_id IN (SELECT DISTINCT run_id FROM research_delivery_parts)'
-  ))
-    readResearchDeliveryParts(db, row);
+  ])
+    yield* readResearchDeliveryPartsEffects(db, row);
 }
 
 export function createResearchDeliveryTool({ store, runId, getClaim, onDelivery }) {

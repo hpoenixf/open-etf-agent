@@ -671,6 +671,8 @@ async function drive(
       durable.bindings.gateway.mode !== gateway.mode)
   )
     throw failure('INVALID_DURABLE_CONFIGURATION');
+  if (durable?.checkpointAccess !== undefined && durable.checkpointAccess !== 'postgres-async@1')
+    throw failure('INVALID_CHECKPOINT_ACCESS');
   if (
     pdfInput !== undefined &&
     !pdfInput?.snapshot &&
@@ -1169,6 +1171,10 @@ async function drive(
       )
         throw failure('RUN_BINDINGS_MISMATCH');
     }
+    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
+    if (asyncCheckpoint && typeof durable.store.claimAsync !== 'function')
+      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+
     if (submitting) {
       const original = () => {
         const saved = durable.store.inspect(durable.runId);
@@ -1382,7 +1388,9 @@ async function drive(
           semanticStatus: 'unreviewed'
         };
       }
-      claim = durable.store.claim(runId, durable.owner ?? randomUUID());
+      claim = asyncCheckpoint
+        ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+        : durable.store.claim(runId, durable.owner ?? randomUUID());
     } else {
       const root = await ensureSafeDirectory(outputRoot);
       directory = await mkdtemp(join(root, 'run-'));
@@ -1406,12 +1414,23 @@ async function drive(
           snapshot: state
         });
         deadlineAt = created.definition.deadlineAt;
-        claim = durable.store.claim(runId, durable.owner ?? randomUUID());
+        claim = asyncCheckpoint
+          ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+          : durable.store.claim(runId, durable.owner ?? randomUUID());
       }
     }
     if (claim) {
       try {
-        const current = claim.read();
+        if (
+          asyncCheckpoint &&
+          (typeof claim.checkpointAsync !== 'function' ||
+            typeof claim.readAsync !== 'function' ||
+            typeof claim.renewAsync !== 'function' ||
+            typeof claim.finishAsync !== 'function' ||
+            typeof claim.releaseAsync !== 'function')
+        )
+          throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+        const current = asyncCheckpoint ? await claim.readAsync() : claim.read();
         boundToOriginal(current);
         if (current.runId !== runId) throw failure('RUN_BINDINGS_MISMATCH');
         state = structuredClone(current.snapshot);
@@ -1420,7 +1439,9 @@ async function drive(
         boundChild = current.parentRunId !== null;
       } catch (error) {
         try {
-          claim.release();
+          if (asyncCheckpoint && typeof claim.releaseAsync === 'function')
+            await claim.releaseAsync();
+          else claim.release();
         } catch {}
         throw error;
       }
@@ -1519,16 +1540,30 @@ async function drive(
       () => controller.abort(ownDeadline),
       Math.max(1, deadlineAt - Date.now())
     );
-    let heartbeat;
+    let heartbeat, pendingRenewal;
+    const reportRenewalFailure = (error) => {
+      controller.abort(
+        failure(error.code === 'RUN_CANCELLED' ? 'CANCELLED' : error.code || 'LEASE_LOST')
+      );
+    };
     if (claim)
       heartbeat = setInterval(
         () => {
-          try {
-            claim.renew();
-          } catch (error) {
-            controller.abort(
-              failure(error.code === 'RUN_CANCELLED' ? 'CANCELLED' : error.code || 'LEASE_LOST')
-            );
+          if (asyncCheckpoint) {
+            // Never queue another lease writer while the previous one waits in PostgreSQL.
+            if (!pendingRenewal && !controller.signal.aborted)
+              pendingRenewal = claim
+                .renewAsync()
+                .catch(reportRenewalFailure)
+                .finally(() => {
+                  pendingRenewal = undefined;
+                });
+          } else {
+            try {
+              claim.renew();
+            } catch (error) {
+              reportRenewalFailure(error);
+            }
           }
         },
         Math.max(10, Math.floor(durable.store.leaseMs / 3))
@@ -1623,9 +1658,13 @@ async function drive(
         let reservedView;
         try {
           if (reserve) {
-            reservedView = claim.reserve(reserve, state);
+            reservedView =
+              asyncCheckpoint && typeof claim.reserveAsync === 'function'
+                ? await claim.reserveAsync(reserve, state)
+                : claim.reserve(reserve, state);
             if (reserve === 'model') gatewayUnsettled = true;
-          } else claim.checkpoint(state);
+          } else if (asyncCheckpoint) await claim.checkpointAsync(state);
+          else claim.checkpoint(state);
         } catch (error) {
           state.phase = previousPhase;
           throw error;
@@ -1648,10 +1687,26 @@ async function drive(
           );
         // Recheck the original fence after asynchronous observation/control.
         // An independently cancelled Child must not dispatch after this await.
-        claim.read();
+        if (asyncCheckpoint) await claim.readAsync();
+        else claim.read();
         return reservedView;
       }
     }
+    const usesAsyncInitialPublication = () =>
+      asyncCheckpoint &&
+      !boundChild &&
+      !protectedMode &&
+      !scheduleOperation &&
+      !requireReport &&
+      reportDelivery === undefined &&
+      noResponsePublication();
+
+    async function confirmCurrentPublicationAsync(receipt) {
+      await claim.readAsync();
+      await durable.store.confirmPublicationAsync(receipt);
+      controller.signal.throwIfAborted();
+    }
+
     async function publishAnswer(assessment) {
       await settleAsyncChildExecutions(extensions, {
         phase: 'before-final',
@@ -1666,9 +1721,18 @@ async function drive(
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
+      const asyncPublication = !assessment && usesAsyncInitialPublication();
+      if (
+        asyncPublication &&
+        (typeof claim.publishAsync !== 'function' ||
+          typeof claim.confirmInitialPublicationAsync !== 'function' ||
+          typeof durable.store.confirmPublicationAsync !== 'function')
+      )
+        throw failure('ASYNC_PUBLICATION_UNAVAILABLE');
+
       let committed;
       try {
-        committed = claim.publish(prepared);
+        committed = asyncPublication ? await claim.publishAsync(prepared) : claim.publish(prepared);
       } catch (error) {
         let proof;
         if (
@@ -1680,11 +1744,13 @@ async function drive(
           !requireReport &&
           reportDelivery === undefined &&
           !state.partialEffects.length &&
-          typeof claim.confirmInitialPublication === 'function'
+          (asyncPublication || typeof claim.confirmInitialPublication === 'function')
         ) {
           controller.signal.throwIfAborted();
           try {
-            proof = claim.confirmInitialPublication(prepared);
+            proof = asyncPublication
+              ? await claim.confirmInitialPublicationAsync(prepared)
+              : claim.confirmInitialPublication(prepared);
           } catch {
             /* No readable owner proof: keep the original failure. */
           }
@@ -1715,8 +1781,11 @@ async function drive(
         }
       }
       controller.signal.throwIfAborted();
-      claim.read();
-      durable.store.confirmPublication(committed.receipt);
+      if (asyncPublication) await confirmCurrentPublicationAsync(committed.receipt);
+      else {
+        claim.read();
+        durable.store.confirmPublication(committed.receipt);
+      }
       // There is no more model/tool dispatch on this sealed-final path. Keep
       // user cancellation and fence protection, not a notification-owned deadline.
       clearTimeout(timer);
@@ -1727,8 +1796,11 @@ async function drive(
           controller.signal
         );
         controller.signal.throwIfAborted();
-        claim.read();
-        durable.store.confirmPublication(committed.receipt);
+        if (asyncPublication) await confirmCurrentPublicationAsync(committed.receipt);
+        else {
+          claim.read();
+          durable.store.confirmPublication(committed.receipt);
+        }
         if (!confirmed) {
           const notificationDecision = decideRunControl({ kind: 'committed-notification' });
           if (notificationDecision.action !== 'continue')
@@ -1737,7 +1809,8 @@ async function drive(
         }
       }
       controller.signal.throwIfAborted();
-      claim.read();
+      if (asyncPublication) await claim.readAsync();
+      else claim.read();
     }
 
     // The original fenced claim owns asynchronous finalization too. Keep its
@@ -3330,6 +3403,12 @@ async function drive(
           }
         }
       }
+      if (asyncCheckpoint) {
+        // Drain the last renewal before taking the terminal write.
+        // Keep cancellation observable while the database transaction completes.
+        clearInterval(heartbeat);
+        if (pendingRenewal) await pendingRenewal;
+      }
       // Keep external cancellation observable through asynchronous cleanup/release.
       // Finalization does not grant time or revive an old writer.
       if (!interrupted && controller.signal.aborted) {
@@ -3435,8 +3514,11 @@ async function drive(
       ) {
         let proof, saved;
         try {
-          saved = durable.store.confirmPublication(state.publication);
-          const current = claim.read(),
+          const asyncPublication = usesAsyncInitialPublication();
+          saved = asyncPublication
+            ? await durable.store.confirmPublicationAsync(state.publication)
+            : durable.store.confirmPublication(state.publication);
+          const current = asyncPublication ? await claim.readAsync() : claim.read(),
             snapshot = current.snapshot;
           boundToOriginal(current);
           if (
@@ -3471,7 +3553,8 @@ async function drive(
       }
       if (awaitingResponse) {
         try {
-          claim.release();
+          if (asyncCheckpoint) await claim.releaseAsync();
+          else claim.release();
           const current = durable.store.inspect(runId);
           // Cancellation may release the original claim while release hooks run.
           // A no-op release is not evidence that the question is still available.
@@ -3498,7 +3581,7 @@ async function drive(
         let leaseReleased = false;
         if (effectsStopped) {
           try {
-            leaseReleased = claim.release();
+            leaseReleased = asyncCheckpoint ? await claim.releaseAsync() : claim.release();
           } catch {}
         }
         const original = durable.store.inspect(runId);
@@ -3515,7 +3598,8 @@ async function drive(
           state.phase = 'terminal';
           state.host = host?.snapshot() ?? state.host;
           state.outcome = outcome;
-          claim.finish(state);
+          if (asyncCheckpoint) await claim.finishAsync(state);
+          else claim.finish(state);
         } catch (error) {
           let proof;
           if (
@@ -3546,7 +3630,8 @@ async function drive(
         } finally {
           if (!verifiedFinish) {
             try {
-              claim.release();
+              if (asyncCheckpoint) await claim.releaseAsync();
+              else claim.release();
             } catch {}
           }
         }
