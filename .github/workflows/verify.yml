@@ -2,7 +2,7 @@ name: Verify
 
 on:
   push:
-    branches: [main]
+    branches: [main, wip/dot-v113-typescript]
   pull_request:
   workflow_dispatch:
 
@@ -37,6 +37,9 @@ jobs:
       - name: Check source formatting and lint
         if: matrix.index == 1
         run: npm run format:check && npm run lint
+      - name: Check TypeScript without emitting files
+        if: matrix.index == 1
+        run: npm run typecheck
       - name: Build native ESM artifacts
         run: npm run build
       - name: Run one isolated runtime shard

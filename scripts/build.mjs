@@ -15,7 +15,7 @@ async function copyTree(folder, targetDirectory) {
     try { if ((await lstat(target)).isSymbolicLink()) throw new Error('Refuse symlink build target'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (stat.isDirectory()) { await copyTree(source, target); continue; }
     if (!stat.isFile()) throw new Error('Build accepts ordinary files only');
-    if (filename.endsWith('.mjs')) {
+    if ((filename.endsWith('.mjs') || filename.endsWith('.mts'))) {
       const checked = spawnSync(process.execPath, ['--check', source], { encoding: 'utf8', timeout: 5000 });
       if (checked.status !== 0) throw new Error(`Syntax check failed: ${source}`);
     }
@@ -48,4 +48,4 @@ try { if ((await lstat(migrationTarget)).isSymbolicLink()) throw new Error('Refu
 catch (error) { if (error.code !== 'ENOENT') throw error; }
 await copyFile(migrationSource, migrationTarget);
 }
-process.stdout.write(JSON.stringify({ build: 'syntax-checked native ESM copy', directory: resolve('dist'), typescript: false }) + '\n');
+process.stdout.write(JSON.stringify({ build: 'syntax-checked native ESM copy', directory: resolve('dist'), typescript: 'native type stripping' }) + '\n');
