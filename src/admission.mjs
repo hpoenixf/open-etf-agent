@@ -199,7 +199,13 @@ export async function createSharedAdmission({
         if (group) checkGroup(group);
         return group;
       };
-      const group = await nativeAdmission(readCapacity, true);
+      // Existing capacity is a read-only snapshot. Reuse the qualified bridge
+      // rather than opening a second physical connection just for readback.
+      const group = db.consistentRead(() => {
+        const current = db.row(capacitySql);
+        if (current) checkGroup(current);
+        return current;
+      });
       if (!group && (readOnly || existingOnly)) fail('ADMISSION_OWNER_MISSING');
       if (
         !group ||

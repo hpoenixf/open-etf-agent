@@ -274,14 +274,10 @@ export async function openPostgresRows(
     };
     let actualVersion;
     if (kind === 'admission') {
-      // Existing owners do not need a write lock. The first opener checks
-      // again inside the same scoped lock before creating the binding.
+      // Reuse this adapter's qualified connection for the initial MVCC read.
+      // It holds no advisory lock and consumes no second connection slot.
+      actualVersion = transaction(() => checked(query(bindingSql).rows[0]), true);
       const lookup = async ({ query: sql }) => checked((await sql(bindingSql)).rows[0]);
-      actualVersion = await withPostgresRuntimeScope(
-        binding.connectionString,
-        { scope, readOnly: true },
-        lookup
-      );
       if (actualVersion === undefined) {
         actualVersion = await withPostgresRuntimeScope(
           binding.connectionString,
