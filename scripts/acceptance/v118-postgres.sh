@@ -111,6 +111,12 @@ if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$
       echo 'Owner HTTP gate: independent history exceeded 1.5 seconds while the Admission lock was held' >&2
     elif grep -Fq 'did not observe a real Owner request waiting on the Admission lock' "$fixture_dir/http-gate.tap"; then
       echo 'Owner HTTP gate: did not observe a new Owner request waiting on the Admission lock' >&2
+    elif grep -Fq 'independent history exceeded 1.5 seconds during FIFO acquisition' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: independent history exceeded 1.5 seconds during FIFO acquisition' >&2
+    elif grep -Fq 'the FIFO ticket was not durably queued before locking' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: did not observe the independent request queued before locking' >&2
+    elif grep -Fq 'did not observe the queued FIFO writer waiting on its lock' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: PostgreSQL did not report FIFO lock contention' >&2
     else
       echo 'HTTP gate: failed without reaching a classified lock assertion' >&2
     fi

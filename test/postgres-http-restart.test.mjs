@@ -534,6 +534,7 @@ if (ownerGate || ownerSmoke) {
         ? new pg.Client({ connectionString, connectionTimeoutMillis: 5000 })
         : null;
       let server,
+        slotHost,
         pending,
         locked = false;
       const eventually = async (read, label, within = 8000) => {
@@ -548,16 +549,17 @@ if (ownerGate || ownerSmoke) {
       try {
         server = await start(project, env, { ownerFreeform: true });
         const workspace = await json(await server.request('/api/workspace'), 200);
-        const newConversation = async () =>
+        const newConversation = async (host = server) =>
           '/api/conversations/' +
-          (await json(await server.request('/api/conversations', {}), 201)).id;
+          (await json(await host.request('/api/conversations', {}), 201)).id;
         const first = await newConversation(),
           independent = await newConversation();
         const inputFor = (messageId) => ({ messageId, question: 'Synthetic turn ' + messageId });
-        const read = async (path) => (await json(await server.request(path), 200)).messages;
-        const ready = (path) =>
+        const read = async (path, host = server) =>
+          (await json(await host.request(path), 200)).messages;
+        const ready = (path, host = server) =>
           eventually(async () => {
-            const [message] = await read(path);
+            const [message] = await read(path, host);
             assert.notEqual(message?.status, 'failed', 'synthetic Owner turn unexpectedly failed');
             return message?.status === 'completed' && !message.working ? message : null;
           }, 'synthetic Owner turn did not complete');
@@ -661,9 +663,13 @@ if (ownerGate || ownerSmoke) {
           // The original probe waits during enqueue. Occupy the only slot and
           // independently see the second ticket in PostgreSQL before taking the
           // lock, so this phase exercises the already-queued acquire loop.
-          const occupied = await newConversation(),
+          // The Web process allows only one active turn by default. Occupy
+          // the shared PostgreSQL slot from another host for the same workspace,
+          // leaving the Web process under test free to submit and read history.
+          slotHost = await start(project, env, { ownerFreeform: true });
+          const occupied = await newConversation(slotHost),
             queued = await newConversation();
-          await json(await server.request(occupied + '/messages', inputFor('occupy-slot')), 202);
+          await json(await slotHost.request(occupied + '/messages', inputFor('occupy-slot')), 202);
           await eventually(async () => {
             try {
               return (await stat(join(project, 'slot-occupied'))).isDirectory();
@@ -709,7 +715,7 @@ if (ownerGate || ownerSmoke) {
           locked = false;
           await mkdir(join(project, 'release-slot'));
           assert.equal(
-            (await ready(occupied)).output.answer,
+            (await ready(occupied, slotHost)).output.answer,
             'Fixture response: Synthetic turn occupy-slot'
           );
           const resumed = await ready(queued);
@@ -722,6 +728,7 @@ if (ownerGate || ownerSmoke) {
         assert.deepEqual(await read(first), [completed]);
       } finally {
         if (locked) await blocker.query('ROLLBACK').catch(() => {});
+        if (slotHost) await slotHost.stop();
         await server?.stop();
         await pending;
         await Promise.allSettled([blocker?.end(), observer?.end()]);
