@@ -75,3 +75,66 @@ test('a missing root fails before parsing; a failing profile check never returns
     { message: 'PROFILE_REFUSED' }
   );
 });
+
+test('async projection waits for the same transaction’s validation before handing off the row', async () => {
+  const definition = { config: 'frozen' };
+  const snapshot = { phase: 'ready' };
+  const order = [];
+  const tx = {
+    async query(sql, args) {
+      assert.deepEqual([sql, args], ['SELECT * FROM roots WHERE root_id=$1', [row.root_id]]);
+      order.push('query');
+      return { rows: [root] };
+    }
+  };
+  let allow;
+  const pending = new Promise((resolve) => {
+    allow = resolve;
+  });
+  const done = readSessionRowViewAsync(
+    tx,
+    row,
+    {
+      definition(bytes) {
+        assert.equal(bytes, row.definition);
+        order.push('definition');
+        return definition;
+      },
+      snapshot(bytes) {
+        assert.equal(bytes, row.snapshot);
+        order.push('snapshot');
+        return snapshot;
+      },
+      correspondence(originalRow, originalRoot, d, s) {
+        assert.equal(originalRow, row);
+        assert.equal(originalRoot, root);
+        assert.equal(d, definition);
+        assert.equal(s, snapshot);
+        order.push('correspondence');
+      }
+    },
+    async (originalTransaction, originalRow, state) => {
+      assert.equal(originalTransaction, tx);
+      assert.equal(originalRow, row);
+      assert.equal(state.snapshot, snapshot);
+      order.push('profile before await');
+      await pending;
+      order.push('profile after await');
+    }
+  ).then((state) => {
+    order.push('resolve');
+    return state;
+  });
+  await Promise.resolve();
+  assert.deepEqual(order, [
+    'query',
+    'definition',
+    'snapshot',
+    'correspondence',
+    'profile before await'
+  ]);
+  allow();
+  const state = await done;
+  assert.equal(state.definition, definition);
+  assert.deepEqual(order.slice(-2), ['profile after await', 'resolve']);
+});
