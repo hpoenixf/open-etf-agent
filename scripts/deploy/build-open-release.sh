@@ -23,8 +23,17 @@ git -C "$repo" archive "$commit" | tar xf - -C "$out/source"
   lock=$(sha256sum package-lock.json | cut -d' ' -f1)
   printf 'version=%s\ncommit=%s\ntree=%s\nnode=%s\nnpm=%s\nplatform=%s\nlock_sha256=%s\n' \
      "$version" "$commit" "$tree" "$node_version" "$npm_version" "$(node -p 'process.platform + "/" + process.arch')" "$lock" > release.receipt
+  # Evaluation replay is a source-checkout command. Keep runtime/demo fixtures
+  # and the low-level evaluate command; omit evaluation-only tooling and input.
+  evaluation_only=(
+    --exclude=dist/src/public-eval-cli.mjs
+    --exclude=dist/src/eval-replay.mjs
+    --exclude=dist/src/eval-observation.mjs
+    --exclude=dist/src/live-evaluation-export.mjs
+    --exclude=dist/fixtures/report-review-cases.json
+  )
   # Ship only build outputs, runtime dependencies, and required package metadata.
-  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - \
+  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner "${evaluation_only[@]}" -cf - \
     dist node_modules package.json package-lock.json release.receipt | gzip -n > "$out/open-etf-agent.tar.gz"
   cp release.receipt "$out/"
 )

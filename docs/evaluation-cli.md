@@ -1,6 +1,12 @@
 # Offline delivery evaluation / 离线交付测评
 
-Run from the repository root with the supported Node version and installed dependencies:
+Run `npm run -s eval` from a Git source checkout with dependencies installed.
+The default deployment archive contains the runtime and the no-key demo, not
+the replay CLI or its evaluation-only inputs. To replay a saved receipt, check
+out the matching version and pass the original receipt and artifacts as shown
+below; you do not need to change the running deployment.
+
+离线回放请在对应版本的 Git 源码目录安装依赖后运行。默认部署包保留运行时和无密钥演示，不包含回放命令和专用输入；无需改动线上部署即可回放已有回执。
 
 ```sh
 npm run -s eval -- run --output runs/eval

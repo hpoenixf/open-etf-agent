@@ -65,3 +65,9 @@ jobs:
           mkdir "$scratch/extracted"
           tar xzf "$scratch/out/open-etf-agent.tar.gz" -C "$scratch/extracted"
           node scripts/ci/quickstart-smoke.mjs "$scratch/extracted"
+          for entry in src/public-eval-cli.mjs src/eval-replay.mjs src/eval-observation.mjs src/live-evaluation-export.mjs fixtures/report-review-cases.json; do
+            test -f "dist/$entry"
+            test ! -e "$scratch/extracted/dist/$entry"
+          done
+          test -f "$scratch/extracted/dist/src/evaluate-cli.mjs"
+          npm run -s eval -- --help | grep -F 'compare-replay'
