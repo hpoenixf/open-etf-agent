@@ -76,6 +76,50 @@ test('1.2 actual save receipt and immutable report/source readback', async () =>
   assert.equal(again.status, 'rejected');
   assert.deepEqual(await readFile(join(directory, 'report.md')), bytes);
 });
+test(
+  'an asynchronous dispatch reservation must settle before a tool can write',
+  { timeout: 3000 },
+  async () => {
+    const { host, directory } = await setup();
+    const source = await invoke(host, 'read-for-save', 'read_page', {
+      documentId: 'atlas-a',
+      page: 1
+    });
+    assert.equal(source.status, 'succeeded');
+    let announce;
+    let rejectReservation;
+    const entered = new Promise((resolve) => {
+      announce = resolve;
+    });
+    const reservation = new Promise((_, reject) => {
+      rejectReservation = reject;
+    });
+    // Consume the rejection in the old implementation too: the assertion must
+    // catch the missing await, not an incidental unhandled-rejection event.
+    void reservation.catch(() => {});
+    const result = host.execute(
+      {
+        id: 'reserved-save',
+        name: 'save_report',
+        arguments: { text: 'not yet', sourceIds: [source.value.sourceId] }
+      },
+      {
+        onDispatch: () => {
+          announce();
+          return reservation;
+        }
+      }
+    );
+    await entered;
+    rejectReservation(new Error('TEST_RESERVATION_DENIED'));
+    const final = await result;
+    assert.equal(final.status, 'rejected');
+    assert.equal(final.dispatched, false);
+    assert.equal(final.error, 'TEST_RESERVATION_DENIED');
+    await assert.rejects(readFile(join(directory, 'report.md')), { code: 'ENOENT' });
+  }
+);
+
 test('1.2 forged unread source cannot save', async () => {
   const { host } = await setup();
   const r = await invoke(host, 's', 'save_report', { text: 'made up', sourceIds: ['atlas-a:1'] });
