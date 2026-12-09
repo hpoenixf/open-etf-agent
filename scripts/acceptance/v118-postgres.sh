@@ -89,7 +89,13 @@ if [[ "$mode" == --scheduled-heartbeat-gate ]]; then
     if grep -Fq "$detail" "$fixture_dir/heartbeat.tap"; then printf '%s\n' "$detail"; fi
   done
   (( result == 0 )) || exit "$result"
-  grep -Fxq '# pass 1' "$fixture_dir/heartbeat.tap"
+  # All three real-lock scenarios must run; a skip or missing case is not qualified.
+  for summary in '# tests 3' '# pass 3' '# fail 0' '# cancelled 0' '# skipped 0'; do
+    if ! grep -Fxq "$summary" "$fixture_dir/heartbeat.tap"; then
+      printf 'Missing scheduled heartbeat qualification result: %s\n' "$summary" >&2
+      exit 1
+    fi
+  done
   exit
 fi
 if [[ "$mode" == --restore-project ]]; then
