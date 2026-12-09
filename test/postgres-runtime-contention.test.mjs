@@ -404,6 +404,10 @@ test(
       const until = Date.now() + 10000;
       let blocked = false;
       do {
+        // The lock holder stays in one transaction, but PostgreSQL caches its
+        // pg_stat_activity view. A native dispatch may open a new connection
+        // after the first poll, so refresh the view without dropping the lock.
+        await observer.query('SELECT pg_stat_clear_snapshot()');
         const waiting = await observer.query(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity w
         WHERE pg_backend_pid() = ANY(pg_blocking_pids(w.pid))) AS value`);
         blocked = waiting.rows[0].value;
