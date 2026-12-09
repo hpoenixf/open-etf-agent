@@ -558,8 +558,15 @@ test(
     assert.equal(captured.length, 4, 'unknown copy and accepted primary were not replayed');
     assert.equal(prompts.length, 5, 'the copy did not call the model');
     await gui.close();
-    gui = await startLocalGui({ ...copied, processRole: 'web' });
-    worker = await startLocalScheduledWorker(copied);
+    const canary = {
+      ...copied,
+      env: {
+        ...copied.env,
+        ETF_DAILY_BRIEF_COPY_CANARY_OCCURRENCE: amId + ':2026-11-26'
+      }
+    };
+    gui = await startLocalGui({ ...canary, processRole: 'web' });
+    worker = await startLocalScheduledWorker(canary);
     assert.equal(Object.hasOwn(worker, 'origin'), false);
     if (pgFixture) {
       await assert.rejects(
@@ -624,7 +631,7 @@ test(
     );
     assert.notEqual(freshOriginal[2], freshCopy[2]);
     await worker.close();
-    worker = await startLocalScheduledWorker(copied);
+    worker = await startLocalScheduledWorker(canary);
     await worker.sweepDaily();
     await worker.sweepDailyBriefCopies();
     assert.equal(captured.length, 6, 'neither accepted delivery repeats when the Worker restarts');
@@ -636,5 +643,11 @@ test(
     assert.equal((await receipt(customId, '2026-11-26', 'scheduled-email')).status, 'accepted');
     assert.equal(prompts.length, 7);
     assert.equal(captured.length, 7);
+    now = Date.parse('2026-11-26T20:00:03+08:00');
+    await worker.sweepDaily();
+    await worker.sweepDailyBriefCopies();
+    assert.equal((await receipt(pmId, '2026-11-26', 'scheduled-email')).status, 'accepted');
+    assert.equal((await receipt(pmId, '2026-11-26')).status, 'not-started');
+    assert.equal(captured.length, 8, 'another eligible brief must not copy in canary mode');
   }
 );

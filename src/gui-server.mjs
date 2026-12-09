@@ -371,8 +371,10 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       const since=Math.max(copyAdapter.since,now-2*86400000);
       for(const entry of await daily.completedBriefCopies(since,now)){
         if(hostSignal.signal.aborted)return;
+        const occurrenceId=entry.watchId+':'+entry.date;
+        if(copyAdapter.canary!==undefined&&copyAdapter.canary!==occurrenceId)continue;
         try{
-          const receipt=await inspectScheduledEmailDelivery({directory:join(projectDir,DAILY_BRIEF_COPY_OUTBOX),occurrenceId:entry.watchId+':'+entry.date});
+          const receipt=await inspectScheduledEmailDelivery({directory:join(projectDir,DAILY_BRIEF_COPY_OUTBOX),occurrenceId});
           if(receipt.status==='not-started')await copyHook({projectDir,...entry,signal:hostSignal.signal});
         }catch{/* The independent copy cannot change the primary settlement. */}
       }
