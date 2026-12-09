@@ -10,8 +10,13 @@ if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mo
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
-test_files=(test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs)
-required=("$schema" "${test_files[@]}")
+heartbeat_test=test/postgres-runtime-scheduled-heartbeat.test.mjs
+# The watchdog uses a dedicated invocation with its own fixture and strict summary.
+test_files=()
+for file in test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs; do
+  if [[ "$file" != "$heartbeat_test" ]]; then test_files+=("$file"); fi
+done
+required=("$schema" "$heartbeat_test" "${test_files[@]}")
 if [[ "$mode" == --restore-project ]]; then
   required=("$schema" scripts/acceptance/v118-project-restore.sh scripts/acceptance/v118-project-restore.mjs)
 fi
@@ -77,7 +82,7 @@ if [[ "$mode" == --scheduled-heartbeat-gate ]]; then
   result=0
   env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" \
     OPEN_ETF_TEST_SCHEDULE_HEARTBEAT_GATE=1 node --test --test-reporter=tap \
-    test/postgres-runtime-scheduled-heartbeat.test.mjs >"$fixture_dir/heartbeat.tap" 2>&1 || result=$?
+    "$heartbeat_test" >"$fixture_dir/heartbeat.tap" 2>&1 || result=$?
   awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^(not )?ok [0-9]+ - /' \
     "$fixture_dir/heartbeat.tap"
   for detail in \

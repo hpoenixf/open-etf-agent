@@ -50,7 +50,6 @@ jobs:
       - name: Build native ESM artifacts
         run: npm run build
       - name: Reproduce scheduled heartbeat contention
-        if: github.ref_name == 'wip/dot-v114-postgres-lock-followup'
         run: bash scripts/acceptance/v118-postgres.sh --scheduled-heartbeat-gate
       - name: Qualify isolated PostgreSQL 17 with an unprivileged application role
         run: bash scripts/acceptance/v118-postgres.sh
