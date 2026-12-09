@@ -70,3 +70,29 @@ test('async ordinary and interaction readers reject missing and mismatched persi
     { code: 'INVALID_HUMAN_INTERACTION' }
   );
 });
+
+test('stored response JSON is checked without coercing column values or swallowing parser failures', async () => {
+  const row = { ordinal: '1', question_id: 'question-1', response_id: null, fact: '{}' };
+  const parse = () => ({ ordinal: 1, questionId: 'question-1' });
+  const tx = {
+    async query() {
+      return { rows: [row] };
+    }
+  };
+  assert.throws(() => validateStoredInteractions([row], state, parse), {
+    code: 'INVALID_HUMAN_INTERACTION'
+  });
+  await assert.rejects(readSessionResponseAsync(tx, state, { interaction: true, parse }), {
+    code: 'INVALID_HUMAN_INTERACTION'
+  });
+  const error = new SyntaxError('unreadable stored fact');
+  const broken = () => {
+    throw error;
+  };
+  for (const interaction of [false, true]) {
+    await assert.rejects(
+      readSessionResponseAsync(tx, state, { interaction, parse: broken }),
+      (cause) => cause === error
+    );
+  }
+});
