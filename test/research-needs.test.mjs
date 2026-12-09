@@ -117,3 +117,38 @@ test('authoring and reopening require a valid originating Deep tool call, never 
   assert.doesNotMatch(finalRound, /try that alternative before synthesis/);
   assert.match(finalRound, /last Main round; deliver/);
 });
+
+test('tool and readback agree on code-point, byte, duplicate and shape limits', async () => {
+  const longNeed = '证据'.repeat(250);
+  const many = (count) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: String(index),
+      need: longNeed,
+      status: 'open'
+    }));
+  const valid = [{ id: '🧭'.repeat(32), need: longNeed, status: 'not_needed' }];
+  const invalid = [
+    [{ ...valid[0], id: '🧭'.repeat(33) }],
+    [{ ...valid[0], need: longNeed + '字' }],
+    [{ ...valid[0], status: 'complete' }],
+    [valid[0], valid[0]],
+    many(6),
+    [{ ...valid[0], extra: true }],
+    []
+  ];
+  for (const [index, items] of [valid, many(5), ...invalid].entries()) {
+    const subject = call('limits-' + index, { items });
+    let snapshot = { messages: [prompt, { role: 'assistant', calls: [subject] }] };
+    const tool = researchNeedsTool(profile, () => snapshot);
+    const value = await tool.execute(subject.arguments, { callId: subject.id });
+    const wanted =
+      index < 2 ? receipt(items) : { kind: 'research-needs-unapplied@1', reason: 'invalid_input' };
+    assert.deepEqual(value, wanted);
+    await tool.verifyResult(value, { call: subject });
+    snapshot = { messages: JSON.parse(JSON.stringify([prompt, ...pair(subject, value)])) };
+    assert.deepEqual(
+      readResearchNeeds(profile, snapshot),
+      index < 2 ? { kind: 'authored', items } : { ...fallback, updateError: 'invalid_input' }
+    );
+  }
+});

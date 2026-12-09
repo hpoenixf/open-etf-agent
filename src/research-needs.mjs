@@ -1,47 +1,13 @@
 import { isDeepResearchNeedsActive } from './research-intent.mjs';
 import { isDeepStrictEqual } from 'node:util';
+import {
+  parseResearchNeeds,
+  researchNeedLimits as limits,
+  researchNeedStatuses as statuses
+} from './research-needs-input.mts';
 
 export const RESEARCH_NEEDS_TOOL = 'update_research_needs';
 export const RESEARCH_NEEDS_RECEIPT = 'research-needs-update@1';
-const statuses = ['open', 'resolved', 'unresolved', 'not_needed'];
-const limits = { items: 12, id: 32, need: 500, bytes: 8192 };
-const isText = (value, max) =>
-  typeof value === 'string' &&
-  value.trim().length > 0 &&
-  !/[\u0000\r\n]/u.test(value) &&
-  Array.from(value).length <= max;
-const fields = (value, keys) =>
-  value !== null &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  Object.keys(value).length === keys.length &&
-  keys.every((key) => Object.hasOwn(value, key));
-
-function parse(args) {
-  if (
-    !fields(args, ['items']) ||
-    !Array.isArray(args.items) ||
-    !args.items.length ||
-    args.items.length > limits.items
-  )
-    return null;
-  const ids = new Set(),
-    items = [];
-  for (const item of args.items) {
-    if (
-      !fields(item, ['id', 'need', 'status']) ||
-      !isText(item.id, limits.id) ||
-      ids.has(item.id) ||
-      !isText(item.need, limits.need) ||
-      !statuses.includes(item.status)
-    )
-      return null;
-    ids.add(item.id);
-    items.push({ id: item.id, need: item.need, status: item.status });
-  }
-  return Buffer.byteLength(JSON.stringify({ items })) <= limits.bytes ? items : null;
-}
-
 const applied = (items) => ({ kind: RESEARCH_NEEDS_RECEIPT, items });
 const rejected = (reason) => ({ kind: 'research-needs-unapplied@1', reason });
 const fallback = () => ({
@@ -65,7 +31,7 @@ export function researchNeedsTool(profile, readSnapshot) {
       !isDeepStrictEqual(submitted[0].arguments, args)
     )
       return rejected('unmatched');
-    const items = parse(args);
+    const items = parseResearchNeeds(args);
     return items ? applied(items) : rejected('invalid_input');
   }
   const result = (args, callId) => expected(args, { id: callId });
@@ -140,7 +106,7 @@ export function readResearchNeeds(profile, snapshot) {
       if (reply?.role !== 'tool' || reply.callId !== call.id || reply.result?.callId !== call.id)
         continue;
       const { status, dispatched, value } = reply.result;
-      const items = parse(call.arguments);
+      const items = parseResearchNeeds(call.arguments);
       if (
         dispatched === true &&
         status === 'succeeded' &&

@@ -23,6 +23,8 @@ on:
       - 'test/session-row-effects.test.mjs'
       - 'src/admission.mjs'
       - 'src/research-project.mjs'
+      - 'src/research-needs.mjs'
+      - 'src/research-needs-input.mts'
       - 'test/*postgres*.test.mjs'
       - 'package-lock.json'
   pull_request:
@@ -46,6 +48,8 @@ on:
       - 'test/session-row-effects.test.mjs'
       - 'src/admission.mjs'
       - 'src/research-project.mjs'
+      - 'src/research-needs.mjs'
+      - 'src/research-needs-input.mts'
       - 'test/*postgres*.test.mjs'
       - 'package-lock.json'
   workflow_dispatch:
