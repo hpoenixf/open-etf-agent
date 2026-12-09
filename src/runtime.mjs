@@ -1171,7 +1171,13 @@ async function drive(
       )
         throw failure('RUN_BINDINGS_MISMATCH');
     }
-    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
+    // Enable the same fenced transaction contract for existing native PostgreSQL schedules.
+    // The schedule's confirmation/materialization authority is unchanged.
+    const asyncSchedule =
+      Boolean(durable?.runId) &&
+      durable.store.schemaVersion === 5 &&
+      typeof durable.store.cancelScheduledAsync === 'function';
+    const asyncCheckpoint = asyncSchedule || durable?.checkpointAccess === 'postgres-async@1';
     if (asyncCheckpoint && typeof durable.store.claimAsync !== 'function')
       throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
 
@@ -1463,7 +1469,7 @@ async function drive(
       hostInitialization,
       hostInitializationAbandoned = false,
       awaitingResponse = false;
-    let cancellationReservation;
+    let cancellationReservation, pendingScheduledCancellation;
     const stop = () => {
       if (!controller.signal.aborted) {
         interrupted = true;
@@ -1471,6 +1477,13 @@ async function drive(
       }
     };
     const cancel = () => {
+      if (claim && asyncSchedule && !boundChild) {
+        if (!pendingScheduledCancellation) {
+          controller.abort(failure('CANCELLED'));
+          pendingScheduledCancellation = durable.store.cancelScheduledAsync(runId).catch(() => {});
+        }
+        return;
+      }
       // New explicit Child execution binding preserves cooperative Host stops.
       // Cancellation, stale writers and deadlines retain their original authority.
       if (
@@ -1720,7 +1733,7 @@ async function drive(
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
-      const asyncPublication = !assessment && usesAsyncInitialPublication();
+      const asyncPublication = asyncSchedule || (!assessment && usesAsyncInitialPublication());
       if (
         asyncPublication &&
         (typeof claim.publishAsync !== 'function' ||
@@ -1865,10 +1878,16 @@ async function drive(
                 }
               : {}),
             answerDelivery: publication && !protectedMode,
-            runIdentity: claim ? { runId, grantId: claim.read().definition.grantId } : undefined,
+            runIdentity: claim
+              ? {
+                  runId,
+                  grantId: (asyncSchedule ? await claim.readAsync() : claim.read()).definition
+                    .grantId
+                }
+              : undefined,
             canOfferReferenceCorrection: claim
-              ? () => {
-                  const s = claim.read().snapshot;
+              ? async () => {
+                  const s = (asyncSchedule ? await claim.readAsync() : claim.read()).snapshot;
                   return (
                     s.phase === 'proposal-sealed' &&
                     s.cursor === 0 &&
@@ -2256,7 +2275,9 @@ async function drive(
                         host: host.snapshot(),
                         gatewayOutcome: 'unknown'
                       };
-                      const reserved = claim.reserve('model', pending);
+                      const reserved = asyncSchedule
+                        ? await claim.reserveAsync('model', pending)
+                        : claim.reserve('model', pending);
                       state = structuredClone(reserved.snapshot);
                       gatewayUnsettled = true;
                       if (durable.onCheckpoint)
@@ -3427,6 +3448,7 @@ async function drive(
         }
       }
       signal?.removeEventListener('abort', cancel);
+      if (pendingScheduledCancellation) await pendingScheduledCancellation;
       hostSignal?.removeEventListener('abort', stop);
       if (protectedMode && state.status !== 'completed') state.answer = '';
       state.gatewayOutcome = gatewayUnsettled ? 'unknown' : 'settled';
@@ -3649,6 +3671,7 @@ async function drive(
       clearInterval(heartbeat);
       clearTimeout(timer);
       signal?.removeEventListener('abort', cancel);
+      if (pendingScheduledCancellation) await pendingScheduledCancellation;
       hostSignal?.removeEventListener('abort', stop);
     }
   }

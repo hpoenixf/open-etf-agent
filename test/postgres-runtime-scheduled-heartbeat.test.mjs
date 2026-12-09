@@ -40,7 +40,10 @@ const watchdogSource = String.raw`
   })().catch(() => { parentPort.postMessage({ failed: true }); parentPort.close(); });
 `;
 
-async function assertHeartbeat(t, modelReturnsUnderLock) {
+async function assertHeartbeat(t, underLock) {
+  const modelReturnsUnderLock = underLock === 'model-return';
+  const cancelUnderLock = underLock === 'cancel';
+  const caller = new AbortController();
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/pg-scheduled-heartbeat-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -146,6 +149,7 @@ async function assertHeartbeat(t, modelReturnsUnderLock) {
     const materialized = await materializeScheduledRun(options, confirmed.reference);
     pending = workRun({
       ...options,
+      signal: caller.signal,
       durable: { ...options.durable, runId: materialized.runId }
     });
     void pending.then(
@@ -189,6 +193,7 @@ async function assertHeartbeat(t, modelReturnsUnderLock) {
       // Without this turn the read could finish before the competing write starts.
       await delay(25);
     }
+    if (cancelUnderLock) caller.abort();
     const startedAt = performance.now();
     const observed = await withExistingPostgresSession(
       independent,
@@ -212,7 +217,7 @@ async function assertHeartbeat(t, modelReturnsUnderLock) {
           (await tx.query('SELECT lease_until FROM runs WHERE run_id=$1', [materialized.runId]))
             .rows[0].lease_until
       );
-    if (!modelReturnsUnderLock) {
+    if (!modelReturnsUnderLock && !cancelUnderLock) {
       // The racing completion may clear the lease before it can be sampled.
       // The quiet case separately proves that heartbeat renewal was committed.
       while (Number(await readLease()) <= originalLease && Date.now() < leaseDeadline)
@@ -224,14 +229,16 @@ async function assertHeartbeat(t, modelReturnsUnderLock) {
     }
     modelReturn.resolve();
     const result = await pending;
-    assert.equal(result.run.status, 'completed');
-    assert.ok(result.publication);
-    assert.equal(calls, 3);
+    assert.equal(result.run.status, cancelUnderLock ? 'cancelled' : 'completed');
+    if (cancelUnderLock) assert.equal(result.publication, null);
+    else assert.ok(result.publication);
+    const expectedCalls = cancelUnderLock ? 1 : 3;
+    assert.equal(calls, expectedCalls);
     assert.equal(
       (await materializeScheduledRun(options, confirmed.reference)).runId,
       materialized.runId
     );
-    assert.equal(calls, 3, 'the same occurrence must not be dispatched twice');
+    assert.equal(calls, expectedCalls, 'the same occurrence must not be dispatched twice');
   } finally {
     await worker?.terminate().catch(() => {});
     modelReturn.resolve();
@@ -242,16 +249,27 @@ async function assertHeartbeat(t, modelReturnsUnderLock) {
   }
 }
 
-for (const modelReturnsUnderLock of [false, true])
+for (const [underLock, description] of [
+  [
+    'heartbeat',
+    'scheduled heartbeat does not block an independent Session read while PostgreSQL holds its lock'
+  ],
+  [
+    'model-return',
+    'a model returning during a blocked scheduled heartbeat does not block an independent Session read'
+  ],
+  [
+    'cancel',
+    'caller cancellation of a locked scheduled run does not block an independent Session read'
+  ]
+])
   test(
-    modelReturnsUnderLock
-      ? 'a model returning during a blocked scheduled heartbeat does not block an independent Session read'
-      : 'scheduled heartbeat does not block an independent Session read while PostgreSQL holds its lock',
+    description,
     {
       skip:
         (!connectionString || !enabled) &&
         'requires opt-in and a disposable PostgreSQL runtime role',
       timeout: 25000
     },
-    (t) => assertHeartbeat(t, modelReturnsUnderLock)
+    (t) => assertHeartbeat(t, underLock)
   );

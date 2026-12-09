@@ -768,7 +768,7 @@ export async function createToolHost({
           !protection &&
           !saveAttempted &&
           !receipt &&
-          canOfferReferenceCorrection?.() === true
+          (await canOfferReferenceCorrection?.()) === true
         ) {
           const assessment = await assessReport(args);
           if (assessment) {
@@ -783,7 +783,7 @@ export async function createToolHost({
           !protection &&
           !saveAttempted &&
           !receipt &&
-          canOfferReferenceCorrection?.() === true
+          (await canOfferReferenceCorrection?.()) === true
             ? await results.referenceBasis()
             : null;
         const originals = [];
@@ -2335,7 +2335,8 @@ export async function createToolHost({
           });
         }
         const originalReadProof =
-          error?.[originalReadSelectionBrand] === true && canOfferReferenceCorrection?.() === true
+          error?.[originalReadSelectionBrand] === true &&
+          (await canOfferReferenceCorrection?.()) === true
             ? originalReadCorrectionProof(call)
             : null;
         const validation =

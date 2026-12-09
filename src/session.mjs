@@ -2844,9 +2844,7 @@ async function openSessionOwner(
         matchPublication(identity, publicationFacts(getRun(identity.runId)))
       );
     },
-    ...(postgres !== undefined && !scheduled && !protectedProfile
-      ? { confirmPublicationAsync }
-      : {}),
+    ...(postgres !== undefined && !protectedProfile ? { confirmPublicationAsync } : {}),
     listChildren(parentRunId) {
       return transaction(() => {
         getRun(parentRunId);
@@ -3033,8 +3031,24 @@ async function openSessionOwner(
       });
       return claimHandles.make(runId, owner, initial);
     },
-    ...(postgres !== undefined && !readOnly && !scheduled
+    ...(postgres !== undefined && !readOnly
       ? {
+          ...(scheduled
+            ? {
+                async cancelScheduledAsync(runId) {
+                  if (!identifier(runId)) fail('INVALID_RUN_ID');
+                  return await withExistingPostgresRun(runId, async (tx) => {
+                    const row = await cancelSessionRunAsync(
+                      tx,
+                      runId,
+                      cancelledCheckpointBytes,
+                      identifier
+                    );
+                    return await asyncView(tx, row);
+                  });
+                }
+              }
+            : {}),
           async claimAsync(runId, owner) {
             if (!identifier(owner)) fail('INVALID_OWNER');
             const initial = await withExistingPostgresRun(runId, async (tx, row) => {
@@ -3479,7 +3493,7 @@ async function openSessionOwner(
           ? {
               // These operations share the synchronous writer's owner, fence,
               // lease and deadline rules. Runtime wiring is still opt-in.
-              ...(db.profileVersion === SCHEMA_VERSION
+              ...(db.profileVersion === SCHEMA_VERSION || scheduled
                 ? {
                     async dispatchUnmeteredToolAsync(snapshot) {
                       const encoded = encodeCheckpoint(snapshot);
@@ -3801,7 +3815,7 @@ async function openSessionOwner(
             return confirmPublicationWitness(witness, prepared, publicationFacts(row));
           });
         },
-        ...(postgres !== undefined && !scheduled && !protectedProfile
+        ...(postgres !== undefined && !protectedProfile
           ? {
               async publishAsync(proposed) {
                 initialPublicationAck = undefined;
