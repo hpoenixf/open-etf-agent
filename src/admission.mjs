@@ -5,8 +5,12 @@ import {
   withAdmissionDispatchOwner
 } from './session.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { readAdmissionReservation } from './admission-reservation.mjs';
+import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
+import { withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
+import { postgresOwnerScope } from './postgres-owner-scope.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { lstatSync, openSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -62,46 +66,7 @@ const reservationId = ({ rootId, modelOrdinal }) =>
     .update(JSON.stringify([rootId, 'model', modelOrdinal]))
     .digest('hex');
 function reserved(session, runId, initial = false, value = session.inspect(runId)) {
-  if (
-    !value ||
-    value.runId !== runId ||
-    typeof value.rootId !== 'string' ||
-    typeof value.owner !== 'string' ||
-    !Number.isSafeInteger(value.fence) ||
-    value.fence < 1
-  )
-    fail('ADMISSION_RESERVATION_REQUIRED');
-  const round = value.snapshot?.rounds;
-  const purpose = value.snapshot?.purpose;
-  const input = purpose === 'compaction' ? value.snapshot.summaryRequest : value.snapshot?.working;
-  if (purpose !== undefined && purpose !== 'compaction') fail('ADMISSION_RESERVATION_REQUIRED');
-  if (
-    purpose === 'compaction' &&
-    (input?.schemaVersion !== 'summary-request@1' ||
-      !Array.isArray(input.messages) ||
-      input.hash !== createHash('sha256').update(JSON.stringify(input.messages)).digest('hex'))
-  )
-    fail('ADMISSION_RESERVATION_MISMATCH');
-  if (
-    initial &&
-    (value.status !== 'active' ||
-      value.rootStatus !== 'active' ||
-      value.snapshot?.phase !== 'model-reserved' ||
-      !Number.isSafeInteger(round) ||
-      round < (purpose === 'compaction' ? 0 : 1) ||
-      value.rootUsage?.model < 1)
-  )
-    fail('ADMISSION_RESERVATION_REQUIRED');
-  return {
-    rootId: value.rootId,
-    runId,
-    round,
-    purpose,
-    inputHash: input?.hash,
-    owner: value.owner,
-    fence: value.fence,
-    leaseUntil: value.leaseUntil
-  };
+  return readAdmissionReservation(runId, initial, value);
 }
 
 // One local capacity group, not a provider registry or a billing owner.
@@ -202,6 +167,21 @@ export async function createSharedAdmission({
     return { db, transaction };
   }
   let db, transaction;
+  const checkGroup = (group) => {
+    if (
+      group.route_id !== routeId ||
+      group.max_queue !== maxQueue ||
+      (requestedCapacity !== undefined &&
+        group.capacity_limit !== null &&
+        group.capacity_limit !== requestedCapacity)
+    )
+      fail('ADMISSION_GROUP_MISMATCH');
+    if (group.capacity_limit !== null) capacity = group.capacity_limit;
+  };
+  const postgresScope = postgres ? postgresOwnerScope(postgres, 'admission') : undefined;
+  const nativeAdmission = (work, readOnly = false) =>
+    withPostgresRuntimeScope(postgres.connectionString, { scope: postgresScope, readOnly }, work);
+
   if (postgres !== undefined) {
     db = await openPostgresRows(postgres, {
       kind: 'admission',
@@ -211,32 +191,41 @@ export async function createSharedAdmission({
     });
     transaction = db.transaction;
     try {
-      transaction(() => {
-        const group = db.row(
-          'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1'
-        );
-        if (!group) {
-          if (readOnly || existingOnly) fail('ADMISSION_OWNER_MISSING');
-          db.change(
-            'INSERT INTO capacity(id, route_id, max_queue, capacity_limit) VALUES (1, $1, $2, $3)',
-            routeId,
-            maxQueue,
-            requestedCapacity ?? null
-          );
-        } else {
-          if (
-            group.route_id !== routeId ||
-            group.max_queue !== maxQueue ||
-            (requestedCapacity !== undefined &&
-              group.capacity_limit !== null &&
-              group.capacity_limit !== requestedCapacity)
-          )
-            fail('ADMISSION_GROUP_MISMATCH');
-          if (group.capacity_limit !== null) capacity = group.capacity_limit;
-          else if (!readOnly && requestedCapacity !== undefined)
-            db.change('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', requestedCapacity);
-        }
+      const capacitySql = 'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1';
+      const readCapacity = async ({ query }) => {
+        const {
+          rows: [group]
+        } = await query(capacitySql);
+        if (group) checkGroup(group);
+        return group;
+      };
+      // Existing capacity is a read-only snapshot. Reuse the qualified bridge
+      // rather than opening a second physical connection just for readback.
+      const group = db.consistentRead(() => {
+        const current = db.row(capacitySql);
+        if (current) checkGroup(current);
+        return current;
       });
+      if (!group && (readOnly || existingOnly)) fail('ADMISSION_OWNER_MISSING');
+      if (
+        !group ||
+        (!readOnly && requestedCapacity !== undefined && group.capacity_limit === null)
+      ) {
+        await nativeAdmission(async (scope) => {
+          const locked = await readCapacity(scope);
+          if (!locked) {
+            if (existingOnly) fail('ADMISSION_OWNER_MISSING');
+            await scope.query(
+              'INSERT INTO capacity(id, route_id, max_queue, capacity_limit) VALUES (1, $1, $2, $3)',
+              [routeId, maxQueue, requestedCapacity ?? null]
+            );
+          } else if (locked.capacity_limit === null && requestedCapacity !== undefined) {
+            await scope.query('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', [
+              requestedCapacity
+            ]);
+          }
+        });
+      }
     } catch (error) {
       db.close();
       throw error;
@@ -512,109 +501,159 @@ export async function createSharedAdmission({
     }
     return { stopEvents, releaseEvents };
   }
-  const activeCount = () => {
-    const { stops, releases } = readReceipts();
-    const occupied = db.row(`SELECT count(*) AS n FROM requests WHERE state IN ${active}`).n;
+  function* activeCountSteps() {
+    const stops = (yield ['hasTable', 'expiry_stops'])
+      ? yield ['rows', 'SELECT * FROM expiry_stops']
+      : [];
+    const releases = (yield ['hasTable', 'local_releases'])
+      ? yield ['rows', 'SELECT * FROM local_releases']
+      : [];
+    const { n: occupied } = yield [
+      'row',
+      `SELECT count(*) AS n FROM requests WHERE state IN ${active}`
+    ];
     if (stops.length === 0 && releases.length === 0) return occupied;
-
-    // Acquisition needs only the original tickets referenced by historical receipts.
     const referenced = [];
     if (stops.length) referenced.push('SELECT ticket_id FROM expiry_stops');
     if (releases.length) referenced.push('SELECT ticket_id FROM local_releases');
-    const tickets = db.rows(
+    const tickets = yield [
+      'rows',
       `SELECT ${ticketColumns} FROM requests WHERE request_id IN (${referenced.join(' UNION ALL ')})`
-    );
+    ];
     return occupied - checkedReceipts(tickets, stops, releases).releaseEvents.size;
-  };
+  }
+  function* transitionSteps(requestId, reservation, from, to) {
+    const original = yield [
+      'row',
+      `SELECT ${ticketColumns} FROM requests WHERE request_id=$1`,
+      requestId
+    ];
+    if (original && (yield ['hasTable', 'expiry_stops'])) {
+      const stop = yield ['row', 'SELECT * FROM expiry_stops WHERE ticket_id=$1', requestId];
+      if (stopFor(original, stop ?? null)) fail('ADMISSION_EXPIRED_LOCAL');
+    }
+    const updatedAt = Date.now();
+    const { sql, params } = admissionTransitionStatement({
+      requestId,
+      from,
+      to,
+      owner: reservation.owner,
+      fence: reservation.fence,
+      reservationId: reservationId(reservation),
+      updatedAt,
+      deadlineCutoff: to === 'dispatched' ? updatedAt : undefined
+    });
+    const updated = yield ['change', sql, ...params];
+    if (updated === 1) return;
+    if (to === 'cancelled') {
+      const row = yield ['row', 'SELECT state FROM requests WHERE request_id=$1', requestId];
+      if (row?.state === 'cancelled') return;
+    }
+    fail('ADMISSION_STATE_CONFLICT');
+  }
   const transition = (requestId, reservation, from, to) =>
-    transaction(() => {
-      const original = row(requestId);
-      if (original && stopFor(original)) fail('ADMISSION_EXPIRED_LOCAL');
-      const result = db.change(
-        `UPDATE requests SET state=$1,updated_at=$2 WHERE request_id=$3 AND state=$4 AND owner=$5 AND fence=$6 AND reservation_id=$7${to === 'dispatched' ? ' AND deadline_at>$8' : ''}`,
-        to,
-        Date.now(),
-        requestId,
-        from,
-        reservation.owner,
-        reservation.fence,
-        reservationId(reservation),
-        ...(to === 'dispatched' ? [Date.now()] : [])
+    runQueueSteps(transitionSteps(requestId, reservation, from, to));
+  // Local and PostgreSQL use the same queue policy. Only the adapter
+  // deciding how to execute each statement differs.
+  const expireWaitingSql =
+    "UPDATE requests SET state='cancelled',updated_at=$1 WHERE state IN ('queued','admitted') AND deadline_at<=$2";
+  function* enqueueSteps(reservation, modelRoute) {
+    const cutoff = Date.now();
+    yield ['change', expireWaitingSql, cutoff, cutoff];
+    const identity = reservationId(reservation);
+    const existing = yield [
+      'row',
+      'SELECT request_id FROM requests WHERE reservation_id=$1',
+      identity
+    ];
+    if (existing)
+      throw Object.assign(new Error('ADMISSION_ALREADY_RECORDED'), {
+        code: 'ADMISSION_ALREADY_RECORDED',
+        ticketId: existing.request_id
+      });
+    if (maxAttempts !== undefined) {
+      const count = yield ['row', 'SELECT count(*) AS n FROM requests'];
+      if (count.n >= maxAttempts) throw nonDispatchError('ADMISSION_PROVIDER_ATTEMPT_LIMIT');
+    }
+    const queued = yield ['row', "SELECT count(*) AS n FROM requests WHERE state='queued'"];
+    if (queued.n >= maxQueue) throw nonDispatchError('ADMISSION_QUEUE_FULL');
+    const requestId = randomUUID();
+    const now = Date.now();
+    yield [
+      'change',
+      "INSERT INTO requests(request_id,reservation_id,root_id,run_id,model_ordinal,round,input_hash,owner,fence,deadline_at,state,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12)",
+      requestId,
+      identity,
+      reservation.rootId,
+      reservation.runId,
+      reservation.modelOrdinal,
+      reservation.round,
+      reservation.inputHash,
+      reservation.owner,
+      reservation.fence,
+      now + queueTimeoutMs,
+      now,
+      now
+    ];
+    if (modelRoute) {
+      if (!(yield ['hasTable', 'fallback_routes']))
+        yield [
+          'exec',
+          "CREATE TABLE IF NOT EXISTS fallback_routes (request_id TEXT PRIMARY KEY REFERENCES requests(request_id), model TEXT NOT NULL CHECK(model IN ('mimo-v2.6-flash','gpt-6.1-terra'))) STRICT"
+        ];
+      yield ['change', 'INSERT INTO fallback_routes VALUES ($1,$2)', requestId, modelRoute];
+    }
+    return { requestId, deadline: now + queueTimeoutMs };
+  }
+  const runQueueSteps = (steps) => {
+    if (postgres === undefined)
+      return transaction(() => {
+        let next = steps.next();
+        while (!next.done) {
+          const [method, ...args] = next.value;
+          next = steps.next(db[method](...args));
+        }
+        return next.value;
+      });
+    return nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables));
+  };
+  async function runNativeSteps(steps, { query }, tables) {
+    let next = steps.next();
+    while (!next.done) {
+      const [method, sql, ...params] = next.value;
+      if (method === 'exec') fail('ADMISSION_FALLBACK_TABLE_MISSING');
+      const value = method === 'hasTable' ? tables.includes(sql) : await query(sql, params);
+      next = steps.next(
+        method === 'row'
+          ? value.rows[0]
+          : method === 'rows'
+            ? value.rows
+            : method === 'change'
+              ? value.rowCount
+              : value
       );
-      if (
-        result !== 1 &&
-        !(
-          to === 'cancelled' &&
-          db.row('SELECT state FROM requests WHERE request_id=$1', requestId)?.state === 'cancelled'
-        )
-      )
-        fail('ADMISSION_STATE_CONFLICT');
-    });
-  // Only work proven not dispatched expires. Unknown remote work has no TTL.
-  const expireWaiting = () =>
-    db.change(
-      "UPDATE requests SET state='cancelled',updated_at=$1 WHERE state IN ('queued','admitted') AND deadline_at<=$2",
+    }
+    return next.value;
+  }
+  const enqueue = (reservation, modelRoute) => runQueueSteps(enqueueSteps(reservation, modelRoute));
+  function* acquireSteps(requestId) {
+    const cutoff = Date.now();
+    yield ['change', expireWaitingSql, cutoff, cutoff];
+    if ((yield* activeCountSteps()) >= capacity) return false;
+    const first = yield [
+      'row',
+      "SELECT request_id FROM requests WHERE state='queued' ORDER BY sequence LIMIT 1"
+    ];
+    if (first?.request_id !== requestId) return false;
+    yield [
+      'change',
+      "UPDATE requests SET state='admitted',updated_at=$1 WHERE request_id=$2 AND state='queued'",
       Date.now(),
-      Date.now()
-    );
-  const enqueue = (reservation, modelRoute) =>
-    transaction(() => {
-      expireWaiting();
-      const identity = reservationId(reservation);
-      const existing = db.row('SELECT request_id FROM requests WHERE reservation_id=$1', identity);
-      if (existing)
-        throw Object.assign(new Error('ADMISSION_ALREADY_RECORDED'), {
-          code: 'ADMISSION_ALREADY_RECORDED',
-          ticketId: existing.request_id
-        });
-      if (
-        maxAttempts !== undefined &&
-        db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
-      )
-        throw nonDispatchError('ADMISSION_PROVIDER_ATTEMPT_LIMIT');
-      if (db.row("SELECT count(*) AS n FROM requests WHERE state='queued'").n >= maxQueue)
-        throw nonDispatchError('ADMISSION_QUEUE_FULL');
-      const requestId = randomUUID();
-      const now = Date.now();
-      db.change(
-        "INSERT INTO requests(request_id,reservation_id,root_id,run_id,model_ordinal,round,input_hash,owner,fence,deadline_at,state,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued',$11,$12)",
-        requestId,
-        identity,
-        reservation.rootId,
-        reservation.runId,
-        reservation.modelOrdinal,
-        reservation.round,
-        reservation.inputHash,
-        reservation.owner,
-        reservation.fence,
-        now + queueTimeoutMs,
-        now,
-        now
-      );
-      if (modelRoute) {
-        if (!db.hasTable('fallback_routes'))
-          db.exec(
-            "CREATE TABLE IF NOT EXISTS fallback_routes (request_id TEXT PRIMARY KEY REFERENCES requests(request_id), model TEXT NOT NULL CHECK(model IN ('mimo-v2.6-flash','gpt-6.1-terra'))) STRICT"
-          );
-        db.change('INSERT INTO fallback_routes VALUES ($1,$2)', requestId, modelRoute);
-      }
-      return { requestId, deadline: now + queueTimeoutMs };
-    });
-  const acquire = (requestId) =>
-    transaction(() => {
-      expireWaiting();
-      if (activeCount() >= capacity) return false;
-      const first = db.row(
-        "SELECT request_id FROM requests WHERE state='queued' ORDER BY sequence LIMIT 1"
-      );
-      if (first?.request_id !== requestId) return false;
-      db.change(
-        "UPDATE requests SET state='admitted',updated_at=$1 WHERE request_id=$2 AND state='queued'",
-        Date.now(),
-        requestId
-      );
-      return true;
-    });
+      requestId
+    ];
+    return true;
+  }
+  const acquire = (requestId) => runQueueSteps(acquireSteps(requestId));
   const row = (ticketId) =>
     db.row(`SELECT ${ticketColumns} FROM requests WHERE request_id=$1`, ticketId) ?? null;
   const fallbackRoute = (ticketId) =>
@@ -1194,7 +1233,7 @@ export async function createSharedAdmission({
             (!Array.isArray(input.tools) || input.tools.length !== 0)
           )
             fail('ADMISSION_RESERVATION_MISMATCH');
-          const { requestId, deadline } = enqueue(
+          const { requestId, deadline } = await enqueue(
             reservation,
             alternate ? GO_MIMO_MODEL : modelRoute
           );
@@ -1219,11 +1258,11 @@ export async function createSharedAdmission({
             for (;;) {
               signal?.throwIfAborted();
               if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
-              if (acquire(requestId)) break;
+              if (await acquire(requestId)) break;
               await delay(pollMs, undefined, { signal });
             }
           } catch (error) {
-            transition(requestId, reservation, 'queued', 'cancelled');
+            await transition(requestId, reservation, 'queued', 'cancelled');
             if (error instanceof Error) knownPredispatch.add(error);
             throw error;
           }
@@ -1232,7 +1271,7 @@ export async function createSharedAdmission({
             signal?.throwIfAborted();
             currentFence(true);
           } catch (error) {
-            transition(requestId, reservation, 'admitted', 'cancelled');
+            await transition(requestId, reservation, 'admitted', 'cancelled');
             if (error instanceof Error) knownPredispatch.add(error);
             throw error;
           }
@@ -1252,7 +1291,7 @@ export async function createSharedAdmission({
               if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
               currentFence(true);
             } catch (cause) {
-              transition(requestId, reservation, 'admitted', 'cancelled');
+              await transition(requestId, reservation, 'admitted', 'cancelled');
               const code =
                 typeof cause?.code === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(cause.code)
                   ? cause.code
@@ -1261,26 +1300,35 @@ export async function createSharedAdmission({
             }
           }
           if (postgres === undefined) {
-            transition(requestId, reservation, 'admitted', 'dispatched');
+            await transition(requestId, reservation, 'admitted', 'dispatched');
           } else {
             let denied;
             try {
-              withAdmissionDispatchOwner(session, runId, (lockedState) => {
-                try {
-                  signal?.throwIfAborted();
-                  if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
-                  currentFence(true, lockedState);
-                } catch (error) {
-                  denied = error;
-                  throw error;
+              await withAdmissionDispatchOwner(
+                session,
+                postgres,
+                runId,
+                async (tx, lockedState, tables) => {
+                  try {
+                    signal?.throwIfAborted();
+                    if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
+                    currentFence(true, lockedState);
+                  } catch (error) {
+                    denied = error;
+                    throw error;
+                  }
+                  await runNativeSteps(
+                    transitionSteps(requestId, reservation, 'admitted', 'dispatched'),
+                    tx,
+                    tables
+                  );
                 }
-                transition(requestId, reservation, 'admitted', 'dispatched');
-              });
+              );
             } catch (error) {
               // Only a proven denial before the transition may release this slot.
               // An ambiguous commit is read back under the original ticket.
               if (denied === error) {
-                transition(requestId, reservation, 'admitted', 'cancelled');
+                await transition(requestId, reservation, 'admitted', 'cancelled');
                 knownPredispatch.add(error);
               }
               throw error;
@@ -1343,7 +1391,7 @@ export async function createSharedAdmission({
             const result = await Promise.race([pending, stopped]);
             if (ticketAndStop(requestId).prior) throw expiryError();
             currentFence();
-            transition(requestId, reservation, 'dispatched', 'completed');
+            await transition(requestId, reservation, 'dispatched', 'completed');
             return result;
           } catch (error) {
             if (ticketAndStop(requestId).prior) throw error;
@@ -1399,7 +1447,7 @@ export async function createSharedAdmission({
             } catch {
               terminal = false;
             }
-            transition(
+            await transition(
               requestId,
               reservation,
               'dispatched',

@@ -108,7 +108,8 @@ import {
 } from './gui-owner-web.mjs';
 import { ORIGINAL_READ_OUTCOME } from './original-read-outcome.mjs';
 import { readOriginalEvidence } from './conversation-owner-read-sources.mjs';
-import { openSession } from './session.mjs';
+import { cancelExistingPostgresSession, openSession } from './session.mjs';
+import { withPostgresDispatchSessionTurn } from './postgres-async-transaction.mjs';
 import { newProjectPersistence, projectPostgres } from './project-persistence.mjs';
 import { submitRun, confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
 import { workRun } from './worker.mjs';
@@ -1462,6 +1463,7 @@ async function assemble(
     ownerWindFetch,
     observeGuiRun,
     ownerAdmission = false,
+    checkpointAccess,
     onDelivery
   } = {},
   allowSessionCreation = false
@@ -1478,6 +1480,17 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
+  if (
+    checkpointAccess !== undefined &&
+    (checkpointAccess !== 'postgres-async@1' ||
+      !dispatch ||
+      !binding ||
+      definition.schedule ||
+      definition.sourceManifestSha256 === null ||
+      definition.reportDelivery !== undefined ||
+      definition.config.gateway.mode !== 'fixture')
+  )
+    fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
   const config = definition.config,
     caps = config.capabilities,
     p = paths(projectDir, definition.runId);
@@ -2191,6 +2204,7 @@ async function assemble(
       hostSignal,
       signal,
       durable: {
+        ...(checkpointAccess === undefined ? {} : { checkpointAccess }),
         store,
         runId,
         grantId: definition.grantId,
@@ -2803,20 +2817,37 @@ export async function inspectResearchMemory({ projectDir, runId }) {
     useScope: 'selected-typed-input-with-matching-completed-admission-ticket'
   };
 }
-export async function cancelResearchTask({ projectDir, runId }) {
-  const d = await readTask(projectDir, runId),
-    store = await openProjectSession(projectDir, runId, {
-      ...(taskProfile(d) ? { profile: taskProfile(d) } : {})
+export async function cancelResearchTask({ projectDir, runId, preferAsyncSession = false }) {
+  const d = await readTask(projectDir, runId);
+  // Only an execution host that excludes competing local writes may opt in.
+  // Scheduled cancellation owns additional facts and keeps its original path.
+  const binding = await postgresBinding(projectDir);
+  const owner = binding ? { ...binding, namespace: runId } : undefined;
+  if (preferAsyncSession && owner && !d.schedule)
+    return cancelExistingPostgresSession({
+      directory: paths(projectDir, runId).session,
+      postgres: owner,
+      profile: taskProfile(d),
+      runId
     });
-  try {
-    if (d.schedule)
-      return store.cancelSchedule(
-        await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
-      );
-    return store.cancel(runId);
-  } finally {
-    store.close();
-  }
+  const cancel = async () => {
+    const store = await openProjectSession(
+      projectDir,
+      runId,
+      { ...(taskProfile(d) ? { profile: taskProfile(d) } : {}) },
+      { binding: binding ?? null }
+    );
+    try {
+      if (d.schedule)
+        return store.cancelSchedule(
+          await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
+        );
+      return store.cancel(runId);
+    } finally {
+      store.close();
+    }
+  };
+  return owner && !d.schedule ? withPostgresDispatchSessionTurn(owner, cancel) : cancel();
 }
 export async function respondResearchTask({ projectDir, runId, questionId, responseId, text }) {
   const d = await readTask(projectDir, runId);

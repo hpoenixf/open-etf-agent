@@ -1,3 +1,4 @@
+import { runSessionEffectsSync } from './session-row-effects.mjs';
 import { sha256 } from './source.mjs';
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });
@@ -24,10 +25,14 @@ export const knowledgeQuerySchemas = [
   'CREATE TABLE knowledge_query_effects (run_id TEXT NOT NULL REFERENCES runs(run_id), call_id TEXT NOT NULL, tool_ordinal INTEGER NOT NULL, fact TEXT NOT NULL, PRIMARY KEY(run_id,call_id), UNIQUE(run_id,tool_ordinal)) STRICT'
 ];
 export function hasKnowledgeQueryTables(db) {
+  return runSessionEffectsSync(db, hasKnowledgeQueryTablesEffects(db));
+}
+function* hasKnowledgeQueryTablesEffects(db) {
   if (db.dialect === 'postgres') return db.profileVersion === 7;
-  const n = db.row(
+  const n = (yield [
+    'row',
     "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('knowledge_query_usage','knowledge_query_effects')"
-  ).n;
+  ]).n;
   if (n !== 0 && n !== 2) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
   return n === 2;
 }
@@ -64,7 +69,10 @@ export function validateKnowledgeQueryConfig(v) {
   return v;
 }
 function scope(db, runId) {
-  const row = db.row('SELECT * FROM runs WHERE run_id=$1', runId);
+  return runSessionEffectsSync(db, scopeEffects(db, runId));
+}
+function* scopeEffects(db, runId) {
+  const row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', runId];
   if (!row) fail('UNKNOWN_RUN');
   const definition = JSON.parse(row.definition),
     config = definition.config.knowledgeQueryEffects;
@@ -124,14 +132,18 @@ function validateEncoded(encoded, call, config) {
     fail('KNOWLEDGE_QUERY_RECEIPT');
 }
 function readFact(db, runId, callId) {
-  const s = scope(db, runId);
+  return runSessionEffectsSync(db, readFactEffects(db, runId, callId));
+}
+function* readFactEffects(db, runId, callId) {
+  const s = yield* scopeEffects(db, runId);
   if (!s) return null;
-  if (!hasKnowledgeQueryTables(db)) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
-  const item = db.row(
+  if (!(yield* hasKnowledgeQueryTablesEffects(db))) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
+  const item = yield [
+    'row',
     'SELECT fact,tool_ordinal FROM knowledge_query_effects WHERE run_id=$1 AND call_id=$2',
     runId,
     callId
-  );
+  ];
   if (!item) return null;
   let f;
   try {
@@ -162,7 +174,8 @@ function readFact(db, runId, callId) {
     !Number.isSafeInteger(f.toolOrdinal) ||
     f.toolOrdinal < 1 ||
     f.toolOrdinal !== item.tool_ordinal ||
-    f.toolOrdinal > db.row('SELECT tool_used FROM roots WHERE root_id=$1', runId).tool_used ||
+    f.toolOrdinal >
+      (yield ['row', 'SELECT tool_used FROM roots WHERE root_id=$1', runId]).tool_used ||
     f.profileSha256 !== hash(s.config) ||
     f.requestSha256 !== hash({ runId, call: f.call, profileSha256: f.profileSha256 }) ||
     !['reserved', 'completed'].includes(f.status) ||
@@ -187,27 +200,39 @@ function readFact(db, runId, callId) {
   return structuredClone(f);
 }
 export function validateKnowledgeQueryDatabase(db) {
-  const present = hasKnowledgeQueryTables(db),
+  return runSessionEffectsSync(db, validateKnowledgeQueryDatabaseEffects(db));
+}
+export function* validateKnowledgeQueryDatabaseEffects(db) {
+  const present = yield* hasKnowledgeQueryTablesEffects(db),
     version = db.profileVersion;
   if (present && version !== 7) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
-  for (const row of db.scan('SELECT run_id,definition FROM runs')) {
-    const s = scope(db, row.run_id);
+  for (const row of yield ['scan', 'SELECT run_id,definition FROM runs']) {
+    const s = yield* scopeEffects(db, row.run_id);
     if (!s) {
       if (version === 7) fail('KNOWLEDGE_QUERY_SCOPE');
       continue;
     }
     if (!present) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
-    const usage = db.row('SELECT reserved FROM knowledge_query_usage WHERE run_id=$1', row.run_id),
-      effects = db.rows('SELECT call_id FROM knowledge_query_effects WHERE run_id=$1', row.run_id);
+    const usage = yield [
+        'row',
+        'SELECT reserved FROM knowledge_query_usage WHERE run_id=$1',
+        row.run_id
+      ],
+      effects = yield [
+        'rows',
+        'SELECT call_id FROM knowledge_query_effects WHERE run_id=$1',
+        row.run_id
+      ];
     if (!usage || usage.reserved !== effects.length || usage.reserved > s.config.maxQueries)
       fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
-    for (const e of effects) readFact(db, row.run_id, e.call_id);
+    for (const e of effects) yield* readFactEffects(db, row.run_id, e.call_id);
   }
   if (present)
-    for (const row of db.scan(
+    for (const row of yield [
+      'scan',
       'SELECT run_id FROM knowledge_query_usage UNION SELECT run_id FROM knowledge_query_effects'
-    ))
-      if (!scope(db, row.run_id)) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
+    ])
+      if (!(yield* scopeEffects(db, row.run_id))) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
 }
 export function createSessionKnowledgeQueries({ db, transaction, writer }) {
   const update = (f) =>

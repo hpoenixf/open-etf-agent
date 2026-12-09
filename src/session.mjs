@@ -1,10 +1,16 @@
+import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mjs';
+import {
+  withExistingPostgresSession,
+  withPostgresDispatchProof,
+  withPostgresDispatchSessionTurn
+} from './postgres-async-transaction.mjs';
 import {
   RESEARCH_DELIVERY_SCHEMA,
   hasResearchDelivery,
   hasResearchDeliveryTable,
   readResearchDeliveryParts,
   appendResearchDeliveryPart,
-  validateResearchDeliveryDatabase
+  validateResearchDeliveryDatabaseEffects
 } from './research-delivery-parts.mjs';
 import {
   RESEARCH_CONTROL,
@@ -19,7 +25,7 @@ import {
   knowledgeQuerySchemas,
   hasKnowledgeQueryTables,
   validateKnowledgeQueryConfig,
-  validateKnowledgeQueryDatabase,
+  validateKnowledgeQueryDatabaseEffects,
   createSessionKnowledgeQueries
 } from './knowledge-query-session.mjs';
 import { verifyReportDeliveryState, publicReportAssessment } from './report-assessment.mjs';
@@ -42,7 +48,6 @@ import {
 import { searchPages } from './retrieval.mjs';
 import { validateProtectedHostSnapshot, validateProtectedCsvResult } from './tools.mjs';
 import {
-  validateArtifactProtection,
   validateProtectedOutputFact,
   validateProtectedOutputProof,
   validateProtectedSourcePayload,
@@ -52,7 +57,6 @@ import {
   DOCUMENT_REVOCATION_PROFILE,
   validateDocumentManifest,
   documentManifestHash,
-  validateDocumentAuthority,
   bindProtectedSource,
   validateProtectedSourceBinding
 } from './source.mjs';
@@ -65,7 +69,6 @@ import {
   RESPONSE_PROFILE,
   hasOwnerClarification,
   hasResponseComposition,
-  validateResponseAbsence,
   hasResponseSemantics,
   validateResponseProfile,
   validateResponseCheckpoint,
@@ -94,15 +97,36 @@ import {
 } from './publication.mjs';
 import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
+import {
+  cancelSessionRootSync,
+  cancelSessionRunAsync,
+  cancelSessionRunSync
+} from './session-cancellation.mjs';
+import { readSessionRowViewAsync, readSessionRowViewSync } from './session-row-view.mjs';
+import {
+  DOCUMENT_AUTHORITY_ROWS_SQL,
+  validateDocumentAuthorityRows,
+  validateProtectedSessionScope,
+  protectedSessionArtifactScope,
+  validateProtectedSessionView,
+  readProtectedSessionViewAsync
+} from './session-protected-view.mjs';
+import {
+  RESPONSE_ROW_SQL,
+  INTERACTION_ROWS_SQL,
+  validateStoredResponse,
+  validateStoredInteractions,
+  readSessionResponseAsync
+} from './session-response-rows.mjs';
 
 // Only an original writable Session instance can hold the terminal proof lock.
 const terminalAdmissionOwners = new WeakMap(),
   activeAdmissionOwners = new WeakMap(),
   dispatchOwners = new WeakMap();
-export function withAdmissionDispatchOwner(session, runId, operation) {
+export function withAdmissionDispatchOwner(session, admission, runId, operation) {
   const check = dispatchOwners.get(session);
   if (!check || typeof operation !== 'function') fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
-  return check(runId, operation);
+  return check(admission, runId, operation);
 }
 export function withTerminalAdmissionOwner(session, ticket, operation) {
   const check = terminalAdmissionOwners.get(session);
@@ -647,8 +671,11 @@ function hasControlTable(connection) {
   return connection.hasTable('session_control_facts');
 }
 function controlFactFrom(connection, runId) {
+  return runSessionEffectsSync(connection, controlFactFromEffects(connection, runId));
+}
+function* controlFactFromEffects(connection, runId) {
   if (!hasControlTable(connection)) return null;
-  const item = connection.row('SELECT * FROM session_control_facts WHERE run_id=$1', runId);
+  const item = yield ['row', 'SELECT * FROM session_control_facts WHERE run_id=$1', runId];
   if (!item) return null;
   const f = parsed(item.fact, 8192);
   fields(
@@ -670,8 +697,8 @@ function controlFactFrom(connection, runId) {
     [],
     'INVALID_CONTROL_FACT'
   );
-  const row = connection.row('SELECT * FROM runs WHERE run_id=$1', runId),
-    root = row && connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id);
+  const row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', runId],
+    root = row && (yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id]);
   if (
     !row ||
     !root ||
@@ -714,12 +741,19 @@ function hasChildOperationTable(connection) {
   return connection.hasTable('child_operation_receipts');
 }
 function childOperationFactFrom(connection, parentRunId, callId) {
+  return runSessionEffectsSync(
+    connection,
+    childOperationFactFromEffects(connection, parentRunId, callId)
+  );
+}
+function* childOperationFactFromEffects(connection, parentRunId, callId) {
   if (!hasChildOperationTable(connection)) return null;
-  const item = connection.row(
+  const item = yield [
+    'row',
     'SELECT * FROM child_operation_receipts WHERE parent_run_id=$1 AND call_id=$2',
     parentRunId,
     callId
-  );
+  ];
   if (!item) return null;
   const f = parsed(item.fact, MAX_CHECKPOINT_JSON);
   fields(
@@ -741,8 +775,8 @@ function childOperationFactFrom(connection, parentRunId, callId) {
     [],
     'INVALID_CHILD_OPERATION_RECEIPT'
   );
-  const parent = connection.row('SELECT * FROM runs WHERE run_id=$1', parentRunId),
-    child = connection.row('SELECT * FROM runs WHERE run_id=$1', item.child_run_id);
+  const parent = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', parentRunId],
+    child = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', item.child_run_id];
   if (
     !parent ||
     !child ||
@@ -822,15 +856,30 @@ function hasProtectedSemantics(value) {
 }
 
 // Synchronous short transactions own facts only. No tool/model callback enters a transaction.
-export async function openSession({
-  directory,
-  clock = Date.now,
-  leaseMs = 1000,
-  profile,
-  readOnly = false,
-  existingOnly = false,
-  postgres
-} = {}) {
+export function openSession(options) {
+  return openSessionOwner(options);
+}
+
+// Used only by callers that have retired competing synchronous writes in this
+// process. Opening the legacy writable owner would take the same lock synchronously.
+export function cancelExistingPostgresSession({ directory, profile, postgres, runId }) {
+  if (postgres === undefined) fail('POSTGRES_CONFIG');
+  if (!identifier(runId)) fail('INVALID_RUN_ID');
+  return openSessionOwner({ directory, profile, postgres, existingOnly: true }, runId);
+}
+
+async function openSessionOwner(
+  {
+    directory,
+    clock = Date.now,
+    leaseMs = 1000,
+    profile,
+    readOnly = false,
+    existingOnly = false,
+    postgres
+  } = {},
+  asyncCancelRunId
+) {
   if (
     typeof readOnly !== 'boolean' ||
     typeof directory !== 'string' ||
@@ -932,12 +981,16 @@ export async function openSession({
     return checkpointBytes(value, terminal, ordinary, interaction);
   };
   function authorityFrom(connection) {
-    const rows = connection.rows('SELECT * FROM document_authority');
-    if (rows.length !== 1 || rows[0].singleton !== 1) fail('DOCUMENT_AUTHORITY_UNAVAILABLE');
-    return validateDocumentAuthority(parsed(rows[0].fact, 4096));
+    return runSessionEffectsSync(connection, authorityFromEffects(connection));
+  }
+  function* authorityFromEffects(connection) {
+    return validateDocumentAuthorityRows(yield ['rows', DOCUMENT_AUTHORITY_ROWS_SQL], parsed);
   }
   function grantFrom(connection, documentId) {
-    const row = connection.row('SELECT * FROM document_grants WHERE document_id=$1', documentId);
+    return runSessionEffectsSync(connection, grantFromEffects(connection, documentId));
+  }
+  function* grantFromEffects(connection, documentId) {
+    const row = yield ['row', 'SELECT * FROM document_grants WHERE document_id=$1', documentId];
     if (!row) fail('DOCUMENT_GRANT_UNAVAILABLE');
     const manifest = validateDocumentManifest(parsed(row.manifest, 4096));
     if (
@@ -965,6 +1018,9 @@ export async function openSession({
     };
   }
   function queryFactFrom(connection, item, current = false) {
+    return runSessionEffectsSync(connection, queryFactFromEffects(connection, item, current));
+  }
+  function* queryFactFromEffects(connection, item, current = false) {
     const fact = parsed(item.fact, 4096);
     fields(
       fact,
@@ -981,8 +1037,8 @@ export async function openSession({
       [],
       'INVALID_PROTECTED_QUERY_FACT'
     );
-    const authority = authorityFrom(connection),
-      row = connection.row('SELECT * FROM runs WHERE run_id=$1', item.run_id);
+    const authority = yield* authorityFromEffects(connection),
+      row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', item.run_id];
     if (!row) fail('PROTECTED_SCOPE_MISMATCH');
     const definition = parsed(row.definition, 65536);
     if (
@@ -1006,7 +1062,7 @@ export async function openSession({
         [],
         'INVALID_PROTECTED_QUERY_FACT'
       );
-      const grant = grantFrom(connection, candidate.documentId);
+      const grant = yield* grantFromEffects(connection, candidate.documentId);
       if (
         !definition.config.allowedDocuments.includes(candidate.documentId) ||
         candidate.documentVersion !== grant.manifest.version ||
@@ -1026,23 +1082,24 @@ export async function openSession({
     }
     return fact;
   }
-  function validateProtectedDatabase(connection) {
-    const rows = connection.rows('SELECT * FROM document_authority');
+  function* validateProtectedDatabaseEffects(connection) {
+    const rows = yield ['rows', DOCUMENT_AUTHORITY_ROWS_SQL];
     if (!rows.length) {
       if (
-        connection.row(
+        yield [
+          'row',
           'SELECT 1 FROM document_grants UNION ALL SELECT 1 FROM protected_dependencies UNION ALL SELECT 1 FROM protected_outputs UNION ALL SELECT 1 FROM protected_query_facts UNION ALL SELECT 1 FROM runs'
-        )
+        ]
       )
         fail('DOCUMENT_AUTHORITY_UNAVAILABLE');
       return;
     }
-    const authority = authorityFrom(connection),
-      grants = connection.rows('SELECT document_id FROM document_grants ORDER BY document_id');
+    const authority = validateDocumentAuthorityRows(rows, parsed),
+      grants = yield ['rows', 'SELECT document_id FROM document_grants ORDER BY document_id'];
     if (grants.length !== 2 || grants.map((x) => x.document_id).join(',') !== 'atlas-a,atlas-b')
       fail('CORRUPT_DOCUMENT_GRANT');
-    for (const g of grants) grantFrom(connection, g.document_id);
-    for (const row of connection.rows('SELECT * FROM runs')) {
+    for (const g of grants) yield* grantFromEffects(connection, g.document_id);
+    for (const row of yield ['rows', 'SELECT * FROM runs']) {
       const definition = parsed(row.definition, 65536),
         snapshot = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
       encodeDefinition(definition);
@@ -1050,30 +1107,16 @@ export async function openSession({
       validateRuntimeCheckpoint(snapshot, definition);
       validateRunRoot(
         row,
-        connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),
+        yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id],
         definition,
         snapshot
       );
-      if (
-        row.parent_run_id !== null ||
-        row.root_id !== row.run_id ||
-        definition.config.documentProtection.authorityId !== authority.authorityId ||
-        definition.config.documentProtection.libraryId !== authority.libraryId
-      )
-        fail('PROTECTED_SCOPE_MISMATCH');
-      if (snapshot.host)
-        validateProtectedHostSnapshot(snapshot.host, {
-          profile: DOCUMENT_REVOCATION_PROFILE,
-          authorityId: authority.authorityId,
-          libraryId: authority.libraryId,
-          rootId: row.root_id,
-          runId: row.run_id
-        });
+      validateProtectedSessionView(row, { definition, snapshot }, authority);
     }
-    for (const item of connection.rows('SELECT * FROM protected_query_facts'))
-      queryFactFrom(connection, item);
-    for (const output of connection.rows('SELECT * FROM protected_outputs')) {
-      const row = connection.row('SELECT * FROM runs WHERE run_id=$1', output.run_id);
+    for (const item of yield ['rows', 'SELECT * FROM protected_query_facts'])
+      yield* queryFactFromEffects(connection, item);
+    for (const output of yield ['rows', 'SELECT * FROM protected_outputs']) {
+      const row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', output.run_id];
       if (!row) fail('PROTECTED_SCOPE_MISMATCH');
       validateProtectedOutputFact(parsed(output.fact, PROTECTED_OUTPUT_BYTES), {
         profile: DOCUMENT_REVOCATION_PROFILE,
@@ -1083,11 +1126,11 @@ export async function openSession({
         runId: row.run_id
       });
     }
-    for (const row of connection.rows('SELECT * FROM protected_dependencies')) {
-      const run = connection.row('SELECT * FROM runs WHERE run_id=$1', row.run_id);
+    for (const row of yield ['rows', 'SELECT * FROM protected_dependencies']) {
+      const run = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', row.run_id];
       if (!run) fail('PROTECTED_SCOPE_MISMATCH');
       const fact = parsed(row.fact, 4096),
-        grant = grantFrom(connection, fact.documentId);
+        grant = yield* grantFromEffects(connection, fact.documentId);
       validateProtectedSourceBinding(fact, authority, grant.manifest);
       if (
         row.result_ref !== fact.resultRef ||
@@ -1097,10 +1140,14 @@ export async function openSession({
     }
   }
   function scheduleFact(connection, scheduleId) {
-    const row = connection.row(
+    return runSessionEffectsSync(connection, scheduleFactEffects(connection, scheduleId));
+  }
+  function* scheduleFactEffects(connection, scheduleId) {
+    const row = yield [
+      'row',
       'SELECT * FROM schedule_definitions WHERE schedule_id=$1',
       scheduleId
-    );
+    ];
     if (!row) fail('UNKNOWN_SCHEDULE');
     const envelope = parsed(row.envelope, 131072);
     fields(
@@ -1122,10 +1169,11 @@ export async function openSession({
       row.confirmed_at >= Date.parse(envelope.schedule.scheduledInstant)
     )
       fail('CORRUPT_SCHEDULE');
-    const occurrence = connection.row(
+    const occurrence = yield [
+      'row',
       'SELECT * FROM schedule_occurrences WHERE schedule_id=$1',
       scheduleId
-    );
+    ];
     if (
       !occurrence ||
       !['confirmed', 'materialized', 'missed', 'cancelled', 'revoked'].includes(occurrence.state)
@@ -1159,7 +1207,7 @@ export async function openSession({
       )
         fail('CORRUPT_SCHEDULE');
       if (occurrence.run_id !== prepared.runId) fail('CORRUPT_SCHEDULE');
-      const run = connection.row('SELECT * FROM runs WHERE run_id=$1', occurrence.run_id);
+      const run = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', occurrence.run_id];
       if (
         !run ||
         run.parent_run_id !== null ||
@@ -1172,7 +1220,7 @@ export async function openSession({
       validateRuntimeCheckpoint(snapshot, envelope.definition);
       validateRunRoot(
         run,
-        connection.row('SELECT * FROM roots WHERE root_id=$1', run.root_id),
+        yield ['row', 'SELECT * FROM roots WHERE root_id=$1', run.root_id],
         envelope.definition,
         snapshot
       );
@@ -1188,19 +1236,22 @@ export async function openSession({
       materializedAt: occurrence.materialized_at
     };
   }
-  function validateScheduleDatabase(connection) {
-    for (const row of connection.rows('SELECT schedule_id FROM schedule_definitions'))
-      scheduleFact(connection, row.schedule_id);
+  function* validateScheduleDatabaseEffects(connection) {
+    for (const row of yield ['rows', 'SELECT schedule_id FROM schedule_definitions'])
+      yield* scheduleFactEffects(connection, row.schedule_id);
     if (
-      connection.row(
+      (yield [
+        'row',
         'SELECT 1 FROM schedule_occurrences o LEFT JOIN schedule_definitions d ON d.schedule_id=o.schedule_id WHERE d.schedule_id IS NULL'
-      ) ||
-      connection.row(
+      ]) ||
+      (yield [
+        'row',
         'SELECT 1 FROM runs r LEFT JOIN schedule_occurrences o ON o.run_id=r.run_id WHERE o.run_id IS NULL'
-      ) ||
-      connection.row(
+      ]) ||
+      (yield [
+        'row',
         'SELECT 1 FROM roots r LEFT JOIN runs x ON x.root_id=r.root_id WHERE x.run_id IS NULL'
-      )
+      ])
     )
       fail('CORRUPT_SCHEDULE');
   }
@@ -1244,23 +1295,27 @@ export async function openSession({
     validateContents(connection, version);
   }
   function validateContents(connection, version) {
-    validateKnowledgeQueryDatabase(connection);
-    validateResearchDeliveryDatabase(connection);
+    return runSessionEffectsSync(connection, validateContentsEffects(connection, version));
+  }
+  function* validateContentsEffects(connection, version) {
+    yield* validateKnowledgeQueryDatabaseEffects(connection);
+    yield* validateResearchDeliveryDatabaseEffects(connection);
     if (hasControlTable(connection))
-      for (const row of connection.scan('SELECT run_id FROM session_control_facts'))
-        controlFactFrom(connection, row.run_id);
+      for (const row of yield ['scan', 'SELECT run_id FROM session_control_facts'])
+        yield* controlFactFromEffects(connection, row.run_id);
     if (hasChildOperationTable(connection))
-      for (const row of connection.scan(
+      for (const row of yield [
+        'scan',
         'SELECT parent_run_id,call_id FROM child_operation_receipts'
-      ))
-        childOperationFactFrom(connection, row.parent_run_id, row.call_id);
+      ])
+        yield* childOperationFactFromEffects(connection, row.parent_run_id, row.call_id);
     dynamicKnowledge = version === 7;
     interaction = version === 6;
     ordinary = version === 3 || interaction;
-    if (protectedProfile) validateProtectedDatabase(connection);
-    if (scheduled) validateScheduleDatabase(connection);
+    if (protectedProfile) yield* validateProtectedDatabaseEffects(connection);
+    if (scheduled) yield* validateScheduleDatabaseEffects(connection);
     // Admission (including a hot-journal isolated copy) rejects cross-profile semantics.
-    for (const row of connection.scan('SELECT * FROM runs')) {
+    for (const row of yield ['scan', 'SELECT * FROM runs']) {
       if (dynamicKnowledge) encodeDefinition(parsed(row.definition, 65536));
       if (!ordinary) {
         // Preserve v2's existing deferred malformed-state rejection; only the new
@@ -1285,57 +1340,43 @@ export async function openSession({
         validateRuntimeCheckpoint(snapshot, definition);
         validateRunRoot(
           row,
-          connection.row('SELECT * FROM roots WHERE root_id=$1', row.root_id),
+          yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id],
           definition,
           snapshot
         );
         if (row.parent_run_id !== null || row.root_id !== row.run_id)
           fail('INVALID_ORDINARY_RESPONSE');
-        if (interaction) {
-          const slots = connection.rows(
-            'SELECT * FROM human_interactions WHERE run_id=$1 ORDER BY ordinal',
-            row.run_id
+        const state = {
+          runId: row.run_id,
+          rootId: row.root_id,
+          parentRunId: row.parent_run_id,
+          definition,
+          snapshot
+        };
+        if (interaction)
+          validateStoredInteractions(
+            yield ['rows', INTERACTION_ROWS_SQL, row.run_id],
+            state,
+            parsed
           );
-          validateInteractionRows(slots, {
-            runId: row.run_id,
-            rootId: row.root_id,
-            parentRunId: row.parent_run_id,
-            definition,
-            snapshot
-          });
-          continue;
-        }
-        const slot = connection.row('SELECT * FROM ordinary_responses WHERE run_id=$1', row.run_id);
-        if (slot) {
-          const fact = parsed(slot.fact);
-          validateResponseFact(fact, {
-            runId: row.run_id,
-            rootId: row.root_id,
-            parentRunId: row.parent_run_id,
-            definition,
-            snapshot
-          });
-          if (
-            slot.question_id !== fact.questionId ||
-            slot.response_id !== (fact.receipt?.responseId ?? null)
-          )
-            fail('INVALID_ORDINARY_RESPONSE');
-        } else validateResponseAbsence(snapshot);
+        else validateStoredResponse(yield ['row', RESPONSE_ROW_SQL, row.run_id], state, parsed);
       }
     }
     if (
       interaction &&
-      connection.row(
+      (yield [
+        'row',
         'SELECT 1 FROM human_interactions o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL'
-      )
+      ])
     )
       fail('INVALID_HUMAN_INTERACTION');
     if (
       ordinary &&
       !interaction &&
-      connection.row(
+      (yield [
+        'row',
         'SELECT 1 FROM ordinary_responses o LEFT JOIN runs r ON r.run_id=o.run_id WHERE r.run_id IS NULL'
-      )
+      ])
     )
       fail('INVALID_ORDINARY_RESPONSE');
   }
@@ -1448,6 +1489,35 @@ export async function openSession({
     }
     return { db, transaction };
   }
+  const viewValidators = {
+    definition(bytes) {
+      const definition = parsed(bytes, 65536);
+      encodeDefinition(definition);
+      return definition;
+    },
+    snapshot(bytes) {
+      const snapshot = parsed(bytes, MAX_CHECKPOINT_JSON);
+      encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
+      return snapshot;
+    },
+    correspondence: validateRunRoot
+  };
+  const cancelledCheckpointBytes = (snapshot) =>
+    encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true);
+  const asyncView = async (tx, row) => {
+    if (protectedProfile)
+      return await readProtectedSessionViewAsync(tx, row, {
+        validators: viewValidators,
+        parse: parsed,
+        validateCheckpoint: validateRuntimeCheckpoint
+      });
+    return await readSessionRowViewAsync(tx, row, viewValidators, async (tx, _row, state) => {
+      if (ordinary) {
+        validateRuntimeCheckpoint(state.snapshot, state.definition);
+        await readSessionResponseAsync(tx, state, { interaction, parse: parsed });
+      }
+    });
+  };
   let db, transaction;
   if (postgres !== undefined) {
     const expected = scheduled
@@ -1461,6 +1531,29 @@ export async function openSession({
             : dynamicKnowledge
               ? 7
               : undefined;
+    if (asyncCancelRunId !== undefined) {
+      if (scheduled) fail('SCHEDULE_PROFILE_REQUIRED');
+      const profileVersions = expected === undefined ? [2, 3, 6, 7] : [expected];
+      return await withExistingPostgresSession(
+        postgres,
+        { profileVersions, readOnly: false },
+        async (tx, tables, version) => {
+          const metadata = {
+            dialect: 'postgres',
+            profileVersion: version,
+            hasTable: (name) => tables.includes(name)
+          };
+          await runSessionEffectsAsync(tx, validateContentsEffects(metadata, version));
+          const row = await cancelSessionRunAsync(
+            tx,
+            asyncCancelRunId,
+            cancelledCheckpointBytes,
+            identifier
+          );
+          return await asyncView(tx, row);
+        }
+      );
+    }
     db = await openPostgresRows(postgres, {
       kind: 'session',
       profileVersion: expected,
@@ -1498,73 +1591,29 @@ export async function openSession({
     if (!row) fail('CORRUPT_ROOT');
     return row;
   };
-  function view(row) {
-    const root = getRoot(row.root_id);
-    const definition = parsed(row.definition, 65536);
-    encodeDefinition(definition);
-    const snapshot = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
-    encodeCheckpoint(snapshot, snapshot.phase === 'terminal');
-    validateRunRoot(row, root, definition, snapshot);
-    const state = {
-      runId: row.run_id,
-      rootId: row.root_id,
-      parentRunId: row.parent_run_id,
-      directory: row.directory,
-      definition,
-      snapshot,
-      status: row.status,
-      rootStatus: root.status,
-      owner: row.owner,
-      fence: row.fence,
-      leaseUntil: row.lease_until,
-      rootUsage: { model: root.model_used, tool: root.tool_used }
-    };
+  function validateViewProfile(row, state) {
+    const { snapshot, definition } = state;
     if (ordinary) {
       validateRuntimeCheckpoint(snapshot, definition);
       responseFacts(row, state);
     }
     if (protectedProfile) {
       validateRuntimeCheckpoint(snapshot, definition);
-      protectedScope(row);
-      if (snapshot.host) validateProtectedHostSnapshot(snapshot.host, outputProtection(row));
+      validateProtectedSessionView(row, state, authorityFrom(db));
     }
-    return state;
   }
-  function validateInteractionRows(slots, current) {
-    const facts = slots.map((slot) => {
-      const fact = parsed(slot.fact);
-      if (
-        slot.ordinal !== fact.ordinal ||
-        slot.question_id !== fact.questionId ||
-        slot.response_id !== (fact.receipt?.responseId ?? null)
-      )
-        fail('INVALID_HUMAN_INTERACTION');
-      return fact;
-    });
-    return validateInteractionFacts(facts, current);
+  function view(row) {
+    return readSessionRowViewSync(db, row, viewValidators, validateViewProfile);
   }
   function interactionFacts(row, state) {
-    return validateInteractionRows(
-      db.rows('SELECT * FROM human_interactions WHERE run_id=$1 ORDER BY ordinal', row.run_id),
-      state ?? view(row)
-    );
+    const slots = db.rows(INTERACTION_ROWS_SQL, row.run_id);
+    return validateStoredInteractions(slots, state ?? view(row), parsed);
   }
   function responseFacts(row, state) {
     if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
     if (interaction) return interactionFacts(row, state).at(-1) ?? null;
-    const slot = db.row('SELECT * FROM ordinary_responses WHERE run_id=$1', row.run_id);
-    const current = state ?? view(row);
-    if (!slot) {
-      validateResponseAbsence(current.snapshot);
-      return null;
-    }
-    const fact = validateResponseFact(parsed(slot.fact), current);
-    if (
-      slot.question_id !== fact.questionId ||
-      slot.response_id !== (fact.receipt?.responseId ?? null)
-    )
-      fail('INVALID_ORDINARY_RESPONSE');
-    return fact;
+    const slot = db.row(RESPONSE_ROW_SQL, row.run_id);
+    return validateStoredResponse(slot, state ?? view(row), parsed);
   }
   function originalResponseState(row, expected, phase) {
     const state = view(row);
@@ -1581,9 +1630,10 @@ export async function openSession({
     if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
     return root;
   }
-  function writer(runId, owner, fence, checkDeadline = true) {
-    const row = getRun(runId);
-    const root = active(row);
+  function checkWriter(row, root, owner, fence, checkDeadline = true) {
+    if (!root) fail('CORRUPT_ROOT');
+    if (row.status === 'cancelled' || root.status === 'cancelled') fail('RUN_CANCELLED');
+    if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
     const time = now();
     if (row.owner !== owner || row.fence !== fence || row.lease_until <= time) fail('STALE_WRITER');
     if (
@@ -1593,9 +1643,161 @@ export async function openSession({
       fail('DEADLINE_EXPIRED');
     return row;
   }
+  function writer(runId, owner, fence, checkDeadline = true) {
+    const row = getRun(runId);
+    return checkWriter(row, getRoot(row.root_id), owner, fence, checkDeadline);
+  }
+  async function withExistingPostgresRun(runId, effect) {
+    if (closed) fail('SESSION_CLOSED');
+    return await withExistingPostgresSession(
+      postgres,
+      { profileVersion: db.profileVersion, readOnly: false },
+      async (tx) => {
+        if (closed) fail('SESSION_CLOSED');
+        const row = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows[0];
+        if (!row) fail('UNKNOWN_RUN');
+        return await effect(tx, row);
+      }
+    );
+  }
+  async function withClaimedPostgresWriter(runId, owner, fence, checkDeadline, effect) {
+    return await withExistingPostgresRun(runId, async (tx, row) => {
+      const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])).rows[0];
+      checkWriter(row, root, owner, fence, checkDeadline);
+      return await effect(tx, row, root);
+    });
+  }
+  function validateCheckpointTransition(row, snapshot, readView) {
+    const proof = snapshot.result?.validation;
+    if (proof?.schemaVersion === ORIGINAL_READ_CORRECTION) {
+      const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
+      const definition = parsed(row.definition, 65536);
+      const call = prior.proposal?.calls?.[0];
+      const source = prior.host?.results?.find(
+        (entry) => entry.kind === 'source' && entry.resultRef === proof.resultRef
+      );
+      if (
+        definition.config.hostProjection !== 'host-results@3' ||
+        prior.phase !== 'proposal-sealed' ||
+        prior.cursor !== 0 ||
+        prior.proposal?.calls?.length !== 1 ||
+        call?.name !== 'read_result' ||
+        call.arguments.resultRef !== proof.resultRef ||
+        proof.runId !== row.run_id ||
+        proof.grantId !== definition.grantId ||
+        !source ||
+        source.recordSha256 !== proof.sourceRecordSha256 ||
+        proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
+        prior.inFlight ||
+        prior.gatewayOutcome !== 'settled' ||
+        prior.unknownEffects.length ||
+        prior.partialEffects.length ||
+        snapshot.phase !== 'result-committed' ||
+        snapshot.cursor !== 0 ||
+        snapshot.result.dispatched !== false ||
+        snapshot.result.callId !== call.id ||
+        snapshot.toolsDispatched !== prior.toolsDispatched ||
+        canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+        canonical(snapshot.host) !== canonical(prior.host)
+      ) {
+        fail('ORIGINAL_READ_CORRECTION_TRANSITION');
+      }
+    }
+    if (proof?.schemaVersion === 'builtin-report-reference-validation@1') {
+      const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
+        definition = parsed(row.definition, 65536),
+        call = prior.proposal?.calls?.[prior.cursor];
+      if (
+        snapshot.phase !== 'result-committed' ||
+        prior.phase !== 'proposal-sealed' ||
+        prior.cursor !== 0 ||
+        prior.proposal?.calls?.length !== 1 ||
+        call?.name !== 'save_report' ||
+        canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+        snapshot.cursor !== prior.cursor ||
+        proof.runId !== row.run_id ||
+        proof.grantId !== definition.grantId ||
+        proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
+        canonical(proof.basis) !== canonical(prior.host?.results) ||
+        canonical(snapshot.host) !== canonical(prior.host) ||
+        prior.host?.saveAttempted !== false ||
+        prior.host?.receipt !== null ||
+        prior.inFlight ||
+        prior.gatewayOutcome !== 'settled' ||
+        prior.unknownEffects?.length ||
+        prior.partialEffects?.length ||
+        snapshot.result.dispatched !== false ||
+        snapshot.result.callId !== call.id
+      )
+        fail('REFERENCE_CORRECTION_TRANSITION');
+    }
+    if (snapshot.result?.deliveryAssessment) {
+      const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
+        call = prior.proposal?.calls?.[prior.cursor];
+      if (
+        prior.phase !== 'proposal-sealed' ||
+        prior.cursor !== 0 ||
+        prior.proposal?.calls?.length !== 1 ||
+        snapshot.phase !== 'result-committed' ||
+        snapshot.cursor !== 0 ||
+        canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+        canonical(snapshot.messages) !== canonical(prior.messages) ||
+        canonical(snapshot.host) !== canonical(prior.host) ||
+        snapshot.toolsDispatched !== prior.toolsDispatched ||
+        snapshot.rounds !== prior.rounds ||
+        canonical(snapshot.usedIds) !==
+          canonical([...prior.usedIds, ...(prior.usedIds.includes(call?.id) ? [] : [call?.id])])
+      )
+        fail('REPORT_DELIVERY_TRANSITION');
+      const consumed = {
+        ...snapshot,
+        phase: 'result-consumed',
+        cursor: 1,
+        result: null,
+        messages: [...snapshot.messages, { role: 'tool', callId: call.id, result: snapshot.result }]
+      };
+      verifyReportDeliveryState(
+        { ...readView(), snapshot: consumed },
+        {
+          content: {
+            text: call.arguments.text,
+            assessment: publicReportAssessment(
+              snapshot.result.deliveryAssessment,
+              call.arguments.text
+            )
+          }
+        }
+      );
+    }
+    const previous = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
+    if (previous.result?.deliveryAssessment && snapshot.phase === 'result-consumed') {
+      if (
+        canonical(snapshot.messages) !==
+          canonical([
+            ...previous.messages,
+            { role: 'tool', callId: previous.result.callId, result: previous.result }
+          ]) ||
+        canonical(snapshot.host) !== canonical(previous.host) ||
+        canonical(snapshot.proposal) !== canonical(previous.proposal)
+      )
+        fail('REPORT_DELIVERY_TRANSITION');
+      const call = previous.proposal.calls[0];
+      verifyReportDeliveryState(
+        { ...readView(), snapshot },
+        {
+          content: {
+            text: call.arguments.text,
+            assessment: publicReportAssessment(
+              previous.result.deliveryAssessment,
+              call.arguments.text
+            )
+          }
+        }
+      );
+    }
+  }
   // Publication remains a narrow body owner inside the existing Session transaction.
-  function publicationScope(row) {
-    const state = view(row);
+  function publicationScope(row, state = view(row)) {
     if (row.parent_run_id !== null || row.root_id !== row.run_id)
       fail('PUBLICATION_SCOPE_MISMATCH');
     const bound = state.definition.bindings.adapters.find(
@@ -1609,13 +1811,7 @@ export async function openSession({
     const authority = authorityFrom(db),
       definition = parsed(row.definition, 65536);
     encodeDefinition(definition);
-    if (
-      row.parent_run_id !== null ||
-      row.root_id !== row.run_id ||
-      canonical(definition.config.documentProtection) !==
-        canonical({ authorityId: authority.authorityId, libraryId: authority.libraryId })
-    )
-      fail('PROTECTED_SCOPE_MISMATCH');
+    validateProtectedSessionScope(row, definition, authority);
     return { authority, definition };
   }
   function currentDependencies(row) {
@@ -1647,13 +1843,7 @@ export async function openSession({
   }
   function outputProtection(row) {
     const { authority } = protectedScope(row);
-    return validateArtifactProtection({
-      profile: DOCUMENT_REVOCATION_PROFILE,
-      authorityId: authority.authorityId,
-      libraryId: authority.libraryId,
-      rootId: row.root_id,
-      runId: row.run_id
-    });
+    return protectedSessionArtifactScope(row, authority);
   }
   function registeredOutput(row) {
     currentDependencies(row);
@@ -1699,6 +1889,21 @@ export async function openSession({
       row.run_id
     );
     const slot = db.row('SELECT event FROM publication_events WHERE run_id=$1', row.run_id);
+    return decodePublicationFacts(row, versions, slot);
+  }
+  async function publicationFactsAsync(tx, row, state) {
+    publicationScope(row, state);
+    const versions = (
+      await tx.query('SELECT * FROM publication_versions WHERE run_id=$1 ORDER BY revision', [
+        row.run_id
+      ])
+    ).rows;
+    const [slot] = (
+      await tx.query('SELECT event FROM publication_events WHERE run_id=$1', [row.run_id])
+    ).rows;
+    return decodePublicationFacts(row, versions, slot);
+  }
+  function decodePublicationFacts(row, versions, slot) {
     if (!versions.length) {
       if (slot) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
       return [];
@@ -1756,21 +1961,8 @@ export async function openSession({
       fail('PUBLICATION_IDENTITY_UNAVAILABLE');
     }
   }
-  function commitPublication(row, proposed, expectedRevision) {
-    publicationScope(row);
-    if (protectedProfile && !currentDependencies(row).length) fail('PROTECTED_DEPENDENCY_REQUIRED');
-    const protectedOutput = protectedProfile ? requiredReport(row) : null;
-    const prepared = validatePublication(proposed);
-    if (prepared.content.assessment) verifyReportDeliveryState(view(row), prepared);
-    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
-      fail('PUBLICATION_SCOPE_MISMATCH');
+  function planPublication(row, prepared, expectedRevision, versions, protectedOutput) {
     const replacing = expectedRevision !== undefined;
-    if (
-      replacing &&
-      (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || expectedRevision > 3)
-    )
-      fail('INVALID_PUBLICATION_REVISION');
-    const versions = publicationFacts(row);
     const current = versions.at(-1);
     if (replacing && !current) fail('PUBLICATION_NOT_FOUND');
     if (replacing && current.receipt.revision !== expectedRevision)
@@ -1799,44 +1991,84 @@ export async function openSession({
       payloadHash: prepared.payloadHash,
       bindingHash
     });
-    const event = committedPublicationEvent({ receipt, content: prepared.content });
-    db.change(
-      'INSERT INTO publication_versions(run_id,root_id,revision,body,payload_hash,binding,binding_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      row.run_id,
-      row.root_id,
-      receipt.revision,
-      json(prepared.content, MAX_PUBLICATION_JSON),
-      receipt.payloadHash,
-      json(binding, 1024),
-      bindingHash
+    const event = json(
+      committedPublicationEvent({ receipt, content: prepared.content }),
+      MAX_PUBLICATION_JSON
     );
-    if (current) {
-      const changed = db.change(
-        'UPDATE publication_events SET event=$1 WHERE run_id=$2',
-        json(event, MAX_PUBLICATION_JSON),
-        row.run_id
-      );
-      if (changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
-    } else
-      db.change(
-        'INSERT INTO publication_events(run_id,event) VALUES($1,$2)',
-        row.run_id,
-        json(event, MAX_PUBLICATION_JSON)
-      );
-    return { receipt: structuredClone(receipt), idempotent: false };
+    return {
+      receipt,
+      idempotent: false,
+      operations: [
+        [
+          'INSERT INTO publication_versions(run_id,root_id,revision,body,payload_hash,binding,binding_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [
+            row.run_id,
+            row.root_id,
+            receipt.revision,
+            json(prepared.content, MAX_PUBLICATION_JSON),
+            receipt.payloadHash,
+            json(binding, 1024),
+            bindingHash
+          ],
+          false
+        ],
+        current
+          ? ['UPDATE publication_events SET event=$1 WHERE run_id=$2', [event, row.run_id], true]
+          : [
+              'INSERT INTO publication_events(run_id,event) VALUES($1,$2)',
+              [row.run_id, event],
+              false
+            ]
+      ]
+    };
+  }
+  function commitPublication(row, proposed, expectedRevision) {
+    publicationScope(row);
+    if (protectedProfile && !currentDependencies(row).length) fail('PROTECTED_DEPENDENCY_REQUIRED');
+    const protectedOutput = protectedProfile ? requiredReport(row) : null;
+    const prepared = validatePublication(proposed);
+    if (prepared.content.assessment) verifyReportDeliveryState(view(row), prepared);
+    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
+      fail('PUBLICATION_SCOPE_MISMATCH');
+    if (
+      expectedRevision !== undefined &&
+      (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || expectedRevision > 3)
+    )
+      fail('INVALID_PUBLICATION_REVISION');
+    const {
+      operations = [],
+      receipt,
+      idempotent
+    } = planPublication(row, prepared, expectedRevision, publicationFacts(row), protectedOutput);
+    for (const [sql, args, requireOne] of operations) {
+      const changed = db.change(sql, ...args);
+      if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+    }
+    return { receipt: structuredClone(receipt), idempotent };
+  }
+  function matchPublication(identity, versions) {
+    const value = versions.find((item) => item.receipt.revision === identity.revision);
+    if (!value || canonical(value.receipt) !== canonical(identity))
+      fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+    return structuredClone(value);
+  }
+  async function confirmPublicationAsync(receipt) {
+    const identity = validatePublicationReceipt(receipt);
+    if (closed) fail('SESSION_CLOSED');
+    return await withExistingPostgresSession(
+      postgres,
+      { profileVersion: db.profileVersion },
+      async (tx) => {
+        if (closed) fail('SESSION_CLOSED');
+        const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [identity.runId])).rows;
+        if (!row) fail('UNKNOWN_RUN');
+        const state = await asyncView(tx, row);
+        return matchPublication(identity, await publicationFactsAsync(tx, row, state));
+      }
+    );
   }
   function cancelRoot(rootId) {
-    const root = getRoot(rootId);
-    if (root.status !== 'active') return;
-    for (const row of db.rows("SELECT * FROM runs WHERE root_id=$1 AND status='active'", rootId)) {
-      const snapshot = cancelRuntimeCheckpoint(parsed(row.snapshot, MAX_CHECKPOINT_JSON));
-      db.change(
-        "UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2",
-        encodeCheckpoint(snapshot, true),
-        row.run_id
-      );
-    }
-    db.change("UPDATE roots SET status='cancelled' WHERE root_id=$1", rootId);
+    cancelSessionRootSync(db, rootId, cancelledCheckpointBytes);
   }
   function controlRun(runId, options, kind) {
     return transaction(() => {
@@ -2608,15 +2840,13 @@ export async function openSession({
     },
     confirmPublication(receipt) {
       const identity = validatePublicationReceipt(receipt);
-      return transaction(() => {
-        const value = publicationFacts(getRun(identity.runId)).find(
-          (item) => item.receipt.revision === identity.revision
-        );
-        if (!value || canonical(value.receipt) !== canonical(identity))
-          fail('PUBLICATION_IDENTITY_UNAVAILABLE');
-        return structuredClone(value);
-      });
+      return transaction(() =>
+        matchPublication(identity, publicationFacts(getRun(identity.runId)))
+      );
     },
+    ...(postgres !== undefined && !scheduled && !protectedProfile
+      ? { confirmPublicationAsync }
+      : {}),
     listChildren(parentRunId) {
       return transaction(() => {
         getRun(parentRunId);
@@ -2781,11 +3011,9 @@ export async function openSession({
       });
     },
     cancel(runId) {
-      return transaction(() => {
-        const row = getRun(runId);
-        cancelRoot(row.root_id);
-        return view(getRun(runId));
-      });
+      return transaction(() =>
+        view(cancelSessionRunSync(db, runId, cancelledCheckpointBytes, identifier))
+      );
     },
     claim(runId, owner) {
       if (!identifier(owner)) fail('INVALID_OWNER');
@@ -2803,11 +3031,129 @@ export async function openSession({
         );
         return view(getRun(runId));
       });
+      return claimHandles.make(runId, owner, initial);
+    },
+    ...(postgres !== undefined && !readOnly && !scheduled
+      ? {
+          async claimAsync(runId, owner) {
+            if (!identifier(owner)) fail('INVALID_OWNER');
+            const initial = await withExistingPostgresRun(runId, async (tx, row) => {
+              const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id]))
+                .rows[0];
+              if (!root) fail('CORRUPT_ROOT');
+              if (row.status === 'cancelled' || root.status === 'cancelled') fail('RUN_CANCELLED');
+              if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
+              await asyncView(tx, row);
+              const time = now();
+              if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');
+              const [claimed] = (
+                await tx.query(
+                  'UPDATE runs SET owner=$1,fence=fence+1,lease_until=$2 WHERE run_id=$3 RETURNING *',
+                  [owner, time + leaseMs, runId]
+                )
+              ).rows;
+              return await asyncView(tx, claimed);
+            });
+            return claimHandles.make(runId, owner, initial);
+          }
+        }
+      : {}),
+    close() {
+      if (!closed) {
+        db.close();
+        closed = true;
+      }
+    }
+  };
+  // Mint both claim handles from an acknowledged transaction, never from caller-provided state.
+  const claimHandles = {
+    make(runId, owner, initial) {
       const { rootId, fence } = initial;
       // This claim-local witness is minted only after its storage transaction
       // successfully returns. It proves caller acknowledgement loss, not an
       // ambiguous native COMMIT, a prior writer, or anything after process death.
       let initialPublicationAck;
+      function publicationWitness(row, prepared, result, readView) {
+        if (
+          !result.idempotent &&
+          result.receipt.revision === 1 &&
+          !scheduled &&
+          !protectedProfile
+        ) {
+          const { definition, snapshot } = readView();
+          if (
+            (!ordinary ||
+              (hasOwnerClarification(definition.bindings) &&
+                snapshot.responseQuestion === undefined)) &&
+            !definition.config.requireReport &&
+            definition.config.reportDelivery === undefined &&
+            !definition.bindings.adapters.some((binding) =>
+              ['serial-child-execution', 'async-child-execution'].includes(binding.id)
+            ) &&
+            snapshot.phase === 'proposal-sealed' &&
+            snapshot.proposal?.kind === 'final' &&
+            snapshot.proposal.text === prepared.content.text &&
+            !prepared.content.assessment &&
+            snapshot.gatewayOutcome === 'settled' &&
+            !snapshot.inFlight &&
+            !snapshot.unknownEffects.length &&
+            !snapshot.partialEffects.length
+          ) {
+            return {
+              prepared: canonical(prepared),
+              snapshot: row.snapshot,
+              definition: row.definition,
+              receipt: structuredClone(result.receipt)
+            };
+          }
+        }
+      }
+      function confirmPublicationWitness(witness, prepared, values) {
+        const saved = values[0];
+        if (
+          values.length !== 1 ||
+          canonical(saved.receipt) !== canonical(witness.receipt) ||
+          canonical(saved.content) !== canonical(prepared.content)
+        )
+          return null;
+        return {
+          kind: 'same-fence-initial-publication-committed',
+          receipt: structuredClone(saved.receipt)
+        };
+      }
+      const requireUnmeteredDispatch = (row, { definition, snapshot: prior }, snapshot) => {
+        const call = prior.proposal?.calls?.[prior.cursor],
+          effect = snapshot.inFlight;
+        if (
+          row.parent_run_id !== null ||
+          !omitsToolDebit(
+            definition.config.researchControl === RESEARCH_CONTROL ||
+              definition.config.dailyBriefBudget === DAILY_BRIEF_BUDGET,
+            call?.name,
+            effect?.name
+          ) ||
+          !definition.config.allowedTools.includes(call.name) ||
+          !['proposal-sealed', 'result-consumed'].includes(prior.phase) ||
+          snapshot.phase !== 'tool-dispatched' ||
+          canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+          snapshot.cursor !== prior.cursor ||
+          snapshot.rounds !== prior.rounds ||
+          snapshot.toolsDispatched !== prior.toolsDispatched ||
+          effect?.callId !== call.id ||
+          effect?.name !== call.name ||
+          canonical(effect.effective) !== canonical(call)
+        )
+          fail('UNMETERED_TOOL_DISPATCH_MISMATCH');
+      };
+      const requireReservationBudget = (root, kind, snapshot, readDefinition) => {
+        const preserveMain =
+          kind === 'model' &&
+          snapshot?.purpose === 'compaction' &&
+          readDefinition().config.workingInput?.compaction?.version ===
+            'gateway-history-compaction@3';
+        if (root[kind + '_used'] + (preserveMain ? 1 : 0) >= root[kind + '_limit'])
+          fail('ROOT_BUDGET_EXHAUSTED');
+      };
       const reserve = (kind, snapshot) => {
         if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
         const encoded = snapshot === undefined ? undefined : encodeCheckpoint(snapshot);
@@ -2852,13 +3198,7 @@ export async function openSession({
             }
           }
           const root = getRoot(row.root_id);
-          const preserveMain =
-            kind === 'model' &&
-            snapshot?.purpose === 'compaction' &&
-            view(row).definition.config.workingInput?.compaction?.version ===
-              'gateway-history-compaction@3';
-          if (root[kind + '_used'] + (preserveMain ? 1 : 0) >= root[kind + '_limit'])
-            fail('ROOT_BUDGET_EXHAUSTED');
+          requireReservationBudget(root, kind, snapshot, () => view(row).definition);
           db.change(`UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=$1`, rootId);
           if (encoded !== undefined)
             db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
@@ -3021,6 +3361,13 @@ export async function openSession({
             return until;
           });
         },
+        ...(postgres !== undefined && !scheduled
+          ? {
+              renewAfterDispatch() {
+                return withPostgresDispatchSessionTurn(postgres, () => this.renew());
+              }
+            }
+          : {}),
         rejectProposalGroup(snapshot) {
           const encoded = encodeCheckpoint(snapshot);
           return transaction(() => {
@@ -3128,143 +3475,152 @@ export async function openSession({
             return view(getRun(runId));
           });
         },
+        ...(postgres !== undefined && !readOnly
+          ? {
+              // These operations share the synchronous writer's owner, fence,
+              // lease and deadline rules. Runtime wiring is still opt-in.
+              ...(db.profileVersion === SCHEMA_VERSION
+                ? {
+                    async dispatchUnmeteredToolAsync(snapshot) {
+                      const encoded = encodeCheckpoint(snapshot);
+                      return withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row) => {
+                          requireUnmeteredDispatch(row, await asyncView(tx, row), snapshot);
+                          const [saved] = (
+                            await tx.query(
+                              'UPDATE runs SET snapshot=$1 WHERE run_id=$2 RETURNING *',
+                              [encoded, runId]
+                            )
+                          ).rows;
+                          return asyncView(tx, saved);
+                        }
+                      );
+                    },
+                    async reserveAsync(kind, snapshot) {
+                      if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
+                      const encoded =
+                        snapshot === undefined ? undefined : encodeCheckpoint(snapshot);
+                      return await withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row, root) => {
+                          requireReservationBudget(root, kind, snapshot, () =>
+                            parsed(row.definition, 65536)
+                          );
+                          await tx.query(
+                            `UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=$1`,
+                            [rootId]
+                          );
+                          if (encoded !== undefined) {
+                            [row] = (
+                              await tx.query(
+                                'UPDATE runs SET snapshot=$1 WHERE run_id=$2 RETURNING *',
+                                [encoded, runId]
+                              )
+                            ).rows;
+                          }
+                          return await asyncView(tx, row);
+                        }
+                      );
+                    }
+                  }
+                : {}),
+              async readAsync() {
+                return await withClaimedPostgresWriter(runId, owner, fence, false, asyncView);
+              },
+              async renewAsync() {
+                return await withClaimedPostgresWriter(runId, owner, fence, false, async (tx) => {
+                  const until = now() + leaseMs;
+                  await tx.query('UPDATE runs SET lease_until=$1 WHERE run_id=$2', [until, runId]);
+                  return until;
+                });
+              },
+              async releaseAsync() {
+                return await withExistingPostgresRun(runId, async (tx, row) => {
+                  if (row.owner === null && row.fence === fence) return false;
+                  const root = (
+                    await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])
+                  ).rows[0];
+                  checkWriter(row, root, owner, fence, false);
+                  await tx.query('UPDATE runs SET owner=NULL,lease_until=0 WHERE run_id=$1', [
+                    runId
+                  ]);
+                  return true;
+                });
+              },
+              async finishAsync(snapshot) {
+                const encoded = encodeCheckpoint(snapshot, true);
+                return await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  false,
+                  async (tx, row) => {
+                    if (
+                      row.parent_run_id === null &&
+                      snapshot.status === 'completed' &&
+                      (
+                        await tx.query(
+                          "SELECT 1 FROM runs WHERE root_id=$1 AND run_id<>$2 AND status='active'",
+                          [rootId, runId]
+                        )
+                      ).rows.length
+                    )
+                      fail('ACTIVE_CHILD');
+                    const [finished] = (
+                      await tx.query(
+                        'UPDATE runs SET snapshot=$1,status=$2,owner=NULL,lease_until=0 WHERE run_id=$3 RETURNING *',
+                        [encoded, snapshot.status, runId]
+                      )
+                    ).rows;
+                    if (row.parent_run_id === null)
+                      await tx.query('UPDATE roots SET status=$1 WHERE root_id=$2', [
+                        snapshot.status,
+                        rootId
+                      ]);
+                    return await asyncView(tx, finished);
+                  }
+                );
+              },
+              async checkpointAsync(snapshot) {
+                const encoded = encodeCheckpoint(snapshot);
+                return await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  true,
+                  async (tx, row) => {
+                    const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
+                    const needsBasis = Boolean(
+                      snapshot.result?.deliveryAssessment ||
+                      (prior.result?.deliveryAssessment && snapshot.phase === 'result-consumed')
+                    );
+                    const basis = needsBasis ? await asyncView(tx, row) : undefined;
+                    validateCheckpointTransition(row, snapshot, () => {
+                      if (!basis) fail('REPORT_DELIVERY_TRANSITION');
+                      return basis;
+                    });
+                    await tx.query('UPDATE runs SET snapshot=$1 WHERE run_id=$2', [encoded, runId]);
+                    return await asyncView(
+                      tx,
+                      (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows[0]
+                    );
+                  }
+                );
+              }
+            }
+          : {}),
         checkpoint(snapshot) {
           const encoded = encodeCheckpoint(snapshot);
           return transaction(() => {
-            const row = writer(runId, owner, fence),
-              proof = snapshot.result?.validation;
-            if (proof?.schemaVersion === ORIGINAL_READ_CORRECTION) {
-              const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
-              const definition = parsed(row.definition, 65536);
-              const call = prior.proposal?.calls?.[0];
-              const source = prior.host?.results?.find(
-                (entry) => entry.kind === 'source' && entry.resultRef === proof.resultRef
-              );
-              if (
-                definition.config.hostProjection !== 'host-results@3' ||
-                prior.phase !== 'proposal-sealed' ||
-                prior.cursor !== 0 ||
-                prior.proposal?.calls?.length !== 1 ||
-                call?.name !== 'read_result' ||
-                call.arguments.resultRef !== proof.resultRef ||
-                proof.runId !== runId ||
-                proof.grantId !== definition.grantId ||
-                !source ||
-                source.recordSha256 !== proof.sourceRecordSha256 ||
-                proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
-                prior.inFlight ||
-                prior.gatewayOutcome !== 'settled' ||
-                prior.unknownEffects.length ||
-                prior.partialEffects.length ||
-                snapshot.phase !== 'result-committed' ||
-                snapshot.cursor !== 0 ||
-                snapshot.result.dispatched !== false ||
-                snapshot.result.callId !== call.id ||
-                snapshot.toolsDispatched !== prior.toolsDispatched ||
-                canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-                canonical(snapshot.host) !== canonical(prior.host)
-              ) {
-                fail('ORIGINAL_READ_CORRECTION_TRANSITION');
-              }
-            }
-            if (proof?.schemaVersion === 'builtin-report-reference-validation@1') {
-              const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
-                definition = parsed(row.definition, 65536),
-                call = prior.proposal?.calls?.[prior.cursor];
-              if (
-                snapshot.phase !== 'result-committed' ||
-                prior.phase !== 'proposal-sealed' ||
-                prior.cursor !== 0 ||
-                prior.proposal?.calls?.length !== 1 ||
-                call?.name !== 'save_report' ||
-                canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-                snapshot.cursor !== prior.cursor ||
-                proof.runId !== runId ||
-                proof.grantId !== definition.grantId ||
-                proof.requestHash !== createHash('sha256').update(canonical(call)).digest('hex') ||
-                canonical(proof.basis) !== canonical(prior.host?.results) ||
-                canonical(snapshot.host) !== canonical(prior.host) ||
-                prior.host?.saveAttempted !== false ||
-                prior.host?.receipt !== null ||
-                prior.inFlight ||
-                prior.gatewayOutcome !== 'settled' ||
-                prior.unknownEffects?.length ||
-                prior.partialEffects?.length ||
-                snapshot.result.dispatched !== false ||
-                snapshot.result.callId !== call.id
-              )
-                fail('REFERENCE_CORRECTION_TRANSITION');
-            }
-            if (snapshot.result?.deliveryAssessment) {
-              const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
-                call = prior.proposal?.calls?.[prior.cursor];
-              if (
-                prior.phase !== 'proposal-sealed' ||
-                prior.cursor !== 0 ||
-                prior.proposal?.calls?.length !== 1 ||
-                snapshot.phase !== 'result-committed' ||
-                snapshot.cursor !== 0 ||
-                canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-                canonical(snapshot.messages) !== canonical(prior.messages) ||
-                canonical(snapshot.host) !== canonical(prior.host) ||
-                snapshot.toolsDispatched !== prior.toolsDispatched ||
-                snapshot.rounds !== prior.rounds ||
-                canonical(snapshot.usedIds) !==
-                  canonical([
-                    ...prior.usedIds,
-                    ...(prior.usedIds.includes(call?.id) ? [] : [call?.id])
-                  ])
-              )
-                fail('REPORT_DELIVERY_TRANSITION');
-              const consumed = {
-                ...snapshot,
-                phase: 'result-consumed',
-                cursor: 1,
-                result: null,
-                messages: [
-                  ...snapshot.messages,
-                  { role: 'tool', callId: call.id, result: snapshot.result }
-                ]
-              };
-              verifyReportDeliveryState(
-                { ...view(row), snapshot: consumed },
-                {
-                  content: {
-                    text: call.arguments.text,
-                    assessment: publicReportAssessment(
-                      snapshot.result.deliveryAssessment,
-                      call.arguments.text
-                    )
-                  }
-                }
-              );
-            }
-            const previous = parsed(row.snapshot, MAX_CHECKPOINT_JSON);
-            if (previous.result?.deliveryAssessment && snapshot.phase === 'result-consumed') {
-              if (
-                canonical(snapshot.messages) !==
-                  canonical([
-                    ...previous.messages,
-                    { role: 'tool', callId: previous.result.callId, result: previous.result }
-                  ]) ||
-                canonical(snapshot.host) !== canonical(previous.host) ||
-                canonical(snapshot.proposal) !== canonical(previous.proposal)
-              )
-                fail('REPORT_DELIVERY_TRANSITION');
-              const call = previous.proposal.calls[0];
-              verifyReportDeliveryState(
-                { ...view(row), snapshot },
-                {
-                  content: {
-                    text: call.arguments.text,
-                    assessment: publicReportAssessment(
-                      previous.result.deliveryAssessment,
-                      call.arguments.text
-                    )
-                  }
-                }
-              );
-            }
+            const row = writer(runId, owner, fence);
+            validateCheckpointTransition(row, snapshot, () => view(row));
             db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
             return view(getRun(runId));
           });
@@ -3417,28 +3773,7 @@ export async function openSession({
           return transaction(() => {
             const row = writer(runId, owner, fence),
               { definition, snapshot: prior } = view(row);
-            const call = prior.proposal?.calls?.[prior.cursor],
-              effect = snapshot.inFlight;
-            if (
-              row.parent_run_id !== null ||
-              !omitsToolDebit(
-                definition.config.researchControl === RESEARCH_CONTROL ||
-                  definition.config.dailyBriefBudget === DAILY_BRIEF_BUDGET,
-                call?.name,
-                effect?.name
-              ) ||
-              !definition.config.allowedTools.includes(call.name) ||
-              !['proposal-sealed', 'result-consumed'].includes(prior.phase) ||
-              snapshot.phase !== 'tool-dispatched' ||
-              canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-              snapshot.cursor !== prior.cursor ||
-              snapshot.rounds !== prior.rounds ||
-              snapshot.toolsDispatched !== prior.toolsDispatched ||
-              effect?.callId !== call.id ||
-              effect?.name !== call.name ||
-              canonical(effect.effective) !== canonical(call)
-            )
-              fail('UNMETERED_TOOL_DISPATCH_MISMATCH');
+            requireUnmeteredDispatch(row, { definition, snapshot: prior }, snapshot);
             db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
             return view(getRun(runId));
           });
@@ -3449,39 +3784,7 @@ export async function openSession({
           const committed = transaction(() => {
             const row = writer(runId, owner, fence);
             const result = commitPublication(row, prepared);
-            if (
-              !result.idempotent &&
-              result.receipt.revision === 1 &&
-              !scheduled &&
-              !protectedProfile
-            ) {
-              const { definition, snapshot } = view(row);
-              if (
-                (!ordinary ||
-                  (hasOwnerClarification(definition.bindings) &&
-                    snapshot.responseQuestion === undefined)) &&
-                !definition.config.requireReport &&
-                definition.config.reportDelivery === undefined &&
-                !definition.bindings.adapters.some((binding) =>
-                  ['serial-child-execution', 'async-child-execution'].includes(binding.id)
-                ) &&
-                snapshot.phase === 'proposal-sealed' &&
-                snapshot.proposal?.kind === 'final' &&
-                snapshot.proposal.text === prepared.content.text &&
-                !prepared.content.assessment &&
-                snapshot.gatewayOutcome === 'settled' &&
-                !snapshot.inFlight &&
-                !snapshot.unknownEffects.length &&
-                !snapshot.partialEffects.length
-              ) {
-                candidate = {
-                  prepared: canonical(prepared),
-                  snapshot: row.snapshot,
-                  definition: row.definition,
-                  receipt: structuredClone(result.receipt)
-                };
-              }
-            }
+            candidate = publicationWitness(row, prepared, result, () => view(row));
             return result;
           });
           if (candidate) initialPublicationAck = candidate;
@@ -3495,20 +3798,67 @@ export async function openSession({
             const row = writer(runId, owner, fence);
             if (row.snapshot !== witness.snapshot || row.definition !== witness.definition)
               return null;
-            const values = publicationFacts(row),
-              saved = values[0];
-            if (
-              values.length !== 1 ||
-              canonical(saved.receipt) !== canonical(witness.receipt) ||
-              canonical(saved.content) !== canonical(prepared.content)
-            )
-              return null;
-            return {
-              kind: 'same-fence-initial-publication-committed',
-              receipt: structuredClone(saved.receipt)
-            };
+            return confirmPublicationWitness(witness, prepared, publicationFacts(row));
           });
         },
+        ...(postgres !== undefined && !scheduled && !protectedProfile
+          ? {
+              async publishAsync(proposed) {
+                initialPublicationAck = undefined;
+                let candidate;
+                const committed = await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  true,
+                  async (tx, row) => {
+                    const state = await asyncView(tx, row);
+                    publicationScope(row, state);
+                    const prepared = validatePublication(proposed);
+                    if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
+                    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
+                      fail('PUBLICATION_SCOPE_MISMATCH');
+                    const versions = await publicationFactsAsync(tx, row, state);
+                    const {
+                      operations = [],
+                      receipt,
+                      idempotent
+                    } = planPublication(row, prepared, undefined, versions, null);
+                    for (const [sql, args, requireOne] of operations) {
+                      const changed = (await tx.query(sql, args)).rowCount;
+                      if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+                    }
+                    const result = { receipt: structuredClone(receipt), idempotent };
+                    candidate = publicationWitness(row, proposed, result, () => state);
+                    return result;
+                  }
+                );
+                if (candidate) initialPublicationAck = candidate;
+                return committed;
+              },
+              async confirmInitialPublicationAsync(prepared) {
+                const witness = initialPublicationAck;
+                if (!witness || canonical(validatePublication(prepared)) !== witness.prepared)
+                  return null;
+                return await withClaimedPostgresWriter(
+                  runId,
+                  owner,
+                  fence,
+                  true,
+                  async (tx, row) => {
+                    if (row.snapshot !== witness.snapshot || row.definition !== witness.definition)
+                      return null;
+                    const state = await asyncView(tx, row);
+                    return confirmPublicationWitness(
+                      witness,
+                      prepared,
+                      await publicationFactsAsync(tx, row, state)
+                    );
+                  }
+                );
+              }
+            }
+          : {}),
         replacePublication(prepared, expectedRevision) {
           if (expectedRevision === undefined) fail('INVALID_PUBLICATION_REVISION');
           return transaction(() =>
@@ -3607,12 +3957,6 @@ export async function openSession({
           snapshot: () => store.inspect(runId).rootUsage
         })
       });
-    },
-    close() {
-      if (!closed) {
-        db.close();
-        closed = true;
-      }
     }
   };
   if (readOnly)
@@ -3640,6 +3984,7 @@ export async function openSession({
         publicationRevisions: store.publicationRevisions,
         publicationEvent: store.publicationEvent,
         confirmPublication: store.confirmPublication,
+        ...(store.confirmPublicationAsync ? { confirmPublicationAsync } : {}),
         inspect: store.inspect,
         findChild: store.findChild,
         listChildren: store.listChildren,
@@ -3676,7 +4021,26 @@ export async function openSession({
       postgres
     );
   if (postgres !== undefined)
-    dispatchOwners.set(store, (runId, op) => transaction(() => op(view(getRun(runId)))));
+    dispatchOwners.set(store, (admission, runId, op) => {
+      if (closed || readOnly) fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
+      return withPostgresDispatchProof(
+        postgres,
+        admission,
+        async (tx, tables) => {
+          const owners = (await tx.query('SELECT kind, profile_version FROM owner_bindings')).rows;
+          if (
+            owners.length !== 1 ||
+            owners[0].kind !== 'session' ||
+            owners[0].profile_version !== db.profileVersion
+          )
+            fail('POSTGRES_PROFILE_MISMATCH');
+          const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows;
+          if (!row) fail('UNKNOWN_RUN');
+          return { state: await asyncView(tx, row), tables };
+        },
+        (tx, { state, tables }) => op(tx, state, tables)
+      );
+    });
   activeAdmissionOwners.set(store, (ticket, persistStop, expired = false) =>
     transaction(() => {
       const current = view(getRun(ticket.runId));

@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
+import { withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
+import {
+  POSTGRES_SCOPE_LOCK,
+  postgresOwnerScope,
+  postgresScopeLockKey,
+  validPostgresScopeName
+} from './postgres-owner-scope.mjs';
 
 const handles = new Map();
 const sessionBindings = new WeakMap();
@@ -173,12 +180,6 @@ export async function verifyPostgresRuntime(connectionString) {
   }
 }
 
-const scopeName = (v) =>
-  typeof v === 'string' &&
-  v.length > 0 &&
-  Buffer.byteLength(v) <= 512 &&
-  !/[\u0000-\u001f]/.test(v);
-
 // The same connection owns an entire nested proof. Session obtains its lock
 // before Admission. A callback failure aborts the nested append and outer
 // owner mutation together. Independent processes coordinate in PostgreSQL.
@@ -186,9 +187,9 @@ export async function openPostgresRows(
   binding,
   { kind, profileVersion, readOnly = false, existingOnly = false }
 ) {
-  if (!scopeName(binding?.workspace) || !scopeName(binding?.namespace)) fail('POSTGRES_CONFIG');
-  const identity = JSON.stringify([binding.workspace, kind, binding.namespace]);
-  const scope = createHash('sha256').update(identity).digest('hex');
+  if (!validPostgresScopeName(binding?.workspace) || !validPostgresScopeName(binding?.namespace))
+    fail('POSTGRES_CONFIG');
+  const scope = postgresOwnerScope(binding, kind);
   const { connection, release } = await acquire(binding.connectionString);
   const query = connection.request;
   let closed = false;
@@ -227,10 +228,7 @@ export async function openPostgresRows(
     proofStack.push({ connection, workspace: binding.workspace });
     try {
       activate();
-      if (!reading)
-        query('SELECT pg_advisory_xact_lock($1::bigint)', [
-          Buffer.from(scope.slice(0, 16), 'hex').readBigInt64BE().toString()
-        ]);
+      if (!reading) query(POSTGRES_SCOPE_LOCK, [postgresScopeLockKey(scope)]);
       const result = fn();
       if (result && typeof result.then === 'function') fail('ASYNC_TRANSACTION_REFUSED');
       if (outer && previous !== scope) {
@@ -259,8 +257,9 @@ export async function openPostgresRows(
     return query(sql, params);
   };
   try {
-    const actualVersion = transaction(() => {
-      const existing = query('SELECT kind, profile_version FROM owner_bindings').rows[0];
+    const bindingSql = 'SELECT kind, profile_version FROM owner_bindings';
+    const insertBinding = 'INSERT INTO owner_bindings(kind, profile_version) VALUES ($1, $2)';
+    const checked = (existing) => {
       if (existing) {
         if (
           existing.kind !== kind ||
@@ -271,10 +270,36 @@ export async function openPostgresRows(
       }
       if (readOnly || existingOnly)
         fail(kind === 'session' ? 'SESSION_NOT_FOUND' : 'ADMISSION_OWNER_MISSING');
-      const version = profileVersion ?? 2;
-      query('INSERT INTO owner_bindings(kind, profile_version) VALUES ($1, $2)', [kind, version]);
-      return version;
-    });
+      return undefined;
+    };
+    let actualVersion;
+    if (kind === 'admission') {
+      // Reuse this adapter's qualified connection for the initial MVCC read.
+      // It holds no advisory lock and consumes no second connection slot.
+      actualVersion = transaction(() => checked(query(bindingSql).rows[0]), true);
+      const lookup = async ({ query: sql }) => checked((await sql(bindingSql)).rows[0]);
+      if (actualVersion === undefined) {
+        actualVersion = await withPostgresRuntimeScope(
+          binding.connectionString,
+          { scope },
+          async (owner) => {
+            const existing = await lookup(owner);
+            if (existing !== undefined) return existing;
+            const version = profileVersion ?? 2;
+            await owner.query(insertBinding, [kind, version]);
+            return version;
+          }
+        );
+      }
+    } else {
+      actualVersion = transaction(() => {
+        const existing = checked(query(bindingSql).rows[0]);
+        if (existing !== undefined) return existing;
+        const version = profileVersion ?? 2;
+        query(insertBinding, [kind, version]);
+        return version;
+      }, readOnly || existingOnly);
+    }
     return {
       dialect: 'postgres',
       profileVersion: actualVersion,

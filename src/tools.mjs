@@ -2309,10 +2309,15 @@ export async function createToolHost({
         await binding.validate(call.arguments);
         checkSignal(signal);
         requestHash = requestIdentity(original || call, effective || call, Boolean(hooks));
-        onDispatch({
+        const reservation = onDispatch({
           original: structuredClone(original || call),
           effective: structuredClone(call)
-        }); // Root resource reservation precedes the actual handler.
+        });
+        // An asynchronous reservation must commit before the handler can run.
+        if (reservation && typeof reservation.then === 'function') {
+          await reservation;
+          checkSignal(signal);
+        }
       } catch (error) {
         if (error?.[reportDeliveryBrand]) {
           const deliveryAssessment = prepareReportAssessment({
