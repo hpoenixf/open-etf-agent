@@ -18,13 +18,13 @@
 
 | 你想做什么？ | 从这里开始 |
 | --- | --- |
-| 看 Runtime 是怎么工作的 | `npm run demo -- --case document-compare`：离线生成一份报告，顺着执行记录回看。不需要模型密钥。 |
-| 体验浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui`：先跑离线工作台。要接真实模型、网页/PDF 取证和金融图表，按 [Owner 工作台配置](docs/local-gui-live.md) 使用自己的授权供应商。 |
-| 复算 ETF 或财报指标 | `node src/etf-compare-cli.mjs --help` 查看 ETF 对比命令；`node src/financial-report-cli.mjs --help` 查看[财报复算命令](docs/financial-report.md)。核心命令不抓取快照或自动抽取财报指标。可手动保存两份 iShares 网页，运行[固定 ITOT/IWB 样例](engineering/acceptance/ishares-etf-comparison/README.md)。 |
-| 管理和分析自己的持仓 | `node src/portfolio-ledger/cli.mjs help`：审核和对比自备 JSON 持仓快照；不对接券商，不是 GUI 账单导入。[持仓账本用法](docs/portfolio-ledger.md) |
-| 部署长期使用 | [受邀账号](docs/verification/v043-account-site.md)、[独立访客服务](docs/guest-mode.md)、[PostgreSQL 持久化](docs/hosted-project-postgres.md)、[可选 Wind 数据](docs/wind-fund-mcp.zh-CN.md)和[定时研究与邮件](docs/local-gui-daily-watch.md)均需配置。Wind 入口按单只基金查询最多 31 个日历日内的未复权交易所收盘价，不是场外基金净值。 |
+| 了解 Runtime | [不配密钥跑示例](#quickstart)，查看报告和执行记录。 |
+| 使用浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui` 离线启动。[配置在线研究](docs/local-gui-live.md)。 |
+| 处理金融数据 | 用自备资料做 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)，或维护[持仓账本](docs/portfolio-ledger.md)。 |
 
 本地工作台不会默认调用真实模型、开放公网或发邮件。托管环境的配置、私有数据和上线进度不随仓库提供。
+
+自行部署：[PostgreSQL](docs/hosted-project-postgres.md) · [访客服务](docs/guest-mode.md)。
 
 [发版与模块快照](#versions) · [架构职责](#architecture) · [适用与安全边界](#scope) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [微信公众号](#wechat-public-account)
 
@@ -77,7 +77,7 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
-需要 **Node.js 26.8.1–26.x** 与 npm。默认示例不需要模型密钥；安装依赖可能访问 npm，安装后的示例离线运行。
+需要 **Node.js 26.8.1 至 26.x** 和 npm。安装依赖后，示例可离线运行，不需要模型密钥。[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web-platform-profile.mjs)单独要求 **26.11.1**；若该配置报 `WEB_PLATFORM_RUNTIME_UNQUALIFIED`，请为该进程使用 26.11.1。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -89,7 +89,7 @@ npm run build
 npm run demo -- --case document-compare
 ```
 
-如果要修改仓库，可另跑 `npm test`。`build` 检查并复制原生 ESM 与示例资料，不是 TypeScript 类型检查。默认比较保留四题完整分母；每次 Run 在 `runs/` 下产生独立目录，包含 `report.md`、`manifest.json` 和 `run.jsonl`。CLI 输出实际运行目录；观察某次运行可使用 `node src/cli.mjs --observe runs/<run-id>`，将占位符换成实际 ID。
+如果要修改仓库，可另跑 `npm run typecheck` 和 `npm test`。构建检查并复制原生 ESM 与示例资料。默认比较保留四题完整分母；每次 Run 在 `runs/` 下产生独立目录，包含 `report.md`、`manifest.json` 和 `run.jsonl`。CLI 输出实际运行目录；观察某次运行可使用 `node src/cli.mjs --observe runs/<run-id>`，将占位符换成实际 ID。
 
 [另有 7 个机制示例 →](docs/module-guide.zh-CN.md#继续体验另外七类示例)
 

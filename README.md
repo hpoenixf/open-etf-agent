@@ -18,13 +18,13 @@
 
 | What do you want to do? | Start here |
 | --- | --- |
-| Learn how a Runtime works | `npm run demo -- --case document-compare` creates an offline report and an execution trail. No model key. |
-| Try the browser research workspace | `npm run gui -- --project ./test-output/local-gui` starts the offline workspace. For live research with web/PDF evidence and financial charts, follow the [Owner setup](docs/local-gui-live.md) with your own authorized provider. |
-| Recompute ETF or financial figures | `node src/etf-compare-cli.mjs --help` for ETF comparisons; `node src/financial-report-cli.mjs --help` for [reproducible financial reports](docs/financial-report.md). Bring structured ETF snapshots or specify exact filing evidence locations. The core commands do not fetch ETF snapshots or automatically extract filing metrics. Follow the [fixed ITOT/IWB example](engineering/acceptance/ishares-etf-comparison/README.md) with two manually saved iShares pages. |
-| Manage and analyze your own holdings | `node src/portfolio-ledger/cli.mjs help` reviews and compares user-supplied JSON snapshots; no brokerage sync or GUI statement import. [Ledger guide](docs/portfolio-ledger.md) |
-| Deploy for ongoing use | [Invite-only accounts](docs/verification/v043-account-site.md), [isolated Guest service](docs/guest-mode.md), [PostgreSQL persistence](docs/hosted-project-postgres.md), [optional Wind data](docs/wind-fund-mcp.md) and [scheduled research and email](docs/local-gui-daily-watch.md) each require operator configuration. The Wind entry covers unadjusted exchange closes for one fund over at most 31 calendar days, not fund NAV. |
+| Learn the Runtime | [Run the no-key demo](#quickstart) and inspect its report and execution trail. |
+| Use the browser workspace | `npm run gui -- --project ./test-output/local-gui` starts offline. [Configure live research](docs/local-gui-live.md). |
+| Work with financial data | Use your own inputs with [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.md), or the [holdings ledger](docs/portfolio-ledger.md). |
 
 The local workspace does not turn on live providers, public access, or email. The hosted deployment's configuration, private data, and rollout are separate from this repository and its releases.
+
+Self-hosting: [PostgreSQL](docs/hosted-project-postgres.md) · [Guest access](docs/guest-mode.md).
 
 [Releases and module snapshots](#versions) · [Architecture](#architecture) · [Scope and safety](#scope) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
 
@@ -77,7 +77,7 @@ Articles can describe a broader system than the public module. Coverage records 
 <a id="quickstart"></a>
 ## Quickstart
 
-Requires **Node.js 26.8.1–26.x** and npm. Default examples need no model key. Dependency installation may access npm; the installed examples run offline.
+Use **Node.js 26.8.1 or newer within Node 26**, plus npm. The demo runs offline after installation and needs no model key. The [reproducible release build](scripts/deploy/build-open-release.sh) and the optional [pinned web proxy profile](src/web-platform-profile.mjs) separately require **26.11.1**. If that profile reports `WEB_PLATFORM_RUNTIME_UNQUALIFIED`, use 26.11.1 for that process.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version
@@ -89,7 +89,7 @@ npm run build
 npm run demo -- --case document-compare
 ```
 
-Run `npm test` separately if you are contributing to the repository. `build` checks and copies native ESM and example data; it is not a TypeScript typecheck. The comparison keeps all four questions. Each Run creates a separate directory under `runs/` with `report.md`, `manifest.json` and `run.jsonl`. The CLI prints the actual directory. Inspect a Run with `node src/cli.mjs --observe runs/<run-id>`, replacing the placeholder with that ID.
+Contributors can run `npm run typecheck` and `npm test` separately. The build checks and copies native ESM and example data. The comparison keeps all four questions. Each Run creates a separate directory under `runs/` with `report.md`, `manifest.json` and `run.jsonl`. The CLI prints the actual directory. Inspect a Run with `node src/cli.mjs --observe runs/<run-id>`, replacing the placeholder with that ID.
 
 [Try seven more mechanism examples →](docs/module-guide.md#try-seven-more-kinds-of-example)
 
