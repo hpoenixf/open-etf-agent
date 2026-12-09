@@ -11,6 +11,7 @@ on:
       - scripts/build.mjs
       - package*.json
       - src/**/*.mts
+      - test/macos-storage-root.test.mjs
 
 permissions:
   contents: read
@@ -51,6 +52,9 @@ jobs:
           build=$((SECONDS - start_build))
           node scripts/ci/quickstart-smoke.mjs
           echo "quickstart_install_s=$install quickstart_build_s=$build quickstart_total_s=$((SECONDS - start))"
+      - name: Verify macOS storage aliases and symlink rejection
+        if: runner.os == 'macOS'
+        run: node --test test/macos-storage-root.test.mjs
       - name: Build and extract the real release archive without dev dependencies
         if: matrix.release == true
         shell: bash

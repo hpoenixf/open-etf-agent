@@ -97,6 +97,7 @@ import {
 } from './publication.mjs';
 import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
+import { resolveStorageDirectory } from './storage-path.mts';
 import {
   cancelSessionRootSync,
   cancelSessionRunAsync,
@@ -636,7 +637,7 @@ function validateRunRoot(row, root, definition, snapshot) {
     fail('CORRUPT_SESSION_STATE');
 }
 function safeExistingDirectory(directory) {
-  const path = resolve(directory);
+  const path = resolveStorageDirectory(directory);
   const stat = lstatSync(path);
   if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path)
     fail('UNSAFE_SESSION_DIRECTORY');

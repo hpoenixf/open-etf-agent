@@ -1,6 +1,7 @@
 import { lstat, realpath, open, link, unlink, mkdir } from 'node:fs/promises';
-import { resolve, join, dirname } from 'node:path';
+import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { resolveStorageDirectory } from './storage-path.mts';
 const fail = (message) => {
   throw new Error(message);
 };
@@ -30,14 +31,14 @@ function existingAt(error, { syscall, path, dest }) {
   return false;
 }
 export async function safeDirectory(directory) {
-  const path = resolve(directory);
+  const path = resolveStorageDirectory(directory);
   const stat = await lstat(path);
   if (!stat.isDirectory() || stat.isSymbolicLink() || (await realpath(path)) !== path)
     fail('Unsafe directory or symlink');
   return path;
 }
 export async function ensureSafeDirectory(directory) {
-  const path = resolve(directory);
+  const path = resolveStorageDirectory(directory);
   try {
     return await safeDirectory(path);
   } catch (error) {
@@ -57,7 +58,7 @@ const checkSignal = (signal) => signal?.throwIfAborted();
 // Link publishes a fully written temporary inode without overwriting a target.
 // This is not a multi-file transaction: partial paths are explicit on failure.
 export async function publishImmutable(directory, filename, bytes, signal) {
-  await safeDirectory(directory);
+  directory = await safeDirectory(directory);
   checkSignal(signal);
   const temp = join(directory, '.' + filename + '-' + randomUUID());
   const destination = join(directory, filename);
