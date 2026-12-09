@@ -254,6 +254,7 @@ awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^not ok [0-9]+ - 
 # Only emit the fixture's aggregate latency measurements, not request or SQL logs.
 awk '/^# open_etf_event_loop \{"postgresDelayMs":[0-9]+,"unrelatedRequestAfterMs":[0-9]+,"asyncControlMs":[0-9]+,"runtimeStorageMs":[0-9]+\}$/' "$fixture_dir/tests.tap"
 if ((result)); then
+  awk '/^# open_etf_dispatch_fence [A-Z][A-Z0-9_]+$/ && length($0) <= 96' "$fixture_dir/tests.tap"
   awk '
     /^not ok [0-9]+ - / { failure=1; next }
     /^ok [0-9]+ - / || /^1\.\./ { failure=0 }

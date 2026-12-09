@@ -389,6 +389,8 @@ test(
 
     const observer = new Client({ connectionString });
     await observer.connect();
+    let actorOutcome;
+    let dispatch;
     try {
       await observer.query('BEGIN');
       await observer.query("SELECT set_config('open_etf_runtime.scope',$1,true)", [routeScope]);
@@ -397,6 +399,7 @@ test(
         [ticket.ticketId]
       );
       assert.equal(row.rowCount, 1);
+      dispatch = actor.next().then((outcome) => (actorOutcome = outcome));
       actor.proceed();
       const until = Date.now() + 10000;
       let blocked = false;
@@ -405,7 +408,21 @@ test(
         WHERE pg_backend_pid() = ANY(pg_blocking_pids(w.pid))) AS value`);
         blocked = waiting.rows[0].value;
         if (!blocked) await delay(10);
-      } while (!blocked && Date.now() < until);
+      } while (!blocked && actorOutcome === undefined && Date.now() < until);
+      if (!blocked) {
+        const code = actorOutcome?.code;
+        const outcome =
+          typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,69}$/.test(code)
+            ? code
+            : actorOutcome === undefined
+              ? 'PENDING'
+              : actorOutcome === 'worker exited'
+                ? 'WORKER_EXITED'
+                : actorOutcome === 'dispatched'
+                  ? 'DISPATCHED_WITHOUT_OBSERVED_LOCK'
+                  : 'UNCLASSIFIED';
+        t.diagnostic('open_etf_dispatch_fence ' + outcome);
+      }
       assert.equal(blocked, true, 'the worker attempted the locked ticket update');
       const key = Buffer.from(sessionScope.slice(0, 16), 'hex').readBigInt64BE().toString();
       const probe = await observer.query(
@@ -421,7 +438,7 @@ test(
       await observer.query('ROLLBACK');
       await observer.end();
     }
-    assert.equal(await actor.next(), 'dispatched');
+    assert.equal(await dispatch, 'dispatched');
     actor.proceed();
     assert.equal(await actor.next(), 'completed');
 
