@@ -5,8 +5,8 @@ umask 077
 # This qualification owns its database and accepts no external connection string.
 cd "$(git rev-parse --show-toplevel)"
 mode=${1:-qualify}
-if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mode" != --async-http-gate && "$mode" != --async-running-http-gate && "$mode" != --async-owner-http-gate ]]; then
-  echo 'Usage: v118-postgres.sh [--restore-project | --async-http-gate | --async-running-http-gate | --async-owner-http-gate]' >&2
+if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mode" != --async-http-gate && "$mode" != --async-running-http-gate && "$mode" != --async-owner-http-gate && "$mode" != --async-openai-http-gate ]]; then
+  echo 'Usage: v118-postgres.sh [--restore-project | --async-http-gate | --async-running-http-gate | --async-owner-http-gate | --async-openai-http-gate]' >&2
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
@@ -79,7 +79,7 @@ if [[ "$mode" == --restore-project ]]; then
   restore_project_checkpoint
   exit
 fi
-if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$mode" == --async-owner-http-gate ]]; then
+if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$mode" == --async-owner-http-gate || "$mode" == --async-openai-http-gate ]]; then
   # This narrow gate owns the same isolated database. The baseline suite must
   # not turn green on its behalf when this specific test is unregistered.
   gate_name='the real GUI responds to an independent history request while cancel waits on a Session lock'
@@ -87,13 +87,15 @@ if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$
   if [[ "$mode" == --async-running-http-gate ]]; then
     gate_name='the real GUI responds to independent history while cancelling a running turn under a Session lock'
     gate_flag=OPEN_ETF_TEST_ASYNC_RUNNING_HTTP_GATE
-  elif [[ "$mode" == --async-owner-http-gate ]]; then
+  elif [[ "$mode" == --async-owner-http-gate || "$mode" == --async-openai-http-gate ]]; then
     gate_name='Owner freeform history remains responsive while a new turn waits on its Admission owner'
     gate_flag=OPEN_ETF_TEST_ASYNC_OWNER_HTTP_GATE
   fi
   gate_result=0
+  openai_first=0
+  if [[ "$mode" == --async-openai-http-gate ]]; then openai_first=1; fi
   env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" \
-    OPEN_ETF_TEST_POSTGRES_URL="$url" "$gate_flag=1" \
+    OPEN_ETF_TEST_POSTGRES_URL="$url" "$gate_flag=1" OPEN_ETF_TEST_OWNER_OPENAI_FIRST="$openai_first" \
     node --test --test-reporter=tap --test-name-pattern="^$gate_name$" \
     test/postgres-http-restart.test.mjs >"$fixture_dir/http-gate.tap" 2>&1 || gate_result=$?
   awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^(not )?ok [0-9]+ - /' \

@@ -65,3 +65,7 @@ jobs:
       - name: Check new Owner turns under Admission contention
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 116 }}
         run: bash scripts/acceptance/v118-postgres.sh --async-owner-http-gate
+
+      - name: Check the OpenAI-first route under Admission contention
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 116 }}
+        run: bash scripts/acceptance/v118-postgres.sh --async-openai-http-gate

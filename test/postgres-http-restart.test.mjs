@@ -16,7 +16,11 @@ const exec = promisify(execFile);
 const serverCli = fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url));
 const researchCli = fileURLToPath(new URL('../src/research-cli.mjs', import.meta.url));
 
-async function start(project, env, { fixturePause = false, ownerFreeform = false } = {}) {
+async function start(
+  project,
+  env,
+  { fixturePause = false, ownerFreeform = false, openAIFirst = false } = {}
+) {
   // Add a wait only to the offline fixture's model, not to application,
   // transaction, or HTTP code. The real CLI and runtime still claim the Run.
   const guiModule = new URL('../src/gui-server.mjs', import.meta.url).href;
@@ -52,7 +56,12 @@ async function start(project, env, { fixturePause = false, ownerFreeform = false
     import { mkdir, stat } from 'node:fs/promises';
     import { join } from 'node:path';
     import { setTimeout as sleep } from 'node:timers/promises';
+    import assert from 'node:assert/strict';
     import { startLocalGui } from ${JSON.stringify(guiModule)};
+    const preferOpenAI = ${openAIFirst};
+    const goEndpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';
+    const openAIEndpoint = 'https://api.openai.com/v1/responses';
+    globalThis.fetch = () => { throw new Error('The fixture has no external transport'); };
     const server = await startLocalGui({
       projectDir: process.argv[1],
       liveConfig: {
@@ -62,11 +71,26 @@ async function start(project, env, { fixturePause = false, ownerFreeform = false
           model: 'synthetic-owner-lock',
           apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
         },
-        limits: { model: 2 }
+        limits: { model: 2 },
+        ...(preferOpenAI ? {
+          openAIBackup: { profile: 'owner-gpt-6-1-terra@1', maxOutputTokens: 2048, maxAttempts: 8 }
+        } : {})
       },
-      env: { ...process.env, ETF_GUI_PROVIDER_KEY: 'fixture-not-secret' },
-      fetchImpl: async (_url, { body }) => {
-        const question = JSON.parse(body).messages.findLast((m) => m.role === 'user').content.split(String.fromCharCode(10))[0];
+      env: { ...process.env, ETF_GUI_PROVIDER_KEY: 'fixture-not-secret',
+        ...(preferOpenAI ? { ETF_OPENAI_API_KEY: 'fixture-openai-not-secret' } : {}) },
+      fetchImpl: async (url, { body, method }) => {
+        // Drive the same pre-dispatch provider decision as the hosted
+        // OpenAI-first policy. Neither endpoint is contacted.
+        if (preferOpenAI && method === 'HEAD') {
+          assert.equal(String(url), goEndpoint);
+          assert.equal(body, undefined);
+          return new Response(null, { status: 503 });
+        }
+        assert.equal(String(url), preferOpenAI ? openAIEndpoint : goEndpoint);
+        assert.equal(method, 'POST');
+        const payload = JSON.parse(body);
+        const question = (preferOpenAI ? payload.input : payload.messages)
+          .findLast((m) => m.role === 'user').content.split(String.fromCharCode(10))[0];
         if (question === 'Synthetic turn occupy-slot') {
           await mkdir(join(process.env.HOME, 'slot-occupied'));
           for (;;) {
@@ -74,6 +98,13 @@ async function start(project, env, { fixturePause = false, ownerFreeform = false
             catch (e) { if (e.code !== 'ENOENT') throw e; }
             await sleep(20);
           }
+        }
+        if (preferOpenAI) {
+          assert.equal(payload.model, 'gpt-6.1-terra');
+          await mkdir(join(process.env.HOME, 'posted-' + question));
+          return Response.json({ object: 'response', model: 'gpt-6.1-terra', status: 'completed',
+            output: [{ type: 'message', role: 'assistant', status: 'completed',
+              content: [{ type: 'output_text', text: 'Fixture response: ' + question }] }] });
         }
         return Response.json({ choices: [{
           message: { role: 'assistant', content: 'Fixture response: ' + question },
@@ -507,6 +538,7 @@ for (const running of [false, true]) {
 // The model transport is always synthetic, including in the live-config branch.
 const ownerGate = process.env.OPEN_ETF_TEST_ASYNC_OWNER_HTTP_GATE === '1';
 const ownerSmoke = process.env.OPEN_ETF_TEST_OWNER_HTTP_SMOKE === '1';
+const openAIFirst = process.env.OPEN_ETF_TEST_OWNER_OPENAI_FIRST === '1';
 if (ownerGate || ownerSmoke) {
   test(
     'Owner freeform history remains responsive while a new turn waits on its Admission owner',
@@ -547,7 +579,7 @@ if (ownerGate || ownerSmoke) {
         assert.fail(label);
       };
       try {
-        server = await start(project, env, { ownerFreeform: true });
+        server = await start(project, env, { ownerFreeform: true, openAIFirst });
         const workspace = await json(await server.request('/api/workspace'), 200);
         const newConversation = async (host = server) =>
           '/api/conversations/' +
@@ -666,7 +698,7 @@ if (ownerGate || ownerSmoke) {
           // The Web process allows only one active turn by default. Occupy
           // the shared PostgreSQL slot from another host for the same workspace,
           // leaving the Web process under test free to submit and read history.
-          slotHost = await start(project, env, { ownerFreeform: true });
+          slotHost = await start(project, env, { ownerFreeform: true, openAIFirst });
           const occupied = await newConversation(slotHost),
             queued = await newConversation();
           await json(await slotHost.request(occupied + '/messages', inputFor('occupy-slot')), 202);
@@ -682,20 +714,30 @@ if (ownerGate || ownerSmoke) {
             await server.request(queued + '/messages', inputFor('waiting-slot')),
             202
           );
-          await observer.query("SELECT set_config('open_etf_runtime.scope', $1, false)", [scope]);
+          const queueScope = openAIFirst
+            ? postgresOwnerScope(
+                { workspace: workspace.projectId, namespace: 'owner-openai-gpt-6-1-terra-1' },
+                'admission'
+              )
+            : scope;
+          await observer.query("SELECT set_config('open_etf_runtime.scope', $1, false)", [
+            queueScope
+          ]);
           await eventually(
             async () =>
               (
                 await observer.query(
                   "SELECT EXISTS (SELECT 1 FROM open_etf_runtime.requests WHERE scope=$1 AND run_id=$2 AND state='queued') AS value",
-                  [scope, second.runId]
+                  [queueScope, second.runId]
                 )
               ).rows[0].value,
             'the FIFO ticket was not durably queued before locking'
           );
           await blocker.query('BEGIN');
           locked = true;
-          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [lockKey]);
+          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
+            postgresScopeLockKey(queueScope)
+          ]);
           await eventually(
             isBlocked,
             'did not observe the queued FIFO writer waiting on its lock',
@@ -724,7 +766,7 @@ if (ownerGate || ownerSmoke) {
           assert.deepEqual(await read(queued), [resumed]);
         }
         await server.stop();
-        server = await start(project, env, { ownerFreeform: true });
+        server = await start(project, env, { ownerFreeform: true, openAIFirst });
         assert.deepEqual(await read(first), [completed]);
       } finally {
         if (locked) await blocker.query('ROLLBACK').catch(() => {});
