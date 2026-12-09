@@ -49,6 +49,9 @@ async function start(project, env, { fixturePause = false, ownerFreeform = false
     ? ['--import', 'data:text/javascript;base64,' + Buffer.from(loader).toString('base64')]
     : [];
   const ownerFixture = `
+    import { mkdir, stat } from 'node:fs/promises';
+    import { join } from 'node:path';
+    import { setTimeout as sleep } from 'node:timers/promises';
     import { startLocalGui } from ${JSON.stringify(guiModule)};
     const server = await startLocalGui({
       projectDir: process.argv[1],
@@ -64,6 +67,14 @@ async function start(project, env, { fixturePause = false, ownerFreeform = false
       env: { ...process.env, ETF_GUI_PROVIDER_KEY: 'fixture-not-secret' },
       fetchImpl: async (_url, { body }) => {
         const question = JSON.parse(body).messages.findLast((m) => m.role === 'user').content.split(String.fromCharCode(10))[0];
+        if (question === 'Synthetic turn occupy-slot') {
+          await mkdir(join(process.env.HOME, 'slot-occupied'));
+          for (;;) {
+            try { await stat(join(process.env.HOME, 'release-slot')); break; }
+            catch (e) { if (e.code !== 'ENOENT') throw e; }
+            await sleep(20);
+          }
+        }
         return Response.json({ choices: [{
           message: { role: 'assistant', content: 'Fixture response: ' + question },
           finish_reason: 'stop'
@@ -554,7 +565,7 @@ if (ownerGate || ownerSmoke) {
         const prior = await ready(independent);
         assert.equal(prior.output.answer, 'Fixture response: Synthetic turn prior');
 
-        let isBlocked;
+        let isBlocked, lockKey, scope;
         const baselineMs = [];
         if (ownerGate) {
           for (let count = 0; count < 3; count++) {
@@ -567,7 +578,7 @@ if (ownerGate || ownerSmoke) {
           const [registration, ...others] = await readdir(join(project, 'admission-owners'));
           assert.match(registration, /^endpoint-[a-f0-9]{64}\.json$/);
           assert.deepEqual(others, []);
-          const scope = postgresOwnerScope(
+          scope = postgresOwnerScope(
             {
               workspace: workspace.projectId,
               namespace: registration.slice(0, -5)
@@ -580,9 +591,8 @@ if (ownerGate || ownerSmoke) {
           const {
             rows: [{ pid }]
           } = await blocker.query('SELECT pg_backend_pid() AS pid');
-          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
-            postgresScopeLockKey(scope)
-          ]);
+          lockKey = postgresScopeLockKey(scope);
+          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [lockKey]);
           isBlocked = async () =>
             (
               await observer.query(
@@ -647,6 +657,66 @@ if (ownerGate || ownerSmoke) {
         assert.equal(completed.runId, runId);
         assert.equal(completed.output.answer, 'Fixture response: Synthetic turn contended');
         assert.deepEqual(await read(first), [completed]);
+        if (ownerGate) {
+          // The original probe waits during enqueue. Occupy the only slot and
+          // independently see the second ticket in PostgreSQL before taking the
+          // lock, so this phase exercises the already-queued acquire loop.
+          const occupied = await newConversation(),
+            queued = await newConversation();
+          await json(await server.request(occupied + '/messages', inputFor('occupy-slot')), 202);
+          await eventually(async () => {
+            try {
+              return (await stat(join(project, 'slot-occupied'))).isDirectory();
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+              return false;
+            }
+          }, 'first turn did not occupy the sole model slot');
+          const second = await json(
+            await server.request(queued + '/messages', inputFor('waiting-slot')),
+            202
+          );
+          await observer.query("SELECT set_config('open_etf_runtime.scope', $1, false)", [scope]);
+          await eventually(
+            async () =>
+              (
+                await observer.query(
+                  "SELECT EXISTS (SELECT 1 FROM open_etf_runtime.requests WHERE scope=$1 AND run_id=$2 AND state='queued') AS value",
+                  [scope, second.runId]
+                )
+              ).rows[0].value,
+            'the FIFO ticket was not durably queued before locking'
+          );
+          await blocker.query('BEGIN');
+          locked = true;
+          await blocker.query('SELECT pg_advisory_xact_lock($1::bigint)', [lockKey]);
+          await eventually(
+            isBlocked,
+            'did not observe the queued FIFO writer waiting on its lock',
+            4000
+          );
+          const started = performance.now();
+          const outcome = await Promise.race([
+            read(independent).then((messages) => ({ messages })),
+            sleep(1500, null, { ref: false })
+          ]);
+          const stillWaiting = await isBlocked();
+          assert.ok(outcome, 'independent history exceeded 1.5 seconds during FIFO acquisition');
+          assert.deepEqual(outcome.messages, [prior]);
+          assert.equal(stillWaiting, true);
+          t.diagnostic('owner_fifo_history_ms ' + Math.round(performance.now() - started));
+          await blocker.query('ROLLBACK');
+          locked = false;
+          await mkdir(join(project, 'release-slot'));
+          assert.equal(
+            (await ready(occupied)).output.answer,
+            'Fixture response: Synthetic turn occupy-slot'
+          );
+          const resumed = await ready(queued);
+          assert.equal(resumed.runId, second.runId);
+          assert.equal(resumed.output.answer, 'Fixture response: Synthetic turn waiting-slot');
+          assert.deepEqual(await read(queued), [resumed]);
+        }
         await server.stop();
         server = await start(project, env, { ownerFreeform: true });
         assert.deepEqual(await read(first), [completed]);

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
+import { withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
@@ -256,8 +257,9 @@ export async function openPostgresRows(
     return query(sql, params);
   };
   try {
-    const actualVersion = transaction(() => {
-      const existing = query('SELECT kind, profile_version FROM owner_bindings').rows[0];
+    const bindingSql = 'SELECT kind, profile_version FROM owner_bindings';
+    const insertBinding = 'INSERT INTO owner_bindings(kind, profile_version) VALUES ($1, $2)';
+    const checked = (existing) => {
       if (existing) {
         if (
           existing.kind !== kind ||
@@ -268,10 +270,40 @@ export async function openPostgresRows(
       }
       if (readOnly || existingOnly)
         fail(kind === 'session' ? 'SESSION_NOT_FOUND' : 'ADMISSION_OWNER_MISSING');
-      const version = profileVersion ?? 2;
-      query('INSERT INTO owner_bindings(kind, profile_version) VALUES ($1, $2)', [kind, version]);
-      return version;
-    }, readOnly || existingOnly);
+      return undefined;
+    };
+    let actualVersion;
+    if (kind === 'admission') {
+      // Existing owners do not need a write lock. The first opener checks
+      // again inside the same scoped lock before creating the binding.
+      const lookup = async ({ query: sql }) => checked((await sql(bindingSql)).rows[0]);
+      actualVersion = await withPostgresRuntimeScope(
+        binding.connectionString,
+        { scope, readOnly: true },
+        lookup
+      );
+      if (actualVersion === undefined) {
+        actualVersion = await withPostgresRuntimeScope(
+          binding.connectionString,
+          { scope },
+          async (owner) => {
+            const existing = await lookup(owner);
+            if (existing !== undefined) return existing;
+            const version = profileVersion ?? 2;
+            await owner.query(insertBinding, [kind, version]);
+            return version;
+          }
+        );
+      }
+    } else {
+      actualVersion = transaction(() => {
+        const existing = checked(query(bindingSql).rows[0]);
+        if (existing !== undefined) return existing;
+        const version = profileVersion ?? 2;
+        query(insertBinding, [kind, version]);
+        return version;
+      }, readOnly || existingOnly);
+    }
     return {
       dialect: 'postgres',
       profileVersion: actualVersion,

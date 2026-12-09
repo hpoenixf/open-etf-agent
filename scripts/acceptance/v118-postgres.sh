@@ -100,6 +100,7 @@ if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$
     "$fixture_dir/http-gate.tap"
   awk '/^# owner_http_timing_ms \{"baselineMs":\[[0-9]+,[0-9]+,[0-9]+\],"heldMs":[0-9]+,"historyMs":[0-9]+,"completedWhileLocked":(true|false),"waitingAtRelease":(true|false)\}$/' \
     "$fixture_dir/http-gate.tap"
+  awk '/^# owner_fifo_history_ms [0-9]+$/' "$fixture_dir/http-gate.tap"
   if ((gate_result)); then
     # Only print fixed failure descriptions, never the raw TAP or database URL.
     if grep -Fq 'independent history must respond before release of the first request’s lock' "$fixture_dir/http-gate.tap"; then

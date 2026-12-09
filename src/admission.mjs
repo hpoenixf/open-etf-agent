@@ -192,42 +192,31 @@ export async function createSharedAdmission({
     transaction = db.transaction;
     try {
       const capacitySql = 'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1';
-      if (existingOnly) {
-        // Existing owners require no bootstrap write. Only the first worker
-        // that freezes a capacity does a write, with a fresh check under lock.
-        const readCapacity = async ({ query }) => {
-          const {
-            rows: [group]
-          } = await query(capacitySql);
-          if (!group) fail('ADMISSION_OWNER_MISSING');
-          checkGroup(group);
-          return group;
-        };
-        const group = await nativeAdmission(readCapacity, true);
-        if (!readOnly && requestedCapacity !== undefined && group.capacity_limit === null) {
-          await nativeAdmission(async (scope) => {
-            const locked = await readCapacity(scope);
-            if (locked.capacity_limit === null)
-              await scope.query('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', [
-                requestedCapacity
-              ]);
-          });
-        }
-      } else {
-        transaction(() => {
-          const group = db.row(capacitySql);
-          if (!group) {
-            if (readOnly) fail('ADMISSION_OWNER_MISSING');
-            db.change(
+      const readCapacity = async ({ query }) => {
+        const {
+          rows: [group]
+        } = await query(capacitySql);
+        if (group) checkGroup(group);
+        return group;
+      };
+      const group = await nativeAdmission(readCapacity, true);
+      if (!group && (readOnly || existingOnly)) fail('ADMISSION_OWNER_MISSING');
+      if (
+        !group ||
+        (!readOnly && requestedCapacity !== undefined && group.capacity_limit === null)
+      ) {
+        await nativeAdmission(async (scope) => {
+          const locked = await readCapacity(scope);
+          if (!locked) {
+            if (existingOnly) fail('ADMISSION_OWNER_MISSING');
+            await scope.query(
               'INSERT INTO capacity(id, route_id, max_queue, capacity_limit) VALUES (1, $1, $2, $3)',
-              routeId,
-              maxQueue,
-              requestedCapacity ?? null
+              [routeId, maxQueue, requestedCapacity ?? null]
             );
-          } else {
-            checkGroup(group);
-            if (group.capacity_limit === null && !readOnly && requestedCapacity !== undefined)
-              db.change('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', requestedCapacity);
+          } else if (locked.capacity_limit === null && requestedCapacity !== undefined) {
+            await scope.query('UPDATE capacity SET capacity_limit = $1 WHERE id = 1', [
+              requestedCapacity
+            ]);
           }
         });
       }
@@ -506,20 +495,27 @@ export async function createSharedAdmission({
     }
     return { stopEvents, releaseEvents };
   }
-  const activeCount = () => {
-    const { stops, releases } = readReceipts();
-    const occupied = db.row(`SELECT count(*) AS n FROM requests WHERE state IN ${active}`).n;
+  function* activeCountSteps() {
+    const stops = (yield ['hasTable', 'expiry_stops'])
+      ? yield ['rows', 'SELECT * FROM expiry_stops']
+      : [];
+    const releases = (yield ['hasTable', 'local_releases'])
+      ? yield ['rows', 'SELECT * FROM local_releases']
+      : [];
+    const { n: occupied } = yield [
+      'row',
+      `SELECT count(*) AS n FROM requests WHERE state IN ${active}`
+    ];
     if (stops.length === 0 && releases.length === 0) return occupied;
-
-    // Acquisition needs only the original tickets referenced by historical receipts.
     const referenced = [];
     if (stops.length) referenced.push('SELECT ticket_id FROM expiry_stops');
     if (releases.length) referenced.push('SELECT ticket_id FROM local_releases');
-    const tickets = db.rows(
+    const tickets = yield [
+      'rows',
       `SELECT ${ticketColumns} FROM requests WHERE request_id IN (${referenced.join(' UNION ALL ')})`
-    );
+    ];
     return occupied - checkedReceipts(tickets, stops, releases).releaseEvents.size;
-  };
+  }
   const transition = (requestId, reservation, from, to) =>
     transaction(() => {
       const original = row(requestId);
@@ -596,8 +592,7 @@ export async function createSharedAdmission({
     }
     return { requestId, deadline: now + queueTimeoutMs };
   }
-  const enqueue = (reservation, modelRoute) => {
-    const steps = enqueueSteps(reservation, modelRoute);
+  const runQueueSteps = (steps) => {
     if (postgres === undefined)
       return transaction(() => {
         let next = steps.next();
@@ -613,27 +608,32 @@ export async function createSharedAdmission({
         const [method, sql, ...params] = next.value;
         if (method === 'exec') fail('ADMISSION_FALLBACK_TABLE_MISSING');
         const value = method === 'hasTable' ? tables.includes(sql) : await query(sql, params);
-        next = steps.next(method === 'row' ? value.rows[0] : value);
+        next = steps.next(
+          method === 'row' ? value.rows[0] : method === 'rows' ? value.rows : value
+        );
       }
       return next.value;
     });
   };
-  const acquire = (requestId) =>
-    transaction(() => {
-      const cutoff = Date.now();
-      db.change(expireWaitingSql, cutoff, cutoff);
-      if (activeCount() >= capacity) return false;
-      const first = db.row(
-        "SELECT request_id FROM requests WHERE state='queued' ORDER BY sequence LIMIT 1"
-      );
-      if (first?.request_id !== requestId) return false;
-      db.change(
-        "UPDATE requests SET state='admitted',updated_at=$1 WHERE request_id=$2 AND state='queued'",
-        Date.now(),
-        requestId
-      );
-      return true;
-    });
+  const enqueue = (reservation, modelRoute) => runQueueSteps(enqueueSteps(reservation, modelRoute));
+  function* acquireSteps(requestId) {
+    const cutoff = Date.now();
+    yield ['change', expireWaitingSql, cutoff, cutoff];
+    if ((yield* activeCountSteps()) >= capacity) return false;
+    const first = yield [
+      'row',
+      "SELECT request_id FROM requests WHERE state='queued' ORDER BY sequence LIMIT 1"
+    ];
+    if (first?.request_id !== requestId) return false;
+    yield [
+      'change',
+      "UPDATE requests SET state='admitted',updated_at=$1 WHERE request_id=$2 AND state='queued'",
+      Date.now(),
+      requestId
+    ];
+    return true;
+  }
+  const acquire = (requestId) => runQueueSteps(acquireSteps(requestId));
   const row = (ticketId) =>
     db.row(`SELECT ${ticketColumns} FROM requests WHERE request_id=$1`, ticketId) ?? null;
   const fallbackRoute = (ticketId) =>
@@ -1238,7 +1238,7 @@ export async function createSharedAdmission({
             for (;;) {
               signal?.throwIfAborted();
               if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
-              if (acquire(requestId)) break;
+              if (await acquire(requestId)) break;
               await delay(pollMs, undefined, { signal });
             }
           } catch (error) {
