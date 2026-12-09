@@ -516,30 +516,37 @@ export async function createSharedAdmission({
     ];
     return occupied - checkedReceipts(tickets, stops, releases).releaseEvents.size;
   }
-  const transition = (requestId, reservation, from, to) =>
-    transaction(() => {
-      const original = row(requestId);
-      if (original && stopFor(original)) fail('ADMISSION_EXPIRED_LOCAL');
-      const { sql, params } = admissionTransitionStatement({
-        requestId,
-        from,
-        to,
-        owner: reservation.owner,
-        fence: reservation.fence,
-        reservationId: reservationId(reservation),
-        updatedAt: Date.now(),
-        deadlineCutoff: to === 'dispatched' ? Date.now() : undefined
-      });
-      const result = db.change(sql, ...params);
-      if (
-        result !== 1 &&
-        !(
-          to === 'cancelled' &&
-          db.row('SELECT state FROM requests WHERE request_id=$1', requestId)?.state === 'cancelled'
-        )
-      )
-        fail('ADMISSION_STATE_CONFLICT');
+  function* transitionSteps(requestId, reservation, from, to) {
+    const original = yield [
+      'row',
+      `SELECT ${ticketColumns} FROM requests WHERE request_id=$1`,
+      requestId
+    ];
+    if (original && (yield ['hasTable', 'expiry_stops'])) {
+      const stop = yield ['row', 'SELECT * FROM expiry_stops WHERE ticket_id=$1', requestId];
+      if (stopFor(original, stop ?? null)) fail('ADMISSION_EXPIRED_LOCAL');
+    }
+    const updatedAt = Date.now();
+    const { sql, params } = admissionTransitionStatement({
+      requestId,
+      from,
+      to,
+      owner: reservation.owner,
+      fence: reservation.fence,
+      reservationId: reservationId(reservation),
+      updatedAt,
+      deadlineCutoff: to === 'dispatched' ? updatedAt : undefined
     });
+    const updated = yield ['change', sql, ...params];
+    if (updated === 1) return;
+    if (to === 'cancelled') {
+      const row = yield ['row', 'SELECT state FROM requests WHERE request_id=$1', requestId];
+      if (row?.state === 'cancelled') return;
+    }
+    fail('ADMISSION_STATE_CONFLICT');
+  }
+  const transition = (requestId, reservation, from, to) =>
+    runQueueSteps(transitionSteps(requestId, reservation, from, to));
   // Local and PostgreSQL use the same queue policy. Only the adapter
   // deciding how to execute each statement differs.
   const expireWaitingSql =
@@ -602,19 +609,26 @@ export async function createSharedAdmission({
         }
         return next.value;
       });
-    return nativeAdmission(async ({ query }, tables) => {
-      let next = steps.next();
-      while (!next.done) {
-        const [method, sql, ...params] = next.value;
-        if (method === 'exec') fail('ADMISSION_FALLBACK_TABLE_MISSING');
-        const value = method === 'hasTable' ? tables.includes(sql) : await query(sql, params);
-        next = steps.next(
-          method === 'row' ? value.rows[0] : method === 'rows' ? value.rows : value
-        );
-      }
-      return next.value;
-    });
+    return nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables));
   };
+  async function runNativeSteps(steps, { query }, tables) {
+    let next = steps.next();
+    while (!next.done) {
+      const [method, sql, ...params] = next.value;
+      if (method === 'exec') fail('ADMISSION_FALLBACK_TABLE_MISSING');
+      const value = method === 'hasTable' ? tables.includes(sql) : await query(sql, params);
+      next = steps.next(
+        method === 'row'
+          ? value.rows[0]
+          : method === 'rows'
+            ? value.rows
+            : method === 'change'
+              ? value.rowCount
+              : value
+      );
+    }
+    return next.value;
+  }
   const enqueue = (reservation, modelRoute) => runQueueSteps(enqueueSteps(reservation, modelRoute));
   function* acquireSteps(requestId) {
     const cutoff = Date.now();
@@ -1242,7 +1256,7 @@ export async function createSharedAdmission({
               await delay(pollMs, undefined, { signal });
             }
           } catch (error) {
-            transition(requestId, reservation, 'queued', 'cancelled');
+            await transition(requestId, reservation, 'queued', 'cancelled');
             if (error instanceof Error) knownPredispatch.add(error);
             throw error;
           }
@@ -1251,7 +1265,7 @@ export async function createSharedAdmission({
             signal?.throwIfAborted();
             currentFence(true);
           } catch (error) {
-            transition(requestId, reservation, 'admitted', 'cancelled');
+            await transition(requestId, reservation, 'admitted', 'cancelled');
             if (error instanceof Error) knownPredispatch.add(error);
             throw error;
           }
@@ -1271,7 +1285,7 @@ export async function createSharedAdmission({
               if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
               currentFence(true);
             } catch (cause) {
-              transition(requestId, reservation, 'admitted', 'cancelled');
+              await transition(requestId, reservation, 'admitted', 'cancelled');
               const code =
                 typeof cause?.code === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(cause.code)
                   ? cause.code
@@ -1280,26 +1294,35 @@ export async function createSharedAdmission({
             }
           }
           if (postgres === undefined) {
-            transition(requestId, reservation, 'admitted', 'dispatched');
+            await transition(requestId, reservation, 'admitted', 'dispatched');
           } else {
             let denied;
             try {
-              withAdmissionDispatchOwner(session, runId, (lockedState) => {
-                try {
-                  signal?.throwIfAborted();
-                  if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
-                  currentFence(true, lockedState);
-                } catch (error) {
-                  denied = error;
-                  throw error;
+              await withAdmissionDispatchOwner(
+                session,
+                postgres,
+                runId,
+                async (tx, lockedState, tables) => {
+                  try {
+                    signal?.throwIfAborted();
+                    if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
+                    currentFence(true, lockedState);
+                  } catch (error) {
+                    denied = error;
+                    throw error;
+                  }
+                  await runNativeSteps(
+                    transitionSteps(requestId, reservation, 'admitted', 'dispatched'),
+                    tx,
+                    tables
+                  );
                 }
-                transition(requestId, reservation, 'admitted', 'dispatched');
-              });
+              );
             } catch (error) {
               // Only a proven denial before the transition may release this slot.
               // An ambiguous commit is read back under the original ticket.
               if (denied === error) {
-                transition(requestId, reservation, 'admitted', 'cancelled');
+                await transition(requestId, reservation, 'admitted', 'cancelled');
                 knownPredispatch.add(error);
               }
               throw error;
@@ -1362,7 +1385,7 @@ export async function createSharedAdmission({
             const result = await Promise.race([pending, stopped]);
             if (ticketAndStop(requestId).prior) throw expiryError();
             currentFence();
-            transition(requestId, reservation, 'dispatched', 'completed');
+            await transition(requestId, reservation, 'dispatched', 'completed');
             return result;
           } catch (error) {
             if (ticketAndStop(requestId).prior) throw error;
@@ -1418,7 +1441,7 @@ export async function createSharedAdmission({
             } catch {
               terminal = false;
             }
-            transition(
+            await transition(
               requestId,
               reservation,
               'dispatched',

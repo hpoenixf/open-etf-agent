@@ -133,7 +133,7 @@ try {
     await submitRun(options);
     try {
       const result = await run(options);
-      process.send(result.status);
+      process.send(mode === 'gate' && result.code ? { code: result.code } : result.status);
     } catch (error) {
       if (mode !== 'gate') throw error;
       process.send({ code: error.code });

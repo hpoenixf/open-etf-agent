@@ -102,13 +102,21 @@ if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$
     "$fixture_dir/http-gate.tap"
   awk '/^# owner_http_timing_ms \{"baselineMs":\[[0-9]+,[0-9]+,[0-9]+\],"heldMs":[0-9]+,"historyMs":[0-9]+,"completedWhileLocked":(true|false),"waitingAtRelease":(true|false)\}$/' \
     "$fixture_dir/http-gate.tap"
-  awk '/^# owner_fifo_history_ms [0-9]+$/' "$fixture_dir/http-gate.tap"
+  awk '/^# owner_fifo_history_ms [0-9]+$|^# owner_final_dispatch_history_ms [0-9]+$/' "$fixture_dir/http-gate.tap"
   if ((gate_result)); then
     # Only print fixed failure descriptions, never the raw TAP or database URL.
     if grep -Fq 'independent history must respond before release of the first request’s lock' "$fixture_dir/http-gate.tap"; then
       echo 'HTTP cancellation gate: independent history timed out while the Session lock was held' >&2
     elif grep -Fq 'first confirm that the real HTTP cancellation is waiting in PostgreSQL' "$fixture_dir/http-gate.tap"; then
       echo 'HTTP cancellation gate: did not observe cancellation waiting in PostgreSQL' >&2
+    elif grep -Fq 'final dispatch and same-run Cancel blocked independent history for 1.5 seconds' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: same-run Cancel blocked independent history during final dispatch' >&2
+    elif grep -Fq 'did not see final dispatch wait on the held ticket' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: the final dispatch did not reach the held ticket' >&2
+    elif grep -Fq 'same-run Cancel did not reach the Web handler' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: same-run Cancel did not enter the Web handler' >&2
+    elif grep -Fq 'dispatch must hold the real Session fence' "$fixture_dir/http-gate.tap"; then
+      echo 'Owner HTTP gate: final dispatch did not hold the expected Session lock' >&2
     elif grep -Fq 'independent history exceeded 1.5 seconds under the Admission lock' "$fixture_dir/http-gate.tap"; then
       echo 'Owner HTTP gate: independent history exceeded 1.5 seconds while the Admission lock was held' >&2
     elif grep -Fq 'selected lock scope did not own prior turn' "$fixture_dir/http-gate.tap"; then
@@ -254,6 +262,7 @@ awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^not ok [0-9]+ - 
 # Only emit the fixture's aggregate latency measurements, not request or SQL logs.
 awk '/^# open_etf_event_loop \{"postgresDelayMs":[0-9]+,"unrelatedRequestAfterMs":[0-9]+,"asyncControlMs":[0-9]+,"runtimeStorageMs":[0-9]+\}$/' "$fixture_dir/tests.tap"
 if ((result)); then
+  awk '/^# open_etf_dispatch_fence [A-Z][A-Z0-9_]+$/ && length($0) <= 96' "$fixture_dir/tests.tap"
   awk '
     /^not ok [0-9]+ - / { failure=1; next }
     /^ok [0-9]+ - / || /^1\.\./ { failure=0 }

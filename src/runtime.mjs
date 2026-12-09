@@ -1549,11 +1549,10 @@ async function drive(
     if (claim)
       heartbeat = setInterval(
         () => {
-          if (asyncCheckpoint) {
-            // Never queue another lease writer while the previous one waits in PostgreSQL.
+          if (asyncCheckpoint || typeof claim.renewAfterDispatch === 'function') {
+            // Never queue another lease writer while the previous one waits.
             if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = claim
-                .renewAsync()
+              pendingRenewal = (asyncCheckpoint ? claim.renewAsync() : claim.renewAfterDispatch())
                 .catch(reportRenewalFailure)
                 .finally(() => {
                   pendingRenewal = undefined;
@@ -3137,7 +3136,7 @@ async function drive(
               : await effect(
                   host.execute(call, {
                     signal: controller.signal,
-                    onDispatch: ({ original, effective }) => {
+                    onDispatch: async ({ original, effective }) => {
                       controller.signal.throwIfAborted();
                       const dispatch = {
                         callId: effective.id,
@@ -3162,9 +3161,18 @@ async function drive(
                           host: host.snapshot(),
                           inFlight: dispatch
                         };
-                      if (free) claim.dispatchUnmeteredTool(pending);
-                      else if (claim) claim.reserve('tool', pending);
-                      else rootBudget.claim('tool');
+                      if (free) {
+                        if (
+                          asyncCheckpoint &&
+                          typeof claim.dispatchUnmeteredToolAsync === 'function'
+                        )
+                          await claim.dispatchUnmeteredToolAsync(pending);
+                        else claim.dispatchUnmeteredTool(pending);
+                      } else if (claim) {
+                        if (asyncCheckpoint && typeof claim.reserveAsync === 'function')
+                          await claim.reserveAsync('tool', pending);
+                        else claim.reserve('tool', pending);
+                      } else rootBudget.claim('tool');
                       state.toolsDispatched += debit;
                       inFlight = dispatch;
                       state.phase = 'tool-dispatched';
@@ -3403,7 +3411,7 @@ async function drive(
           }
         }
       }
-      if (asyncCheckpoint) {
+      if (asyncCheckpoint || typeof claim?.renewAfterDispatch === 'function') {
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);

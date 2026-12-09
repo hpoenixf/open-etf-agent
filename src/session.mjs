@@ -1,5 +1,9 @@
 import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mjs';
-import { withExistingPostgresSession } from './postgres-async-transaction.mjs';
+import {
+  withExistingPostgresSession,
+  withPostgresDispatchProof,
+  withPostgresDispatchSessionTurn
+} from './postgres-async-transaction.mjs';
 import {
   RESEARCH_DELIVERY_SCHEMA,
   hasResearchDelivery,
@@ -119,10 +123,10 @@ import {
 const terminalAdmissionOwners = new WeakMap(),
   activeAdmissionOwners = new WeakMap(),
   dispatchOwners = new WeakMap();
-export function withAdmissionDispatchOwner(session, runId, operation) {
+export function withAdmissionDispatchOwner(session, admission, runId, operation) {
   const check = dispatchOwners.get(session);
   if (!check || typeof operation !== 'function') fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
-  return check(runId, operation);
+  return check(admission, runId, operation);
 }
 export function withTerminalAdmissionOwner(session, ticket, operation) {
   const check = terminalAdmissionOwners.get(session);
@@ -3117,6 +3121,30 @@ async function openSessionOwner(
           receipt: structuredClone(saved.receipt)
         };
       }
+      const requireUnmeteredDispatch = (row, { definition, snapshot: prior }, snapshot) => {
+        const call = prior.proposal?.calls?.[prior.cursor],
+          effect = snapshot.inFlight;
+        if (
+          row.parent_run_id !== null ||
+          !omitsToolDebit(
+            definition.config.researchControl === RESEARCH_CONTROL ||
+              definition.config.dailyBriefBudget === DAILY_BRIEF_BUDGET,
+            call?.name,
+            effect?.name
+          ) ||
+          !definition.config.allowedTools.includes(call.name) ||
+          !['proposal-sealed', 'result-consumed'].includes(prior.phase) ||
+          snapshot.phase !== 'tool-dispatched' ||
+          canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+          snapshot.cursor !== prior.cursor ||
+          snapshot.rounds !== prior.rounds ||
+          snapshot.toolsDispatched !== prior.toolsDispatched ||
+          effect?.callId !== call.id ||
+          effect?.name !== call.name ||
+          canonical(effect.effective) !== canonical(call)
+        )
+          fail('UNMETERED_TOOL_DISPATCH_MISMATCH');
+      };
       const requireReservationBudget = (root, kind, snapshot, readDefinition) => {
         const preserveMain =
           kind === 'model' &&
@@ -3333,6 +3361,13 @@ async function openSessionOwner(
             return until;
           });
         },
+        ...(postgres !== undefined && !scheduled
+          ? {
+              renewAfterDispatch() {
+                return withPostgresDispatchSessionTurn(postgres, () => this.renew());
+              }
+            }
+          : {}),
         rejectProposalGroup(snapshot) {
           const encoded = encodeCheckpoint(snapshot);
           return transaction(() => {
@@ -3446,6 +3481,25 @@ async function openSessionOwner(
               // lease and deadline rules. Runtime wiring is still opt-in.
               ...(db.profileVersion === SCHEMA_VERSION
                 ? {
+                    async dispatchUnmeteredToolAsync(snapshot) {
+                      const encoded = encodeCheckpoint(snapshot);
+                      return withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row) => {
+                          requireUnmeteredDispatch(row, await asyncView(tx, row), snapshot);
+                          const [saved] = (
+                            await tx.query(
+                              'UPDATE runs SET snapshot=$1 WHERE run_id=$2 RETURNING *',
+                              [encoded, runId]
+                            )
+                          ).rows;
+                          return asyncView(tx, saved);
+                        }
+                      );
+                    },
                     async reserveAsync(kind, snapshot) {
                       if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
                       const encoded =
@@ -3719,28 +3773,7 @@ async function openSessionOwner(
           return transaction(() => {
             const row = writer(runId, owner, fence),
               { definition, snapshot: prior } = view(row);
-            const call = prior.proposal?.calls?.[prior.cursor],
-              effect = snapshot.inFlight;
-            if (
-              row.parent_run_id !== null ||
-              !omitsToolDebit(
-                definition.config.researchControl === RESEARCH_CONTROL ||
-                  definition.config.dailyBriefBudget === DAILY_BRIEF_BUDGET,
-                call?.name,
-                effect?.name
-              ) ||
-              !definition.config.allowedTools.includes(call.name) ||
-              !['proposal-sealed', 'result-consumed'].includes(prior.phase) ||
-              snapshot.phase !== 'tool-dispatched' ||
-              canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-              snapshot.cursor !== prior.cursor ||
-              snapshot.rounds !== prior.rounds ||
-              snapshot.toolsDispatched !== prior.toolsDispatched ||
-              effect?.callId !== call.id ||
-              effect?.name !== call.name ||
-              canonical(effect.effective) !== canonical(call)
-            )
-              fail('UNMETERED_TOOL_DISPATCH_MISMATCH');
+            requireUnmeteredDispatch(row, { definition, snapshot: prior }, snapshot);
             db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
             return view(getRun(runId));
           });
@@ -3988,7 +4021,26 @@ async function openSessionOwner(
       postgres
     );
   if (postgres !== undefined)
-    dispatchOwners.set(store, (runId, op) => transaction(() => op(view(getRun(runId)))));
+    dispatchOwners.set(store, (admission, runId, op) => {
+      if (closed || readOnly) fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
+      return withPostgresDispatchProof(
+        postgres,
+        admission,
+        async (tx, tables) => {
+          const owners = (await tx.query('SELECT kind, profile_version FROM owner_bindings')).rows;
+          if (
+            owners.length !== 1 ||
+            owners[0].kind !== 'session' ||
+            owners[0].profile_version !== db.profileVersion
+          )
+            fail('POSTGRES_PROFILE_MISMATCH');
+          const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows;
+          if (!row) fail('UNKNOWN_RUN');
+          return { state: await asyncView(tx, row), tables };
+        },
+        (tx, { state, tables }) => op(tx, state, tables)
+      );
+    });
   activeAdmissionOwners.set(store, (ticket, persistStop, expired = false) =>
     transaction(() => {
       const current = view(getRun(ticket.runId));

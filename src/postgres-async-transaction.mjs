@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { createHash } from 'node:crypto';
 import {
   postgresRuntimeClientOptions,
   qualifyPostgresRuntimeClient
@@ -219,18 +220,41 @@ export async function runPostgresDispatchProof(
   });
 }
 
+// Transitional, process-local ordering for the native final proof and its
+// legacy same-run cancel/heartbeat writers. Never hold this queue across a
+// provider call. PostgreSQL still owns ordering and fences across processes.
+const dispatchSessionTurns = new Map();
+export function withPostgresDispatchSessionTurn(session, operation) {
+  const key = createHash('sha256')
+    .update(session.connectionString)
+    .update(postgresOwnerScope(session, 'session'))
+    .digest('hex');
+  const previous = dispatchSessionTurns.get(key) ?? Promise.resolve();
+  const result = previous.then(operation);
+  const tail = result.then(
+    () => undefined,
+    () => undefined
+  );
+  dispatchSessionTurns.set(key, tail);
+  return result.finally(() => {
+    if (dispatchSessionTurns.get(key) === tail) dispatchSessionTurns.delete(key);
+  });
+}
+
 // Own the connection boundary for the eventual async Session/Admission caller.
 // The Session projector receives only its scoped transaction and the qualified
 // table inventory. It must validate the same profile as the current Session.
 export function withPostgresDispatchProof(session, admission, readSession, updateAdmission) {
   assertDispatchBindings(session, admission);
-  return withQualifiedRuntimeClient(session.connectionString, (client, tables) =>
-    runPostgresDispatchProof(
-      client,
-      session,
-      admission,
-      (transaction) => readSession(transaction, tables),
-      updateAdmission
+  return withPostgresDispatchSessionTurn(session, () =>
+    withQualifiedRuntimeClient(session.connectionString, (client, tables) =>
+      runPostgresDispatchProof(
+        client,
+        session,
+        admission,
+        (transaction) => readSession(transaction, tables),
+        updateAdmission
+      )
     )
   );
 }
