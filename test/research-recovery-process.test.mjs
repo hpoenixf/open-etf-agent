@@ -153,7 +153,10 @@ test('real SIGKILL after the first committed part resumes its receipt in a new w
   );
   assert.equal(before.parts[0].content.citations[0].source.pdf.synthetic, true);
   assert.equal(before.parts[0].content.charts[0].value.view.chart, 'bar');
-  assert.equal(classifyResearchRecovery(before.run, before.parts).action, 'reconcile-receipt');
+  const now = clocks.get(directory);
+  assert.equal(now, before.run.leaseUntil);
+  assert.equal(classifyResearchRecovery(before.run, before.parts, now - 1).action, 'wait-owner');
+  assert.equal(classifyResearchRecovery(before.run, before.parts, now).action, 'reconcile-receipt');
   const completed = await run(directory, 'resume');
   assert.notEqual(stopped.pid, completed.pid);
   assert.equal(completed.result.run.status, 'completed', completed.result.run.snapshot.code);
