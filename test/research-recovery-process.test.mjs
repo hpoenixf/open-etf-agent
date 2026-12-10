@@ -12,10 +12,17 @@ import { deliveryCanonical } from '../src/research-delivery-parts.mjs';
 import { classifyResearchRecovery } from '../src/research-recovery.mjs';
 
 const worker = new URL('./fixtures/research-recovery-worker.mjs', import.meta.url);
+// Keep the SQLite Session's clock fixed while a worker is alive. Move it only
+// past the persisted lease after a real SIGKILL, not while CI is descheduled.
+const clocks = new Map();
 function launch(directory, action, scenario = 'normal', pause = '') {
-  const child = spawn(process.execPath, [worker.pathname, directory, action, scenario, pause], {
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
+  const child = spawn(
+    process.execPath,
+    [worker.pathname, directory, action, scenario, pause, String(clocks.get(directory))],
+    {
+      stdio: ['ignore', 'pipe', 'pipe']
+    }
+  );
   const messages = [];
   let buffer = '',
     stderr = '';
@@ -45,8 +52,18 @@ function launch(directory, action, scenario = 'normal', pause = '') {
         if (found) return found;
         const error = messages.find((message) => message.kind === 'error');
         if (error) throw new Error(error.stack ?? error.code);
-        if (child.exitCode !== null || child.signalCode)
-          throw new Error(`Worker exited before ${kind}: ${stderr}`);
+        if (child.exitCode !== null || child.signalCode) {
+          const last = messages.at(-1);
+          const summary = {
+            code: child.exitCode,
+            signal: child.signalCode,
+            kind: last?.kind,
+            workerStatus: last?.result?.workerStatus,
+            phase: last?.result?.run?.snapshot?.phase,
+            observationCode: last?.result?.observationCode
+          };
+          throw new Error(`Worker exited before ${kind}: ${JSON.stringify(summary)} ${stderr}`);
+        }
         await delay(10);
       }
       throw new Error(`Worker timeout ${kind}: ${stderr}`);
@@ -80,7 +97,11 @@ async function run(
 }
 async function setup(t, scenario = 'normal') {
   const directory = await mkdtemp(join(tmpdir(), 'research-recovery-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  clocks.set(directory, Date.now());
+  t.after(() => {
+    clocks.delete(directory);
+    return rm(directory, { recursive: true, force: true });
+  });
   await run(directory, 'submit', scenario);
   return directory;
 }
@@ -110,7 +131,8 @@ async function killAt(directory, scenario, pause) {
   try {
     const point = await process.wait('barrier');
     assert.equal((await process.stop()).signal, 'SIGKILL');
-    await delay(1100);
+    assert.ok(Number.isSafeInteger(point.leaseUntil) && point.leaseUntil > clocks.get(directory));
+    clocks.set(directory, point.leaseUntil);
     return point;
   } finally {
     await process.stop();
