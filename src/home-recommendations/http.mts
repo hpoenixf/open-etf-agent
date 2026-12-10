@@ -1,5 +1,7 @@
 import {
   getRecommendationBatch,
+  readRecommendationRef,
+  readScheduleRecommendation,
   validBatchId,
   validCardId,
   type Store,
@@ -100,5 +102,20 @@ export function createHomeRecommendationHandler(opts: {
     } catch {
       return reply(503, { error: 'HOME_RECOMMENDATIONS_UNAVAILABLE' });
     }
+  };
+}
+
+/** Resolve the selected Watch snapshot from the stored owner batch; never accept
+ * a plan, a digest, or a workspace from the browser. Mounted by the authenticated host. */
+export function createHomeScheduleLookup(opts: {
+  store: Pick<Store, 'read'>;
+  resolveSession: (request: Request) => Promise<(Scope & { role: string }) | null>;
+}) {
+  return async (request: Request, input: unknown): Promise<string | null> => {
+    const ref = readRecommendationRef(input);
+    if (!ref) return null;
+    const session = await opts.resolveSession(request);
+    if (session?.role !== 'owner') return null;
+    return readScheduleRecommendation(opts.store, session, ref);
   };
 }

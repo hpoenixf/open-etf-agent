@@ -272,3 +272,25 @@ test('revocation while assembling latest conflicts prevents sending that snapsho
   assert.equal(calls, 1);
   assert.deepEqual(await f.store.read(scope), []);
 });
+
+test('only the schedule snapshot that fed the filter can bind the server-held round', async () => {
+  const firstHash = 'a'.repeat(64),
+    selectedHash = 'b'.repeat(64);
+  let reads = 0;
+  const f = fixture({
+    readContext: async () => ({
+      ...context,
+      scheduleSetHash: ++reads === 1 ? firstHash : selectedHash
+    }),
+    model: async (x) => {
+      assert.doesNotMatch(x.data, new RegExp(firstHash + '|' + selectedHash));
+      return x.stage === 'generate' ? cards : ['c2'];
+    }
+  });
+  assert.equal(await f.worker(scope, 'Asia/Shanghai'), 'published');
+  assert.equal((await f.store.read(scope))[0].scheduleSetHash, selectedHash);
+  assert.doesNotMatch(
+    JSON.stringify(await getRecommendationBatch(f.store, scope)),
+    new RegExp(selectedHash)
+  );
+});

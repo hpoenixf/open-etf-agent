@@ -6,7 +6,7 @@ import { once } from 'node:events';
 
 // Optional real-browser integration, using the real static entry point and only synthetic API data.
 test(
-  'owner home pages locally; chat and scheduling use native actions, and guests never read the feed',
+  'owner home and full-page schedules share confirmed actions while guests cannot view either',
   { skip: !process.env.GUI_HOME_PUPPETEER },
   async (t) => {
     const { launch } = await import(process.env.GUI_HOME_PUPPETEER);
@@ -15,7 +15,19 @@ test(
       { batchId: 'pm', generatedAt: '2026-01-01T12:00:00Z' }
     ];
     let owner = true,
-      failSchedule = true;
+      failSchedule = true,
+      unavailable = true,
+      permitRecommendationSchedule = true;
+    const dailyId = 'w0123456789abcdef01234567';
+    let existingWatch = {
+      id: dailyId,
+      question: '合成已有追踪',
+      localTime: '09:00',
+      enabled: true,
+      history: [
+        { date: '2026-01-01', status: 'completed', conversationId: 'old', messageId: 'old-message' }
+      ]
+    };
     const calls = [],
       reads = [],
       receipts = [],
@@ -50,10 +62,18 @@ test(
             projectId: 'p',
             mode: 'live-research',
             liveNotice: { freeform: owner },
-            capabilities: owner ? ['home-recommendations', 'daily-watch'] : [],
+            capabilities: owner
+              ? [
+                  'home-recommendations',
+                  'daily-watch',
+                  'owner-memory',
+                  ...(permitRecommendationSchedule ? ['home-recommendations-schedule'] : [])
+                ]
+              : [],
             sources: [],
             conversations
           };
+        else if (url.pathname === '/api/owner/memories') data = { memories: [] };
         else if (url.pathname === '/api/home-recommendations') {
           const id = url.searchParams.get('batchId') ?? 'am';
           reads.push(id);
@@ -71,11 +91,33 @@ test(
         } else if (url.pathname === '/api/home-recommendations/consume') {
           receipts.push(body);
           data = { ok: true };
+        } else if (url.pathname === '/api/schedule-management') {
+          if (unavailable) {
+            res.statusCode = 503;
+            data = { error: 'SCHEDULE_MANAGEMENT_UNAVAILABLE' };
+          } else
+            data = {
+              schemaVersion: 'schedule-management-view@1',
+              items: [
+                {
+                  kind: 'daily-watch',
+                  id: dailyId,
+                  state: existingWatch.enabled ? 'enabled' : 'paused',
+                  localTime: existingWatch.localTime,
+                  timeZone: 'Asia/Shanghai',
+                  capabilities: { edit: true },
+                  latest: { date: '2026-01-01', state: 'completed' }
+                }
+              ]
+            };
         } else if (url.pathname === '/api/daily-watch' && !body)
-          data = { items: [], autorun: true };
-        else if (url.pathname === '/api/daily-watch' && failSchedule) {
-          res.statusCode = 503;
-          data = { error: 'NOT_SAVED' };
+          data = { items: [existingWatch], autorun: true };
+        else if (url.pathname === '/api/daily-watch/' + dailyId && body) {
+          existingWatch = { ...existingWatch, ...body };
+          data = existingWatch;
+        } else if (url.pathname === '/api/daily-watch' && failSchedule) {
+          res.statusCode = 409;
+          data = { error: 'HOME_SCHEDULE_RECOMMENDATION_STALE' };
         } else if (url.pathname === '/api/daily-watch') data = { id: body.requestId };
         else if (url.pathname === '/api/conversations' && body) {
           conversations.push({ id: 'cnew', title: '新会话' });
@@ -134,7 +176,7 @@ test(
     });
     await page.click('#daily-save');
     await page.waitForFunction(() =>
-      document.getElementById('home-schedule-status').textContent.includes('未确认')
+      document.getElementById('home-schedule-status').textContent.includes('未创建重复任务')
     );
     assert.equal(receipts.length, 0);
     // Close the failed draft and open it again; this is still the same proposed task.
@@ -153,6 +195,7 @@ test(
     const creates = calls.filter((c) => c.path === '/api/daily-watch' && c.body);
     assert.equal(creates.length, 2);
     assert.equal(creates[0].body.requestId, creates[1].body.requestId);
+    assert.deepEqual(creates[1].body.homeRecommendation, { batchId: 'am', id: 'am0' });
     await page.click('[data-action="chat"]');
     await page.waitForFunction(
       () => location.hash === '#cnew' && !document.getElementById('send').disabled
@@ -162,6 +205,69 @@ test(
       { batchId: 'am', id: 'am0' },
       { batchId: 'am', id: 'am1' }
     ]);
+    await page.click('#history-toggle');
+    await page.click('#schedule-management-link');
+    await page.waitForFunction(() =>
+      document
+        .querySelector('#schedule-management-pane [role=status]')
+        .textContent.includes('暂时读不到')
+    );
+    assert.doesNotMatch(
+      await page.$eval('#schedule-management-pane', (x) => x.textContent),
+      /还没有定时任务/
+    );
+    assert.equal(await page.$eval('#history', (x) => x.hidden), true);
+    unavailable = false;
+    await page.$eval('#schedule-management-pane', (node) =>
+      [...node.querySelectorAll('button')].find((x) => x.textContent === '重新加载').click()
+    );
+    await page.waitForFunction(
+      () => document.querySelector('.schedule-management-row h2')?.textContent === '合成已有追踪'
+    );
+    await page.click('#history-toggle');
+    await page.click('#owner-memory-link');
+    await page.waitForSelector('#owner-memory-page h1', { visible: true });
+    assert.equal(await page.$eval('#schedule-management-page', (x) => x.hidden), true);
+    await page.click('#history-toggle');
+    await page.click('#schedule-management-link');
+    await page.waitForSelector('.schedule-management-row', { visible: true });
+    assert.equal(await page.$eval('#owner-memory-page', (x) => x.hidden), true);
+    await page.click('.schedule-management-row button');
+    await page.waitForFunction(() => !document.getElementById('daily-save').disabled);
+    assert.equal(await page.$eval('#daily-question', (x) => x.value), '合成已有追踪');
+    await page.$eval('#daily-time', (x) => {
+      x.value = '15:15';
+    });
+    await page.click('#daily-save');
+    await page.waitForFunction(() =>
+      document.querySelector('.schedule-management-row')?.textContent.includes('15:15')
+    );
+    assert.ok(
+      !Object.hasOwn(
+        calls.find((c) => c.path === '/api/daily-watch/' + dailyId).body,
+        'homeRecommendation'
+      )
+    );
+    // Back from the management page restores the existing conversation.
+    await page.click('#schedule-management-pane > button');
+    assert.equal(await page.evaluate(() => location.hash), '#cnew');
+    assert.equal(await page.$eval('#schedule-management-page', (x) => x.hidden), true);
+    await page.click('#history-toggle');
+    await page.click('#schedule-management-link');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.schedule-management-list')?.getAttribute('aria-busy') === 'false'
+    );
+    await page.click('.schedule-management-row button');
+    await page.waitForSelector('#schedule-history-slot button', { visible: true });
+    await page.click('#schedule-history-slot button');
+    await page.waitForFunction(() => location.hash === '#old~old-message');
+    assert.equal(await page.$eval('#schedule-management-page', (x) => x.hidden), true);
+    permitRecommendationSchedule = false;
+    await page.goto(origin);
+    await page.waitForSelector('[data-action="schedule"]');
+    assert.equal(await page.$eval('[data-action="schedule"]', (x) => x.disabled), true);
+    assert.equal(await page.$eval('#schedule-management-link', (x) => x.hidden), false);
     owner = false;
     const oldReads = reads.length;
     await page.goto(origin);

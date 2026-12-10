@@ -8,7 +8,14 @@ export type Card = {
   action: Action;
   prompt: string;
 };
-export type Batch = { batchId: string; generatedAt: string; items: Card[]; consumed: string[] };
+export type Batch = {
+  batchId: string;
+  generatedAt: string;
+  items: Card[];
+  consumed: string[];
+  // Internal, not served by the GET API. Captured with the Watch rows used by selection.
+  scheduleSetHash?: string;
+};
 export type Scope = { ownerId: string; workspaceId: string };
 // Hosts project *current authorized summaries*. No raw chat bodies, holdings, credentials,
 // identity fields or text from another workspace belong in either model request.
@@ -17,6 +24,7 @@ export type Context = {
   preferences: string[];
   topics: string[];
   schedules: string[];
+  scheduleSetHash?: string;
 };
 export interface Store {
   claim(scope: Scope, slot: string, claim: string): Promise<boolean>;
@@ -44,6 +52,37 @@ export const validBatchId = (id: unknown): id is string =>
   typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(id);
 export const validCardId = (id: unknown): id is string =>
   typeof id === 'string' && /^c(?:[1-9]|[12]\d|30)$/u.test(id);
+export type RecommendationRef = { batchId: string; id: string };
+export const validScheduleSetHash = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
+export function readRecommendationRef(value: unknown): RecommendationRef | null {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Object.keys(value).sort().join(',') !== 'batchId,id' ||
+    !('batchId' in value) ||
+    !('id' in value) ||
+    !validBatchId(value.batchId) ||
+    !validCardId(value.id)
+  )
+    return null;
+  return { batchId: value.batchId, id: value.id };
+}
+export async function readScheduleRecommendation(
+  store: Pick<Store, 'read'>,
+  scope: Scope,
+  ref: RecommendationRef
+) {
+  if (!validScope(scope)) return null;
+  const batch = (await store.read(scope)).find((b) => b.batchId === ref.batchId);
+  if (
+    !batch ||
+    batch.consumed.includes(ref.id) ||
+    !batch.items.some((card) => card.id === ref.id && card.action === 'schedule')
+  )
+    return null;
+  return validScheduleSetHash(batch.scheduleSetHash) ? batch.scheduleSetHash : null;
+}
 
 function bounded(x: unknown, name: string): string[] {
   // Do not truncate the supplied existing set invisibly: an incomplete snapshot can
@@ -138,6 +177,9 @@ export function createRecommendationWorker(opts: {
     signal?.throwIfAborted();
     if (!(await opts.authorized(scope))) return 'revoked';
     const latest = await opts.readContext(scope);
+    const scheduleSetHash = latest.scheduleSetHash;
+    if (scheduleSetHash !== undefined && !validScheduleSetHash(scheduleSetHash))
+      throw new Error('HOME_CONTEXT_INVALID:schedule-set');
     const data = JSON.stringify({
       candidates: cards,
       existingTopics: bounded(latest.topics, 'topics'),
@@ -160,7 +202,8 @@ export function createRecommendationWorker(opts: {
       batchId: token,
       generatedAt: now().toISOString(),
       items: ids.map((id) => byId.get(id)!),
-      consumed: []
+      consumed: [],
+      ...(scheduleSetHash === undefined ? {} : { scheduleSetHash })
     };
     return (await opts.store.publish(scope, slot, token, batch)) ? 'published' : 'superseded';
   };
