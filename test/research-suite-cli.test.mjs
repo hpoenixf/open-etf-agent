@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path';
 import {
   createResearchProject,
   inspectResearchTask,
-  workResearchTask
+  workResearchTask,
+  submitResearchTask
 } from '../src/research-project.mjs';
 import { importProjectSources } from '../src/project-sources.mjs';
 const exec = promisify(execFile);
@@ -142,4 +143,43 @@ test('workbench reads the already published text when research pauses before a f
   assert.equal(result.text, partial.delivery.parts[0].content.text);
   assert.equal(result.readable, true);
   assert.equal(result.reportSha256, null);
+});
+
+test('CLI cursor preserves the first-page run set across writes and rejects malformed payloads', async (t) => {
+  const project = await newDirectory(t);
+  const config = {
+    schemaVersion: 'research-project@1',
+    gateway: { mode: 'fixture', provider: 'test', protocol: 'fixture@1', model: 'fixture' },
+    capabilities: ['report']
+  };
+  await createResearchProject({ directory: project, config });
+  const file = join(project, 'inputs.md');
+  await writeFile(file, 'Synthetic inputs for the paginated list.');
+  const bundle = await importProjectSources({ projectDir: project, files: [file] });
+  const put = (runId) =>
+    submitResearchTask({
+      projectDir: project,
+      runId,
+      question: 'Search fixture ' + runId,
+      sourceManifestSha256: bundle.manifestSha256
+    });
+  const location = ['--project', project];
+  await put('first');
+  await put('second');
+  const first = await workbench('list', ...location, '--limit', '1');
+  assert.equal(first.total, 2);
+  assert.ok(first.nextCursor);
+  await put('third');
+  const next = await workbench('list', ...location, '--limit', '1', '--cursor', first.nextCursor);
+  assert.deepEqual(
+    new Set([first.items[0].runId, next.items[0].runId]),
+    new Set(['first', 'second'])
+  );
+  assert.equal(next.nextCursor, null);
+  const refreshed = await workbench('list', ...location);
+  assert.equal(refreshed.total, 3);
+  const invalid = Buffer.from('null').toString('base64url');
+  await assert.rejects(workbench('list', ...location, '--cursor', invalid), (e) =>
+    e.stderr.includes('WORKBENCH_CURSOR_INVALID')
+  );
 });
