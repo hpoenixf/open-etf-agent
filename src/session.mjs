@@ -32,7 +32,6 @@ import { verifyReportDeliveryState, publicReportAssessment } from './report-asse
 import {
   INTERACTION_PROFILE,
   validateInteractionDefinition,
-  validateInteractionCheckpoint,
   validateInteractionFacts,
   interactionResult,
   interactionAdoptionHash
@@ -60,17 +59,14 @@ import {
   validateProtectedSourceBinding
 } from './source.mjs';
 import { validateRuntimeCheckpoint } from './runtime.mjs';
-import {
-  cancelRuntimeCheckpoint,
-  validateGatewayOutcomeCheckpoint
-} from './runtime-checkpoint-effects.mts';
+import { cancelRuntimeCheckpoint } from './runtime-checkpoint-effects.mts';
+import { validateSessionCheckpoint } from './session/checkpoint-profile.mts';
 import {
   RESPONSE_PROFILE,
   hasOwnerClarification,
   hasResponseComposition,
   hasResponseSemantics,
   validateResponseProfile,
-  validateResponseCheckpoint,
   validateResponseFact,
   validateResponseCall,
   responseCanonical,
@@ -161,16 +157,6 @@ const MAX_JSON = 3 * 1048576;
 // Checkpoints may repeat report, proposal, answer and outcome bodies.
 const MAX_CHECKPOINT_JSON = 12 * 1048576;
 const MAX_PUBLICATION_JSON = 6 * PUBLICATION_TEXT_MAX_BYTES + 393216;
-const phases = new Set([
-  'ready',
-  'working-input',
-  'model-reserved',
-  'proposal-sealed',
-  'tool-dispatched',
-  'result-committed',
-  'result-consumed',
-  'terminal'
-]);
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });
 };
@@ -594,24 +580,7 @@ function definitionBytes(
   return json(value, 65536);
 }
 function checkpointBytes(value, terminal = false, ordinary = false, interaction = false) {
-  if (
-    value?.evidenceAdvisoryDelivered !== undefined &&
-    ![20, 50, 80].includes(value.evidenceAdvisoryDelivered)
-  )
-    fail('INVALID_RESEARCH_ADVISORY');
-  if (interaction) validateInteractionCheckpoint(value);
-  else validateResponseCheckpoint(value, ordinary);
-  validateGatewayOutcomeCheckpoint(value);
-  validateControlObservations(value);
-  if (
-    !object(value) ||
-    value.schemaVersion !== 'runtime-checkpoint@1' ||
-    !(phases.has(value.phase) || (ordinary && value.phase === 'awaiting-response')) ||
-    (terminal
-      ? value.phase !== 'terminal' || !['completed', 'failed', 'cancelled'].includes(value.status)
-      : value.phase === 'terminal')
-  )
-    fail('INVALID_CHECKPOINT');
+  validateSessionCheckpoint(value, { terminal, ordinary, interaction });
   return json(value, MAX_CHECKPOINT_JSON);
 }
 function validateRunRoot(row, root, definition, snapshot) {
