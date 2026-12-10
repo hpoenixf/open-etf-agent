@@ -2106,7 +2106,7 @@ export async function createToolHost({
       async function source(current) {
         const stored = await readSource(current?.resultRef);
         if (protection) {
-          const { resultRef, ...payload } = current;
+          const { resultRef: _resultRef, ...payload } = current;
           validateProtectedSourcePayload(payload);
         }
         for (const key of [

@@ -22,6 +22,10 @@
 | 使用浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui` 离线启动。[配置在线研究](docs/local-gui-live.md)。 |
 | 处理金融数据 | 用自备资料做 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)，或维护[持仓账本](docs/portfolio-ledger.md)。 |
 
+**实际产物预览。** 这是 CLI 用合成财报生成的 HTML 报告截图。报告里的证据链接可以打开包内原始 PDF 页。[复现这份报告](docs/financial-report.md#先跑完整用户路径)。
+
+![财报复算报告截图，展示跨期营收表、PDF 溯源链接和营收图](docs/assets/financial-report-demo.png)
+
 本地工作台不会默认调用真实模型、开放公网或发邮件。托管环境的配置、私有数据和上线进度不随仓库提供。
 
 自行部署：[PostgreSQL](docs/hosted-project-postgres.md) · [访客服务](docs/guest-mode.md)。

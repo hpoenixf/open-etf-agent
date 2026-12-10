@@ -31,7 +31,6 @@ import {
 import { verifyReportDeliveryState, publicReportAssessment } from './report-assessment.mjs';
 import {
   INTERACTION_PROFILE,
-  validateInteractionConfig,
   validateInteractionDefinition,
   validateInteractionCheckpoint,
   validateInteractionFacts,
@@ -86,7 +85,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, bindPostgresSession } from './postgres-rows.mjs';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import {
   PUBLICATION_BINDING,
@@ -982,9 +981,9 @@ async function openSessionOwner(
     return checkpointBytes(value, terminal, ordinary, interaction);
   };
   function authorityFrom(connection) {
-    return runSessionEffectsSync(connection, authorityFromEffects(connection));
+    return runSessionEffectsSync(connection, authorityFromEffects());
   }
-  function* authorityFromEffects(connection) {
+  function* authorityFromEffects() {
     return validateDocumentAuthorityRows(yield ['rows', DOCUMENT_AUTHORITY_ROWS_SQL], parsed);
   }
   function grantFrom(connection, documentId) {
@@ -1038,7 +1037,7 @@ async function openSessionOwner(
       [],
       'INVALID_PROTECTED_QUERY_FACT'
     );
-    const authority = yield* authorityFromEffects(connection),
+    const authority = yield* authorityFromEffects(),
       row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', item.run_id];
     if (!row) fail('PROTECTED_SCOPE_MISMATCH');
     const definition = parsed(row.definition, 65536);

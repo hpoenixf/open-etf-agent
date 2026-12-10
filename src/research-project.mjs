@@ -45,7 +45,6 @@ import {
   openSuppliedChartTools
 } from './financial-chart-owner.mjs';
 import {
-  AUTO_RESEARCH_INTENT,
   hasResearchEvidence,
   researchIntentTool,
   researchProfileFor,

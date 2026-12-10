@@ -1,3 +1,5 @@
+<a id="english"></a>
+
 <p align="center"><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
 
 # Open ETF Agent
@@ -21,6 +23,10 @@
 | Learn the Runtime | [Run the no-key demo](#quickstart) and inspect its report and execution trail. |
 | Use the browser workspace | `npm run gui -- --project ./test-output/local-gui` starts offline. [Configure live research](docs/local-gui-live.md). |
 | Work with financial data | Use your own inputs with [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.md), or the [holdings ledger](docs/portfolio-ledger.md). |
+
+**What the output looks like.** This is a browser capture of the CLI-generated financial report using synthetic filings. Its evidence links open the source PDF pages in the generated bundle. [Reproduce this report](docs/financial-report.md#先跑完整用户路径).
+
+![Generated financial report showing comparable periods, links to PDF evidence, and a revenue chart](docs/assets/financial-report-demo.png)
 
 The local workspace does not turn on live providers, public access, or email. The hosted deployment's configuration, private data, and rollout are separate from this repository and its releases.
 
@@ -315,7 +321,6 @@ Existing bookmarks continue to resolve; each link opens its corresponding guide 
 <a id="roadmap-planned-is-not-shipped"></a>
 [Roadmap: planned is not shipped](docs/module-guide.md#roadmap-planned-is-not-shipped)
 
-<a id="english"></a>
-[English](docs/module-guide.md#english)
+[Historical English overview](docs/module-guide.md#english)
 
 </details>
