@@ -1,3 +1,4 @@
+import { visibleResearchOutput, partialResearchOutput } from './research-output-view.mts';
 import { ON_DEMAND_TOOL_MENU, planResearchToolMenu } from './research-tool-menu.mjs';
 import {
   RESEARCH_DELIVERY,
@@ -3263,25 +3264,6 @@ export async function inspectResearchKnowledge({ projectDir, runId }) {
   return output;
 }
 
-// Readback warnings describe execution separately from the persisted content.
-// A later tool failure never invalidates all earlier source citations by itself.
-function visibleResearchOutput(view, run) {
-  const code = run.snapshot.code ?? null;
-  if (run.status === 'completed') return view;
-  const label = view.report
-    ? '报告已保存并保留，可继续阅读和下载。'
-    : '已发布回答保留，可继续阅读。';
-  return {
-    ...view,
-    code,
-    deliveryWarning:
-      label +
-      '任务尚未正常完成（' +
-      run.status +
-      (code ? ' / ' + code : '') +
-      '）。执行错误不等于既存内容的引用全部失效；引用核验状态与模型答案质量分别保留。'
-  };
-}
 // Publication owns delivered answer bytes. No failed proposal is a delivery.
 async function readVerifiedPublication(projectDir, runId, definition, run) {
   const store = await openProjectSession(projectDir, runId, {
@@ -3336,16 +3318,7 @@ export async function readResearchOutput({ projectDir, runId }) {
     output = await readResearchFinalOutput({ projectDir, runId });
   } catch (error) {
     if (error.code !== 'PROJECT_REPORT_NOT_READY' || !delivery.parts.length) throw error;
-    output = {
-      kind: 'partial-answer',
-      runId,
-      status: delivery.status,
-      code: delivery.code,
-      report: null,
-      publicationStatus: 'parts-published',
-      deliveryWarning:
-        '已提交的分段正文、引用和图表已保留。任务尚未完成；读取内容不会重发外部请求。'
-    };
+    output = partialResearchOutput(runId, delivery);
   }
   return delivery.parts.length ? { ...output, delivery } : output;
 }
