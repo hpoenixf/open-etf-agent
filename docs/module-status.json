@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.4",
-  "reviewedSource": "24835908a6a32ae55acf0b59db34ef52b98a3b10",
+  "reviewedVersion": "1.1.5",
+  "reviewedSource": "0e783fb9f4df426196c14f51bf0eabc5bd940fde",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.4-core-governance.md",
+  "evidence": "docs/handoffs/v1.1.5-local-research-workflow.md",
   "layers": [
     {
       "id": "L1",
@@ -155,12 +155,12 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "en": "Frozen research and deeper guidance",
-        "zh": "冻结研究输入与深度指引"
+        "en": "Research templates and saved results",
+        "zh": "研究模板与已交付结果"
       },
       "boundary": {
-        "zh": "自有资料与固定任务",
-        "en": "Owned sources, frozen task"
+        "zh": "固定输入；本地 CLI 管理",
+        "en": "Frozen inputs; local CLI organization"
       },
       "status": "bounded",
       "source": "src/research-project.mjs",
@@ -1305,8 +1305,8 @@
       "group": "task",
       "name": "Owner Portfolio",
       "summary": {
-        "zh": "本地持仓版本、比较与穿透",
-        "en": "Local versions, diff and look-through"
+        "zh": "本地持仓、穿透与情景分析",
+        "en": "Local ledger, look-through, scenarios"
       },
       "boundary": {
         "zh": "仅本地输入；不含托管界面",

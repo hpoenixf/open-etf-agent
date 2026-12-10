@@ -2,7 +2,7 @@
 
 [English](module-status.md) · [README](../README.zh-CN.md#module-map)
 
-审阅版本: **v1.1.4**. [固定代码基线](https://github.com/hpoenixf/open-etf-agent/tree/24835908a6a32ae55acf0b59db34ef52b98a3b10) · [本版验证范围与限制](handoffs/v1.1.4-core-governance.md).
+审阅版本: **v1.1.5**. [固定代码基线](https://github.com/hpoenixf/open-etf-agent/tree/0e783fb9f4df426196c14f51bf0eabc5bd940fde) · [本版验证范围与限制](handoffs/v1.1.5-local-research-workflow.md).
 
 实现、离线检查、真实任务、发布和部署是不同事实。下表不是逐模块验收通过清单；模块可参与多层。
 
@@ -10,209 +10,209 @@
 
 ### CLI · 有界公开实现
 
-接收任务. **离线演示 / 显式提交**.  [十五分钟入门 Agent](https://hpoenixf.com/eff-agent-article/articles/agent-in-15-minutes) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/cli.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
+接收任务. **离线演示 / 显式提交**.  [十五分钟入门 Agent](https://hpoenixf.com/eff-agent-article/articles/agent-in-15-minutes) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/cli.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
 
 ### Research Project · 有界公开实现
 
-冻结研究输入与深度指引. **自有资料与固定任务**.  [把自己的资料交给 Agent：从第一份报告到可恢复的研究项目](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-research-project-workshop) (workshop) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/research-project.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
+研究模板与已交付结果. **固定输入；本地 CLI 管理**.  [把自己的资料交给 Agent：从第一份报告到可恢复的研究项目](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-research-project-workshop) (workshop) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/research-project.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
 
 ### Research Materials · 有界公开实现
 
-资料身份、版本与显式选择. **移除不撤销已接纳任务**.  [一份研究报告，为什么需要先变成「资产」？](https://hpoenixf.com/eff-agent-article/articles/agent-research-assets-identity-version-lifecycle) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/research-materials.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
+资料身份、版本与显式选择. **移除不撤销已接纳任务**.  [一份研究报告，为什么需要先变成「资产」？](https://hpoenixf.com/eff-agent-article/articles/agent-research-assets-identity-version-lifecycle) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/research-materials.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
 
 ### Schedule · 有界公开实现
 
-重复研究任务与可选邮件. **按需启用，不接管托管调度**.  [Agent 不必一直在线思考：我们怎样让研究在对话结束后按时继续？](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/schedule-delivery/service.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
+重复研究任务与可选邮件. **按需启用，不接管托管调度**.  [Agent 不必一直在线思考：我们怎样让研究在对话结束后按时继续？](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/schedule-delivery/service.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
 
 ### Daily Research Watch · 有界公开实现
 
-新闻筛选与完整日报交付. **Web 与日报可分进程；邮件需授权**.  [Agent 不必一直在线思考：我们怎样让研究在对话结束后按时继续？](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/gui-daily-watch.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
+新闻筛选与完整日报交付. **Web 与日报可分进程；邮件需授权**.  [Agent 不必一直在线思考：我们怎样让研究在对话结束后按时继续？](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/gui-daily-watch.mjs) · [范围导读](scheduled-tasks.zh-CN.md)
 
 ## L2 · 身份、会话与上下文
 
-### Session · v1.1.4 增强
+### Session · v1.1.5 增强
 
-持久化检查点校验已类型化. **不变更存储协议和数据库结构**.  [Agent 运行身份全景：从一次聊天到 Model Turn，系统到底在继续什么？](https://hpoenixf.com/eff-agent-article/articles/agent-task-session-run-worker-schedule) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/session.mjs) · [范围导读](project-context.zh-CN.md)
+持久化检查点校验已类型化. **不变更存储协议和数据库结构**.  [Agent 运行身份全景：从一次聊天到 Model Turn，系统到底在继续什么？](https://hpoenixf.com/eff-agent-article/articles/agent-task-session-run-worker-schedule) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/session.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Conversation · 有界公开实现
 
-同会话有限追问. **附资料即隔离，不重跑旧任务**.  [“接着聊”不等于“接着执行”：Agent 对话接纳与任务接续的设计](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/conversation.mjs) · [范围导读](project-context.zh-CN.md)
+同会话有限追问. **附资料即隔离，不重跑旧任务**.  [“接着聊”不等于“接着执行”：Agent 对话接纳与任务接续的设计](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/conversation.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Temporal · 有界公开实现
 
-固定任务时间. **时区锚点；非市场日历**.  [Agent 说“今天”时，到底是哪一天：任务时间、用户时间与市场交易日](https://hpoenixf.com/eff-agent-article/articles/agent-temporal-semantics-market-calendar) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/temporal.mjs) · [范围导读](project-context.zh-CN.md)
+固定任务时间. **时区锚点；非市场日历**.  [Agent 说“今天”时，到底是哪一天：任务时间、用户时间与市场交易日](https://hpoenixf.com/eff-agent-article/articles/agent-temporal-semantics-market-calendar) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/temporal.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Context · 有界公开实现
 
-投影旧结果并回读原文. **原文不随窗口改写**.  [Agent 上下文治理全景·行动篇：从首轮输入到长期记忆，怎样真正落地](https://hpoenixf.com/eff-agent-article/articles/agent-context-governance-actions) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/context.mjs) · [范围导读](project-context.zh-CN.md)
+投影旧结果并回读原文. **原文不随窗口改写**.  [Agent 上下文治理全景·行动篇：从首轮输入到长期记忆，怎样真正落地](https://hpoenixf.com/eff-agent-article/articles/agent-context-governance-actions) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/context.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Compaction · 有界公开实现
 
-按完整请求字节判断是否压缩. **显式开启；保留原文和最后调用**.  [上下文快满时，为什么不能直接把历史交给模型摘要？](https://hpoenixf.com/eff-agent-article/articles/agent-main-run-context-compaction) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/compaction.mjs) · [范围导读](project-context.zh-CN.md)
+按完整请求字节判断是否压缩. **显式开启；保留原文和最后调用**.  [上下文快满时，为什么不能直接把历史交给模型摘要？](https://hpoenixf.com/eff-agent-article/articles/agent-main-run-context-compaction) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/compaction.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Memory · 有界公开实现
 
-固定、暂停、恢复与遗忘. **可限定修订或临时关闭**.  [Agent Memory 的完整生命周期：从记住偏好到安全遗忘](https://hpoenixf.com/eff-agent-article/articles/026-agent-memory-forget-durable-effects) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/memory.mjs) · [范围导读](project-context.zh-CN.md)
+固定、暂停、恢复与遗忘. **可限定修订或临时关闭**.  [Agent Memory 的完整生命周期：从记住偏好到安全遗忘](https://hpoenixf.com/eff-agent-article/articles/026-agent-memory-forget-durable-effects) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/memory.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Human Interaction · 有界公开实现
 
-普通澄清：提问、回复、原任务继续. **仅合格的登录研究；非通用审批**.  [Agent 问完用户之后：持久人机交互如何接回原研究](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/human-response.mjs) · [范围导读](project-context.zh-CN.md)
+普通澄清：提问、回复、原任务继续. **仅合格的登录研究；非通用审批**.  [Agent 问完用户之后：持久人机交互如何接回原研究](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/human-response.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Specialist Profile · 有界公开实现
 
-冻结专家配置. **继承原任务边界**.  [自定义专家，不应该只是一个 Prompt 输入框](https://hpoenixf.com/eff-agent-article/articles/agent-custom-expert-from-prompt-to-recovery) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/specialist-profiles.mjs) · [范围导读](project-context.zh-CN.md)
+冻结专家配置. **继承原任务边界**.  [自定义专家，不应该只是一个 Prompt 输入框](https://hpoenixf.com/eff-agent-article/articles/agent-custom-expert-from-prompt-to-recovery) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/specialist-profiles.mjs) · [范围导读](project-context.zh-CN.md)
 
 ### Skill · 有界公开实现
 
-明确选择或按意图调用 Skill. **方法说明不扩大工具权**.  [Skill 与普通 Prompt 有什么不同？从按需加载到脚本执行](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/skills.mjs) · [范围导读](project-context.zh-CN.md)
+明确选择或按意图调用 Skill. **方法说明不扩大工具权**.  [Skill 与普通 Prompt 有什么不同？从按需加载到脚本执行](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/skills.mjs) · [范围导读](project-context.zh-CN.md)
 
 ## L3 · Agent 决策与运行
 
 ### Worker · 有界公开实现
 
-接手续跑原任务. **仅支持的检查点**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/worker.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+接手续跑原任务. **仅支持的检查点**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/worker.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ### Admission · 有界公开实现
 
-持久准入与异步排队. **保留旧事务路径**.  [模型返回了 HTTP 200，为什么下一次请求还得排队？Provider 容量准入的租约与未知占用](https://hpoenixf.com/eff-agent-article/articles/agent-provider-admission-capacity-lease) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/admission.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+持久准入与异步排队. **保留旧事务路径**.  [模型返回了 HTTP 200，为什么下一次请求还得排队？Provider 容量准入的租约与未知占用](https://hpoenixf.com/eff-agent-article/articles/agent-provider-admission-capacity-lease) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/admission.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ### Gateway · 有界公开实现
 
-区分模型切换与请求结果边界. **结果未知时不重发**.  [Agent 供应商模块精讲：为什么统一接口之后，还需要共享准入](https://hpoenixf.com/eff-agent-article/articles/agent-provider-architecture-and-admission) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/gateway.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+区分模型切换与请求结果边界. **结果未知时不重发**.  [Agent 供应商模块精讲：为什么统一接口之后，还需要共享准入](https://hpoenixf.com/eff-agent-article/articles/agent-provider-architecture-and-admission) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/gateway.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
-### Runtime · v1.1.4 增强
+### Runtime · v1.1.5 增强
 
-执行准入策略校验已类型化. **保留原入口和持久化行为**.  [投研 Agent 的关键不是多调用工具：从 Model、Harness 到会修正判断的 Loop](https://hpoenixf.com/eff-agent-article/articles/etf-agent-model-harness-research-loop) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/runtime.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+执行准入策略校验已类型化. **保留原入口和持久化行为**.  [投研 Agent 的关键不是多调用工具：从 Model、Harness 到会修正判断的 Loop](https://hpoenixf.com/eff-agent-article/articles/etf-agent-model-harness-research-loop) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/runtime.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ### Hooks · 有界公开实现
 
-执行点扩展. **受原控制面约束**.  [从 Claude、Pi 到 Codex：我们如何在自己的 Agent Runtime 中实现多生态 Hook？](https://hpoenixf.com/eff-agent-article/articles/agent-multi-ecosystem-hook-execution) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/hooks.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+执行点扩展. **受原控制面约束**.  [从 Claude、Pi 到 Codex：我们如何在自己的 Agent Runtime 中实现多生态 Hook？](https://hpoenixf.com/eff-agent-article/articles/agent-multi-ecosystem-hook-execution) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/hooks.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ### Run Control · 有界公开实现
 
-决定 Run 是否及如何终结. **次要错误不抹掉已确认正文**.  [当每个模块都能说“不”：Agent 的终结权、阶段预算与安全恢复](https://hpoenixf.com/eff-agent-article/articles/agent-veto-authority-and-run-termination) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/run-control.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+决定 Run 是否及如何终结. **次要错误不抹掉已确认正文**.  [当每个模块都能说“不”：Agent 的终结权、阶段预算与安全恢复](https://hpoenixf.com/eff-agent-article/articles/agent-veto-authority-and-run-termination) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/run-control.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ### Main → Child · 有界公开实现
 
-委派、观察与取消. **原 Session 与 Root 预算**. 这是既有 Owner 的调用位置，不另算独立模块。 [Subagent 全景：独立上下文、专业协作与真实成果交接](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/child-execution.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+委派、观察与取消. **原 Session 与 Root 预算**. 这是既有 Owner 的调用位置，不另算独立模块。 [Subagent 全景：独立上下文、专业协作与真实成果交接](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/child-execution.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ### Child Lifecycle · 有界公开实现
 
-独立子执行生命周期. **晚到结果隔离 / 冷恢复**.  [Subagent 全景：独立上下文、专业协作与真实成果交接](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/child-execution.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+独立子执行生命周期. **晚到结果隔离 / 冷恢复**.  [Subagent 全景：独立上下文、专业协作与真实成果交接](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/child-execution.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ### Action Confirmation · 有界公开实现
 
-先预览，再明确确认执行. **限 CLI 提醒与一次性调度适配**.  [Agent 问完用户之后：持久人机交互如何接回原研究](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/action-confirmation.mjs) · [范围导读](child-lifecycle.zh-CN.md)
+先预览，再明确确认执行. **限 CLI 提醒与一次性调度适配**.  [Agent 问完用户之后：持久人机交互如何接回原研究](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/action-confirmation.mjs) · [范围导读](child-lifecycle.zh-CN.md)
 
 ## L4 · 工具与领域能力
 
 ### Tool Host · 有界公开实现
 
-核权再执行. **参数、路径与来源约束**.  [从工具调用到模型输入：把 Agent 的观测链路接起来](https://hpoenixf.com/eff-agent-article/articles/agent-tool-lifecycle-and-model-input) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/tools.mjs) · [范围导读](local-knowledge.zh-CN.md)
+核权再执行. **参数、路径与来源约束**.  [从工具调用到模型输入：把 Agent 的观测链路接起来](https://hpoenixf.com/eff-agent-article/articles/agent-tool-lifecycle-and-model-input) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/tools.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### MCP · 有界公开实现
 
-连接外部工具. **接入不等于授予全权**.  [从接上 MCP 到真正用上工具：Agent 的接入链路怎样构建](https://hpoenixf.com/eff-agent-article/articles/mcp-host-from-discovery-to-consumption) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/mcp.mjs) · [范围导读](local-knowledge.zh-CN.md)
+连接外部工具. **接入不等于授予全权**.  [从接上 MCP 到真正用上工具：Agent 的接入链路怎样构建](https://hpoenixf.com/eff-agent-article/articles/mcp-host-from-discovery-to-consumption) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/mcp.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### Trusted Plugin · 有界公开实现
 
-受信任本地扩展. **不是 JavaScript 沙箱**.  [Agent 扩展如何接入 Host：插件生命周期与运行时边界](https://hpoenixf.com/eff-agent-article/articles/020-agent-extension-host-smartphone) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/plugins.mjs) · [范围导读](local-knowledge.zh-CN.md)
+受信任本地扩展. **不是 JavaScript 沙箱**.  [Agent 扩展如何接入 Host：插件生命周期与运行时边界](https://hpoenixf.com/eff-agent-article/articles/020-agent-extension-host-smartphone) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/plugins.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### Web Acquisition · 有界公开实现
 
-区分原文已读与仅有链接. **需启用；遵循现有访问规则**.  [从“搜得到”到“读得下去”：我们怎样让 Agent 学会浏览网页](https://hpoenixf.com/eff-agent-article/articles/021-agent-web-research-from-search-to-deep-reading) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/web-acquisition.mjs) · [范围导读](local-knowledge.zh-CN.md)
+区分原文已读与仅有链接. **需启用；遵循现有访问规则**.  [从“搜得到”到“读得下去”：我们怎样让 Agent 学会浏览网页](https://hpoenixf.com/eff-agent-article/articles/021-agent-web-research-from-search-to-deep-reading) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/web-acquisition.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### PDF · 有界公开实现
 
-保留可读 PDF 物理页与引用. **支持静态链接和原生文本，不做 OCR**.  [从能读取到能研究：我们如何把 PDF 阅读升级为可追溯的多模态能力](https://hpoenixf.com/eff-agent-article/articles/024-agent-pdf-from-text-to-evidence) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/pdf-input.mjs) · [范围导读](local-knowledge.zh-CN.md)
+保留可读 PDF 物理页与引用. **支持静态链接和原生文本，不做 OCR**.  [从能读取到能研究：我们如何把 PDF 阅读升级为可追溯的多模态能力](https://hpoenixf.com/eff-agent-article/articles/024-agent-pdf-from-text-to-evidence) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/pdf-input.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### Result / ResultRef · 有界公开实现
 
-留存原文与精确引用. **来源版本与选择不混同**.  [工具查到的数据，为什么不一定要给大模型看？](https://hpoenixf.com/eff-agent-article/articles/tool-results-outside-model-context) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/results.mjs) · [范围导读](local-knowledge.zh-CN.md)
+留存原文与精确引用. **来源版本与选择不混同**.  [工具查到的数据，为什么不一定要给大模型看？](https://hpoenixf.com/eff-agent-article/articles/tool-results-outside-model-context) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/results.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### Retrieval · 有界公开实现
 
-查找并回读来源. **检索命中 ≠ 已取得原文**.  [RAG 全链路：从文档入库到可引用回答](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/retrieval.mjs) · [范围导读](local-knowledge.zh-CN.md)
+查找并回读来源. **检索命中 ≠ 已取得原文**.  [RAG 全链路：从文档入库到可引用回答](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/retrieval.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### Knowledge · 有界公开实现
 
-本地资料版本与原文页回读. **本地索引，不依赖共享向量服务**.  [RAG 全链路：从文档入库到可引用回答](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/current-knowledge.mjs) · [范围导读](local-knowledge.zh-CN.md)
+本地资料版本与原文页回读. **本地索引，不依赖共享向量服务**.  [RAG 全链路：从文档入库到可引用回答](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/current-knowledge.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### Calculation · 有界公开实现
 
-选区到结果可复算. **非行情 / 交易服务**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/calculation.mjs) · [范围导读](local-knowledge.zh-CN.md)
+选区到结果可复算. **非行情 / 交易服务**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/calculation.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ### Child Results · 有界公开实现
 
-交回原文与派生意见. **建议不能冒充原证据**.  [多专家 Agent：怎么证明专家的结论真的被主 Agent 用到了？](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-contribution-evidence) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/child-results.mjs) · [范围导读](local-knowledge.zh-CN.md)
+交回原文与派生意见. **建议不能冒充原证据**.  [多专家 Agent：怎么证明专家的结论真的被主 Agent 用到了？](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-contribution-evidence) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/child-results.mjs) · [范围导读](local-knowledge.zh-CN.md)
 
 ## L5 · 结果发布与交付
 
 ### Main → Report · 有界公开实现
 
-接回来源后保存报告. **完成宣称要有回执**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/report.mjs) · [范围导读](report-review.zh-CN.md)
+接回来源后保存报告. **完成宣称要有回执**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/report.mjs) · [范围导读](report-review.zh-CN.md)
 
 ### Report · 有界公开实现
 
-生成带来源的正文. **读得懂 ≠ 金融结论准确**.  [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/report.mjs) · [范围导读](report-review.zh-CN.md)
+生成带来源的正文. **读得懂 ≠ 金融结论准确**.  [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/report.mjs) · [范围导读](report-review.zh-CN.md)
 
 ### Financial Report · 有界公开实现
 
-复算锚定原始页的财报. **仅 CLI，不调用模型或 OCR**.  [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/finance/report/financial-report-report.mjs) · [范围导读](report-review.zh-CN.md)
+复算锚定原始页的财报. **仅 CLI，不调用模型或 OCR**.  [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/finance/report/financial-report-report.mjs) · [范围导读](report-review.zh-CN.md)
 
 ### Artifact / Revision · 有界公开实现
 
-保存不可变版本. **文件存在 ≠ 正式发布**.  [报告已经生成，为什么还不能直接分享？](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/artifacts.mjs) · [范围导读](report-review.zh-CN.md)
+保存不可变版本. **文件存在 ≠ 正式发布**.  [报告已经生成，为什么还不能直接分享？](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/artifacts.mjs) · [范围导读](report-review.zh-CN.md)
 
 ### Publication · 有界公开实现
 
-持久化分段与回答版本. **有序分段与恢复需要显式启用**.  [Agent 已经生成答案，为什么还需要一个独立的发布系统？](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/publication.mjs) · [范围导读](report-review.zh-CN.md)
+持久化分段与回答版本. **有序分段与恢复需要显式启用**.  [Agent 已经生成答案，为什么还需要一个独立的发布系统？](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/publication.mjs) · [范围导读](report-review.zh-CN.md)
 
 ### Report Review · 有界公开实现
 
-对冻结正文提复核意见. **建议性复核，不作认证**.  [报告写完以后：让 Agent 查证、协作，再独立复核](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) (workshop) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/report-review.mjs) · [范围导读](report-review.zh-CN.md)
+对冻结正文提复核意见. **建议性复核，不作认证**.  [报告写完以后：让 Agent 查证、协作，再独立复核](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) (workshop) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/report-review.mjs) · [范围导读](report-review.zh-CN.md)
 
 ## L6 · 用户界面
 
 ### Loopback Reader · 有界公开实现
 
-回读报告和附件. **本机 HTTP；非完整 Web UI**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/reader.mjs) · [范围导读](module-guide.zh-CN.md)
+回读报告和附件. **本机 HTTP；非完整 Web UI**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/reader.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### Local Research GUI · 有界公开实现
 
-PDF 引用、图表事件与双轴. **仅同一项目、本轮；不等于引用**. 这是既有 Owner 的调用位置，不另算独立模块。 [“接着聊”不等于“接着执行”：Agent 对话接纳与任务接续的设计](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/gui/gui.mjs) · [范围导读](module-guide.zh-CN.md)
+PDF 引用、图表事件与双轴. **仅同一项目、本轮；不等于引用**. 这是既有 Owner 的调用位置，不另算独立模块。 [“接着聊”不等于“接着执行”：Agent 对话接纳与任务接续的设计](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/gui/gui.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### Account Site · 有界公开实现
 
-受邀登录与独立账户项目. **按需安装；未验证公网访问**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/account-site.mjs) · [范围导读](module-guide.zh-CN.md)
+受邀登录与独立账户项目. **按需安装；未验证公网访问**.  [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (overview) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/account-site.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### CLI Delivery Eval · 有界公开实现
 
-回放并对比已保存的测评样本. **仅离线，不判断回答语义质量**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/public-eval-cli.mjs) · [范围导读](module-guide.zh-CN.md)
+回放并对比已保存的测评样本. **仅离线，不判断回答语义质量**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/public-eval-cli.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### Portable Report Bundle · 有界公开实现
 
-离线阅读已保存的正文. **公开引用与内容校验**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/report-bundle-cli.mjs) · [范围导读](module-guide.zh-CN.md)
+离线阅读已保存的正文. **公开引用与内容校验**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/report-bundle-cli.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### ETF Snapshot Compare · 有界公开实现
 
-对比已校验的快照，导出 HTML. **仅本地 JSON/CSV，不自动取数**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/etf-compare-cli.mjs) · [范围导读](module-guide.zh-CN.md)
+对比已校验的快照，导出 HTML. **仅本地 JSON/CSV，不自动取数**. 这是既有 Owner 的调用位置，不另算独立模块。 [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/etf-compare-cli.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### Skill Author Preflight · 有界公开实现
 
-预览实际加载的方法正文. **工具权限归调用方**. 这是既有 Owner 的调用位置，不另算独立模块。 [Skill 与普通 Prompt 有什么不同？从按需加载到脚本执行](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/skill-preflight-cli.mjs) · [范围导读](module-guide.zh-CN.md)
+预览实际加载的方法正文. **工具权限归调用方**. 这是既有 Owner 的调用位置，不另算独立模块。 [Skill 与普通 Prompt 有什么不同？从按需加载到脚本执行](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/skill-preflight-cli.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### Self-host Recovery · 有界公开实现
 
-演练固定制品启动与回滚. **仅隔离样例，不切换托管流量**. 这是既有 Owner 的调用位置，不另算独立模块。 [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/docs/deployment-recovery.md) · [范围导读](module-guide.zh-CN.md)
+演练固定制品启动与回滚. **仅隔离样例，不切换托管流量**. 这是既有 Owner 的调用位置，不另算独立模块。 [Agent 深入：从一份报告到持续执行与专家协作](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/docs/deployment-recovery.md) · [范围导读](module-guide.zh-CN.md)
 
 ### Guest Session · 有界公开实现
 
-短时访客会话与独立模型配置. **默认关闭；不读取 Owner 资料**.  [账户身份：如何隔离每个人的研究](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/guest-site.mjs) · [范围导读](module-guide.zh-CN.md)
+短时访客会话与独立模型配置. **默认关闭；不读取 Owner 资料**.  [账户身份：如何隔离每个人的研究](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/guest-site.mjs) · [范围导读](module-guide.zh-CN.md)
 
 ### Owner Portfolio · 有界公开实现
 
-本地持仓版本、比较与穿透. **仅本地输入；不含托管界面**.  [账户身份：如何隔离每个人的研究](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/24835908a6a32ae55acf0b59db34ef52b98a3b10/src/portfolio-ledger/cli.mjs) · [范围导读](module-guide.zh-CN.md)
+本地持仓、穿透与情景分析. **仅本地输入；不含托管界面**.  [账户身份：如何隔离每个人的研究](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) (module-article) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/0e783fb9f4df426196c14f51bf0eabc5bd940fde/src/portfolio-ledger/cli.mjs) · [范围导读](module-guide.zh-CN.md)
 
 [全部历史版本](module-guide.zh-CN.md#versions) · [独立文章覆盖资格](articles-and-code.zh-CN.md)
 
