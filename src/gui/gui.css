@@ -310,3 +310,21 @@ dialog::backdrop{background:#14282480}
 @media(prefers-reduced-motion:reduce){
   #send[data-sending="true"] .send-spinner,.conversation-feedback[data-loading="true"] p::before { animation:none; }
 }
+
+.memory-nav:not([hidden]){width:100%;margin:.35rem 0 .7rem;text-align:left}
+.memory-nav[aria-current="page"]{background:var(--accent);color:var(--primary)}
+#main[data-owner-memory="true"] > .composer-dock,
+#main[data-owner-memory="true"] .reading-pane > :not(#owner-memory-page){display:none}
+#owner-memory-page{padding-block:.45rem 1.25rem}
+.memory-page-header{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.memory-page-header h1{margin:.15rem 0}
+.memory-page-header p{margin:.25rem 0 .65rem}
+.memory-page-actions{display:flex;gap:.45rem;flex-wrap:wrap}
+.memory-page-list{list-style:none;margin:.8rem 0;padding:0;display:grid;gap:.65rem}
+.memory-page-list > li,#owner-memory-page [data-memory=editor]{padding:.85rem;border-radius:.75rem;border:1px solid var(--line);background:var(--paper)}
+.memory-page-list .memory-badge{font-size:.83rem;font-weight:650;color:var(--muted);margin:0}
+.memory-page-list .memory-copy,#owner-memory-page pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-block:.4rem .65rem}
+#owner-memory-page [data-memory=editor] h2{font-size:1.1rem;margin:.1rem 0 .45rem}
+#owner-memory-page form{display:grid;gap:.65rem}
+#owner-memory-page textarea{width:100%;resize:vertical;line-height:1.5}
+#owner-memory-page [data-memory=conflict]{border-block-start:1px solid var(--line);margin-top:.7rem;padding-top:.25rem}

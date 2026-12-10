@@ -22,6 +22,7 @@
   <div id="workspace" class="workspace" data-history="true" data-evidence="false">
     <aside id="history" class="history" aria-label="会话历史">
       <header><h2>会话</h2><button id="new" type="button" class="secondary">＋ 新会话</button></header>
+      <button id="owner-memory-link" class="secondary memory-nav" type="button" aria-controls="owner-memory-page" hidden>记忆管理</button>
       <label for="history-search" class="visually-hidden">搜索会话</label>
       <input id="history-search" type="search" autocomplete="off" maxlength="120" placeholder="搜索会话">
       <ul id="conversation-list"></ul>
@@ -68,6 +69,7 @@
           <p id="conversation-state-text" role="status"></p>
           <button id="conversation-retry" class="secondary" type="button" hidden>重新加载</button>
         </div>
+        <section id="owner-memory-page" aria-labelledby="owner-memory-heading" hidden></section>
         <section id="transcript" aria-label="会话消息"></section>
       </div>
       <div class="composer-dock">
