@@ -89,6 +89,7 @@ import {
 } from './source.mjs';
 import { PUBLICATION_BINDING, preparePublication } from './publication.mjs';
 import { validateProposal } from './runtime-proposal.mts';
+import { bounded, observeCommittedPublication } from './runtime-observation.mts';
 import {
   isReasoningEffort,
   projectProviderProtocolDiagnostic,
@@ -135,47 +136,6 @@ const canonical = (value) =>
         )
       : v
   );
-async function bounded(promise, signal) {
-  signal.throwIfAborted();
-  let cancel;
-  const stopped = new Promise((_, reject) => {
-    cancel = () => reject(signal.reason);
-    signal.addEventListener('abort', cancel, { once: true });
-  });
-  try {
-    return await Promise.race([promise, stopped]);
-  } finally {
-    signal.removeEventListener('abort', cancel);
-  }
-}
-// Notification is not Run work. After a confirmed sealed-final commit it gets
-// one bounded observation window, never a retry or proof of remote termination.
-async function observeCommittedPublication(callback, event, signal) {
-  signal.throwIfAborted();
-  let timer;
-  const observed = Promise.resolve()
-    .then(() => {
-      signal.throwIfAborted();
-      return callback(event);
-    })
-    .then(
-      () => true,
-      () => false
-    );
-  try {
-    return await bounded(
-      Promise.race([
-        observed,
-        new Promise((resolve) => {
-          timer = setTimeout(() => resolve(false), 100);
-        })
-      ]),
-      signal
-    );
-  } finally {
-    clearTimeout(timer);
-  }
-}
 // The checkpoint phase, not a lingering dispatch pointer, decides whether a
 // receipt was committed. Session uses this same transition inside its cancel transaction.
 function retainUnknownDispatch(state, dispatch = state.inFlight) {
