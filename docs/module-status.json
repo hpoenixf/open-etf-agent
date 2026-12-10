@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.3",
-  "reviewedSource": "a15a55556b047e247729d363478346b0ed9906d7",
+  "reviewedVersion": "1.1.4",
+  "reviewedSource": "24835908a6a32ae55acf0b59db34ef52b98a3b10",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.3-typescript-scope.md",
+  "evidence": "docs/handoffs/v1.1.4-core-governance.md",
   "layers": [
     {
       "id": "L1",
@@ -255,8 +255,8 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "en": "Typed row effects and views",
-        "zh": "持久化行操作与视图已类型化"
+        "en": "Typed stored checkpoint checks",
+        "zh": "持久化检查点校验已类型化"
       },
       "boundary": {
         "en": "No storage schema change",
@@ -555,8 +555,8 @@
       "group": "loop",
       "name": "Runtime",
       "summary": {
-        "en": "Typed checkpoint effects",
-        "zh": "检查点取消与未知状态已类型化"
+        "en": "Typed execution profile checks",
+        "zh": "执行准入策略校验已类型化"
       },
       "boundary": {
         "en": "Stable ESM entry and behavior",
