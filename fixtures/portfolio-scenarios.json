@@ -1,0 +1,27 @@
+{
+  "statement": {
+    "schemaVersion": "fund-valuation-statement@1", "asOf": "2030-01-31", "currency": "CNY", "declaredTotalCents": 10000000,
+    "holdings": [
+      {"fundCode": "000001", "bucket": "synthetic-equity", "navDate": "2030-01-31", "valueCents": 4000000},
+      {"fundCode": "000002", "bucket": "synthetic-gold", "navDate": "2030-01-30", "valueCents": 2000000},
+      {"fundCode": "000003", "bucket": "synthetic-bond", "navDate": "2030-01-31", "valueCents": 3000000},
+      {"fundCode": "000004", "bucket": "synthetic-cash", "navDate": "2030-01-31", "valueCents": 1000000}
+    ]
+  },
+  "compositions": [
+    {"fundCode": "000001", "asOf": "2029-12-31", "exposures": [{"assetId": "DEMO:EQUITY", "weightBps": 10000}]},
+    {"fundCode": "000002", "asOf": "2029-12-31", "exposures": [{"assetId": "DEMO:GOLD", "weightBps": 10000}]},
+    {"fundCode": "000003", "asOf": "2029-12-31", "exposures": [{"assetId": "DEMO:BOND", "weightBps": 10000}]},
+    {"fundCode": "000004", "asOf": "2029-12-31", "exposures": [{"assetId": "DEMO:CASH", "weightBps": 10000}]}
+  ],
+  "riskFactors": [
+    {"assetId": "DEMO:EQUITY", "label": "合成海外权益", "assetClass": "equity", "currency": "USD", "asOf": "2030-01-31", "source": "合成示例：声明为美元权益，价格冲击直接适用"},
+    {"assetId": "DEMO:GOLD", "label": "合成人民币黄金", "assetClass": "gold", "currency": "CNY", "asOf": "2030-01-31", "source": "合成示例：人民币计价黄金"},
+    {"assetId": "DEMO:BOND", "label": "合成人民币债券", "assetClass": "bond", "currency": "CNY", "modifiedDurationYears": 5, "asOf": "2030-01-31", "source": "合成示例：明确提供修正久期五年"},
+    {"assetId": "DEMO:CASH", "label": "合成人民币现金", "assetClass": "cash", "currency": "CNY", "asOf": "2030-01-31", "source": "合成示例：现金价格不变，不计利息"}
+  ],
+  "scenarios": [
+    {"id": "risk-off", "name": "风险资产回落与美元走弱", "equityBps": -2000, "goldBps": 500, "rateBps": 100, "fxBps": {"USD": -500}, "note": "完全合成的静态假设：权益跌20%、黄金涨5%、收益率上升100bp、美元对人民币跌5%。"},
+    {"id": "rebound", "name": "权益回升与利率下行", "equityBps": 1000, "goldBps": -300, "rateBps": -50, "fxBps": {"USD": 200}, "note": "完全合成的另一组假设，用于比较已知贡献，不用于预测。"}
+  ]
+}
