@@ -3,6 +3,7 @@ import {downloadAnswerImage} from './answer-image.mjs';
 import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
 import { renderMarkdown } from './markdown.mjs';
+import {mountOwnerMemory} from './owner-memory.mjs';
 const byId = id => document.getElementById(id);
 const state = { workspace: null, conversation: null, detail: null, poll: null, submitting: false, sending:false, sendAcknowledged:false, loading:null, loadFailed:false, pending: null, failures: 0, selection:0, refreshSequence:0, appliedRefresh:0, progress:new Map(), readSources:new Map(), stopping:new Map() };
 const statusLabels = {
@@ -177,7 +178,34 @@ function syncHome(){
     blocked:Boolean(state.submitting||state.pending||byId('question').value.trim()||byId('pdf-file').files.length),
     scheduleAvailable:Boolean(state.workspace?.capabilities?.includes('daily-watch'))});
 }
+const memoryLink=byId('owner-memory-link');
+let memoryScrollTop=0;
+const memoryView=mountOwnerMemory({root:byId('owner-memory-page'),navigate(open){
+  const main=byId('main'),pane=byId('reading-pane');
+  if(open){
+    if(main.dataset.ownerMemory!=='true')memoryScrollTop=pane.scrollTop;
+    main.dataset.ownerMemory='true';memoryLink.setAttribute('aria-current','page');
+    setEvidenceOpen(false);
+    if(compactHistory())setHistoryOpen(false);
+    pane.scrollTop=0;
+  } else {
+    delete main.dataset.ownerMemory;memoryLink.removeAttribute('aria-current');
+    pane.scrollTop=memoryScrollTop;
+  }
+}});
+memoryLink.addEventListener('click',()=>{
+  if(homeSaving)return;
+  if(homeSchedule)closeHomeSchedule();
+  memoryView.show();
+});
+function syncOwnerMemory(){
+  const available=ownerMode()&&state.workspace?.capabilities?.includes('owner-memory');
+  memoryLink.hidden=!available;
+  memoryLink.disabled=Boolean(state.submitting);
+  memoryView.setScope(available?state.workspace.projectId:null);
+}
 function controls() {
+  syncOwnerMemory();
   syncHome();
   const loading=byId('conversation-state'), loadingText=byId('conversation-state-text');
   loading.hidden=!state.loading&&!state.loadFailed;
@@ -763,6 +791,7 @@ function focusTurn(messageId){
 async function select(id,messageId) {
   if(homeSchedule){if(homeSaving)return false;closeHomeSchedule();}
   if (state.pending && state.pending.conversationId !== id) return;
+  memoryView.hide();
   const changed=state.conversation!==id;
   if (changed) {
     state.progress.clear();
@@ -1079,6 +1108,7 @@ byId('mobile-evidence').addEventListener('close',()=>{
 });
 byId('new').addEventListener('click',()=> {
   if (state.submitting || state.pending || !state.workspace) return;
+  memoryView.hide();
   state.submitting=true; controls();
   create().catch(failed).finally(()=>{state.submitting=false;controls();});
 });
