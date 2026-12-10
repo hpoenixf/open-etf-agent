@@ -106,9 +106,9 @@ Contributors can run `npm run typecheck` and `npm test` separately. The build ch
 
 **Three recent GitHub releases**
 
+- **[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL concurrency and recovery.** Queue and finalize model tickets without holding up unrelated history when a cancellation waits on the same Web process. Keep the Session fence and wait for tool-budget reservations before dispatch. [Release notes and checks](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2)
 - **[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · Independent daily worker.** Run Daily Watch and the digest separately from the Web app. A PostgreSQL lease prevents two workers from consuming the same project’s schedules. Combined mode stays the default. [Setup and limits](docs/local-gui-daily-watch.md)
 - **[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · Reproducible ITOT/IWB walkthrough.** This engineering acceptance example converts two manually saved iShares pages to validated inputs for the existing CLI. It compares fees and sector weights; it is not a general issuer-page importer or a GUI feature. [Walkthrough](engineering/acceptance/ishares-etf-comparison/README.md)
-- **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · Scheduled research with confirmation and recovery.** Confirm a draft before it runs, then read the saved report and its source conversation. [CLI/API guide](docs/schedule-delivery.md) · [Scheduling walkthrough](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -116,6 +116,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · Scheduled research with confirmation and recovery.** Confirm a draft before it runs, then read the saved report and its source conversation. [CLI/API guide](docs/schedule-delivery.md) · [Scheduling walkthrough](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research)
 
 **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · Versioned local portfolio ledger.** Confirm local snapshots, compare holdings across dates, and run look-through analysis. [Usage guide](docs/portfolio-ledger.md)
 
