@@ -103,6 +103,13 @@ import {
   isKnownAdmissionNonDispatch
 } from './admission.mjs';
 
+import {
+  cancelRuntimeCheckpoint,
+  retainUnknownDispatch,
+  validateGatewayOutcomeCheckpoint
+} from './runtime-checkpoint-effects.mts';
+export { cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint };
+
 const failure = (code) => Object.assign(new Error(code), { code });
 const modelReservations = new WeakSet();
 // Only this Runtime's successful durable reserve operation mints a receipt.
@@ -136,42 +143,6 @@ const canonical = (value) =>
         )
       : v
   );
-// The checkpoint phase, not a lingering dispatch pointer, decides whether a
-// receipt was committed. Session uses this same transition inside its cancel transaction.
-function retainUnknownDispatch(state, dispatch = state.inFlight) {
-  if (state.phase !== 'tool-dispatched' || !dispatch) return;
-  state.unknownEffects ??= [];
-  if (!Array.isArray(state.unknownEffects)) throw failure('INVALID_RUNTIME_CHECKPOINT');
-  if (!state.unknownEffects.some((effect) => effect?.callId === dispatch.callId))
-    state.unknownEffects.push({
-      ...structuredClone(dispatch),
-      status: 'unknown',
-      dispatched: true
-    });
-}
-export function cancelRuntimeCheckpoint(state) {
-  const cancelled = structuredClone(state);
-  retainUnknownDispatch(cancelled);
-  // Terminal uncertainty is owned by unknownEffects. Keep the complete dispatch
-  // there, not a second large inFlight copy that cannot be resumed after cancel.
-  delete cancelled.inFlight;
-  if (cancelled.phase === 'model-reserved') cancelled.gatewayOutcome = 'unknown';
-  cancelled.phase = 'terminal';
-  cancelled.status = 'cancelled';
-  cancelled.code = 'CANCELLED';
-  return cancelled;
-}
-
-// Optional additive checkpoint fact. Absence is a legacy record, never a newly
-// inferred settlement. This codec is shared with Session's minimal checkpoint parser.
-export function validateGatewayOutcomeCheckpoint(state) {
-  if (
-    (state?.gatewayOutcome !== undefined &&
-      !['settled', 'unknown'].includes(state.gatewayOutcome)) ||
-    (state?.status === 'completed' && state.gatewayOutcome === 'unknown')
-  )
-    throw failure('INVALID_GATEWAY_OUTCOME');
-}
 export function validateRuntimeCheckpoint(state, definition) {
   if (definition.config?.ordinaryResponse === INTERACTION_PROFILE)
     validateInteractionCheckpoint(state, definition.config.interaction.maxQuestions);

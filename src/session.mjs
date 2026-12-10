@@ -60,11 +60,11 @@ import {
   bindProtectedSource,
   validateProtectedSourceBinding
 } from './source.mjs';
+import { validateRuntimeCheckpoint } from './runtime.mjs';
 import {
-  validateRuntimeCheckpoint,
   cancelRuntimeCheckpoint,
   validateGatewayOutcomeCheckpoint
-} from './runtime.mjs';
+} from './runtime-checkpoint-effects.mts';
 import {
   RESPONSE_PROFILE,
   hasOwnerClarification,
