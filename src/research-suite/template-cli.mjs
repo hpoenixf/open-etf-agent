@@ -1,0 +1,168 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { readProjectJson } from '../research-project.mjs';
+import { openResearchTemplates, submitResearchTemplateRun } from './templates.mjs';
+import { RESEARCH_TEMPLATE_EXAMPLES } from './template-examples.mjs';
+
+const HELP = `Research templates: immutable project-local request versions.
+Usage: npm run research:template -- COMMAND --project DIR [options]
+  list
+  examples
+  create --id ID --file TEMPLATE_JSON
+  edit --id ID --revision N --file TEMPLATE_JSON
+  read|history|export --id ID [--revision N (read/export only)]
+  copy --id ID --new-id NEW_ID [--revision N] [--name NAME]
+  disable|enable --id ID --revision N
+  import --id NEW_ID --file EXPORTED_JSON
+  preview --id ID [--revision N] --values PARAMETER_JSON
+  submit --run ID --preview PREVIEW_JSON --manifest SHA256_OR_none --confirm-preview SHA256
+         [--approve-provider --approve-data --approve-cost]
+
+Preview writes no Run and calls no provider. Inspect its question before submit.
+Redirect preview/export JSON to a file explicitly. Submit creates an ordinary Run;
+use the existing research CLI to inspect/work it. No schedule or tool grant is created.
+Export contains one selected immutable version; import creates revision 1 under a new ID.
+`;
+const specifications = {
+  list: ['project'],
+  examples: ['project'],
+  create: ['project', 'id', 'file'],
+  edit: ['project', 'id', 'revision', 'file'],
+  read: ['project', 'id', 'revision?'],
+  history: ['project', 'id'],
+  export: ['project', 'id', 'revision?'],
+  copy: ['project', 'id', 'new-id', 'revision?', 'name?'],
+  disable: ['project', 'id', 'revision'],
+  enable: ['project', 'id', 'revision'],
+  import: ['project', 'id', 'file'],
+  preview: ['project', 'id', 'revision?', 'values'],
+  submit: [
+    'project',
+    'run',
+    'preview',
+    'manifest',
+    'confirm-preview',
+    'approve-provider?',
+    'approve-data?',
+    'approve-cost?'
+  ]
+};
+const fail = (code) => {
+  throw Object.assign(new Error(code), { code });
+};
+export async function runResearchTemplateCli(
+  args,
+  { stdout = process.stdout, stderr = process.stderr } = {}
+) {
+  try {
+    if (!args.length || (args.length === 1 && ['help', '--help'].includes(args[0]))) {
+      stdout.write(HELP);
+      return 0;
+    }
+    const [command, ...rest] = args,
+      spec = specifications[command];
+    if (!spec) fail('TEMPLATE_CLI_COMMAND');
+    const options = {},
+      allowed = spec.map((key) => key.replace(/\?$/, ''));
+    for (let index = 0; index < rest.length; index++) {
+      if (!rest[index].startsWith('--')) fail('TEMPLATE_CLI_OPTIONS');
+      const key = rest[index].slice(2);
+      if (!allowed.includes(key) || Object.hasOwn(options, key)) fail('TEMPLATE_CLI_OPTIONS');
+      if (key.startsWith('approve-')) options[key] = true;
+      else {
+        const value = rest[++index];
+        if (!value || value.startsWith('--')) fail('TEMPLATE_CLI_OPTIONS');
+        options[key] = value;
+      }
+    }
+    if (spec.filter((key) => !key.endsWith('?')).some((key) => !Object.hasOwn(options, key)))
+      fail('TEMPLATE_CLI_OPTIONS');
+    const projectDir = resolve(options.project),
+      store = await openResearchTemplates({ projectDir });
+    const revision = options.revision === undefined ? undefined : Number(options.revision);
+    const emit = (value) => stdout.write(JSON.stringify(value, null, 2) + '\n');
+    if (command === 'list') emit({ items: await store.list() });
+    else if (command === 'examples') {
+      const items = [];
+      for (const example of RESEARCH_TEMPLATE_EXAMPLES) {
+        try {
+          items.push(await store.read(example.id));
+        } catch (error) {
+          if (error.code !== 'TEMPLATE_NOT_FOUND') throw error;
+          items.push(await store.save(example));
+        }
+      }
+      emit({ items });
+    } else if (command === 'create' || command === 'edit')
+      emit(
+        await store.save({
+          id: options.id,
+          template: await readProjectJson(resolve(options.file), 16000),
+          ...(command === 'edit' ? { expectedRevision: revision } : {})
+        })
+      );
+    else if (command === 'read') emit(await store.read(options.id, revision));
+    else if (command === 'history') emit({ items: await store.history(options.id) });
+    else if (command === 'export') emit(await store.export({ id: options.id, revision }));
+    else if (command === 'copy')
+      emit(
+        await store.copy({ id: options.id, revision, newId: options['new-id'], name: options.name })
+      );
+    else if (command === 'disable' || command === 'enable')
+      emit(
+        await store.setEnabled({
+          id: options.id,
+          expectedRevision: revision,
+          enabled: command === 'enable'
+        })
+      );
+    else if (command === 'import')
+      emit(
+        await store.import({
+          id: options.id,
+          document: await readProjectJson(resolve(options.file), 32768)
+        })
+      );
+    else if (command === 'preview')
+      emit(
+        await store.preview({
+          id: options.id,
+          revision,
+          parameters: await readProjectJson(resolve(options.values), 16000)
+        })
+      );
+    else if (command === 'submit') {
+      const preview = await readProjectJson(resolve(options.preview), 32768);
+      if (options['confirm-preview'] !== preview.sha256)
+        fail('TEMPLATE_PREVIEW_CONFIRMATION_REQUIRED');
+      const result = await submitResearchTemplateRun({
+        projectDir,
+        runId: options.run,
+        preview,
+        sourceManifestSha256: options.manifest === 'none' ? null : options.manifest,
+        authorization: {
+          providerApproved: options['approve-provider'] === true,
+          dataApproved: options['approve-data'] === true,
+          costApproved: options['approve-cost'] === true
+        }
+      });
+      emit({
+        runId: result.definition.runId,
+        status: result.run.status,
+        question: result.definition.question,
+        template: { id: preview.id, revision: preview.revision, sha256: preview.templateSha256 },
+        sourceManifestSha256: result.definition.sourceManifestSha256
+      });
+    }
+    return 0;
+  } catch (error) {
+    const code =
+      typeof error.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(error.code)
+        ? error.code
+        : 'TEMPLATE_CLI_FAILED';
+    stderr.write(JSON.stringify({ error: code }) + '\n');
+    return 1;
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  process.exitCode = await runResearchTemplateCli(process.argv.slice(2));
