@@ -1,0 +1,18 @@
+# Owner recent-context experiment (default off)
+
+A daily digest is not a shared transcript. The summarizer reads at most 50 eligible owner messages from the last seven rolling days. It keeps progress from the newest 72 hours and only continuing projects or decisions from the older period. Normal new owner chats and first-pass recommendation generation may consume the same small, explicitly historical projection. They do not query past transcripts. First-pass recommendation context does not replace second-pass live topic and schedule deduplication.
+
+## Run the synthetic trial
+
+- `node --test test/owner-recent-context.test.mjs`.
+- The optional `test/owner-recent-context-pg.test.mjs` takes `OPEN_RECENT_CONTEXT_TEST_SOCKET` pointing at a throwaway private local PostgreSQL socket directory named `recap-pg-socket`, port 55491, peer-authenticated local OS user. The test creates and drops its own generated schema there. No hosted endpoint, real model calls, account data, email or queues.
+- No existing tables are mutated by importing the module. The PostgreSQL adapter stores only one atomic replacement row per workspace/owner. No raw messages or credentials are stored in it. It reuses the existing host tick pattern, without adding a timer inside chat or a per-user cron daemon.
+- One model request per owner's local calendar day even if two workers race; failed/unknown requests are not automatically replayed that day. A later-day claim fences a slow previous result. Refresh/read errors do not authorize fallback to a public route. A previously published digest may only be read if it remains in date and its privacy epoch matches.
+
+## Host integration boundaries
+
+This WIP supplies the refresh and read entry points, not a live scheduler or model binding. A real adapter needs an authoritative indexed query with owner/workspace, source visibility, not-deleted and non-temporary constraints *before* LIMIT; stable most-recent-first ordering and bounded, secret-minimized 2 KiB source projections. Derive the authorization and approved private route from the server session; do not accept a grant from the browser. Refresh must be a dedicated daily job, not invoked by morning/evening briefs or on page load. Only a no-tools/no-fallback private model adapter may summarize. Only attach the result at last-mile authorized dispatch, as untrusted reference material: never persist it in `conversation-message@1.question`, merge it with action permissions, forward it to tools or secondary routes, or give visitor/temp/scheduled jobs access. If adapter or index is absent, disable the feature.
+
+The source adapter must rotate a durable privacy epoch on any relevant edit, deletion, opt-out or visibility change. Ordinary appends do *not* invalidate yesterday's digest. Scope/epoch are checked again at read and before publish; recheck immediately before external dispatch. Enforce retention/purge on owner deletion; an epoch masks an old row but is not a substitute for erasing it. No digest is eligible after 24 hours or when its oldest visible source would leave the seven-day window, whichever comes first. The stored/public projection carries time bounds, count and a strict 1,600 UTF-8 byte text ceiling; only the summary goes into model context, not previous raw turns. If freshness temporarily caps availability, omission is preferable to stale/deleted data. The original current-chat history remains unchanged.
+
+Do not enable this on a live route until the actual scheduler, source epoch invalidation, permission plumbing, safe source projection and both consumers have been verified. Semantic summary quality and factuality still need evaluation using a synthetic gold set against a real approved model.
