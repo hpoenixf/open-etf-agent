@@ -110,9 +110,9 @@ npm run demo -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.1.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.6) · 记忆与定时任务管理。** 逐条新增、编辑、启停和删除记忆；在独立页面管理定时任务。[范围与验收](docs/handoffs/v1.1.6-owner-workspace.md)
 - **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · 本地投研工作流。** 在 CLI 使用项目内研究模板、回读已保存结果和运行离线持仓情景。[范围与验收](docs/handoffs/v1.1.5-local-research-workflow.md)
 - **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · 运行时与会话治理。** 拆分准入和检查点校验，保留现有协议；补强静态检查，加入真实离线报告预览。[范围与验收](docs/handoffs/v1.1.4-core-governance.md)
-- **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -120,6 +120,8 @@ npm run demo -- --case document-compare
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
 
 **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · 可确认、可恢复的定时研究。** 先预览并确认，再执行；执行后可回查原回答和来源对话。[CLI/API 指南](docs/schedule-delivery.md) · [定时研究实战](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research)
 

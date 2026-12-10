@@ -112,9 +112,9 @@ Contributors can run `npm run typecheck` and `npm test` separately. The build ch
 
 **Three recent GitHub releases**
 
+- **[v1.1.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.6) · Owner memory and scheduled tasks.** Add, edit, enable, disable, or delete individual memory entries; manage schedules on a dedicated page. [Scope and checks](docs/handoffs/v1.1.6-owner-workspace.md)
 - **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · Local research workflows.** Use project-local research templates, browse saved research results and run offline portfolio scenarios through the CLI. [Scope and checks](docs/handoffs/v1.1.5-local-research-workflow.md)
 - **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · Runtime and Session governance.** Split admission and checkpoint checks without changing their formats. Add a real offline report preview and stronger static checks. [Scope and checks](docs/handoffs/v1.1.4-core-governance.md)
-- **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · Typed core boundaries and a faster Quickstart.** Strict TypeScript checks selected configuration, Session, Runtime and Research contracts. Start without an API key on Ubuntu or macOS. [Migration scope](docs/handoffs/v1.1.3-typescript-scope.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -122,6 +122,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · Typed core boundaries and a faster Quickstart.** Strict TypeScript checks selected configuration, Session, Runtime and Research contracts. Start without an API key on Ubuntu or macOS. [Migration scope](docs/handoffs/v1.1.3-typescript-scope.md)
 
 **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · Scheduled research with confirmation and recovery.** Confirm a draft before it runs, then read the saved report and its source conversation. [CLI/API guide](docs/schedule-delivery.md) · [Scheduling walkthrough](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research)
 
