@@ -59,7 +59,7 @@ import {
   validateProtectedSourceBinding
 } from './source.mjs';
 import { validateRuntimeCheckpoint } from './runtime.mjs';
-import { cancelRuntimeCheckpoint } from './runtime-checkpoint-effects.mts';
+import { cancelRuntimeCheckpoint } from './runtime/checkpoint-effects.mts';
 import { validateSessionCheckpoint } from './session/checkpoint-profile.mts';
 import {
   RESPONSE_PROFILE,

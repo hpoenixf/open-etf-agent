@@ -1,14 +1,27 @@
+import tsParser from '@typescript-eslint/parser';
+
+const commonRules = {
+  'no-debugger': 'error',
+  'no-dupe-keys': 'error',
+  'no-unreachable': 'error'
+};
+const controlFlowRules = {
+  eqeqeq: ['error', 'always', { null: 'ignore' }],
+  'no-constant-condition': ['error', { checkLoops: 'allExceptWhileTrue' }]
+};
+
 // The stricter server rule set is scoped to the four core modules and extracted
 // runtime validators. Browser code does not inherit Node globals.
 export default [
   { ignores: ['src/gui/vendor/**'] },
   {
     files: ['src/**/*.{mjs,cjs,js}', 'test/**/*.{mjs,cjs,js}'],
-    rules: {
-      'no-debugger': 'error',
-      'no-dupe-keys': 'error',
-      'no-unreachable': 'error'
-    }
+    rules: commonRules
+  },
+  {
+    files: ['src/**/*.mts'],
+    languageOptions: { parser: tsParser, sourceType: 'module' },
+    rules: { ...commonRules, ...controlFlowRules }
   },
   {
     files: [
@@ -45,8 +58,7 @@ export default [
           caughtErrorsIgnorePattern: '^_'
         }
       ],
-      eqeqeq: ['error', 'always', { null: 'ignore' }],
-      'no-constant-condition': ['error', { checkLoops: 'allExceptWhileTrue' }]
+      ...controlFlowRules
     }
   }
 ];

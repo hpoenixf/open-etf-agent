@@ -110,9 +110,9 @@ npm run demo -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · 运行时与会话治理。** 拆分准入和检查点校验，保留现有协议；补强静态检查，加入真实离线报告预览。[范围与验收](docs/handoffs/v1.1.4-core-governance.md)
 - **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
 - **[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL 并发与恢复。** 同一 Web 进程里，取消等待最终派发时，其他对话仍可读取历史。派发仍由会话锁保护，工具等预算预留落库后再执行。[发布说明与验收](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2)
-- **[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · 独立日报进程。** 每日追踪和摘要可与 Web 分开运行；PostgreSQL 租约避免两个进程消费同一项目的计划。默认仍以原来的合并模式启动。[部署方式与范围](docs/local-gui-daily-watch.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -266,6 +266,8 @@ npm run demo -- --case document-compare
 项目原创代码与随附原创文档采用 [MIT](LICENSE)，Copyright © 2026 Huang Pengfei。第三方依赖、随附 Evidence Kit 及其 NOTICE 保留原许可证与归属；本许可不覆盖项目之外的私有源码、书稿或外部内容。`private: true` 仅防止意外发布 npm 包，不限制 MIT 授予的使用权。
 
 ### 反馈与参与
+
+[仓库目录与校验约定](CONTRIBUTING.md)。
 
 参见[仓库维护验收要求](docs/verification/README.zh-CN.md#repository-maintenance)。
 

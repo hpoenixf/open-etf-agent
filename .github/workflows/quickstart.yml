@@ -1,8 +1,6 @@
 name: Clean no-key Quickstart
 
 on:
-  push:
-    branches: [wip/dot-v113-typescript]
   pull_request:
     paths:
       - .github/workflows/quickstart.yml
@@ -12,6 +10,7 @@ on:
       - package*.json
       - src/**/*.mts
       - test/macos-storage-root.test.mjs
+  workflow_dispatch:
 
 permissions:
   contents: read

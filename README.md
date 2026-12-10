@@ -24,7 +24,7 @@
 | Use the browser workspace | `npm run gui -- --project ./test-output/local-gui` starts offline. [Configure live research](docs/local-gui-live.md). |
 | Work with financial data | Use your own inputs with [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.md), or the [holdings ledger](docs/portfolio-ledger.md). |
 
-**What the output looks like.** This is a browser capture of the CLI-generated financial report using synthetic filings. Its evidence links open the source PDF pages in the generated bundle. [Reproduce this report](docs/financial-report.md#先跑完整用户路径).
+**What the output looks like.** This is a browser capture of the CLI-generated financial report using synthetic filings. Its evidence links open the source PDF pages in the generated bundle. [Reproduce this report](docs/financial-report.en.md#run-the-offline-example).
 
 ![Generated financial report showing comparable periods, links to PDF evidence, and a revenue chart](docs/assets/financial-report-demo.png)
 
@@ -112,9 +112,9 @@ Contributors can run `npm run typecheck` and `npm test` separately. The build ch
 
 **Three recent GitHub releases**
 
+- **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · Runtime and Session governance.** Split admission and checkpoint checks without changing their formats. Add a real offline report preview and stronger static checks. [Scope and checks](docs/handoffs/v1.1.4-core-governance.md)
 - **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · Typed core boundaries and a faster Quickstart.** Strict TypeScript checks selected configuration, Session, Runtime and Research contracts. Start without an API key on Ubuntu or macOS. [Migration scope](docs/handoffs/v1.1.3-typescript-scope.md)
 - **[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL concurrency and recovery.** Queue and finalize model tickets without holding up unrelated history when a cancellation waits on the same Web process. Keep the Session fence and wait for tool-budget reservations before dispatch. [Release notes and checks](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2)
-- **[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · Independent daily worker.** Run Daily Watch and the digest separately from the Web app. A PostgreSQL lease prevents two workers from consuming the same project’s schedules. Combined mode stays the default. [Setup and limits](docs/local-gui-daily-watch.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -261,6 +261,8 @@ The model proposes; code checks authority and executes. Session, Publication and
 Original code and accompanying original documentation are [MIT](LICENSE), Copyright © 2026 Huang Pengfei. Third-party dependencies, the accompanying Evidence Kit and NOTICE retain their own licenses and attribution. This license does not cover external private source, manuscripts or other outside content. `private: true` prevents accidental npm publication; it does not restrict MIT rights.
 
 ### Feedback and contributions
+
+[Repository layout and checks](CONTRIBUTING.md).
 
 See the [repository maintenance acceptance requirements](docs/verification/README.md#repository-maintenance).
 

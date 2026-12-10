@@ -1,1 +1,1 @@
-export { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mts';
+export { runSessionEffectsAsync, runSessionEffectsSync } from './session/row-effects.mts';

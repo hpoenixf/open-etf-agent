@@ -4,4 +4,4 @@ export {
   readSessionResponseAsync,
   validateStoredInteractions,
   validateStoredResponse
-} from './session-response-rows.mts';
+} from './session/response-rows.mts';

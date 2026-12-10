@@ -1,7 +1,7 @@
 import { validateInteractionCheckpoint } from '../human-interaction.mjs';
 import { validateResponseCheckpoint } from '../human-response.mjs';
 import { validateControlObservations } from '../run-control.mjs';
-import { validateGatewayOutcomeCheckpoint } from '../runtime-checkpoint-effects.mts';
+import { validateGatewayOutcomeCheckpoint } from '../runtime/checkpoint-effects.mts';
 
 const phases = new Set<unknown>([
   'ready',

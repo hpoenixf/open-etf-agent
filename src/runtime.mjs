@@ -79,8 +79,8 @@ import {
   documentCatalogBinding
 } from './source.mjs';
 import { PUBLICATION_BINDING, preparePublication } from './publication.mjs';
-import { validateProposal } from './runtime-proposal.mts';
-import { bounded, observeCommittedPublication } from './runtime-observation.mts';
+import { validateProposal } from './runtime/proposal.mts';
+import { bounded, observeCommittedPublication } from './runtime/observation.mts';
 import {
   projectProviderProtocolDiagnostic,
   isProviderIdleTransport,
@@ -97,7 +97,7 @@ import {
   cancelRuntimeCheckpoint,
   retainUnknownDispatch,
   validateGatewayOutcomeCheckpoint
-} from './runtime-checkpoint-effects.mts';
+} from './runtime/checkpoint-effects.mts';
 export { cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint };
 
 const failure = (code) => Object.assign(new Error(code), { code });
