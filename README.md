@@ -1,3 +1,5 @@
+<a id="english"></a>
+
 <p align="center"><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
 
 # Open ETF Agent
@@ -23,6 +25,10 @@
 | Recompute ETF or financial figures | `node src/etf-compare-cli.mjs --help` for ETF comparisons; `node src/financial-report-cli.mjs --help` for [reproducible financial reports](docs/financial-report.md). Bring structured ETF snapshots or specify exact filing evidence locations. The core commands do not fetch ETF snapshots or automatically extract filing metrics. Follow the [fixed ITOT/IWB example](engineering/acceptance/ishares-etf-comparison/README.md) with two manually saved iShares pages. |
 | Manage and analyze your own holdings | `node src/portfolio-ledger/cli.mjs help` reviews and compares user-supplied JSON snapshots; no brokerage sync or GUI statement import. [Ledger guide](docs/portfolio-ledger.md) |
 | Deploy for ongoing use | [Invite-only accounts](docs/verification/v043-account-site.md), [isolated Guest service](docs/guest-mode.md), [PostgreSQL persistence](docs/hosted-project-postgres.md), [optional Wind data](docs/wind-fund-mcp.md) and [scheduled research and email](docs/local-gui-daily-watch.md) each require operator configuration. The Wind entry covers unadjusted exchange closes for one fund over at most 31 calendar days, not fund NAV. |
+
+**What the output looks like.** This is a browser capture of the CLI-generated financial report using synthetic filings. Its evidence links open the source PDF pages in the generated bundle. [Reproduce this report](docs/financial-report.md#先跑完整用户路径).
+
+![Generated financial report showing comparable periods, links to PDF evidence, and a revenue chart](docs/assets/financial-report-demo.png)
 
 The local workspace does not turn on live providers, public access, or email. The hosted deployment's configuration, private data, and rollout are separate from this repository and its releases.
 
@@ -315,7 +321,6 @@ Existing bookmarks continue to resolve; each link opens its corresponding guide 
 <a id="roadmap-planned-is-not-shipped"></a>
 [Roadmap: planned is not shipped](docs/module-guide.md#roadmap-planned-is-not-shipped)
 
-<a id="english"></a>
-[English](docs/module-guide.md#english)
+[Historical English overview](docs/module-guide.md#english)
 
 </details>

@@ -24,6 +24,10 @@
 | 管理和分析自己的持仓 | `node src/portfolio-ledger/cli.mjs help`：审核和对比自备 JSON 持仓快照；不对接券商，不是 GUI 账单导入。[持仓账本用法](docs/portfolio-ledger.md) |
 | 部署长期使用 | [受邀账号](docs/verification/v043-account-site.md)、[独立访客服务](docs/guest-mode.md)、[PostgreSQL 持久化](docs/hosted-project-postgres.md)、[可选 Wind 数据](docs/wind-fund-mcp.zh-CN.md)和[定时研究与邮件](docs/local-gui-daily-watch.md)均需配置。Wind 入口按单只基金查询最多 31 个日历日内的未复权交易所收盘价，不是场外基金净值。 |
 
+**实际产物预览。** 这是 CLI 用合成财报生成的 HTML 报告截图。报告里的证据链接可以打开包内原始 PDF 页。[复现这份报告](docs/financial-report.md#先跑完整用户路径)。
+
+![财报复算报告截图，展示跨期营收表、PDF 溯源链接和营收图](docs/assets/financial-report-demo.png)
+
 本地工作台不会默认调用真实模型、开放公网或发邮件。托管环境的配置、私有数据和上线进度不随仓库提供。
 
 [发版与模块快照](#versions) · [架构职责](#architecture) · [适用与安全边界](#scope) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [微信公众号](#wechat-public-account)
