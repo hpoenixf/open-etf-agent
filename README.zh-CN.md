@@ -110,9 +110,9 @@ npm run demo -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · 本地投研工作流。** 在 CLI 使用项目内研究模板、回读已保存结果和运行离线持仓情景。[范围与验收](docs/handoffs/v1.1.5-local-research-workflow.md)
 - **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · 运行时与会话治理。** 拆分准入和检查点校验，保留现有协议；补强静态检查，加入真实离线报告预览。[范围与验收](docs/handoffs/v1.1.4-core-governance.md)
 - **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
-- **[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL 并发与恢复。** 同一 Web 进程里，取消等待最终派发时，其他对话仍可读取历史。派发仍由会话锁保护，工具等预算预留落库后再执行。[发布说明与验收](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
