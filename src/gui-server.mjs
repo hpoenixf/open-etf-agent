@@ -8,7 +8,7 @@ import {OWNER_CHART_SKILL,OWNER_CHART_AUTO} from './financial-chart-owner.mjs';
 import {readResearchIntent,isAutoResearchProfile,isDeepResearchProfile,readDeepResearchProgress} from './research-intent.mjs';
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,7 +53,7 @@ const config = {
 const validatedConfig = validateResearchConfig({ ...config, contextBytes: 1048576 });
 const seedFiles = [['etf-fees.md', 'ETF 费率样例'], ['etf-tracking.md', 'ETF 跟踪样例']];
 const uiRoot = new URL('./gui/', import.meta.url);
-const assets = new Map([['/', ['index.html', 'text/html']], ['/gui.mjs', ['gui.mjs', 'text/javascript']], ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']], ['/markdown.mjs', ['markdown.mjs', 'text/javascript']], ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']], ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']], ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']], ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']], ['/gui.css', ['gui.css', 'text/css']], ['/financial-chart-view.mjs',['financial-chart-view.mjs','text/javascript']]]);
+const assets = new Map([['/', ['index.html', 'text/html']], ['/gui.mjs', ['gui.mjs', 'text/javascript']], ['/schedule-management-page.mjs', ['schedule-management-page.mjs', 'text/javascript']], ['/schedule-management-page.css', ['schedule-management-page.css', 'text/css']], ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']], ['/markdown.mjs', ['markdown.mjs', 'text/javascript']], ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']], ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']], ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']], ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']], ['/gui.css', ['gui.css', 'text/css']], ['/financial-chart-view.mjs',['financial-chart-view.mjs','text/javascript']]]);
 
 class RequestError extends Error {
   constructor(status, code) { super(code); this.status = status; }
@@ -136,13 +136,17 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, processRole = 'combined' } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, scheduleManagement, processRole = 'combined' } = {}) {
   if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
   const consumesDaily=processRole!=='web';
   if (ownerMemoryManagement !== undefined && (!ownerMemoryManagement ||
     typeof ownerMemoryManagement.handle !== 'function' ||
     typeof ownerMemoryManagement.available !== 'function')) {
     reject(500,'INVALID_OWNER_MEMORY_HOST');
+  }
+  if(scheduleManagement!==undefined&&(!scheduleManagement||
+    typeof scheduleManagement.handle!=='function'||typeof scheduleManagement.available!=='function')) {
+    reject(500,'INVALID_SCHEDULE_MANAGEMENT_HOST');
   }
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig,env);
   const mode = live?'live-research':'offline-demo';
@@ -469,6 +473,11 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     try { return (await ownerMemoryManagement.available(req)) === true; }
     catch { return false; }
   }
+  async function scheduleManagementAvailable(req) {
+    if (!live || !scheduleManagement || processRole === 'scheduled-worker') return false;
+    try { return (await scheduleManagement.available(req)) === true; }
+    catch { return false; }
+  }
   async function handle(req, res) {
     const headers = {
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
@@ -483,6 +492,21 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     try {
       if (!origin || req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) reject(403,'GUI_ORIGIN_REQUIRED');
       const pathname=req.url.split('?',1)[0];
+      if(pathname==='/api/schedule-management'){
+        if(!await scheduleManagementAvailable(req))reject(404,'NOT_FOUND');
+        if(req.method!=='GET')reject(405,'METHOD_NOT_ALLOWED');
+        const requestHeaders = new Headers();
+        for(const [name,value] of Object.entries(req.headers)){
+          for(const part of Array.isArray(value)?value:[value]){
+            if(part!==undefined)requestHeaders.append(name,part);
+          }
+        }
+        const result=await scheduleManagement.handle(new Request(new URL(req.url,origin),{headers:requestHeaders}));
+        if(!result)reject(404,'NOT_FOUND');
+        return send(result.status,Buffer.from(await result.arrayBuffer()),
+          result.headers.get('content-type')??'application/json; charset=utf-8',
+          {'cache-control':'private, no-store',vary:'Cookie'});
+      }
       const memoryPath=pathname==='/api/owner/memories'||pathname.startsWith('/api/owner/memories/');
       if (memoryPath) {
         if (!await memoryAvailable(req)) reject(404,'NOT_FOUND');
@@ -515,7 +539,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
           capabilities: ['conversations','progress','reports','sources','read-web-sources',
-            ...(await memoryAvailable(req)?['owner-memory']:[]),...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
+            ...(await memoryAvailable(req) ? ['owner-memory'] : []),...(await scheduleManagementAvailable(req) ? ['schedule-management'] : []),...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
           projectId: demo.projectId, conversations: await list({titles:true}), sources: publicSources,
         });
         if(req.url==='/api/daily-watch'&&daily)return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,

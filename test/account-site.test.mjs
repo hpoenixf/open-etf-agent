@@ -189,13 +189,25 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
   t.after(() => app.close());
   const a = await signIn(app, creds[0]),
     b = await signIn(app, creds[1]);
-  for (const path of ['/markdown.mjs', '/vendor/marked-16.4.2.mjs', '/financial-chart-view.mjs']) {
+  for (const path of [
+    '/markdown.mjs',
+    '/vendor/marked-16.4.2.mjs',
+    '/financial-chart-view.mjs',
+    '/owner-memory.mjs',
+    '/schedule-management-page.mjs'
+  ]) {
     const asset = await send(app, path, { cookie: a });
     assert.equal(asset.status, 200, path);
     assert.match(asset.headers['content-type'], /^text\/javascript/);
   }
   const html = (await send(app, '/', { cookie: a })).text;
-  assert.match(html, /<details id="daily-watch" hidden>/);
+  assert.match(html, /<div id="daily-watch" hidden>/);
+  assert.match(html, /<button id="schedule-management-link"[^>]* hidden>/);
+  assert.match(html, /<button id="owner-memory-link"[^>]* hidden>/);
+  assert.match(html, /<section id="schedule-management-page"[^>]* hidden>/);
+  const scheduleCss = await send(app, '/schedule-management-page.css', { cookie: a });
+  assert.equal(scheduleCss.status, 200);
+  assert.match(scheduleCss.headers['content-type'], /^text\/css/);
   assert.match(html, /<details id="chart-skill-picker" class="composer-option" hidden>/);
   assert.match(html, /<details id="pdf-picker" class="composer-option" hidden>/);
   const caps = (await send(app, '/api/workspace', { cookie: a })).value.capabilities;
@@ -203,6 +215,10 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
     'financial-chart-skill',
     'financial-chart-auto',
     'daily-watch',
+    'schedule-management',
+    'owner-memory',
+    'home-recommendations',
+    'home-recommendations-schedule',
     'pdf-attachment'
   ])
     assert.equal(caps.includes(cap), false, cap);

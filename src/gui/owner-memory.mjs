@@ -1,10 +1,10 @@
 const PATH = '/api/owner/memories';
 const LIMIT = 8 * 1024;
 const markup = `
-<header class="memory-page-header">
+<button type="button" data-memory="back" class="secondary workspace-page-back">返回工作台</button>
+<header class="memory-page-header workspace-page-header">
   <div><h1 id="owner-memory-heading" tabindex="-1">记忆管理</h1>
-    <p class="muted">查看和编辑已保存的记忆。停用后不再用于新对话，但仍可在这里查看和修改。</p></div>
-  <button type="button" data-memory="back" class="secondary">返回对话</button>
+    <p class="muted">查看和编辑已保存的记忆。停用后不参与检索，但仍可在这里查看和修改。</p></div>
 </header>
 <div class="memory-page-actions">
   <button type="button" data-memory="add">新增记忆</button>
@@ -16,7 +16,7 @@ const markup = `
   <form data-memory="form">
     <label for="owner-memory-body">记忆内容</label>
     <textarea id="owner-memory-body" data-memory="body" rows="6" required maxlength="8192"></textarea>
-    <label><input type="checkbox" data-memory="enabled"> 在新对话中启用</label>
+    <label><input type="checkbox" data-memory="enabled"> 参与记忆检索</label>
     <div class="memory-page-actions">
       <button type="submit" data-memory="save">保存</button>
       <button type="button" data-memory="cancel" class="secondary">取消编辑</button>
@@ -222,7 +222,7 @@ export function mountOwnerMemory({ root, navigate, request = requestOwnerMemory 
     });
   }
   function deleteEntry(row) {
-    if (!scope || busy || editor || !window.confirm('确定删除这条记忆？删除后将不再用于新对话。'))
+    if (!scope || busy || editor || !window.confirm('确定删除这条记忆？删除后将不再参与检索。'))
       return;
     return perform(async (active) => {
       try {
