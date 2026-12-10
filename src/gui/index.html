@@ -64,6 +64,20 @@
           </div>
         </details>
         <div class="intro" id="intro"><h1 id="mode-heading">做一份可以回查的 ETF 研究。</h1><p id="mode-intro">选一份演练资料，观察从提交到报告和原文引用的过程。</p></div>
+        <section id="home-recommendations" class="home-recommendations" aria-labelledby="home-feed-heading" hidden>
+          <header><div><h2 id="home-feed-heading" tabindex="-1">你可能想研究</h2><p id="home-feed-updated" class="muted"></p></div>
+            <button id="home-feed-cycle" type="button" class="secondary" hidden>上一轮推荐</button></header>
+          <p id="home-feed-status" class="muted" role="status"></p>
+          <div id="home-feed-cards" class="home-feed-cards"></div>
+          <footer><span id="home-feed-position" class="muted"></span>
+            <button id="home-feed-next" type="button" class="secondary" hidden>换一组</button>
+            <button id="home-feed-retry" type="button" class="secondary" hidden>重试</button></footer>
+        </section>
+        <section id="home-schedule-draft" aria-labelledby="home-schedule-title" hidden>
+          <h2 id="home-schedule-title">确认定时任务</h2><p>核对追踪问题，选择每天的执行时间。只有保存后才会创建任务。</p>
+          <div id="home-schedule-form-slot"></div><p id="home-schedule-status" role="status"></p>
+          <button id="home-schedule-cancel" type="button" class="secondary">取消</button>
+        </section>
         <div id="conversation-state" class="conversation-feedback" hidden>
           <p id="conversation-state-text" role="status"></p>
           <button id="conversation-retry" class="secondary" type="button" hidden>重新加载</button>

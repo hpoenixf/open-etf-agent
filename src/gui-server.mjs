@@ -53,7 +53,7 @@ const config = {
 const validatedConfig = validateResearchConfig({ ...config, contextBytes: 1048576 });
 const seedFiles = [['etf-fees.md', 'ETF 费率样例'], ['etf-tracking.md', 'ETF 跟踪样例']];
 const uiRoot = new URL('./gui/', import.meta.url);
-const assets = new Map([['/', ['index.html', 'text/html']], ['/gui.mjs', ['gui.mjs', 'text/javascript']], ['/markdown.mjs', ['markdown.mjs', 'text/javascript']], ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']], ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']], ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']], ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']], ['/gui.css', ['gui.css', 'text/css']], ['/financial-chart-view.mjs',['financial-chart-view.mjs','text/javascript']]]);
+const assets = new Map([['/', ['index.html', 'text/html']], ['/gui.mjs', ['gui.mjs', 'text/javascript']], ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']], ['/markdown.mjs', ['markdown.mjs', 'text/javascript']], ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']], ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']], ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']], ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']], ['/gui.css', ['gui.css', 'text/css']], ['/financial-chart-view.mjs',['financial-chart-view.mjs','text/javascript']]]);
 
 class RequestError extends Error {
   constructor(status, code) { super(code); this.status = status; }
@@ -136,9 +136,15 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, processRole = 'combined' } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, homeRecommendations, processRole = 'combined' } = {}) {
   if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
   const consumesDaily=processRole!=='web';
+  // Account policy, the PostgreSQL store and the model stay with the trusted host.
+  if (homeRecommendations !== undefined && (!homeRecommendations ||
+    (processRole === 'scheduled-worker' ? typeof homeRecommendations.tick !== 'function' :
+      typeof homeRecommendations.handle !== 'function' || typeof homeRecommendations.available !== 'function'))) {
+    reject(500,'INVALID_HOME_RECOMMENDATION_HOST');
+  }
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig,env);
   const mode = live?'live-research':'offline-demo';
   const goHealth=live?.openAIKey||live?.geminiFreeKey?createGoHealth({fetchImpl}):undefined;
@@ -459,6 +465,11 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     dailyFlight=work;
     try{await work;}finally{if(dailyFlight===work)dailyFlight=null;}
   }
+  async function recommendationAvailable(req) {
+    if (!live || !homeRecommendations || processRole === 'scheduled-worker') return false;
+    try { return (await homeRecommendations.available(req)) === true; }
+    catch { return false; }
+  }
   async function handle(req, res) {
     const headers = {
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
@@ -474,6 +485,23 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       if (!origin || req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) reject(403,'GUI_ORIGIN_REQUIRED');
       if (!['GET','HEAD','POST'].includes(req.method)) reject(405,'METHOD_NOT_ALLOWED');
       if (req.method === 'POST' && (req.headers.origin !== origin || req.headers['sec-fetch-site']==='cross-site')) reject(403,'GUI_ORIGIN_REQUIRED');
+      if (live && homeRecommendations && processRole !== 'scheduled-worker' &&
+        (req.url.split('?', 1)[0] === '/api/home-recommendations' ||
+          req.url.split('?', 1)[0] === '/api/home-recommendations/consume')) {
+        const pathForRequest = new URL(req.url, origin);
+        const requestHeaders = new Headers();
+        for (const [name, value] of Object.entries(req.headers)) {
+          for (const part of Array.isArray(value) ? value : [value]) {
+            if (part !== undefined) requestHeaders.append(name, part);
+          }
+        }
+        const body = req.method === 'POST' ? await readBody(req, 4096) : undefined;
+        const request = new Request(pathForRequest, {method:req.method, headers:requestHeaders, body});
+        const result = await homeRecommendations.handle(request);
+        if (!result) reject(404,'NOT_FOUND');
+        const contentType = result.headers.get('content-type') ?? 'application/json; charset=utf-8';
+        return send(result.status,Buffer.from(await result.arrayBuffer()),contentType);
+      }
       if (req.method !== 'POST') {
         const asset = assetsByPath.get(req.url);
         if (asset) return send(200, asset.bytes, asset.type+'; charset=utf-8');
@@ -482,7 +510,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           ...(live?.geminiFreeKey?{geminiFreePublicFallback:true}:{}),
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
-          capabilities: ['conversations','progress','reports','sources','read-web-sources',...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
+          capabilities: ['conversations','progress','reports','sources','read-web-sources',
+            ...(await recommendationAvailable(req) ? ['home-recommendations'] : []),...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
           projectId: demo.projectId, conversations: await list({titles:true}), sources: publicSources,
         });
         if(req.url==='/api/daily-watch'&&daily)return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,
@@ -666,11 +695,24 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     telemetryLoop.unref();
   }
   if(consumesDaily&&(dailyAutorun||digestProfile)){dailyLoop=setInterval(()=>{void sweepDaily().catch(()=>{});void sweepDigest().catch(()=>{});},15_000);dailyLoop.unref();}
+  let homeRecommendationFlight,homeRecommendationLoop;
+  if (live && homeRecommendations && processRole === 'scheduled-worker') {
+    const tick = () => {
+      if (homeRecommendationFlight || hostSignal.signal.aborted) return;
+      homeRecommendationFlight = Promise.resolve()
+        .then(() => homeRecommendations.tick(hostSignal.signal))
+        .catch(() => {})
+        .finally(() => { homeRecommendationFlight = undefined; });
+    };
+    tick();
+    homeRecommendationLoop = setInterval(tick, 60_000);
+    homeRecommendationLoop.unref?.();
+  }
   let closing;
   return {handle,setOrigin,mode,sweepDaily,sweepDigest,leadershipLost:dailyFence?.leadershipLost,async close(){
     if(!closing){
-      clearInterval(dailyLoop);clearInterval(telemetryLoop);clearInterval(admissionLoop);hostSignal.abort();
-      closing=Promise.allSettled([...working.values(),dailyFlight,digestFlight,admissionFlight]).then(async()=>{try{daily?.close();}finally{await dailyFence?.close();}});
+      clearInterval(dailyLoop);clearInterval(telemetryLoop);clearInterval(admissionLoop);clearInterval(homeRecommendationLoop);hostSignal.abort();
+      closing=Promise.allSettled([...working.values(),dailyFlight,digestFlight,admissionFlight,homeRecommendationFlight]).then(async()=>{try{daily?.close();}finally{await dailyFence?.close();}});
     }
     await closing;
   }};

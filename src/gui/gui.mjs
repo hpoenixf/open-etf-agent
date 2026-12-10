@@ -1,3 +1,4 @@
+import {mountHomeRecommendations} from './home-recommendations.mjs';
 import {downloadAnswerImage} from './answer-image.mjs';
 import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
@@ -159,7 +160,25 @@ async function stopCurrentRun() {
   try { await refresh(); }
   catch { scheduleRefresh(); } // Keep the pending state until a fresh Run view, not the POST alone.
 }
+const homeCapable=()=>ownerMode()&&state.workspace?.capabilities?.includes('home-recommendations');
+let homeBootReady=false, homeChat=null, homeSchedule=null;
+const homeFeed=mountHomeRecommendations({api,byId,
+  chat(prompt,ref){
+    byId('question').value=prompt;
+    homeChat={ref,prompt};
+    byId('composer').requestSubmit();
+  },
+  schedule(prompt,ref){void openHomeSchedule(prompt,ref);}
+});
+function syncHome(){
+  const capable=homeBootReady&&homeCapable();
+  const visible=Boolean(capable&&!state.loading&&!state.loadFailed&&(!state.conversation||state.detail?.messages.length===0)&&!state.pending&&!state.sending);
+  homeFeed.update({scope:capable?state.workspace.projectId:null,visible,
+    blocked:Boolean(state.submitting||state.pending||byId('question').value.trim()||byId('pdf-file').files.length),
+    scheduleAvailable:Boolean(state.workspace?.capabilities?.includes('daily-watch'))});
+}
 function controls() {
+  syncHome();
   const loading=byId('conversation-state'), loadingText=byId('conversation-state-text');
   loading.hidden=!state.loading&&!state.loadFailed;
   loading.dataset.loading=String(Boolean(state.loading));
@@ -742,6 +761,7 @@ function focusTurn(messageId){
   if(messageId)Array.from(byId('transcript').children).find(el=>el.dataset.turnId===messageId)?.scrollIntoView({block:'start'});
 }
 async function select(id,messageId) {
+  if(homeSchedule){if(homeSaving)return false;closeHomeSchedule();}
   if (state.pending && state.pending.conversationId !== id) return;
   const changed=state.conversation!==id;
   if (changed) {
@@ -825,6 +845,37 @@ async function create(initialDraft) {
 function failed(e) {
   message(({GUI_WORKER_BUSY:'已有任务执行，待完成后再提交。',GUI_RESEARCH_SKILL_UNAVAILABLE:'此 Skill 当前不可用。',GUI_ORIGIN_REQUIRED:'请从启动命令显示的本机地址打开。',CONVERSATION_ID_CONFLICT:'原提交内容已不同，请先确认原会话状态。',PDF_UPLOAD_LIMIT:'PDF 不能超过 1 MiB 或 16 页。',PDF_LIMIT_PAGES:'PDF 不能超过 16 页。',PDF_LIMIT_TEXT:'PDF 提取内容超出支持范围，请缩小文件范围。',PDF_ENCRYPTED:'该 PDF 已加密，请上传未加密副本。',PDF_NO_TEXT_LAYER:'没有可用的文字层。请先用本地 OCR 或上传带文字层的版本。',PDF_INVALID_FORMAT:'未识别为 PDF 文件。',PDF_PARSE_FAILED:'无法读取这个 PDF。',PDF_TIMEOUT:'PDF 解析超时，请尝试较小的文件。',PROJECT_SOURCE_INVALID_INPUT:'请选择文件名有效的 PDF。',GUI_PDF_UPLOAD_BUSY:'另一个 PDF 正在处理，请稍后重试。'})[e.message] ?? '未确认操作结果，请刷新并查看会话；重试会沿用原提交。');
 }
+const homeScheduleView=byId('home-schedule-draft'), dailyForm=byId('daily-form');
+const dailyFormAnchor=document.createComment('daily-form');
+dailyForm.before(dailyFormAnchor);
+async function openHomeSchedule(prompt,ref){
+  if(!homeCapable()||homeSchedule||!state.workspace.capabilities.includes('daily-watch'))return;
+  resetDaily();homeSchedule=ref;
+  byId('daily-question').value=prompt;byId('daily-enabled').checked=true;
+  byId('home-schedule-form-slot').append(dailyForm);
+  const status=byId('home-schedule-status'),save=byId('daily-save');
+  status.textContent='正在读取任务设置…';save.disabled=true;
+  byId('main').dataset.homeSchedule='true';homeScheduleView.hidden=false;
+  byId('home-schedule-cancel').focus();
+  try{
+    const [digest]=await Promise.all([
+      crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['home-watch@1',state.workspace.projectId,ref.batchId,ref.id]))),
+      showDaily()
+    ]);
+    if(homeSchedule!==ref)return;
+    // Reopened drafts and other tabs use the same existing daily-watch idempotency key.
+    dailyRequestId='w'+Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,'0')).join('');
+    status.textContent='';save.disabled=false;byId('daily-time').focus();
+  }catch{if(homeSchedule===ref)status.textContent='暂时读不到任务设置，未创建任务。请取消后重试。';}
+}
+function closeHomeSchedule(){
+  if(!homeSchedule)return;
+  homeSchedule=null;dailyFormAnchor.after(dailyForm);resetDaily();byId('daily-save').disabled=false;
+  homeScheduleView.hidden=true;delete byId('main').dataset.homeSchedule;
+  if(!byId('home-recommendations').hidden)byId('home-feed-heading').focus();
+}
+byId('home-schedule-cancel').addEventListener('click',()=>{if(!homeSaving)closeHomeSchedule();});
+let homeSaving=false;
 let editingDaily=null,dailyRequestId=null,dailyEmailToken=null,dailyDigestToken=null;
 const dailyStatuses={unknown:'结果未知，不会自动重跑',submitted:'已提交',completed:'已完成',failed:'未完成',cancelled:'已取消'};
 const emailStatuses={pending:'邮件待处理',accepted:'邮件服务已接收','not-dispatched':'邮件未发出',unknown:'邮件结果未知，不会自动重发',unavailable:'无可发送的正文',empty:'没有纳入摘要的追踪'};
@@ -912,16 +963,22 @@ byId('daily-reset').addEventListener('click',resetDaily);
 byId('daily-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const save=byId('daily-save');if(save.disabled)return;save.disabled=true;
+  const recommendation=homeSchedule;
+  if(recommendation){homeSaving=true;byId('home-schedule-cancel').disabled=true;}
   try{
     if(!editingDaily)dailyRequestId??='w'+crypto.randomUUID().replaceAll('-','').slice(0,24);
-    await api('/api/daily-watch'+(editingDaily?'/'+encodeURIComponent(editingDaily):''),{
+    const receipt=await api('/api/daily-watch'+(editingDaily?'/'+encodeURIComponent(editingDaily):''),{
       ...(editingDaily?{}:{requestId:dailyRequestId}),question:byId('daily-question').value,localTime:byId('daily-time').value,enabled:byId('daily-enabled').checked,
       ...(!byId('daily-digest-watch-choice').hidden?{digestEnabled:byId('daily-digest-watch').checked,...(byId('daily-digest-watch').checked?{digestConsentToken:dailyDigestToken}:{})}:{}),
       ...(!byId('daily-email-choice').hidden?{emailEnabled:byId('daily-email').checked,...(byId('daily-email').checked?{emailConsentToken:dailyEmailToken}:{})}:{}),
     });
-    resetDaily();await showDaily();
-  }catch{byId('daily-status').textContent='未确认保存，请先刷新状态。';}
-  finally{save.disabled=false;}
+    if(recommendation){
+      if(receipt?.id!==dailyRequestId)throw Error('UNKNOWN_DAILY_RECEIPT');
+      void homeFeed.acknowledged(recommendation);
+      closeHomeSchedule();message('定时任务已保存。');
+    }else{resetDaily();await showDaily();}
+  }catch{byId(recommendation?'home-schedule-status':'daily-status').textContent='未确认保存，请先刷新状态。';}
+  finally{homeSaving=false;byId('home-schedule-cancel').disabled=false;save.disabled=false;}
 });
 byId('daily-digest-form').addEventListener('submit',async event=>{
   event.preventDefault();
@@ -951,7 +1008,7 @@ byId('desktop-evidence').addEventListener('keydown',event=>{
   byId('evidence-toggle').focus();
 });
 byId('history-search').addEventListener('input',()=>{if(state.workspace){refreshHistory();controls();}});
-byId('question').addEventListener('input',()=>{if(!state.pending){saveDraft();controls();}});
+byId('question').addEventListener('input',()=>{if(!state.pending)homeChat=null;if(!state.pending){saveDraft();controls();}});
 byId('pdf-file').addEventListener('change',()=>{
   const file=byId('pdf-file').files?.[0];
   const toggle=byId('pdf-toggle');
@@ -1057,7 +1114,11 @@ byId('composer').addEventListener('submit',async e=>{
       input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:{sourceId:original.sourceId})} };
     sessionStorage.setItem(pendingKey(),JSON.stringify(state.pending));
     const {conversationId,input}=state.pending;
-    await api('/api/conversations/'+conversationId+'/messages',liveMode()&&!ownerMode()?{...input,approveLive:true}:input,25000);
+    const admission=await api('/api/conversations/'+conversationId+'/messages',liveMode()&&!ownerMode()?{...input,approveLive:true}:input,25000);
+    if(homeChat && homeChat.prompt===input.question && admission?.id===input.messageId){
+      void homeFeed.acknowledged(homeChat.ref);
+    }
+    homeChat=null;
     state.sending=false; state.sendAcknowledged=true;
     clearMatchingDraft(state.pending);
     state.pending=null; sessionStorage.removeItem(pendingKey()); q.value=''; byId('pdf-file').value='';byId('pdf-file').dispatchEvent(new Event('change'));
@@ -1079,7 +1140,7 @@ try {
   const pending=stored ? JSON.parse(stored):null;
   const anchor=conversationHash();
   const wanted=pending?.conversationId??anchor.conversationId;
-  const existing=state.workspace.conversations.find(c=>c.id===wanted) ?? state.workspace.conversations[0];
+  const existing=state.workspace.conversations.find(c=>c.id===wanted) ?? (homeCapable()&&!wanted?null:state.workspace.conversations[0]);
   if(existing) {
     if (pending?.conversationId===existing.id) state.pending=pending;
     await select(existing.id,!pending&&anchor.conversationId===existing.id?anchor.messageId:undefined);
@@ -1092,5 +1153,5 @@ try {
     }
   } else restoreDraft();
   if (!state.pending && !stored && legacy) message('发现旧版未确认提交，未重发。请先核对会话历史。');
-  controls();
+  homeBootReady=true; controls();
 } catch(error) { failed(error); }

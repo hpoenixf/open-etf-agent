@@ -310,3 +310,17 @@ dialog::backdrop{background:#14282480}
 @media(prefers-reduced-motion:reduce){
   #send[data-sending="true"] .send-spinner,.conversation-feedback[data-loading="true"] p::before { animation:none; }
 }
+
+.home-recommendations{margin-block:.75rem 1.75rem}
+.home-recommendations header,.home-recommendations footer{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.home-recommendations h2{font-size:1.12rem;margin:.2rem 0}
+.home-recommendations p,.home-recommendations footer{margin:.4rem 0}
+.home-feed-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.65rem}
+button.home-feed-card{display:grid;align-content:start;gap:.36rem;text-align:start;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:.8rem;background:var(--paper);color:var(--ink);padding:.85rem;min-height:6rem}
+button.home-feed-card:hover{border-color:var(--primary)}
+.home-feed-card small{color:var(--primary);font-weight:600}
+.home-feed-card span{font-weight:400;color:var(--muted)}
+#home-schedule-draft{margin-block:1.3rem;padding:.5rem 0;color:var(--ink)}
+#main[data-home-schedule="true"] .composer-dock,#main[data-home-schedule="true"] .reading-pane>:not(#home-schedule-draft){display:none}
+#home-schedule-form-slot{max-width:35rem}
+#home-schedule-form-slot form{display:grid;gap:.6rem;margin-block:1rem}
