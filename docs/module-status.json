@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.2",
-  "reviewedSource": "005d96d2d25f3f04c10f4a43a052e5e6540aedd3",
+  "reviewedVersion": "1.1.3",
+  "reviewedSource": "a15a55556b047e247729d363478346b0ed9906d7",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1-architecture-debt.md",
+  "evidence": "docs/handoffs/v1.1.3-typescript-scope.md",
   "layers": [
     {
       "id": "L1",
@@ -255,12 +255,12 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "zh": "部分 PostgreSQL 写入可异步执行",
-        "en": "Selected PostgreSQL writes async"
+        "en": "Typed row effects and views",
+        "zh": "持久化行操作与视图已类型化"
       },
       "boundary": {
-        "zh": "仅显式启用的路径",
-        "en": "Explicitly enabled paths only"
+        "en": "No storage schema change",
+        "zh": "不变更存储协议和数据库结构"
       },
       "status": "enhanced",
       "source": "src/session.mjs",
@@ -512,7 +512,7 @@
         "zh": "保留旧事务路径",
         "en": "Legacy transaction paths remain"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/admission.mjs",
       "kind": "module",
       "article": {
@@ -555,14 +555,14 @@
       "group": "loop",
       "name": "Runtime",
       "summary": {
-        "en": "Opt-in tools by request and evidence",
-        "zh": "按问题和证据投影工具"
+        "en": "Typed checkpoint effects",
+        "zh": "检查点取消与未知状态已类型化"
       },
       "boundary": {
-        "en": "Never expands admitted tools",
-        "zh": "不扩大已准入工具权限"
+        "en": "Stable ESM entry and behavior",
+        "zh": "保留原入口和持久化行为"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/runtime.mjs",
       "kind": "module",
       "article": {
@@ -1212,7 +1212,7 @@
         "en": "Local JSON/CSV; no fetching",
         "zh": "仅本地 JSON/CSV，不自动取数"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/etf-compare-cli.mjs",
       "kind": "call-site",
       "article": {
