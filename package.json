@@ -18,6 +18,7 @@
     "temporal": "node src/temporal-cli.mjs",
     "research": "node src/research-cli.mjs",
     "wind:fund": "node src/wind-fund-cli.mjs",
+    "portfolio:scenario": "node src/portfolio-scenario-cli.mjs",
     "docs:sync": "node scripts/sync-module-map.mjs",
     "docs:check": "node scripts/sync-module-map.mjs --check",
     "gui": "node src/gui-cli.mjs",
