@@ -1,7 +1,9 @@
+import {mountScheduleManagementPage} from './schedule-management-page.mjs';
 import {downloadAnswerImage} from './answer-image.mjs';
 import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
 import { renderMarkdown } from './markdown.mjs';
+import {mountOwnerMemory} from './owner-memory.mjs';
 const byId = id => document.getElementById(id);
 const state = { workspace: null, conversation: null, detail: null, poll: null, submitting: false, sending:false, sendAcknowledged:false, loading:null, loadFailed:false, pending: null, failures: 0, selection:0, refreshSequence:0, appliedRefresh:0, progress:new Map(), readSources:new Map(), stopping:new Map() };
 const statusLabels = {
@@ -159,7 +161,35 @@ async function stopCurrentRun() {
   try { await refresh(); }
   catch { scheduleRefresh(); } // Keep the pending state until a fresh Run view, not the POST alone.
 }
+const memoryLink=byId('owner-memory-link');
+let memoryScrollTop=0;
+const memoryView=mountOwnerMemory({root:byId('owner-memory-page'),navigate(open){
+  const main=byId('main'),pane=byId('reading-pane');
+  if(open){
+    if(main.dataset.ownerMemory!=='true')memoryScrollTop=pane.scrollTop;
+    main.dataset.ownerMemory='true';memoryLink.setAttribute('aria-current','page');
+    setEvidenceOpen(false);
+    if(compactHistory())setHistoryOpen(false);
+    pane.scrollTop=0;
+  } else {
+    delete main.dataset.ownerMemory;memoryLink.removeAttribute('aria-current');
+    pane.scrollTop=memoryScrollTop;
+  }
+}});
+memoryLink.addEventListener('click',()=>{
+  if(scheduleSaving)return;
+  leaveSchedule();
+  memoryView.show();
+});
+function syncOwnerMemory(){
+  const available=ownerMode()&&state.workspace?.capabilities?.includes('owner-memory');
+  memoryLink.hidden=!available;
+  memoryLink.disabled=Boolean(state.submitting);
+  memoryView.setScope(available?state.workspace.projectId:null);
+}
 function controls() {
+  syncOwnerMemory();
+  syncScheduleManagement();
   const loading=byId('conversation-state'), loadingText=byId('conversation-state-text');
   loading.hidden=!state.loading&&!state.loadFailed;
   loading.dataset.loading=String(Boolean(state.loading));
@@ -742,7 +772,10 @@ function focusTurn(messageId){
   if(messageId)Array.from(byId('transcript').children).find(el=>el.dataset.turnId===messageId)?.scrollIntoView({block:'start'});
 }
 async function select(id,messageId) {
+  if(scheduleSaving)return false;
+  leaveSchedule();
   if (state.pending && state.pending.conversationId !== id) return;
+  memoryView.hide();
   const changed=state.conversation!==id;
   if (changed) {
     state.progress.clear();
@@ -825,114 +858,160 @@ async function create(initialDraft) {
 function failed(e) {
   message(({GUI_WORKER_BUSY:'已有任务执行，待完成后再提交。',GUI_RESEARCH_SKILL_UNAVAILABLE:'此 Skill 当前不可用。',GUI_ORIGIN_REQUIRED:'请从启动命令显示的本机地址打开。',CONVERSATION_ID_CONFLICT:'原提交内容已不同，请先确认原会话状态。',PDF_UPLOAD_LIMIT:'PDF 不能超过 1 MiB 或 16 页。',PDF_LIMIT_PAGES:'PDF 不能超过 16 页。',PDF_LIMIT_TEXT:'PDF 提取内容超出支持范围，请缩小文件范围。',PDF_ENCRYPTED:'该 PDF 已加密，请上传未加密副本。',PDF_NO_TEXT_LAYER:'没有可用的文字层。请先用本地 OCR 或上传带文字层的版本。',PDF_INVALID_FORMAT:'未识别为 PDF 文件。',PDF_PARSE_FAILED:'无法读取这个 PDF。',PDF_TIMEOUT:'PDF 解析超时，请尝试较小的文件。',PROJECT_SOURCE_INVALID_INPUT:'请选择文件名有效的 PDF。',GUI_PDF_UPLOAD_BUSY:'另一个 PDF 正在处理，请稍后重试。'})[e.message] ?? '未确认操作结果，请刷新并查看会话；重试会沿用原提交。');
 }
-let editingDaily=null,dailyRequestId=null,dailyEmailToken=null,dailyDigestToken=null;
+const scheduleRoot=byId('schedule-management-page'), scheduleNav=byId('schedule-management-link');
+const draftView=byId('schedule-draft'), dailyForm=byId('daily-form'), digestView=byId('daily-digest-settings');
+const scheduleStatus=byId('schedule-status'), scheduleCancel=byId('schedule-cancel');
+let scheduleEditor=null,scheduleSaving=false,scheduleScrollTop=0,scheduleRead=0;
+let dailyRequestId=null,dailyEmailToken=null,dailyDigestToken=null;
 const dailyStatuses={unknown:'结果未知，不会自动重跑',submitted:'已提交',completed:'已完成',failed:'未完成',cancelled:'已取消'};
 const emailStatuses={pending:'邮件待处理',accepted:'邮件服务已接收','not-dispatched':'邮件未发出',unknown:'邮件结果未知，不会自动重发',unavailable:'无可发送的正文',empty:'没有纳入摘要的追踪'};
-function resetDaily(){
-  editingDaily=null;dailyRequestId=null;
-  byId('daily-form').reset();
-  byId('daily-reset').hidden=true;
+const canEditDaily=()=>ownerMode()&&state.workspace?.capabilities?.includes('daily-watch');
+const canManageSchedules=()=>ownerMode()&&(canEditDaily()||state.workspace?.capabilities?.includes('schedule-management'));
+const scheduleManagement=mountScheduleManagementPage({
+  root:byId('schedule-management-pane'),mayCreate:canEditDaily,
+  async read(){
+    const revision=++scheduleRead;
+    const [management,detail]=await Promise.allSettled([
+      api('/api/schedule-management',undefined,8000),
+      canEditDaily()?api('/api/daily-watch',undefined,8000):Promise.resolve(null)
+    ]);
+    if(revision===scheduleRead&&scheduleMode()==='manage')byId('schedule-digest-link').hidden=!(detail.status==='fulfilled'&&detail.value?.digest?.available);
+    if(management.status==='rejected')throw management.reason;
+    const data=management.value, watch=detail.status==='fulfilled'?detail.value:null;
+    const labels=new Map((watch?.items??[]).map(item=>[item.id,item.question]));
+    return {...data,detailsUnavailable:detail.status==='rejected',
+      items:data.items.map(item=>item.kind==='daily-watch'&&labels.has(item.id)?{...item,title:labels.get(item.id)}:item)};
+  },
+  openEditor({mode,item}){void openScheduleEditor({mode,item});},
+  back(){leaveSchedule();byId('history-toggle').focus();}
+});
+function scheduleMode(){return byId('main').dataset.scheduleView;}
+function enterSchedule(mode){
+  memoryView.hide();
+  if(!scheduleMode())scheduleScrollTop=byId('reading-pane').scrollTop;
+  byId('main').dataset.scheduleView=mode;scheduleRoot.hidden=false;
+  byId('schedule-management-pane').hidden=mode!=='manage';draftView.hidden=mode!=='editor';
+  byId('schedule-digest-link').hidden=true;scheduleNav.setAttribute('aria-current','page');
+  setEvidenceOpen(false);if(compactHistory())setHistoryOpen(false);
+  byId('reading-pane').scrollTop=0;
 }
-async function focusDailyTurn(row){
-  try{await select(row.conversationId,row.messageId);}catch(error){failed(error);}
+function clearScheduleEditor(){
+  scheduleEditor=null;dailyRequestId=null;dailyEmailToken=null;dailyDigestToken=null;
+  byId('daily-watch').append(dailyForm,digestView);dailyForm.reset();
+  byId('daily-digest-form').reset();byId('schedule-history-slot').replaceChildren();
 }
-async function showDaily(){
-  const data=await api('/api/daily-watch');
-  const nextEmailToken=data.emailConsentToken??null;
-  if(dailyEmailToken&&dailyEmailToken!==nextEmailToken)byId('daily-email').checked=false;
-  dailyEmailToken=nextEmailToken;
-  byId('daily-email-choice').hidden=!data.emailAvailable;
-  byId('daily-email-target').textContent=(data.emailContentMode==='full-report'?'（包含完整正文）':'')+(data.emailPreview?'（'+data.emailPreview+'）':'');
-  const digest=data.digest;
-  const newDigestToken=digest?.consentToken??null;
-  if(dailyDigestToken&&dailyDigestToken!==newDigestToken)byId('daily-digest-watch').checked=false;
-  dailyDigestToken=newDigestToken;
-  byId('daily-digest-settings').hidden=!digest?.available;
-  byId('daily-digest-watch-choice').hidden=!digest?.available;
-  if(digest?.available){
-    byId('daily-digest-time').value=digest.localTime??'';
-    byId('daily-digest-on').checked=digest.enabled&&!digest.requiresConfirmation;
-    byId('daily-digest-note').textContent=(digest.contentMode==='full-report'?'在设定的北京时间发送一封邮件，包含已纳入追踪的完整报告正文。未完成项目只显示状态；不会启动研究。':'在设定的北京时间发一封摘要，仅含状态和工作台链接，不会启动研究。')+(digest.recipientPreview?'收件人：'+digest.recipientPreview+'。':'');
-    byId('daily-digest-status').textContent=digest.requiresConfirmation?'投递配置已变更，请重新确认。':digest.enabled?'当前已启用。':'当前未启用。';
-    byId('daily-digest-history').replaceChildren(...digest.history.map(item=>make('li',item.date+' · '+(emailStatuses[item.status]??'状态待核对'))));
-  }
-  byId('daily-status').textContent=data.autorun?'定时服务已启用。':'定时服务尚未启用，可以先保存问题。';
-  const list=byId('daily-items');list.replaceChildren();
-  for(const item of data.items){
-    const card=make('section',undefined,'daily-item');
-    card.append(make('h3',item.question),make('p',item.localTime+' · 北京时间 · '+(item.requiresReview?'运行配置变化，请确认后重新启用':item.enabled?'已启用':'已暂停'),'muted'));
-    const edit=make('button','编辑','secondary');edit.type='button';
-    edit.addEventListener('click',()=>{
-      editingDaily=item.id;
-      byId('daily-reset').hidden=false;
-      byId('daily-question').value=item.question;
-      byId('daily-time').value=item.localTime;
-      byId('daily-enabled').checked=item.enabled;
-      byId('daily-email').checked=item.emailConfirmed;
-      byId('daily-digest-watch').checked=item.digestConfirmed;
-      byId('daily-question').focus();
-    });
-    const toggle=make('button',item.requiresReview?'确认并重新启用':item.enabled?'暂停':'启用','secondary');toggle.type='button';
-    toggle.addEventListener('click',async()=>{
-      toggle.disabled=true;
-      try{
-        await api('/api/daily-watch/'+encodeURIComponent(item.id),{question:item.question,localTime:item.localTime,enabled:item.requiresReview||!item.enabled});
-        await showDaily();
-      }catch{byId('daily-status').textContent='操作未确认，请刷新状态。';toggle.disabled=false;}
-    });
-    card.append(edit,toggle);
-    if(item.digestEnabled&&digest?.available&&!item.digestConfirmed)card.append(make('p','请重新确认此追踪是否纳入摘要。','muted'));
-    else if(item.digestConfirmed)card.append(make('p','纳入每日邮件摘要。','muted'));
-    if(item.emailEnabled&&data.emailAvailable&&!item.emailConfirmed)card.append(make('p','请重新确认邮件收件人。','muted'));
-    if(item.history.length){
-      const history=make('ul');
-      for(const row of item.history){
-        const li=make('li',row.date+' · '+(dailyStatuses[row.status]??'状态待核对')+(emailStatuses[row.emailStatus]?' · '+emailStatuses[row.emailStatus]:''));
-        if(row.runId){
-          const open=make('button','查看本轮对话','secondary');open.type='button';
-          open.addEventListener('click',()=>void focusDailyTurn(row));
-          li.append(open);
-        }
-        if(row.baseline){
-          const reference=make('button','基线：'+row.baseline.date,'secondary');reference.type='button';
-          reference.addEventListener('click',()=>void focusDailyTurn(row.baseline));
-          li.append(reference);
-        }else if(row.baseline===null)li.append(make('span',' · 无已核验基线','muted'));
-        history.append(li);
-      }
-      card.append(history);
+function leaveSchedule(){
+  if(!scheduleMode()||scheduleSaving)return;
+  scheduleManagement.close();scheduleRead++;clearScheduleEditor();
+  scheduleRoot.hidden=true;draftView.hidden=true;byId('schedule-action-notice').hidden=true;delete byId('main').dataset.scheduleView;scheduleNav.removeAttribute('aria-current');
+  byId('reading-pane').scrollTop=scheduleScrollTop;
+}
+function openScheduleManagement(){
+  if(!canManageSchedules()||scheduleSaving)return;
+  clearScheduleEditor();enterSchedule('manage');scheduleManagement.focus();void scheduleManagement.refresh();
+}
+function closeScheduleEditor(){
+  if(scheduleEditor&&!scheduleSaving)openScheduleManagement();
+}
+
+scheduleNav.addEventListener('click',openScheduleManagement);
+scheduleCancel.addEventListener('click',closeScheduleEditor);
+byId('schedule-digest-link').addEventListener('click',()=>void openScheduleEditor({mode:'edit',item:{kind:'daily-digest'}}));
+function syncScheduleManagement(){
+  scheduleNav.hidden=!canManageSchedules();
+  scheduleNav.disabled=Boolean(state.submitting||scheduleSaving);
+  if(scheduleNav.hidden)leaveSchedule();
+}
+function showScheduleHistory(rows){
+  if(!rows?.length)return;
+  const section=byId('schedule-history-slot'), list=make('ul');
+  section.append(make('h3','执行记录'),list);
+  for(const row of rows){
+    const entry=make('li',row.date+' · '+(dailyStatuses[row.status]??'状态待核对')+(emailStatuses[row.emailStatus]?' · '+emailStatuses[row.emailStatus]:''));
+    for(const [record,label] of [[row,'查看本轮对话'],[row.baseline,row.baseline?.date?'基线：'+row.baseline.date:'']]){
+      if(!record?.conversationId||!record.messageId)continue;
+      const button=make('button',label,'secondary');button.type='button';
+      button.addEventListener('click',()=>{if(!scheduleSaving)void select(record.conversationId,record.messageId);});
+      entry.append(button);
     }
-    list.append(card);
+    list.append(entry);
   }
 }
-function refreshDaily(){void showDaily().catch(()=>{byId('daily-status').textContent='暂时读不到追踪状态。';});}
-byId('daily-watch').addEventListener('toggle',()=>{if(byId('daily-watch').open)refreshDaily();});
-byId('daily-refresh').addEventListener('click',refreshDaily);
-byId('daily-reset').addEventListener('click',resetDaily);
-byId('daily-form').addEventListener('submit',async event=>{
-  event.preventDefault();
-  const save=byId('daily-save');if(save.disabled)return;save.disabled=true;
+async function openScheduleEditor({mode,item}){
+  if(!canEditDaily()||scheduleEditor||scheduleSaving)return;
+  if(item&&item.kind!=='daily-watch'&&item.kind!=='daily-digest')return;
+  byId('schedule-action-notice').hidden=true;
+  const editor={kind:item?.kind??'daily-watch',id:mode==='edit'?item?.id:null};
+  scheduleEditor=editor;scheduleManagement.close();scheduleRead++;
+  const isDigest=editor.kind==='daily-digest', save=byId(isDigest?'daily-digest-save':'daily-save');
+  dailyForm.reset();byId('daily-digest-form').reset();
+  byId('schedule-title').textContent=isDigest?'设置每日邮件摘要':editor.id?'编辑定时任务':'新建定时任务';
+  byId('schedule-note').textContent=isDigest?'设置发送摘要的北京时间。邮件摘要不会启动研究。':'核对追踪问题与北京时间。只有保存后才会创建或更新任务。';
+  byId('daily-question').value='';byId('daily-enabled').checked=true;
+  byId('daily-email-choice').hidden=true;byId('daily-digest-watch-choice').hidden=true;
+  const slot=byId('schedule-form-slot'), form=isDigest?digestView:dailyForm;
+  slot.replaceChildren(form);form.hidden=false;save.disabled=true;enterSchedule('editor');
+  scheduleStatus.textContent='正在读取任务设置…';byId('schedule-title').focus();
   try{
-    if(!editingDaily)dailyRequestId??='w'+crypto.randomUUID().replaceAll('-','').slice(0,24);
-    await api('/api/daily-watch'+(editingDaily?'/'+encodeURIComponent(editingDaily):''),{
-      ...(editingDaily?{}:{requestId:dailyRequestId}),question:byId('daily-question').value,localTime:byId('daily-time').value,enabled:byId('daily-enabled').checked,
-      ...(!byId('daily-digest-watch-choice').hidden?{digestEnabled:byId('daily-digest-watch').checked,...(byId('daily-digest-watch').checked?{digestConsentToken:dailyDigestToken}:{})}:{}),
-      ...(!byId('daily-email-choice').hidden?{emailEnabled:byId('daily-email').checked,...(byId('daily-email').checked?{emailConsentToken:dailyEmailToken}:{})}:{}),
-    });
-    resetDaily();await showDaily();
-  }catch{byId('daily-status').textContent='未确认保存，请先刷新状态。';}
-  finally{save.disabled=false;}
+    const data=await api('/api/daily-watch',undefined,8000);
+    if(scheduleEditor!==editor)return;
+    dailyEmailToken=data.emailConsentToken??null;dailyDigestToken=data.digest?.consentToken??null;
+    if(isDigest){
+      if(!data.digest?.available)throw Error('DIGEST_UNAVAILABLE');
+      byId('daily-digest-time').value=data.digest.localTime??'';
+      byId('daily-digest-on').checked=data.digest.enabled&&!data.digest.requiresConfirmation;
+      byId('daily-digest-status').textContent='';
+      byId('daily-digest-note').textContent='收件人：'+(data.digest.recipientPreview??'已配置收件人')+'。';
+      byId('daily-digest-history').replaceChildren(...(data.digest.history??[]).map(row=>make('li',row.date+' · '+(emailStatuses[row.status]??'状态待核对'))));
+    }else{
+      byId('daily-email-choice').hidden=!data.emailAvailable;
+      byId('daily-email-target').textContent=(data.emailContentMode==='full-report'?'（包含完整正文）':'')+(data.emailPreview?'（'+data.emailPreview+'）':'');
+      byId('daily-digest-watch-choice').hidden=!data.digest?.available;
+      if(editor.id){
+        const watch=data.items.find(row=>row.id===editor.id);
+        if(!watch)throw Error('WATCH_MISSING');
+        byId('daily-question').value=watch.question;byId('daily-time').value=watch.localTime;byId('daily-enabled').checked=watch.enabled;
+        byId('daily-email').checked=watch.emailConfirmed;byId('daily-digest-watch').checked=watch.digestConfirmed;
+        showScheduleHistory(watch.history);
+      }
+    }
+    scheduleStatus.textContent=!isDigest&&data.autorun===false?'定时服务尚未开启，可先保存。':'';
+    save.disabled=false;byId(isDigest?'daily-digest-time':'daily-question').focus();
+  }catch{
+    if(scheduleEditor===editor)scheduleStatus.textContent='暂时读不到任务设置，未保存任何改动。请返回后重试。';
+  }
+}
+function saveSchedule(form,saveId,kind,write){
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const editor=scheduleEditor,save=byId(saveId);
+    if(!editor||editor.kind!==kind||save.disabled||scheduleSaving)return;
+    scheduleSaving=true;save.disabled=true;scheduleCancel.disabled=true;syncScheduleManagement();
+    try{
+      await write(editor);
+      scheduleSaving=false;closeScheduleEditor();
+      const notice=byId('schedule-action-notice');notice.textContent='定时任务已保存。';notice.hidden=false;
+    }catch{scheduleStatus.textContent='未确认保存，请先刷新状态。';}
+    finally{scheduleSaving=false;scheduleCancel.disabled=false;save.disabled=false;syncScheduleManagement();}
+  });
+}
+saveSchedule(dailyForm,'daily-save','daily-watch',async editor=>{
+  if(!editor.id)dailyRequestId??='w'+crypto.randomUUID().replaceAll('-','').slice(0,24);
+  const expected=editor.id??dailyRequestId;
+  const receipt=await api('/api/daily-watch'+(editor.id?'/'+encodeURIComponent(editor.id):''),{
+    ...(editor.id?{}:{requestId:expected}),
+
+    question:byId('daily-question').value,localTime:byId('daily-time').value,enabled:byId('daily-enabled').checked,
+    ...(!byId('daily-digest-watch-choice').hidden?{digestEnabled:byId('daily-digest-watch').checked,...(byId('daily-digest-watch').checked?{digestConsentToken:dailyDigestToken}:{})}:{}),
+    ...(!byId('daily-email-choice').hidden?{emailEnabled:byId('daily-email').checked,...(byId('daily-email').checked?{emailConsentToken:dailyEmailToken}:{})}:{}),
+  },15000);
+  if(receipt?.id!==expected)throw Error('UNKNOWN_DAILY_RECEIPT');
 });
-byId('daily-digest-form').addEventListener('submit',async event=>{
-  event.preventDefault();
-  const save=byId('daily-digest-save');if(save.disabled)return;save.disabled=true;
-  try{
-    const enabled=byId('daily-digest-on').checked;
-    await api('/api/daily-digest',{localTime:byId('daily-digest-time').value,enabled,...(enabled?{consentToken:dailyDigestToken}:{})});
-    await showDaily();
-  }catch{byId('daily-digest-status').textContent='未确认保存，请刷新后再核对。';}
-  finally{save.disabled=false;}
+saveSchedule(byId('daily-digest-form'),'daily-digest-save','daily-digest',async()=>{
+  const enabled=byId('daily-digest-on').checked;
+  await api('/api/daily-digest',{localTime:byId('daily-digest-time').value,enabled,...(enabled?{consentToken:dailyDigestToken}:{})},15000);
 });
+
 byId('history-toggle').addEventListener('click',()=>preserveReadingAnchor(()=>setHistoryOpen(!panelExpanded('history-toggle'))));
 for(const id of ['history-toggle','history'])byId(id).addEventListener('keydown',event=>{
   if(event.key!=='Escape'||!panelExpanded('history-toggle'))return;
@@ -1021,7 +1100,9 @@ byId('mobile-evidence').addEventListener('close',()=>{
   (trigger?.isConnected?trigger:byId('evidence-toggle')).focus({preventScroll:true});
 });
 byId('new').addEventListener('click',()=> {
-  if (state.submitting || state.pending || !state.workspace) return;
+  if (state.submitting || state.pending || !state.workspace || scheduleSaving) return;
+  leaveSchedule();
+  memoryView.hide();
   state.submitting=true; controls();
   create().catch(failed).finally(()=>{state.submitting=false;controls();});
 });

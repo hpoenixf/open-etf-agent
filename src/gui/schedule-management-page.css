@@ -1,0 +1,50 @@
+.schedule-management-page {
+  width: min(100%, 72rem);
+  margin-inline: auto;
+  padding-block: 1.25rem 2rem;
+}
+.schedule-management-header,
+.schedule-management-row,
+.schedule-management-row-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+.schedule-management-header {
+  border-bottom: 1px solid var(--line);
+  margin-block: 1rem;
+  padding-block-end: 1rem;
+}
+.schedule-management-header h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.8vw, 2.15rem);
+}
+.schedule-management-list {
+  display: grid;
+  gap: .75rem;
+}
+.schedule-management-row {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.schedule-management-row p { margin-block: .3rem 0; }
+.schedule-management-state {
+  border-radius: 99rem;
+  padding: .2rem .65rem;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: .8rem;
+}
+@media (max-width: 580px) {
+  .schedule-management-header,
+  .schedule-management-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .schedule-management-row-actions { width: 100%; }
+}

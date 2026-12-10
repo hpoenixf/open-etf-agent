@@ -132,37 +132,16 @@ dialog::backdrop{background:#14282480}
 .research-progress-body ol { margin: .35rem 0 .15rem; padding-inline-start: 1.5rem; }
 .research-progress-body li { margin-block: .25rem; }
 
-/* Only the launcher occupies space until the user asks for the controls. */
-#daily-watch { margin-block: .15rem .9rem; }
-.daily-capsule {
-  display: inline-flex; align-items: center; gap: .4rem; min-height: 44px;
-  padding: .3rem .72rem; border: 1px solid var(--line); border-radius: 999px;
-  background: var(--paper); color: var(--ink); font-size: .875rem; font-weight: 600;
-  cursor: pointer; list-style: none;
-}
-.daily-capsule::-webkit-details-marker { display: none; }
-.daily-capsule svg { width: 1rem; height: 1rem; flex: none; color: var(--muted); }
-.daily-capsule .daily-chevron { width: .85rem; height: .85rem; margin-inline-start: .1rem; }
-.daily-capsule:hover,#daily-watch[open] .daily-capsule { background: var(--accent); border-color: #9fb9af; }
-#daily-watch[open] .daily-chevron { transform: rotate(180deg); }
-.daily-panel {
-  margin-block-start: .5rem; padding: clamp(.7rem,2vw,1rem); background: var(--paper);
-  border: 1px solid var(--line); border-radius: .8rem; font-size: .875rem;
-}
-.daily-panel > :first-child { margin-block-start: 0; }
 #daily-form,#daily-digest-form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 #daily-form label,#daily-digest-form label { min-width: 0; }
 #daily-form label:not([hidden]):has(input[type="checkbox"]),#daily-digest-form label:has(input[type="checkbox"]) {
   display: inline-flex; flex-wrap: wrap; align-items: center; width: fit-content; min-height: 44px; gap: .3rem;
 }
-.daily-panel :is(input[type="text"],input[type="time"]) {
+#schedule-form-slot :is(input[type="text"],input[type="time"]) {
   max-width: 100%; min-height: 44px; min-width: 0; padding: .35rem .5rem;
   color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: .45rem;
 }
 #daily-question { flex: 1 1 14rem; }
-.daily-item { margin-block: .6rem; padding-block: .5rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.daily-item button { margin-inline-end: .4rem; }
-.daily-item li button { margin-inline-start: .4rem; }
 #daily-digest-settings { border-block-start: 1px solid var(--line); margin-block-start: .7rem; padding-block-start: .55rem; }
 @media (max-width: 540px) {
   #daily-form label[for="daily-question"] { inline-size: 100%; }
@@ -310,3 +289,37 @@ dialog::backdrop{background:#14282480}
 @media(prefers-reduced-motion:reduce){
   #send[data-sending="true"] .send-spinner,.conversation-feedback[data-loading="true"] p::before { animation:none; }
 }
+
+#schedule-draft{margin-block:1.3rem;padding:.5rem 0;color:var(--ink)}
+.schedule-nav:not([hidden]){width:100%;margin:.35rem 0 .55rem;text-align:left}
+.schedule-nav[aria-current="page"]{background:var(--accent);color:var(--primary)}
+#main[data-schedule-view] .composer-dock,#main[data-schedule-view] .reading-pane>:not(#schedule-management-page){display:none}
+#schedule-management-page #schedule-history-slot ul{padding-inline-start:1.1rem}
+#schedule-management-page #schedule-history-slot li{margin-block:.4rem}
+#schedule-management-page #schedule-history-slot button{margin-inline-start:.35rem}
+#schedule-form-slot{max-width:35rem}
+#schedule-form-slot form{display:grid;gap:.6rem;margin-block:1rem}
+
+.memory-nav:not([hidden]){width:100%;margin:.35rem 0 .7rem;text-align:left}
+.memory-nav[aria-current="page"]{background:var(--accent);color:var(--primary)}
+#main[data-owner-memory="true"] > .composer-dock,
+#main[data-owner-memory="true"] .reading-pane > :not(#owner-memory-page){display:none}
+#owner-memory-page{padding-block:.45rem 1.25rem}
+.memory-page-header{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.memory-page-header h1{margin:.15rem 0}
+.memory-page-header p{margin:.25rem 0 .65rem}
+.memory-page-actions{display:flex;gap:.45rem;flex-wrap:wrap}
+.memory-page-list{list-style:none;margin:.8rem 0;padding:0;display:grid;gap:.65rem}
+.memory-page-list > li,#owner-memory-page [data-memory=editor]{padding:.85rem;border-radius:.75rem;border:1px solid var(--line);background:var(--paper)}
+.memory-page-list .memory-badge{font-size:.83rem;font-weight:650;color:var(--muted);margin:0}
+.memory-page-list .memory-copy,#owner-memory-page pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-block:.4rem .65rem}
+#owner-memory-page [data-memory=editor] h2{font-size:1.1rem;margin:.1rem 0 .45rem}
+#owner-memory-page form{display:grid;gap:.65rem}
+#owner-memory-page textarea{width:100%;resize:vertical;line-height:1.5}
+#owner-memory-page [data-memory=conflict]{border-block-start:1px solid var(--line);margin-top:.7rem;padding-top:.25rem}
+
+.workspace-page-back{min-height:44px}
+.workspace-page-header{margin-block:.65rem .8rem}
+.workspace-page-header h1{margin:0;font-size:clamp(1.55rem,2.8vw,2.15rem);line-height:1.24}
+.workspace-page-header p{margin:.4rem 0}
+.workspace-page-primary{min-height:44px}

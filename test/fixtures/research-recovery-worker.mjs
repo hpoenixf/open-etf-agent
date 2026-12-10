@@ -29,11 +29,18 @@ import {
   OPENCODE_GO_OWNER_PROVIDER
 } from '../../src/gateway.mjs';
 
-const [directory, action, scenario = 'normal', pause = ''] = process.argv.slice(2);
+const [directory, action, scenario = 'normal', pause = '', clockMs] = process.argv.slice(2);
+// The SQLite process suite advances one shared fixture time between workers.
+if (clockMs !== undefined) Date.now = () => Number(clockMs);
 const runId = 'research-' + scenario;
 const emit = (value) => writeSync(1, JSON.stringify({ ...value, pid: process.pid }) + '\n');
+let claim;
 const barrier = (kind, data = {}) => {
-  emit({ kind, ...data });
+  emit({
+    kind,
+    ...data,
+    ...(clockMs === undefined ? {} : { leaseUntil: store.inspect(runId).leaseUntil })
+  });
   process.kill(process.pid, 'SIGSTOP');
 };
 await mkdir(directory, { recursive: true });
@@ -70,7 +77,6 @@ const admission = await createSharedAdmission({
 const hostStop = new AbortController();
 const stop = () => hostStop.abort();
 process.on('SIGTERM', stop);
-let claim;
 const document = JSON.parse(
   await readFile(new URL('../../fixtures/documents.json', import.meta.url), 'utf8')
 );

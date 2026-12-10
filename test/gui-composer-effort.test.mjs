@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
+import { mountOwnerMemory } from '../src/gui/owner-memory.mjs';
+import { mountScheduleManagementPage } from '../src/gui/schedule-management-page.mjs';
 
 const src = await readFile(new URL('../src/gui/gui.mjs', import.meta.url), 'utf8');
 const html = await readFile(new URL('../src/gui/index.html', import.meta.url), 'utf8');
@@ -20,6 +22,11 @@ function boot({ realSelect = false } = {}) {
     dataset: {},
     listeners: {},
     attrs: {},
+    classList: { add() {} },
+    reset() {},
+    get ownerDocument() {
+      return { createElement: make };
+    },
     scrollTop: 0,
     style: {
       setProperty(name, value) {
@@ -37,6 +44,9 @@ function boot({ realSelect = false } = {}) {
     },
     replaceChildren(...children) {
       this.children = children;
+    },
+    before(node) {
+      this.previousSibling = node;
     },
     addEventListener(name, fn) {
       this.listeners[name] = fn;
@@ -89,10 +99,15 @@ function boot({ realSelect = false } = {}) {
     }
   };
   const context = createContext({
+    mountOwnerMemory,
+    mountScheduleManagementPage,
     document: {
       getElementById: get,
       querySelectorAll() {
         return [];
+      },
+      createComment(text) {
+        return { textContent: text };
       },
       createElement: make
     },
@@ -220,37 +235,31 @@ test('History only reports authoritative request and wire status, not provider a
   assert.equal(run('effortHistory(undefined)'), null);
 });
 
-test('daily watch starts as one native disclosure, with the complete control panel inside', () => {
-  const daily = html.match(/<details id="daily-watch"([^>]*)>([\s\S]*?)<\/details>/);
-  assert.ok(daily);
-  assert.doesNotMatch(daily[1], /\bopen\b/);
+test('daily forms live in one initially hidden template; the sidebar points to the full page', () => {
+  assert.doesNotMatch(html, /<summary class="daily-capsule"/);
   assert.match(
-    daily[2],
-    /^\s*<summary class="daily-capsule">[\s\S]*?<span>每日追踪<\/span>[\s\S]*?<\/summary>\s*<div class="daily-panel">/
+    html,
+    /id="schedule-management-link"[^>]*aria-controls="schedule-management-page"[^>]*hidden/
   );
-  assert.equal((daily[2].match(/<summary\b/g) ?? []).length, 1);
-  for (const id of ['daily-form', 'daily-digest-form', 'daily-refresh', 'daily-items']) {
-    assert.equal((daily[2].match(new RegExp(`id="${id}"`, 'g')) ?? []).length, 1);
+  assert.match(html, /<section id="schedule-management-page"[^>]*hidden/);
+  for (const id of ['daily-form', 'daily-digest-form']) {
+    assert.equal((html.match(new RegExp(`id="${id}"`, 'g')) ?? []).length, 1);
   }
 });
 
-test('daily disclosure refreshes on opening, not closing, and does not clear an unsaved question', async () => {
+test('opening management reads the authoritative list and authorized detail; returning does not reload them', async () => {
   const { get, run, calls } = boot();
-  const daily = get('daily-watch');
-  const toggle = daily.listeners.toggle;
-  run(`api=async(path)=>{calls.push(path); return {items:[],autorun:false};}`);
-  get('daily-question').value = '比较黄金 ETF';
-  daily.open = false;
-  toggle();
-  assert.equal(calls.length, 0);
-  daily.open = true;
-  toggle();
+  run(`state.workspace.capabilities=['daily-watch']; api=async path=>{
+    calls.push(path); return path==='/api/schedule-management' ?
+      {schemaVersion:'schedule-management-view@1',items:[]} : {items:[],autorun:false};
+  };`);
+  get('schedule-management-link').listeners.click();
   await Promise.resolve();
-  assert.deepEqual(calls, ['/api/daily-watch']);
-  daily.open = false;
-  toggle();
-  assert.equal(get('daily-question').value, '比较黄金 ETF');
-  assert.deepEqual(calls, ['/api/daily-watch']);
+  assert.equal(get('main').dataset.scheduleView, 'manage');
+  assert.deepEqual(calls, ['/api/schedule-management', '/api/daily-watch']);
+  run('leaveSchedule()');
+  assert.equal(get('schedule-management-page').hidden, true);
+  assert.deepEqual(calls, ['/api/schedule-management', '/api/daily-watch']);
 });
 
 test('transcript separates user question, rendered answer, and neutral optional settings', () => {
