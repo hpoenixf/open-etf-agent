@@ -25,6 +25,8 @@ export const requiredTables = Object.freeze([
   'local_releases'
 ]);
 
+export const dailyTables = Object.freeze(['watch', 'occurrence', 'digest_config', 'digest_day']);
+
 // Publication revisions, stop/release receipts and other immutable facts are
 // append-only under the runtime role. Only these state tables require UPDATE.
 export const mutableTables = Object.freeze([
@@ -38,9 +40,10 @@ export const mutableTables = Object.freeze([
   'knowledge_query_effects',
   'schedule_occurrences',
   'capacity',
-  'requests'
+  'requests',
+  ...dailyTables
 ]);
 
 // Additive, administrator-installed capabilities. Absence keeps ordinary v1
 // projects usable; a feature owner must refuse a Run requiring its table.
-export const optionalTables = Object.freeze(['research_delivery_parts']);
+export const optionalTables = Object.freeze(['research_delivery_parts', ...dailyTables]);

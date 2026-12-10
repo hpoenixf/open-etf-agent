@@ -4,7 +4,7 @@ import {
   fenceExpiredAdmissionOwner,
   withAdmissionDispatchOwner
 } from './session.mjs';
-import { DatabaseSync } from 'node:sqlite';
+import { openLocalDatabase, requireLocalDatabase } from './local-database.mjs';
 import { readAdmissionReservation } from './admission-reservation.mjs';
 import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
@@ -104,6 +104,7 @@ export async function createSharedAdmission({
   )
     fail('INVALID_ADMISSION_CONFIG');
   async function openLocal() {
+    requireLocalDatabase();
     const root = await (readOnly || existingOnly
       ? safeDirectory(directory)
       : ensureSafeDirectory(directory));
@@ -125,7 +126,7 @@ export async function createSharedAdmission({
         if (error.code !== 'EEXIST') throw error;
       }
     }
-    const db = localRows(new DatabaseSync(filename, { readOnly }));
+    const db = localRows(openLocalDatabase(filename, { readOnly }));
     if (readOnly) db.exec('PRAGMA query_only=ON');
     db.exec('PRAGMA busy_timeout=1000');
     const transaction = (fn, reading = false) => {

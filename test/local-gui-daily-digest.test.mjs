@@ -65,7 +65,7 @@ test('independent digest is consented, one local day, non-sensitive, and never s
       version: 'owner-digest-mock',
       recipientPreview: 'm***@test.invalid',
       async deliver(value) {
-        assert.equal(value.confirmed(), true);
+        assert.equal(await value.confirmed(), true);
         deliveries.push(value);
         return { status: 'unknown' };
       }
@@ -171,7 +171,7 @@ test('withdrawal between slot freeze and delivery disallows the original payload
       version: 'verified-recipient',
       async deliver({ confirmed }) {
         calls++;
-        assert.equal(confirmed(), true);
+        assert.equal(await confirmed(), true);
         assert.equal(
           (
             await site.post('/api/daily-watch/' + dropped.id, {
@@ -183,7 +183,7 @@ test('withdrawal between slot freeze and delivery disallows the original payload
           ).status,
           200
         );
-        allowed = confirmed();
+        allowed = await confirmed();
         return { status: allowed ? 'accepted' : 'not-dispatched' };
       }
     }
@@ -237,7 +237,7 @@ test('composed digest verifies original publication and cold-recovers provider a
     async deliver(job) {
       const hook = createDailyDigestHook({
         ownerOrigin,
-        resolveConfirmedDestination: () => (job.confirmed() ? target : null),
+        resolveConfirmedDestination: async () => ((await job.confirmed()) ? target : null),
         async transport(body) {
           mail.push(body);
           return { status: 'accepted', receiptId: 'mock-only-accepted' };
@@ -311,7 +311,7 @@ test('composed digest verifies original publication and cold-recovers provider a
   assert.deepEqual([models, mail.length], [1, 1]);
 });
 
-test('Resend digest requires explicit exact transport and authenticated configured origin; rotation changes consent version', async () => {
+test('Resend digest requires explicit exact transport and authenticated configured origin; rotation changes consent version', async (t) => {
   const { prepareOwnerDailyDigest } = await import('../src/gui-daily-digest-delivery.mjs');
   assert.equal(prepareOwnerDailyDigest({}), null);
   assert.throws(() => prepareOwnerDailyDigest({ ETF_DAILY_DIGEST_ENABLED: '1' }), {
@@ -332,6 +332,17 @@ test('Resend digest requires explicit exact transport and authenticated configur
   };
   const current = prepareOwnerDailyDigest(profile);
   assert.equal(current.contentMode, 'links-only');
+  await mkdir('test-output', { recursive: true });
+  const projectDir = await mkdtemp(resolve('test-output/withdrawn-digest-'));
+  t.after(() => rm(projectDir, { recursive: true, force: true }));
+  const denied = await current.deliver({
+    projectDir,
+    ownerId: 'test-owner',
+    date: '2026-11-22',
+    rows: [],
+    confirmed: async () => false
+  });
+  assert.deepEqual(denied, { status: 'not-configured', attempts: 0 });
   const full = prepareOwnerDailyDigest({ ...profile, ETF_DAILY_DIGEST_CONTENT: 'full-report' });
   assert.equal(full.contentMode, 'full-report');
   assert.notEqual(full.version, current.version);
@@ -393,7 +404,7 @@ test('Daily Watch Skill to full digest: fresh consent, exact Markdown, safe HTML
         createDailyDigestHook({
           ownerOrigin,
           mode,
-          resolveConfirmedDestination: () => (job.confirmed() ? target : null),
+          resolveConfirmedDestination: async () => ((await job.confirmed()) ? target : null),
           transport: async (payload) => {
             mails.push(payload);
             return { status: 'accepted', receiptId: 'test-full-report-accepted' };

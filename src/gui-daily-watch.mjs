@@ -1,10 +1,6 @@
-import { openDailyDigestSchedule } from './gui-daily-digest.mjs';
-import { DatabaseSync } from 'node:sqlite';
+import { describeDigest, openDailyDigestSchedule } from './gui-daily-digest.mjs';
+import { openDailyStore } from './gui-daily-store.mjs';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
-import { lstat, chmod } from 'node:fs/promises';
-import { ensureSafeDirectory } from './storage-files.mjs';
-
 export const DAILY_TIME_ZONE = 'Asia/Shanghai';
 const clock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: DAILY_TIME_ZONE,
@@ -83,76 +79,52 @@ function occurrence(row) {
   };
 }
 
-export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
-  const directory = await ensureSafeDirectory(join(projectDir, 'gui-daily-watch'));
-  const file = join(directory, 'watch.sqlite');
-  try {
-    const stat = await lstat(file);
-    if (!stat.isFile() || stat.isSymbolicLink()) reject(500, 'GUI_DAILY_STORAGE_INVALID');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  const db = new DatabaseSync(file);
-  try {
-    await chmod(file, 0o600);
-    db.exec(`PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;
-   CREATE TABLE IF NOT EXISTS watch(id TEXT PRIMARY KEY,question TEXT NOT NULL,local_time TEXT NOT NULL,enabled INTEGER NOT NULL,after_ms INTEGER NOT NULL,email_enabled INTEGER NOT NULL,email_version TEXT,config_version TEXT,question_revision INTEGER NOT NULL DEFAULT 1);
-   CREATE TABLE IF NOT EXISTS occurrence(watch_id TEXT NOT NULL REFERENCES watch(id),day TEXT NOT NULL,instant INTEGER NOT NULL,question TEXT NOT NULL,conversation_id TEXT NOT NULL,message_id TEXT NOT NULL,run_id TEXT,status TEXT NOT NULL,email_state TEXT NOT NULL,email_version TEXT,question_revision INTEGER,baseline TEXT,PRIMARY KEY(watch_id,day));`);
-    // 0.42 watch-v1 rows remain readable. Their earlier snapshots did not
-    // freeze definition revisions, so they cannot confer baseline authority.
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const watchColumns = new Set(
-        db
-          .prepare('PRAGMA table_info(watch)')
-          .all()
-          .map((x) => x.name)
-      );
-      const occurrenceColumns = new Set(
-        db
-          .prepare('PRAGMA table_info(occurrence)')
-          .all()
-          .map((x) => x.name)
-      );
-      if (!watchColumns.has('email_confirmed_at_ms'))
-        db.exec('ALTER TABLE watch ADD COLUMN email_confirmed_at_ms INTEGER');
-      if (!watchColumns.has('digest_version'))
-        db.exec('ALTER TABLE watch ADD COLUMN digest_version TEXT');
-      if (!watchColumns.has('question_revision'))
-        db.exec('ALTER TABLE watch ADD COLUMN question_revision INTEGER NOT NULL DEFAULT 1');
-      if (!occurrenceColumns.has('question_revision'))
-        db.exec('ALTER TABLE occurrence ADD COLUMN question_revision INTEGER');
-      if (!occurrenceColumns.has('baseline'))
-        db.exec('ALTER TABLE occurrence ADD COLUMN baseline TEXT');
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
+export async function openGuiDailyWatch(projectDir, { now = Date.now, postgres } = {}) {
+  const store = await openDailyStore(projectDir, postgres);
+  // One operation, one transaction. The same ordered SQL runs on the local
+  // developer database or on a qualified async PostgreSQL connection.
+  const read =
+    (fn) =>
+    (...args) =>
+      store.run(fn(...args), true);
+  const write =
+    (fn) =>
+    (...args) =>
+      store.run(fn(...args), false);
+  const byId = (id) => ['row', 'SELECT * FROM watch WHERE id=$1', id];
+  function* list({ emailVersion = null, configVersion = null, digestVersion = null } = {}) {
+    const watches = yield ['rows', 'SELECT * FROM watch ORDER BY rowid'];
+    const latest = yield [
+      'rows',
+      `SELECT * FROM (
+        SELECT o.*, row_number() OVER (PARTITION BY watch_id ORDER BY day DESC) AS num FROM occurrence o
+      ) recent WHERE num<=14 ORDER BY watch_id,day DESC`
+    ];
+    const histories = new Map();
+    for (const item of latest) {
+      if (!histories.has(item.watch_id)) histories.set(item.watch_id, []);
+      histories.get(item.watch_id).push(occurrence(item));
     }
-  } catch (error) {
-    db.close();
-    throw error;
+    return watches.map((row) => ({
+      ...show(row),
+      digestEnabled: row.digest_version != null,
+      digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
+      emailConfirmed: emailVersion !== null && row.email_version === emailVersion,
+      requiresReview: row.enabled === 1 && row.config_version !== configVersion,
+      history: histories.get(row.id) ?? []
+    }));
   }
-  const byId = db.prepare('SELECT * FROM watch WHERE id=?');
-  const latest = db.prepare('SELECT * FROM occurrence WHERE watch_id=? ORDER BY day DESC LIMIT 14');
-  const pending = db.prepare(
-    "SELECT * FROM occurrence WHERE status IN ('claimed','submitted') ORDER BY day"
-  );
   return {
-    digest: openDailyDigestSchedule(db, { now, dailySlot }),
-    list: ({ emailVersion = null, configVersion = null, digestVersion = null } = {}) =>
-      db
-        .prepare('SELECT * FROM watch ORDER BY rowid')
-        .all()
-        .map((row) => ({
-          ...show(row),
-          digestEnabled: row.digest_version != null,
-          digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
-          emailConfirmed: emailVersion !== null && row.email_version === emailVersion,
-          requiresReview: row.enabled === 1 && row.config_version !== configVersion,
-          history: latest.all(row.id).map(occurrence)
-        })),
-    save(
+    digest: openDailyDigestSchedule({ read, write, now, dailySlot }),
+    list: read(list),
+    // One consistent snapshot for the whole HTTP response.
+    snapshot: read(function* (versions) {
+      return {
+        digest: yield* describeDigest(versions.digestVersion),
+        items: yield* list(versions)
+      };
+    }),
+    save: write(function* (
       value,
       id,
       {
@@ -170,9 +142,9 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
       if (id === undefined) {
         emailEnabled ??= false;
         id = requestId ?? 'w' + randomUUID().replaceAll('-', '').slice(0, 24);
-        db.prepare(
-          'INSERT OR IGNORE INTO watch (id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?)'
-        ).run(
+        yield [
+          'change',
+          'INSERT INTO watch (id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING',
           id,
           question,
           localTime,
@@ -183,8 +155,8 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
           configVersion,
           digestVersion,
           fullWatchEmail && emailEnabled === true && emailVersion ? time : null
-        );
-        const saved = byId.get(id);
+        ];
+        const saved = yield byId(id);
         if (
           saved.question !== question ||
           saved.local_time !== localTime ||
@@ -197,7 +169,7 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
           reject(409, 'GUI_DAILY_ID_CONFLICT');
       } else {
         if (requestId !== undefined) reject(400, 'GUI_DAILY_WATCH_INVALID');
-        const before = watchId.test(id) && byId.get(id);
+        const before = watchId.test(id) && (yield byId(id));
         if (!before) reject(404, 'NOT_FOUND');
         const emailConfirmedAt =
           value.emailEnabled === undefined
@@ -218,9 +190,9 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
           before.enabled !== Number(enabled) ||
           before.config_version !== configVersion
         )
-          db.prepare(
-            'UPDATE watch SET question=?,local_time=?,enabled=?,after_ms=?,email_enabled=?,email_version=?,email_confirmed_at_ms=?,config_version=?,question_revision=question_revision+? WHERE id=?'
-          ).run(
+          yield [
+            'change',
+            'UPDATE watch SET question=$1,local_time=$2,enabled=$3,after_ms=$4,email_enabled=$5,email_version=$6,email_confirmed_at_ms=$7,config_version=$8,question_revision=question_revision+$9 WHERE id=$10',
             question,
             localTime,
             Number(enabled),
@@ -231,109 +203,122 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
             configVersion,
             Number(before.question !== question),
             id
-          );
+          ];
         else if (
           before.email_enabled !== Number(emailEnabled) ||
           before.email_version !== emailVersion ||
           before.email_confirmed_at_ms !== emailConfirmedAt
         )
-          db.prepare(
-            'UPDATE watch SET email_enabled=?,email_version=?,email_confirmed_at_ms=? WHERE id=?'
-          ).run(Number(emailEnabled), emailVersion, emailConfirmedAt, id);
+          yield [
+            'change',
+            'UPDATE watch SET email_enabled=$1,email_version=$2,email_confirmed_at_ms=$3 WHERE id=$4',
+            Number(emailEnabled),
+            emailVersion,
+            emailConfirmedAt,
+            id
+          ];
         if (before.digest_version !== digestVersion)
-          db.prepare('UPDATE watch SET digest_version=? WHERE id=?').run(digestVersion, id);
+          yield ['change', 'UPDATE watch SET digest_version=$1 WHERE id=$2', digestVersion, id];
       }
-      return show(byId.get(id));
-    },
-    claim(
+      return show(yield byId(id));
+    }),
+
+    claim: write(function* (
       configVersion = null,
       { perWatchEmail = true, fullWatchEmail = false, emailVersion = null } = {}
     ) {
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        const time = Number(now());
-        for (const row of db
-          .prepare('SELECT * FROM watch WHERE enabled=1 ORDER BY local_time,rowid')
-          .all()) {
-          const { date, instant } = dailySlot(time, row.local_time);
-          // No catch-up for earlier calendar days or when first enabling/editing a
-          // watch after the slot. Keep one occurrence identity even after edits.
-          if (instant > time || instant < row.after_ms || row.config_version !== configVersion)
-            continue;
-          const conversationId = 'daily-' + row.id + '-' + date.slice(0, 4),
-            messageId = 'day-' + date;
-          const emailAllowed =
-            perWatchEmail &&
-            row.email_enabled &&
-            (!fullWatchEmail ||
-              (emailVersion !== null &&
-                row.email_version === emailVersion &&
-                row.email_confirmed_at_ms !== null &&
-                row.email_confirmed_at_ms <= instant));
-          const inserted = db
-            .prepare(
-              "INSERT OR IGNORE INTO occurrence (watch_id,day,instant,question,conversation_id,message_id,run_id,status,email_state,email_version,question_revision) VALUES(?,?,?,?,?,?,NULL,'claimed',?,?,?)"
-            )
-            .run(
-              row.id,
-              date,
-              instant,
-              row.question,
-              conversationId,
-              messageId,
-              emailAllowed ? 'pending' : 'off',
-              row.email_version,
-              row.question_revision
-            );
-          if (inserted.changes) {
-            db.exec('COMMIT');
-            return {
-              watchId: row.id,
-              date,
-              question: row.question,
-              revision: row.question_revision,
-              conversationId,
-              messageId
-            };
-          }
+      const time = Number(now());
+      for (const row of yield [
+        'rows',
+        'SELECT * FROM watch WHERE enabled=1 ORDER BY local_time,rowid'
+      ]) {
+        const { date, instant } = dailySlot(time, row.local_time);
+        // No catch-up for earlier calendar days or when first enabling/editing a
+        // watch after the slot. Keep one occurrence identity even after edits.
+        if (instant > time || instant < row.after_ms || row.config_version !== configVersion)
+          continue;
+        const conversationId = 'daily-' + row.id + '-' + date.slice(0, 4),
+          messageId = 'day-' + date;
+        const emailAllowed =
+          perWatchEmail &&
+          row.email_enabled &&
+          (!fullWatchEmail ||
+            (emailVersion !== null &&
+              row.email_version === emailVersion &&
+              row.email_confirmed_at_ms !== null &&
+              row.email_confirmed_at_ms <= instant));
+        const inserted = yield [
+          'change',
+          "INSERT INTO occurrence (watch_id,day,instant,question,conversation_id,message_id,run_id,status,email_state,email_version,question_revision) VALUES($1,$2,$3,$4,$5,$6,NULL,'claimed',$7,$8,$9) ON CONFLICT DO NOTHING",
+          row.id,
+          date,
+          instant,
+          row.question,
+          conversationId,
+          messageId,
+          emailAllowed ? 'pending' : 'off',
+          row.email_version,
+          row.question_revision
+        ];
+        if (inserted) {
+          return {
+            watchId: row.id,
+            date,
+            question: row.question,
+            revision: row.question_revision,
+            conversationId,
+            messageId
+          };
         }
-        db.exec('COMMIT');
-        return null;
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
       }
-    },
-    baselineCandidates({ watchId: id, date, revision }) {
-      return db
-        .prepare(
-          "SELECT day AS date,conversation_id AS conversationId,message_id AS messageId,run_id AS runId FROM occurrence WHERE watch_id=? AND day<? AND question_revision=? AND status='completed' ORDER BY day DESC"
-        )
-        .all(id, date, revision);
-    },
-    freezeBaseline({ watchId: id, date }, baseline) {
+
+      return null;
+    }),
+    baselineCandidates: read(function* ({ watchId: id, date, revision }) {
+      return yield [
+        'rows',
+        `SELECT day AS date,conversation_id AS "conversationId",message_id AS "messageId",run_id AS "runId" FROM occurrence WHERE watch_id=$1 AND day<$2 AND question_revision=$3 AND status='completed' ORDER BY day DESC`,
+        id,
+        date,
+        revision
+      ];
+    }),
+    freezeBaseline: write(function* ({ watchId: id, date }, baseline) {
       const encoded = JSON.stringify(baseline);
-      const row = db
-        .prepare('SELECT baseline FROM occurrence WHERE watch_id=? AND day=?')
-        .get(id, date);
+      const row = yield [
+        'row',
+        'SELECT baseline FROM occurrence WHERE watch_id=$1 AND day=$2',
+        id,
+        date
+      ];
       if (!row || (row.baseline !== null && row.baseline !== encoded))
         reject(500, 'GUI_DAILY_BASELINE_CHANGED');
-      db.prepare(
-        'UPDATE occurrence SET baseline=? WHERE watch_id=? AND day=? AND baseline IS NULL'
-      ).run(encoded, id, date);
-    },
-    settlement({ watchId: id, date }, status, runId = null) {
+      yield [
+        'change',
+        'UPDATE occurrence SET baseline=$1 WHERE watch_id=$2 AND day=$3 AND baseline IS NULL',
+        encoded,
+        id,
+        date
+      ];
+    }),
+    settlement: write(function* ({ watchId: id, date }, status, runId = null) {
       if (!statusMap.has(status)) reject(500, 'GUI_DAILY_SETTLEMENT_INVALID');
-      db.prepare(
-        "UPDATE occurrence SET status=?, run_id=COALESCE(run_id,?) WHERE watch_id=? AND day=? AND status IN ('claimed','submitted')"
-      ).run(status, runId, id, date);
-    },
-    emailConfirmed(id, date, version, { fullWatchEmail = false } = {}) {
-      const binding = db
-        .prepare(
-          "SELECT o.email_version AS old,w.email_version AS current,w.enabled,w.email_confirmed_at_ms AS consentAt,o.instant FROM occurrence o JOIN watch w ON w.id=o.watch_id WHERE o.watch_id=? AND o.day=? AND o.status='completed' AND o.email_state='pending' AND w.email_enabled=1"
-        )
-        .get(id, date);
+      yield [
+        'change',
+        "UPDATE occurrence SET status=$1, run_id=COALESCE(run_id,$2) WHERE watch_id=$3 AND day=$4 AND status IN ('claimed','submitted')",
+        status,
+        runId,
+        id,
+        date
+      ];
+    }),
+    emailConfirmed: read(function* (id, date, version, { fullWatchEmail = false } = {}) {
+      const binding = yield [
+        'row',
+        `SELECT o.email_version AS old,w.email_version AS "current",w.enabled,w.email_confirmed_at_ms AS "consentAt",o.instant FROM occurrence o JOIN watch w ON w.id=o.watch_id WHERE o.watch_id=$1 AND o.day=$2 AND o.status='completed' AND o.email_state='pending' AND w.email_enabled=1`,
+        id,
+        date
+      ];
       return (
         version !== null &&
         binding?.old === version &&
@@ -343,29 +328,39 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
             binding.consentAt !== null &&
             binding.consentAt <= binding.instant))
       );
-    },
-    pendingEmail: () =>
-      db
-        .prepare(
-          "SELECT * FROM occurrence WHERE status='completed' AND email_state='pending' ORDER BY day LIMIT 8"
-        )
-        .all()
-        .map((row) => {
-          const label = /^(?:【(早报|晚报)】|(早报|晚报)(?:[：:]|\r?\n|$))/u.exec(row.question);
-          return {
-            ...occurrence(row),
-            watchId: row.watch_id,
-            ...(label ? { briefLabel: label[1] ?? label[2] } : {})
-          };
-        }),
-    emailSettlement({ watchId: id, date }, state) {
+    }),
+
+    pendingEmail: read(function* () {
+      return (yield [
+        'rows',
+        "SELECT * FROM occurrence WHERE status='completed' AND email_state='pending' ORDER BY day LIMIT 8"
+      ]).map((row) => {
+        const label = /^(?:【(早报|晚报)】|(早报|晚报)(?:[：:]|\r?\n|$))/u.exec(row.question);
+        return {
+          ...occurrence(row),
+          watchId: row.watch_id,
+          ...(label ? { briefLabel: label[1] ?? label[2] } : {})
+        };
+      });
+    }),
+    emailSettlement: write(function* ({ watchId: id, date }, state) {
       if (!['accepted', 'not-dispatched', 'unknown', 'unavailable'].includes(state))
         reject(500, 'GUI_DAILY_EMAIL_SETTLEMENT_INVALID');
-      db.prepare(
-        "UPDATE occurrence SET email_state=? WHERE watch_id=? AND day=? AND email_state='pending'"
-      ).run(state, id, date);
-    },
-    pending: () => pending.all().map((row) => ({ ...occurrence(row), watchId: row.watch_id })),
-    close: () => db.close()
+      yield [
+        'change',
+        "UPDATE occurrence SET email_state=$1 WHERE watch_id=$2 AND day=$3 AND email_state='pending'",
+        state,
+        id,
+        date
+      ];
+    }),
+
+    pending: read(function* () {
+      return (yield [
+        'rows',
+        "SELECT * FROM occurrence WHERE status IN ('claimed','submitted') ORDER BY day"
+      ]).map((row) => ({ ...occurrence(row), watchId: row.watch_id }));
+    }),
+    close: store.close
   };
 }

@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openLocalDatabase, requireLocalDatabase } from '../local-database.mjs';
 import { lstat, open } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -74,6 +74,7 @@ export function createPortfolioLedger({
     return at;
   }
   async function connect() {
+    requireLocalDatabase();
     await ensureSafeDirectory(directory);
     const stat = await lstat(directory);
     if (
@@ -103,7 +104,7 @@ export function createPortfolioLedger({
       (fileStat.mode & 0o077) !== 0
     )
       fail('UNSAFE_PORTFOLIO_DATABASE');
-    const db = new DatabaseSync(path);
+    const db = openLocalDatabase(path);
     try {
       db.exec('PRAGMA busy_timeout=1000;');
       // Concurrent first opens may race while changing the journal mode before

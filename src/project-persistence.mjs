@@ -8,13 +8,22 @@ function fail(code) {
 // project's existing UUID belong in the immutable Project record.
 function configuredProfile(env) {
   const store = env.OPEN_ETF_AGENT_RUNTIME_STORE;
-  if (store === undefined) return undefined;
+  if (store === undefined) {
+    if (env.NODE_ENV === 'production') return PG_PROFILE;
+    return undefined;
+  }
   if (store !== 'postgres') fail('PROJECT_PERSISTENCE_CONFIG_INVALID');
   return PG_PROFILE;
 }
 
+export function localDatabaseAllowed(env) {
+  return !configuredProfile(env) && env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL === undefined;
+}
+
 export function newProjectPersistence(env = process.env) {
   const profile = configuredProfile(env);
+  if (env.NODE_ENV === 'production' && !env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL)
+    fail('PROJECT_POSTGRES_URL_REQUIRED');
   if (!profile && env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL !== undefined) {
     fail('PROJECT_PERSISTENCE_CONFIG_INVALID');
   }
@@ -22,9 +31,9 @@ export function newProjectPersistence(env = process.env) {
 }
 
 export function projectPostgres(record, env = process.env) {
-  const required = configuredProfile(env);
+  const local = localDatabaseAllowed(env);
   if (record.persistence === undefined) {
-    if (required || env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL !== undefined) {
+    if (!local) {
       fail('PROJECT_POSTGRES_FRESH_WORKSPACE_REQUIRED');
     }
     return undefined;

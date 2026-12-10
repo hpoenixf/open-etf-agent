@@ -82,7 +82,7 @@ import {
   adoptionHash
 } from './human-response.mjs';
 import { validateTaskTime } from './temporal.mjs';
-import { DatabaseSync } from 'node:sqlite';
+import { openLocalDatabase, requireLocalDatabase } from './local-database.mjs';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, bindPostgresSession } from './postgres-rows.mjs';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
@@ -1387,6 +1387,7 @@ async function openSessionOwner(
     return value;
   }
   async function openLocal() {
+    requireLocalDatabase();
     directory = readOnly ? safeExistingDirectory(directory) : await ensureSafeDirectory(directory);
     const filename = join(directory, 'session.sqlite');
     const paths = ['', '-journal', '-wal', '-shm'].map((suffix) => filename + suffix);
@@ -1415,7 +1416,7 @@ async function openSessionOwner(
       // An unrelated database must not undergo writable recovery before schema admission.
       if (!fresh && !readOnly) {
         try {
-          const reader = new DatabaseSync(filename, { readOnly: true, timeout: 1000 });
+          const reader = openLocalDatabase(filename, { readOnly: true, timeout: 1000 });
           try {
             validateSchema(localRows(reader));
           } finally {
@@ -1431,7 +1432,7 @@ async function openSessionOwner(
       }
       recovery?.assertCurrent();
       recovery?.originalStarting();
-      db = localRows(new DatabaseSync(filename, { timeout: 1000, readOnly }));
+      db = localRows(openLocalDatabase(filename, { timeout: 1000, readOnly }));
       safeExistingDirectory(directory);
       identity = safeFile(filename, true);
       if (fresh) {

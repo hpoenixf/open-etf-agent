@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openLocalDatabase, requireLocalDatabase } from './local-database.mjs';
 import {
   constants,
   lstatSync,
@@ -45,6 +45,7 @@ function directory(path) {
 // schema, not a lock: trusted callers must not concurrently replace/restore the
 // path or change its schema. Compatible Session writers remain SQLite-owned.
 export function prepareSessionRecovery({ filename, validateSchema }) {
+  requireLocalDatabase();
   if (process.versions.sqlite !== '3.53.4') fail('SESSION_RECOVERY_UNSUPPORTED_SQLITE');
   const sourceDirectory = dirname(filename);
   directory(sourceDirectory);
@@ -159,7 +160,7 @@ export function prepareSessionRecovery({ filename, validateSchema }) {
     // SQLite locks must not be disturbed by closing another fd mid-transaction.
     for (const fd of descriptors.splice(0)) closeSync(fd);
     bounded();
-    const copy = new DatabaseSync(join(candidate, 'session.sqlite'));
+    const copy = openLocalDatabase(join(candidate, 'session.sqlite'));
     try {
       validateSchema(copy);
     } finally {

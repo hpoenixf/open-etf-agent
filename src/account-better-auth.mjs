@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openLocalDatabase, requireLocalDatabase } from './local-database.mjs';
 import { constants } from 'node:fs';
 import { lstat, open, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -28,6 +28,7 @@ async function privateRead(path, max) {
   }
 }
 async function privateDatabase(root, { initialize }) {
+  requireLocalDatabase();
   if (typeof root !== 'string' || !isAbsolute(root)) fail('ACCOUNT_DATABASE_PATH');
   if (initialize) await ensureSafeDirectory(root);
   await safeDirectory(root);
@@ -45,7 +46,7 @@ async function privateDatabase(root, { initialize }) {
   const stat = await lstat(filename);
   if (!stat.isFile() || (stat.mode & 0o077) !== 0 || stat.nlink !== 1)
     fail('ACCOUNT_DATABASE_PATH');
-  return new DatabaseSync(filename, { enableForeignKeyConstraints: true });
+  return openLocalDatabase(filename, { enableForeignKeyConstraints: true });
 }
 async function engine({
   origin,

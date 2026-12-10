@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/postgres-runtime.yml'
-      - 'scripts/deploy/postgres-runtime.sql'
+      - 'scripts/deploy/postgres-*.sql'
+      - 'scripts/deploy/import-daily-watch.mjs'
+      - 'src/gui-daily-*.mjs'
+      - 'src/gui-jaeger-receipts.mjs'
+      - 'src/gui-server.mjs'
+      - 'src/local-database.mjs'
       - 'scripts/acceptance/v118-*'
       - 'src/postgres-*.mjs'
       - 'src/project-persistence.mjs'
@@ -17,7 +22,12 @@ on:
   pull_request:
     paths:
       - '.github/workflows/postgres-runtime.yml'
-      - 'scripts/deploy/postgres-runtime.sql'
+      - 'scripts/deploy/postgres-*.sql'
+      - 'scripts/deploy/import-daily-watch.mjs'
+      - 'src/gui-daily-*.mjs'
+      - 'src/gui-jaeger-receipts.mjs'
+      - 'src/gui-server.mjs'
+      - 'src/local-database.mjs'
       - 'scripts/acceptance/v118-*'
       - 'src/postgres-*.mjs'
       - 'src/project-persistence.mjs'

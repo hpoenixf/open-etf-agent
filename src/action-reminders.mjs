@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, openSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { openLocalDatabase, requireLocalDatabase } from './local-database.mjs';
 import { z } from 'zod';
 import { ensureSafeDirectory, safeDirectory } from './storage-files.mjs';
 
@@ -41,6 +41,7 @@ function checkFile(file) {
 }
 
 async function openStore(directory, { create, readOnly }) {
+  requireLocalDatabase();
   try {
     directory = await (create ? ensureSafeDirectory(directory) : safeDirectory(directory));
   } catch (error) {
@@ -58,7 +59,7 @@ async function openStore(directory, { create, readOnly }) {
     }
     if (!checkFile(file)) fail('REMINDER_UNSAFE_STORE');
   }
-  return new DatabaseSync(file, { readOnly, timeout: 5000 });
+  return openLocalDatabase(file, { readOnly, timeout: 5000 });
 }
 
 function item(row) {

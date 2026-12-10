@@ -43,8 +43,8 @@ export function prepareOwnerDailyDigest(env, smtpOptions) {
         ownerOrigin,
         mode,
         transport: adapter.transport,
-        resolveConfirmedDestination: (selector) =>
-          selector.ownerId === job.ownerId && selector.date === job.date && job.confirmed()
+        resolveConfirmedDestination: async (selector) =>
+          selector.ownerId === job.ownerId && selector.date === job.date && (await job.confirmed())
             ? recipient
             : null
       });

@@ -1,6 +1,6 @@
 import { closeSync, lstatSync, openSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { openLocalDatabase, requireLocalDatabase } from './local-database.mjs';
 import { openSession } from './session.mjs';
 import { safeDirectory } from './storage-files.mjs';
 
@@ -66,6 +66,7 @@ function requireFeedbackSchema(db, create) {
 }
 
 function openFeedback(directory, { create, readOnly }) {
+  requireLocalDatabase();
   const path = join(directory, 'answer-feedback.sqlite');
   const sidecars = ['-journal', '-wal', '-shm'].map((suffix) => safeFile(path + suffix));
   let before = safeFile(path);
@@ -80,7 +81,7 @@ function openFeedback(directory, { create, readOnly }) {
     before = safeFile(path);
     if (!before) fail('UNSAFE_FEEDBACK_FILE');
   }
-  const db = new DatabaseSync(path, { readOnly, timeout: 5000 });
+  const db = openLocalDatabase(path, { readOnly, timeout: 5000 });
   try {
     const current = safeFile(path);
     if (!current || current.dev !== before.dev || current.ino !== before.ino)

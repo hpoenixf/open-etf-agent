@@ -48,7 +48,11 @@ function tokenUsage(value) {
 function integer(n) {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
-export function prepareOwnerLangfuse(env = {}, { send = globalThis.fetch, now = Date.now } = {}) {
+export function prepareOwnerLangfuse(
+  env = {},
+  { send = globalThis.fetch, now = Date.now } = {},
+  postgres
+) {
   if (env.ETF_LANGFUSE_ENABLED !== '1') return null;
   const profile = env.ETF_LANGFUSE_PROFILE ?? 'cloud';
   const salt = env.ETF_LANGFUSE_TRACE_SALT;
@@ -94,7 +98,7 @@ export function prepareOwnerLangfuse(env = {}, { send = globalThis.fetch, now = 
         body
       });
   } else return null;
-  const receipts = jaeger ? jaegerReceipts(now) : null;
+  const receipts = jaeger ? jaegerReceipts(now, postgres) : null;
   const id = (kind, ...parts) =>
     createHmac('sha256', salt)
       .update(

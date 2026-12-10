@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
@@ -167,6 +167,7 @@ for (const postgres of [false, true]) {
               ...process.env,
               ...(postgres
                 ? {
+                    NODE_ENV: 'production',
                     OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
                     OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: testPostgresUrl
                   }
@@ -232,6 +233,12 @@ for (const postgres of [false, true]) {
       assert.deepEqual(await cold.send('sweep', due), { id: 1, calls: 0, mail: [] });
       if (postgres) {
         await cold.close();
+        const files = await readdir(dir, { recursive: true });
+        assert.deepEqual(
+          files.filter((name) => /\.sqlite(?:-|$)/.test(name)),
+          []
+        );
+        assert.ok(!files.includes('gui-daily-watch'));
         const { spawn } = await import('node:child_process');
         const { writeFile } = await import('node:fs/promises');
         const { fileURLToPath } = await import('node:url');

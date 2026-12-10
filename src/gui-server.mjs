@@ -131,7 +131,7 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
     const { manifestSha256, catalog } = await importProjectSources({ projectDir, files: [fileURLToPath(new URL(name, uiRoot))] });
     return { id: manifestSha256, title, documentId: catalog.documents[0].id };
   }));
-  return { projectDir, sources, projectId: project.projectId, persistence: project.persistence };
+  return { projectDir, sources, project };
 }
 
 // Trusted server composition only. An account host must authenticate and
@@ -142,7 +142,6 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig,env);
   const mode = live?'live-research':'offline-demo';
   const goHealth=live?.openAIKey||live?.geminiFreeKey?createGoHealth({fetchImpl}):undefined;
-  const telemetry=live?prepareOwnerLangfuse(env,langfuseOptions):null;
   let telemetryLoop;
   const expectedConfig=live?.config??validatedConfig;
   const wrongProject=live?'GUI_LIVE_PROJECT_REQUIRED':'GUI_DEMO_PROJECT_REQUIRED';
@@ -162,16 +161,17 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const ownerWindSettings=connectivity.wind?((await import('./gui-owner-wind.mjs')).prepareOwnerWind(true,env)):undefined;
   const demo = await guiProject(projectDir, expectedConfig, live, freeform);
   projectDir = demo.projectDir;
+  const postgres=projectPostgres(demo.project);
+  const telemetry=live?prepareOwnerLangfuse(env,langfuseOptions,postgres):null;
   const assetsByPath = new Map(await Promise.all([...assets].map(async ([route, [name,type]]) =>
     [route, { bytes: await readFile(new URL(name, uiRoot)), type }]
   )));
   const hostSignal = new AbortController();
-  const dailyProject=freeform?await inspectResearchProject({projectDir}):null;
-  const dailyConfigVersion=dailyProject?dailyWatchConfigVersion(dailyProject):null;
+  const dailyConfigVersion=freeform?dailyWatchConfigVersion(demo.project):null;
   const labeledDailyBriefOnly=env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE==='labeled';
   const dailyBriefSkill=freeform&&env.ETF_GUI_DAILY_AUTORUN==='1'&&env.ETF_GUI_DAILY_WATCH_SKILL==='daily-watch-brief'
     ?await (await createSkillCatalog({root:fileURLToPath(new URL('./owner-skills/',import.meta.url)),maxBytes:3000})).read('daily-watch-brief'):undefined;
-  const daily=freeform?await openGuiDailyWatch(projectDir,{now:dailyClock}):null;
+  const daily=freeform?await openGuiDailyWatch(projectDir,{now:dailyClock,postgres}):null;
   let smtp,digestProfile,fullWatch;
   try {
     digestProfile=daily?(ownerDailyDigest??prepareOwnerDailyDigest(env,smtpOptions)):null;
@@ -188,7 +188,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   // Bind owner confirmation to the provider's recipient+revision identity.
   const emailVersion=ownerMailbox?.version??(onDailyCompleted?'injected-owner-mail@1':null);
   const deliveryHook=onDailyCompleted??(smtp?createScheduledReportEmailHook({
-    resolveConfirmedDestination:({watchId,date})=>daily.emailConfirmed(watchId,date,emailVersion,{fullWatchEmail:!!fullWatch})?ownerMailbox:null,
+    resolveConfirmedDestination:async({watchId,date})=>
+      (await daily.emailConfirmed(watchId,date,emailVersion,{fullWatchEmail:!!fullWatch})) && (await canConsumeDaily()) ? ownerMailbox : null,
     transport:smtp.transport,fullReportOrigin:fullWatch?.ownerOrigin,
   }):undefined);
   const emailConsentToken=deliveryHook?randomUUID():null;
@@ -199,10 +200,9 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   if(processRole==='scheduled-worker'&&!dailyAutorun&&!digestProfile){daily?.close();reject(400,'SCHEDULED_WORKER_NOT_CONFIGURED');}
   let dailyFence;
   try {
-    const postgres=consumesDaily&&(dailyAutorun||digestProfile)?projectPostgres(dailyProject):null;
-    if(postgres)dailyFence=await acquirePostgresScheduledWorker(postgres);
+    if(postgres&&consumesDaily&&(dailyAutorun||digestProfile))dailyFence=await acquirePostgresScheduledWorker(postgres);
   }catch(error){daily?.close();throw error;}
-  const holdsDailyFence=async()=>!dailyFence||await dailyFence.held();
+  const canConsumeDaily=async()=>(!dailyFence||await dailyFence.held())&&!hostSignal.signal.aborted;
   let dailyLoop=null,dailyFlight=null,digestFlight=null;
   const publicSources = demo.sources.map(({ id, title }) => ({ id, title }));
   let origin=mountOrigin;
@@ -211,7 +211,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const working=new Map(),submitting=new Set(),cancelling=new Map();
   // Offline PostgreSQL worker checkpoints and cancellation can wait without
   // blocking the Web process. Keep the legacy path during submit and for live work.
-  const asyncOfflineCancel=!live&&!freeform&&demo.persistence==='postgres@1';
+  const asyncOfflineCancel=!live&&!freeform&&!!postgres;
   const hasConversationSubmission=id=>[...submitting].some(key=>key.split('/')[0]===id);
   const cancelMessage=(conversationId,messageId)=>{
     const existing=cancelling.get(conversationId);
@@ -232,7 +232,9 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     if(!admissionFlight)admissionFlight=maintainOwnerGuiAdmission({projectDir}).catch(()=>{/* Keep unavailable evidence held. */}).finally(()=>{admissionFlight=null;});
     return admissionFlight;
   };
-  const used=()=>new Set([...working.keys(),...submitting]).size;
+  // Keep a slot free while the scheduler waits for the durable occurrence ID.
+  let claimingDaily=false;
+  const used=()=>new Set([...working.keys(),...submitting]).size+Number(claimingDaily);
   const reserve=key=>{
     if(cancelling.has(key.split('/')[0])||submitting.has(key)||[...working.keys(),...submitting].some(other=>other!==key&&other.split('/')[0]===key.split('/')[0])
        ||(!working.has(key)&&used()>=workerCapacity))reject(409,'GUI_WORKER_BUSY');
@@ -348,22 +350,22 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   }
   async function sweepDailyEmail(){
     if((!digestProfile&&!deliveryHook)||hostSignal.signal.aborted)return;
-    for(const previous of daily.pendingEmail()){
+    for(const previous of await daily.pendingEmail()){
       // Rechecks and durable provider-attempt identity belong to the email
       // outbox. Running this projection again cannot restart research.
       if(hostSignal.signal.aborted)return;
       try{
         const delivery=await inspectScheduledEmailDelivery({directory:join(projectDir,'scheduled-email'),occurrenceId:previous.watchId+':'+previous.date});
-        if(['accepted','unknown','not-dispatched'].includes(delivery.status)){daily.emailSettlement(previous,delivery.status);continue;}
-        if(digestProfile){daily.emailSettlement(previous,'not-dispatched');continue;}
-        if(!daily.emailConfirmed(previous.watchId,previous.date,emailVersion,{fullWatchEmail:!!fullWatch})){daily.emailSettlement(previous,'not-dispatched');continue;}
-        if(!(await holdsDailyFence())||hostSignal.signal.aborted)return;
+        if(['accepted','unknown','not-dispatched'].includes(delivery.status)){await daily.emailSettlement(previous,delivery.status);continue;}
+        if(digestProfile){await daily.emailSettlement(previous,'not-dispatched');continue;}
+        if(!(await daily.emailConfirmed(previous.watchId,previous.date,emailVersion,{fullWatchEmail:!!fullWatch}))){await daily.emailSettlement(previous,'not-dispatched');continue;}
+        if(!(await canConsumeDaily()))return;
         const result=await deliveryHook({projectDir,...previous,signal:hostSignal.signal});
         if(result?.status==='not-started')continue;
-        daily.emailSettlement(previous,result?.status==='not-configured'?'not-dispatched':result?.status??'unknown');
+        await daily.emailSettlement(previous,result?.status==='not-configured'?'not-dispatched':result?.status??'unknown');
       }catch(error){
-        if(error.code==='EMAIL_REPORT_NOT_VERIFIED')daily.emailSettlement(previous,'unavailable');
-        if(error.code==='EMAIL_OCCURRENCE_BINDING_CHANGED')daily.emailSettlement(previous,'unknown');
+        if(error.code==='EMAIL_REPORT_NOT_VERIFIED')await daily.emailSettlement(previous,'unavailable');
+        if(error.code==='EMAIL_OCCURRENCE_BINDING_CHANGED')await daily.emailSettlement(previous,'unknown');
         // Other storage failures retain the same pending outbox identity.
       }
     }
@@ -371,25 +373,25 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   async function sweepDigest(){
     if(!consumesDaily||!digestProfile||digestFlight||hostSignal.signal.aborted)return;
     const work=(async()=>{
-      if(!(await holdsDailyFence()))return;
-      for(const previous of daily.digest.pending()){
+      if(!(await canConsumeDaily()))return;
+      for(const previous of await daily.digest.pending()){
         // A killed sender might have durable acceptance in the outbox.
         // Settle the owner view if known, never replay a claimed day.
         try{
-          const recovered=await digestProfile.inspect?.({projectDir,ownerId:demo.projectId,date:previous.date});
-          if(['accepted','unknown','not-dispatched','unavailable'].includes(recovered?.status))daily.digest.settle(previous.date,recovered.status);
+          const recovered=await digestProfile.inspect?.({projectDir,ownerId:demo.project.projectId,date:previous.date});
+          if(['accepted','unknown','not-dispatched','unavailable'].includes(recovered?.status))await daily.digest.settle(previous.date,recovered.status);
         }catch{ /* Hold ambiguous original identity. */ }
       }
       await sweepDailyEmail(); // Observe old per-watch receipts; never send them in digest mode.
-      if(!(await holdsDailyFence())||hostSignal.signal.aborted)return;
-      const slot=daily.digest.claim(digestVersion,dailyConfigVersion,dailyAutorun);
-      if(!slot)return;
+      if(!(await canConsumeDaily()))return;
+      const slot=await daily.digest.claim(digestVersion,dailyConfigVersion,dailyAutorun);
+      if(!slot||!(await canConsumeDaily()))return;
       try{
-        const result=await digestProfile.deliver({projectDir,ownerId:demo.projectId,...slot,signal:hostSignal.signal,
-          confirmed:()=>!hostSignal.signal.aborted&&daily.digest.confirmed(slot.date,digestVersion)});
-        daily.digest.settle(slot.date,['accepted','not-dispatched','unknown','unavailable','empty'].includes(result?.status)?result.status:result?.status==='not-configured'?'not-dispatched':'unknown');
+        const result=await digestProfile.deliver({projectDir,ownerId:demo.project.projectId,...slot,signal:hostSignal.signal,
+          confirmed:async()=>!hostSignal.signal.aborted&&(await daily.digest.confirmed(slot.date,digestVersion))&&(await canConsumeDaily())});
+        await daily.digest.settle(slot.date,['accepted','not-dispatched','unknown','unavailable','empty'].includes(result?.status)?result.status:result?.status==='not-configured'?'not-dispatched':'unknown');
       }catch(error){
-        if(error.code==='DIGEST_ROWS_INVALID')daily.digest.settle(slot.date,'unavailable');
+        if(error.code==='DIGEST_ROWS_INVALID')await daily.digest.settle(slot.date,'unavailable');
         // In absence of positive settlement, no new dispatch.
       }
     })();
@@ -399,27 +401,31 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   async function sweepDaily(){
     if(!consumesDaily||!dailyAutorun||dailyFlight||hostSignal.signal.aborted)return;
     const work=(async()=>{
-      if(!(await holdsDailyFence()))return;
-      for(const previous of daily.pending()){
+      if(!(await canConsumeDaily()))return;
+      for(const previous of await daily.pending()){
         let runId=previous.runId;
         try{
           if(!runId){
             // Crash after original Conversation admission but before our index
             // recorded its ID: recover observation only, never restart work.
             const turn=await inspectConversationMessage({projectDir,conversationId:previous.conversationId,messageId:previous.messageId});
-            if(['completed','failed','cancelled'].includes(turn.status))daily.settlement(previous,turn.status,turn.runId);
-            else daily.settlement(previous,'submitted',turn.runId);
+            if(['completed','failed','cancelled'].includes(turn.status))await daily.settlement(previous,turn.status,turn.runId);
+            else await daily.settlement(previous,'submitted',turn.runId);
             continue;
           }
           const {run}=await inspectResearchTask({projectDir,runId});
-          if(['completed','failed','cancelled'].includes(run.status))daily.settlement(previous,run.status,run.runId);
+          if(['completed','failed','cancelled'].includes(run.status))await daily.settlement(previous,run.status,run.runId);
         }catch{ /* Missing or unreadable original evidence remains held/unknown. */ }
       }
       await sweepDailyEmail();
       if(used()||hostSignal.signal.aborted||!isDeepStrictEqual((await inspectResearchProject({projectDir})).config,expectedConfig)||used()||hostSignal.signal.aborted)return;
-      if(!(await holdsDailyFence())||used()||hostSignal.signal.aborted)return;
-      const occurrence=daily.claim(dailyConfigVersion,{perWatchEmail:!digestProfile,fullWatchEmail:!!fullWatch,emailVersion});
-      if(!occurrence)return;
+      if(!(await canConsumeDaily())||used())return;
+      let occurrence;
+      claimingDaily=true;
+      try{
+        occurrence=await daily.claim(dailyConfigVersion,{perWatchEmail:!digestProfile,fullWatchEmail:!!fullWatch,emailVersion});
+      }finally{claimingDaily=false;}
+      if(!occurrence||hostSignal.signal.aborted)return;
       const {conversationId,messageId,question}=occurrence;
       const dailyKey=workKey(conversationId,messageId);
       reserve(dailyKey);
@@ -428,7 +434,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         await createConversation({projectDir,conversationId});
         let baseline=null;
         // Morning and evening briefs use fresh evidence only.
-        for(const candidate of dailyBriefLabel(question)?[]:daily.baselineCandidates(occurrence)){
+        for(const candidate of await (dailyBriefLabel(question)?[]:daily.baselineCandidates(occurrence))){
           try{
             const previous=await readDailyConversationBaseline({projectDir,conversationId:candidate.conversationId,messageId:candidate.messageId,
               watchId:occurrence.watchId,date:candidate.date,revision:occurrence.revision,text:question,configSha256:dailyConfigVersion});
@@ -440,20 +446,25 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
             // Skip it; still answer today's question using current evidence.
           }
         }
-        daily.freezeBaseline(occurrence,baseline);
-        if(!(await holdsDailyFence())||hostSignal.signal.aborted){daily.settlement(occurrence,'unknown');return;}
+        await daily.freezeBaseline(occurrence,baseline);
+        if(!(await canConsumeDaily())){await daily.settlement(occurrence,'unknown');return;}
         const turn=await submitConversationMessage({projectDir,conversationId,messageId,text:question,sourceManifestSha256:null,
           dailyResearch:{watchId:occurrence.watchId,date:occurrence.date,revision:occurrence.revision,baseline},
           dailyBrief:dailyBriefSkill&&(!labeledDailyBriefOnly||dailyBriefLabel(question))?{skill:dailyBriefSkill,asOf:new Date((dailyClock??Date.now)()).toISOString()}:undefined,
           authorization:{providerApproved:true,dataApproved:true,costApproved:true}});
         runId=turn.runId;
-        daily.settlement(occurrence,'submitted',runId);
-        if(turn.status==='active'&&!hostSignal.signal.aborted)runWork=begin(conversationId,messageId,null);
-      }catch{daily.settlement(occurrence,'unknown',runId);return;}finally{submitting.delete(dailyKey);}
+        await daily.settlement(occurrence,'submitted',runId);
+        if(turn.status==='active'&&(await canConsumeDaily()))runWork=begin(conversationId,messageId,null);
+      }catch(error){
+        // A lost commit acknowledgement may already have recorded the Run.
+        // Let the next sweep read it back before touching the occurrence.
+        if(error?.code!=='POSTGRES_ACK_UNKNOWN')await daily.settlement(occurrence,'unknown',runId);
+        return;
+      }finally{submitting.delete(dailyKey);}
       await runWork;
       const {run}=await inspectResearchTask({projectDir,runId});
-      if(!['completed','failed','cancelled'].includes(run.status)){daily.settlement(occurrence,'unknown',runId);return;}
-      daily.settlement(occurrence,run.status,runId);
+      if(!['completed','failed','cancelled'].includes(run.status)){await daily.settlement(occurrence,'unknown',runId);return;}
+      await daily.settlement(occurrence,run.status,runId);
       await sweepDailyEmail();
     })();
     dailyFlight=work;
@@ -483,12 +494,15 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
           capabilities: ['conversations','progress','reports','sources','read-web-sources',...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
-          projectId: demo.projectId, conversations: await list({titles:true}), sources: publicSources,
+          projectId: demo.project.projectId, conversations: await list({titles:true}), sources: publicSources,
         });
-        if(req.url==='/api/daily-watch'&&daily)return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,
+        if(req.url==='/api/daily-watch'&&daily){
+          const {digest,items}=await daily.snapshot({emailVersion,configVersion:dailyConfigVersion,digestVersion});
+          return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,
           emailAvailable:!digestProfile&&!!deliveryHook,...(!digestProfile&&emailConsentToken?{emailConsentToken}:{}),...(!digestProfile&&emailPreview?{emailPreview}:{}),...(fullWatch?{emailContentMode:'full-report'}:{}),
-          digest:{available:!!digestProfile,...daily.digest.describe(digestVersion),...(digestProfile?{consentToken:digestConsentToken,recipientPreview:digestProfile.recipientPreview,contentMode:digestProfile.contentMode??'links-only'}: {})},
-          items:daily.list({emailVersion,configVersion:dailyConfigVersion,digestVersion})});
+          digest:{available:!!digestProfile,...digest,...(digestProfile?{consentToken:digestConsentToken,recipientPreview:digestProfile.recipientPreview,contentMode:digestProfile.contentMode??'links-only'}: {})},
+          items});
+        }
         const progressMatch=progressPath.exec(req.url);
         if(progressMatch){
           const [,conversationId,messageId]=progressMatch;
@@ -548,7 +562,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         const input=await inputFor(req);
         if(input?.enabled===true&&(!digestProfile||input.consentToken!==digestConsentToken))reject(409,'GUI_DIGEST_RECONFIRM');
         if(input&&Object.hasOwn(input,'consentToken'))delete input.consentToken;
-        return send(200,daily.digest.save(input,digestVersion));
+        return send(200,await daily.digest.save(input,digestVersion));
       }
       const dailyMatch=dailyPath.exec(req.url);
       if(dailyMatch&&daily){
@@ -558,7 +572,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         if(input?.emailEnabled===true&&(digestProfile||!deliveryHook))reject(400,'GUI_DAILY_EMAIL_NOT_CONFIGURED');
         if(input?.emailEnabled===true&&input?.emailConsentToken!==emailConsentToken)reject(409,'GUI_DAILY_EMAIL_RECONFIRM');
         if(input&&Object.hasOwn(input,'emailConsentToken'))delete input.emailConsentToken;
-        return send(dailyMatch[1]?200:201,daily.save(input,dailyMatch[1],{emailVersion,configVersion:dailyConfigVersion,digestVersion,fullWatchEmail:!!fullWatch}));
+        return send(dailyMatch[1]?200:201,await daily.save(input,dailyMatch[1],{emailVersion,configVersion:dailyConfigVersion,digestVersion,fullWatchEmail:!!fullWatch}));
       }
       if (req.url === '/api/conversations') {
         if (!exact(await inputFor(req), [])) reject(400,'INVALID_CONVERSATION');

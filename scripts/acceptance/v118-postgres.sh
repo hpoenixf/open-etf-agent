@@ -10,8 +10,8 @@ if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mo
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
-test_files=(test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs)
-required=("$schema" "${test_files[@]}")
+test_files=(test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs test/gui-daily-postgres.test.mjs test/gui-jaeger-postgres.test.mjs)
+required=("$schema" scripts/deploy/postgres-daily-watch.sql scripts/deploy/postgres-jaeger-receipts.sql "${test_files[@]}")
 if [[ "$mode" == --restore-project ]]; then
   required=("$schema" scripts/acceptance/v118-project-restore.sh scripts/acceptance/v118-project-restore.mjs)
 fi
@@ -79,6 +79,8 @@ if [[ "$mode" == --restore-project ]]; then
   restore_project_checkpoint
   exit
 fi
+admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-watch.sql
+admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-jaeger-receipts.sql
 if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$mode" == --async-owner-http-gate || "$mode" == --async-openai-http-gate ]]; then
   # This narrow gate owns the same isolated database. The baseline suite must
   # not turn green on its behalf when this specific test is unregistered.
