@@ -75,6 +75,13 @@ them to an authorized source repository and include those reviewed modules in
 the same release artifact. Do not assume a working hosted environment can be
 recovered from Git while a server-only code delta is still present.
 
+When an internal Runtime or Session module moves, review the combined hosted
+source before packaging. Carry the canonical imports into the hosted build
+alongside its existing behavior. Smoke-test the unpacked entry points with a
+closed import graph, then verify restart and readback in Stage using the exact
+candidate artifact. Do not mix older Runtime/Session files with a newer package;
+roll back by switching to the entire prior artifact, which keeps its own paths.
+
 ## Service template and rollback details
 
 Use the adjacent service example as an infra-repository template, not a drop-in
