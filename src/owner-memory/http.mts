@@ -1,5 +1,5 @@
 // Workspace identity is the trusted host's owner-dedicated partition.
-import { ownerMemoryId } from './pg.mts';
+import { OWNER_MEMORY_BODY_LIMIT, ownerMemoryId } from './pg.mts';
 import type { OwnerMemoryStore } from './pg.mts';
 const privateHeaders = {
   'cache-control': 'private, no-store',
@@ -12,6 +12,10 @@ const ok = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: privateHeaders });
 const route = /^\/api\/owner\/memories(?:\/([0-9a-f-]{36})(?:\/(source|revisions))?)?$/i;
 const allowed = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
+// One ASCII byte can take six bytes in a JSON Unicode escape. Reserve a small
+// fixed envelope for the admitted fields while enforcing the decoded limit.
+export const OWNER_MEMORY_JSON_LIMIT = 6 * OWNER_MEMORY_BODY_LIMIT + 256;
+class PayloadTooLarge extends Error {}
 async function payload(request: Request): Promise<Record<string, unknown>> {
   const reader = request.body?.getReader();
   if (!reader) throw new TypeError();
@@ -22,7 +26,7 @@ async function payload(request: Request): Promise<Record<string, unknown>> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 12288) throw new TypeError();
+      if (size > OWNER_MEMORY_JSON_LIMIT) throw new PayloadTooLarge();
       chunks.push(value);
     }
     const value = JSON.parse(
@@ -110,9 +114,16 @@ export function createOwnerMemoryHandler({
       let p: Record<string, unknown>;
       try {
         p = await payload(request);
-      } catch {
-        return error(400, 'BAD_REQUEST');
+      } catch (e) {
+        return e instanceof PayloadTooLarge
+          ? error(413, 'INPUT_TOO_LARGE')
+          : error(400, 'BAD_REQUEST');
       }
+      if (
+        Object.hasOwn(p, 'body') &&
+        (typeof p.body !== 'string' || Buffer.byteLength(p.body) > OWNER_MEMORY_BODY_LIMIT)
+      )
+        return error(400, 'BAD_REQUEST');
       const keys = Object.keys(p).sort().join(',');
       if (method === 'POST' && ['body', 'body,enabled'].includes(keys))
         return ok(await store.create(w, p.body, { enabled: p.enabled }), 201);

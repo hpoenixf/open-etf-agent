@@ -142,6 +142,8 @@ function operation(value: unknown): value is NonNullable<OwnerMemoryRecord['oper
     value === 'migrated'
   );
 }
+export const OWNER_MEMORY_BODY_LIMIT = 8 * 1024;
+
 export function createOwnerMemoryStore({
   db,
   embed,
@@ -164,7 +166,11 @@ export function createOwnerMemoryStore({
   )
     throw new TypeError('Invalid memory store');
   const content = (body: unknown) => {
-    if (typeof body !== 'string' || !body.trim() || Buffer.byteLength(body) > 8192)
+    if (
+      typeof body !== 'string' ||
+      !body.trim() ||
+      Buffer.byteLength(body) > OWNER_MEMORY_BODY_LIMIT
+    )
       throw new TypeError('Invalid memory body');
     return body.trim();
   };

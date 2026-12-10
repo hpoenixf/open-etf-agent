@@ -25,6 +25,11 @@ test('owner-only GUI mounts memory management; PATCH and DELETE preserve the API
       assert.equal(scope, workspaceId);
       return deleted ? [] : [{ ...row }];
     },
+    create: (scope, body) => {
+      assert.equal(scope, workspaceId);
+      row.body = body;
+      return row;
+    },
     edit: (scope, key, version, patch) => {
       assert.equal(scope, workspaceId);
       assert.equal(key, id);
@@ -87,12 +92,25 @@ test('owner-only GUI mounts memory management; PATCH and DELETE preserve the API
     (await send('PATCH', { version: 1, enabled: false }, 'http://localhost:4567')).status,
     403
   );
-  const patch = await send('PATCH', { version: 1, enabled: false });
+  const quoteHeavy = '"'.repeat(8192);
+  const create = await call(memory, {
+    method: 'POST',
+    headers: { ...headers, origin: gui.origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ body: quoteHeavy })
+  });
+  assert.equal(create.status, 201);
+  assert.equal((await create.json()).body, quoteHeavy);
+  const edited = await send('PATCH', { version: 1, body: '\\'.repeat(8192) });
+  assert.equal(edited.status, 200);
+  assert.equal((await edited.json()).body, '\\'.repeat(8192));
+  assert.equal((await send('PATCH', { version: 2, body: 'a'.repeat(8193) })).status, 400);
+  assert.equal((await send('PATCH', { version: 2, body: 'a'.repeat(50000) })).status, 413);
+  const patch = await send('PATCH', { version: 2, enabled: false });
   assert.equal(patch.status, 200);
   assert.equal(patch.headers.get('cache-control'), 'private, no-store');
   assert.equal((await patch.json()).enabled, false);
   assert.equal((await send('PATCH', { version: 1, body: 'Conflict' })).status, 409);
-  const deletion = await send('DELETE', { version: 2 });
+  const deletion = await send('DELETE', { version: 3 });
   assert.equal(deletion.status, 204);
   assert.equal(await deletion.text(), '');
   assert.deepEqual(await (await call(memory, { headers })).json(), { memories: [] });
