@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
+import { mountHomeRecommendations } from '../src/gui/home-recommendations.mjs';
 
 const src = await readFile(new URL('../src/gui/gui.mjs', import.meta.url), 'utf8');
 const html = await readFile(new URL('../src/gui/index.html', import.meta.url), 'utf8');
@@ -37,6 +38,9 @@ function boot({ realSelect = false } = {}) {
     },
     replaceChildren(...children) {
       this.children = children;
+    },
+    before(node) {
+      this.previousSibling = node;
     },
     addEventListener(name, fn) {
       this.listeners[name] = fn;
@@ -89,10 +93,14 @@ function boot({ realSelect = false } = {}) {
     }
   };
   const context = createContext({
+    mountHomeRecommendations,
     document: {
       getElementById: get,
       querySelectorAll() {
         return [];
+      },
+      createComment(text) {
+        return { textContent: text };
       },
       createElement: make
     },
