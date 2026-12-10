@@ -10,7 +10,7 @@ const brief = {
   asOf: '2026-12-04T12:00:00Z'
 };
 for (const [label, window] of [
-  ['早报', '2026-12-03T00:00:00+08:00'],
+  ['早报', '[2026-12-02T20:30:00+08:00, 2026-12-04T08:30:00+08:00]'],
   ['晚报', '2026-12-04T00:00:00+08:00']
 ]) {
   test(label + ' ignores previously injected report and keeps its evidence window', () => {
@@ -40,4 +40,20 @@ test('briefs skip prior report lookup at both host and admission boundaries', ()
     read('conversation.mjs'),
     /dailyResearch\?\.baseline&&!dailyBriefLabel\(text\)/
   );
+});
+
+test('early brief includes overnight news, freezes late starts, and does not reach past as-of', () => {
+  const context = { date: '2026-12-10', baseline: daily.baseline };
+  const late = buildDailyQuestion('【早报】本期', context, previous, {
+    ...brief,
+    asOf: '2026-12-10T02:10:00Z'
+  });
+  strictAssert.match(late, /\[2026-12-08T20:30:00\+08:00, 2026-12-10T08:30:00\+08:00\]/);
+  strictAssert.match(late, /Prefer news after 2026-12-09T20:00:00\+08:00/);
+  strictAssert.doesNotMatch(late, /LAST_ISSUE|Prior report|Prior baseline/);
+  const early = buildDailyQuestion('【早报】本期', context, previous, {
+    ...brief,
+    asOf: '2026-12-10T00:10:00Z'
+  });
+  strictAssert.match(early, /\[2026-12-08T20:30:00\+08:00, 2026-12-10T08:10:00\+08:00\]/);
 });

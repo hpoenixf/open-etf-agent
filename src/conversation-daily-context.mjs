@@ -62,10 +62,22 @@ function briefNewsWindow(request, date, asOf) {
   const localMidnight = date + 'T00:00:00+08:00';
   const format = 'News window (Asia/Shanghai): [';
   if (label === '早报') {
-    const previous = new Date(Date.parse(date + 'T00:00:00Z') - 86_400_000)
-      .toISOString()
-      .slice(0, 10);
-    return format + previous + 'T00:00:00+08:00, ' + localMidnight + ')\n';
+    const hour = 3_600_000;
+    const shanghai = (instant) =>
+      new Date(instant + 8 * hour).toISOString().replace('.000Z', 'Z').replace('Z', '+08:00');
+    const freeze = Date.parse(date + 'T08:30:00+08:00');
+    const cutoff = Math.min(freeze, Date.parse(asOf));
+    const preferred = Math.min(Date.parse(localMidnight) - 4 * hour, cutoff);
+    return (
+      format +
+      shanghai(freeze - 36 * hour) +
+      ', ' +
+      shanghai(cutoff) +
+      ']\n' +
+      'Prefer news after ' +
+      shanghai(preferred) +
+      '. Earlier items are eligible only if materially important and no duplicate is known; when prior coverage cannot be verified, prefer fresh developments rather than repeat background.\n'
+    );
   }
   const scheduledCutoff = date + 'T20:00:00+08:00';
   const observed = Date.parse(asOf);

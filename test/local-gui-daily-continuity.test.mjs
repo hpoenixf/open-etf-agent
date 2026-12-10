@@ -282,7 +282,7 @@ test(
     assert.match(prompts[0], /without padding or theme quotas/);
     assert.match(
       prompts[0],
-      /Keep rejected items and reasons internal; omit them from all report sections and emails/
+      /Candidate counts stay internal\. Publish verified items even below N; omit screening gaps and reasons/
     );
     assert.match(
       prompts[0],
@@ -375,7 +375,7 @@ test(
     assert.ok(prompts[0].startsWith(morning + '\n'));
     assert.ok(
       prompts[0].includes(
-        'News window (Asia/Shanghai): [2026-12-31T00:00:00+08:00, 2027-01-01T00:00:00+08:00)'
+        'News window (Asia/Shanghai): [2026-12-30T20:30:00+08:00, 2027-01-01T08:30:00+08:00]'
       )
     );
     now = Date.parse('2027-01-01T09:30:00+08:00');
