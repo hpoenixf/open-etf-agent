@@ -27,6 +27,7 @@ on:
       - 'src/research-needs-input.mts'
       - 'src/research-delivery-parts.mjs'
       - 'src/research-delivery-contract.mts'
+      - 'src/research-budget-policy.mts'
       - 'test/*postgres*.test.mjs'
       - 'package-lock.json'
   pull_request:
@@ -54,6 +55,7 @@ on:
       - 'src/research-needs-input.mts'
       - 'src/research-delivery-parts.mjs'
       - 'src/research-delivery-contract.mts'
+      - 'src/research-budget-policy.mts'
       - 'test/*postgres*.test.mjs'
       - 'package-lock.json'
   workflow_dispatch:
