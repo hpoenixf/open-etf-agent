@@ -122,6 +122,16 @@ test(
     assert.equal(await store.remove(workspace, calls[0].id, 3), true);
     assert.equal((await store.captureConversation(workspace, fact, proposal)).status, 'deleted');
     assert.equal(local, 2);
+    assert.deepEqual(
+      await store.captureConversation(workspace, '合成撤权检验', {
+        ...proposal,
+        authorizeWrite: async () => false
+      }),
+      { status: 'not-authorized' }
+    );
+    assert.equal(await store.lookupConversationCapture(workspace, '合成撤权检验'), null);
+    // The intentional manual edit above uses the legacy embed path; chat capture never does.
+    assert.equal(external, 1);
     const residual = await pool.query(
       'SELECT count(*)::int AS total FROM owner_memory_revisions WHERE workspace_id=$1 AND id=$2 AND (body IS NOT NULL OR source IS NOT NULL)',
       [workspace, calls[0].id]

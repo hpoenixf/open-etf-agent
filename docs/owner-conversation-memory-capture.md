@@ -1,6 +1,6 @@
 # Conversation-memory capture: narrow host seam
 
-This is a dormant kernel, not a browser/hosted feature. It supersedes the hard-coded composer shortcut proposed in #138; do not ship that shortcut. It does not enable any automatic memory recall, and does not issue a second model request. Existing management/CRUD remains the only enabled memory UI on an unconfigured host.
+This is an opt-in public carrier integration. It has no production resolver and remains off by default. It supersedes the hard-coded composer shortcut proposed in #138; do not ship that shortcut. It does not enable any automatic memory recall, and does not issue a second model request. Existing management/CRUD remains the only enabled memory UI on an unconfigured host.
 
 ## Host contract before activation
 
@@ -9,6 +9,12 @@ This is a dormant kernel, not a browser/hosted feature. It supersedes the hard-c
 3. The model classifies durable memory intent, and can point only to a bounded exact span from the newest user message. The host refetches that text from the same turn. No caller-provided body, permission or destination is accepted. Selection restrictions block structured quotations and identifiable secrets conservatively; text conventions are not a complete sensitive-data classifier. Real provider judgment, negative samples and mixed case coverage require an isolated evaluation before enablement.
 4. Explicit requests may write on that approved turn using `captureConversation`; use only the scoped PG row receipt to render “saved”. One content key arbitrates atomic concurrent inserts. A disabled, edited or deleted fact is not revived by replay; edits still go through the revisioned management API. Model-suggested items return `confirmation-required` with no write. The future owner confirmation endpoint must reread the exact retained proposal, reauthorize, and visibly distinguish it from explicit persistence. Display from committed tool receipt/readback, not from answer wording.
 5. The hosted authority port remains unconnected in this patch. The host must keep authorization valid through its store effect (including any local-encoder wait) and verify exact receipts after competing updates/revokes; do not substitute the management availability bit, insecure client retry, or externally hosted encoder. The browser integration must not advertise the feature until both submit and worker support it.
+
+## Isolated host acceptance
+
+The public carrier receives an optional trusted `resolveOwnerMemoryCapture` resolver. A same-process synthetic host with a verified owner fixture mounts the actual conversation page and model endpoint adapter. The native Runtime and browser use the normal conversation path. The 390px test sends a paraphrased explicit request, reopens its receipt after refresh, saves one suggested fact through a same-origin click, and denies unconfirmed or revoked submissions. No manual capability flag in the browser can create a grant. Recovery of an in-flight bound capture needs fresh authorization for the same frozen identity; old unbound conversations keep their original prompts.
+
+The production edge authenticates on a separate gate process. Do not activate with loopback identity or forwarded arbitrary headers. A private local encoder adapter can be reused only after the existing owner proof is safely carried across that deployment boundary. No such bridge is configured here.
 
 ## Evidence boundary
 

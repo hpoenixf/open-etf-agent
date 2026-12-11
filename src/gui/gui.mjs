@@ -665,6 +665,37 @@ function render() {
     if(state.workspace.capabilities.includes('read-web-sources')&&m.output?.publicationStatus==='published')
       response.append(readSourcesDetails(m,inline));
     const finishCharts=showAnswerCharts(response,m.chartViews??[],imageBlocks);
+    const capture=m.memoryCapture;
+    if(capture && ownerMode()){
+      const card=make('section',undefined,'workspace-memory-receipt');
+      card.setAttribute('aria-label','对话记忆');
+      const labels={saved:'已保存记忆','confirmation-required':'建议记住',disabled:'这条记忆已停用',
+        deleted:'这条记忆已删除',changed:'这条记忆已在管理页修改','not-saved':'未确认保存记忆'};
+      if(labels[capture.status]) {
+        card.append(make('strong',labels[capture.status]));
+        if(typeof capture.body==='string')card.append(make('p',capture.body));
+        if(capture.status==='confirmation-required'){
+          const confirm=make('button','保存这条记忆','secondary');
+          confirm.type='button';
+          const conversation=state.conversation;
+          confirm.addEventListener('click',async()=>{
+            if(confirm.disabled||state.conversation!==conversation)return;
+            confirm.disabled=true;
+            try{
+              const receipt=await api('/api/conversations/'+encodeURIComponent(conversation)+'/messages/'+
+                encodeURIComponent(m.id)+'/confirm-memory',{callId:capture.callId});
+              if(state.conversation!==conversation)return;
+              const current=state.detail?.messages.find(row=>row.id===m.id);
+              if(current&&receipt.status!=='confirmation-required'){current.memoryCapture=receipt;render();}
+              else message('暂时没有读回记忆回执，请稍后查看。');
+            }catch{if(state.conversation===conversation)message('未确认保存，请稍后重试。');}
+            finally{confirm.disabled=false;}
+          });
+          card.append(confirm);
+        }
+        response.append(card);
+      }
+    }
     const actions = make('div',undefined,'turn-actions');
     if (m.output?.report) {
       const report = m.output.report;

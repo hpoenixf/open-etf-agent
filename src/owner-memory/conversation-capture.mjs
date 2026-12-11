@@ -141,8 +141,13 @@ export function createOwnerConversationMemoryTool({
         if (decision === 'suggested') return status(decision, 'confirmation-required');
         const receipt = await store.captureConversation(initialScope.workspaceId, body, {
           ref,
-          category: args.category
+          category: args.category,
+          authorizeWrite: async () => {
+            signal?.throwIfAborted();
+            return sameScope(initialScope, await getCurrentScope());
+          }
         });
+        if (receipt?.status === 'not-authorized') return status(decision, 'not-saved');
         if (['disabled', 'deleted', 'changed'].includes(receipt?.status))
           return status(decision, receipt.status);
         if (
@@ -164,4 +169,120 @@ export function createOwnerConversationMemoryTool({
       }
     }
   });
+}
+
+const grants = new WeakMap();
+export function openConversationMemoryGrant(options) {
+  // Called only by the authenticated composition root. Using the same validator
+  // keeps sensitive and out-of-scope messages from acquiring a frozen binding.
+  if (
+    typeof options?.store?.lookupConversationCapture !== 'function' ||
+    !createOwnerConversationMemoryTool({ ...options, isInitial: () => false })
+  )
+    return null;
+  const { scope, ownerText } = options;
+  const grant = Object.freeze({});
+  grants.set(grant, {
+    ...options,
+    scope: Object.freeze({ ...scope }),
+    binding: digest(
+      JSON.stringify([
+        'owner-memory-capture@1',
+        scope.workspaceId,
+        scope.conversationId,
+        scope.messageId,
+        digest(ownerText)
+      ])
+    )
+  });
+  return grant;
+}
+
+export function ownerCaptureBinding(grant) {
+  return grants.get(grant)?.binding;
+}
+
+export function bindOwnerCaptureTool(grant, binding, isInitial) {
+  const row = grants.get(grant);
+  return row?.binding === binding ? createOwnerConversationMemoryTool({ ...row, isInitial }) : null;
+}
+
+function retained(row, snapshot) {
+  if (!Array.isArray(snapshot?.messages)) return null;
+  const proposals = snapshot.messages
+    .filter((frame) => frame.role === 'assistant')
+    .flatMap((frame) => frame.calls ?? [])
+    .filter((call) => call.name === OWNER_MEMORY_PROPOSAL_TOOL);
+  if (proposals.length !== 1) return null;
+  const call = proposals[0];
+  const frame = snapshot.messages.find((m) => m.role === 'tool' && m.callId === call.id);
+  if (!frame?.result?.dispatched || frame.result.status !== 'succeeded') return null;
+  const value = frame.result.value;
+  const body = pick(call.arguments, row.ownerText);
+  if (
+    value?.kind !== 'owner-memory-proposal@1' ||
+    value.decision !== call.arguments?.decision ||
+    !body
+  )
+    return null;
+  return { value, body, category: call.arguments.category, callId: call.id };
+}
+
+// Read back only the effective record in this workspace. A model claiming a
+// save in prose, stale success after deletion or an uncommitted proposal do not
+// produce a successful card.
+export async function readConversationMemoryCard(grant, binding, snapshot) {
+  const row = grants.get(grant);
+  if (!row || row.binding !== binding || !sameScope(row.scope, await row.getCurrentScope()))
+    return null;
+  const capture = retained(row, snapshot);
+  if (!capture) return null;
+  const { value, body } = capture;
+  const unconfirmed =
+    value.decision === 'explicit' ? { decision: 'explicit', status: 'not-saved' } : null;
+  let result;
+  try {
+    result = await row.store.lookupConversationCapture(row.scope.workspaceId, body);
+  } catch {
+    // A temporarily unreadable store is not evidence of a save. Keep the
+    // explicit proposal's truthful status visible without offering a new write.
+    return unconfirmed;
+  }
+  const disposition = result?.status;
+  if (disposition === 'already-saved' && result.sha256 === digest(body))
+    return {
+      decision: value.decision,
+      status: 'saved',
+      body,
+      id: result.id,
+      version: result.version
+    };
+  if (['deleted', 'disabled', 'changed'].includes(disposition))
+    return { decision: value.decision, status: disposition };
+  if (value.decision === 'suggested' && value.status === 'confirmation-required')
+    return { decision: 'suggested', status: 'confirmation-required', body, callId: capture.callId };
+  return unconfirmed;
+}
+
+// Invoke only for a same-origin owner POST. The client supplies a receipt ID,
+// not text, category, scope or user permission.
+export async function confirmSuggestedConversationMemory(grant, binding, snapshot, callId) {
+  const row = grants.get(grant);
+  if (!row || row.binding !== binding || !sameScope(row.scope, await row.getCurrentScope()))
+    return null;
+  const capture = retained(row, snapshot);
+  if (
+    !capture ||
+    capture.callId !== callId ||
+    capture.value.decision !== 'suggested' ||
+    capture.value.status !== 'confirmation-required'
+  )
+    return null;
+  await row.store.captureConversation(row.scope.workspaceId, capture.body, {
+    ref: 'turn:' + digest(JSON.stringify([row.scope.conversationId, row.scope.messageId])),
+    category: capture.category,
+    confirmedSuggestion: true,
+    authorizeWrite: async () => sameScope(row.scope, await row.getCurrentScope())
+  });
+  return readConversationMemoryCard(grant, binding, snapshot);
 }

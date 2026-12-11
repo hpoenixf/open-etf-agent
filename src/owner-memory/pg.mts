@@ -25,14 +25,20 @@ type QueryPort = { query(sql: string, values?: unknown[]): Promise<{ rows: DbRow
 type OwnerConversationCapture = {
   ref: string;
   category: 'preference' | 'project-decision' | 'working-convention';
+  confirmedSuggestion?: boolean;
+  authorizeWrite?: () => Promise<boolean>;
 };
 type OwnerConversationReceipt =
   | { status: 'saved' | 'already-saved'; id: string; version: number; sha256: string }
-  | { status: 'disabled' | 'deleted' | 'changed' };
+  | { status: 'disabled' | 'deleted' | 'changed' | 'not-authorized' };
 
 export interface OwnerMemoryStore {
   readonly embeddingSpace: string;
   readonly conversationCaptureAvailable?: boolean;
+  lookupConversationCapture?(
+    workspace: string,
+    body: unknown
+  ): Promise<OwnerConversationReceipt | null>;
   captureConversation?(
     workspace: string,
     body: unknown,
@@ -241,6 +247,33 @@ export function createOwnerMemoryStore({
     };
   };
   const one = (row: DbRow | undefined): OwnerMemoryRecord | null => (row ? decode(row) : null);
+  const captureId = (workspace: string, body: string) => {
+    const key = hash(JSON.stringify(['owner-conversation-fact@1', workspace, body]));
+    return [
+      key.slice(0, 8),
+      key.slice(8, 12),
+      '8' + key.slice(13, 16),
+      '8' + key.slice(17, 20),
+      key.slice(20, 32)
+    ].join('-');
+  };
+  async function lookupCapture(
+    workspace: string,
+    body: string
+  ): Promise<OwnerConversationReceipt | null> {
+    const row = (
+      await db.query(
+        `SELECT ${fields},deleted_at FROM owner_memory_records WHERE workspace_id=$1 AND id=$2`,
+        [workspace, captureId(workspace, body)]
+      )
+    ).rows[0];
+    if (!row) return null;
+    if (row.deleted_at != null) return { status: 'deleted' };
+    const saved = decode(row);
+    if (saved.body !== body) return { status: 'changed' };
+    if (!saved.enabled) return { status: 'disabled' };
+    return { status: 'already-saved', id: saved.id, version: saved.version, sha256: saved.sha256 };
+  }
   const store: OwnerMemoryStore = {
     embeddingSpace,
     conversationCaptureAvailable: captureEmbedLocal !== undefined,
@@ -299,6 +332,9 @@ export function createOwnerMemoryStore({
       if (!saved) throw new Error('Memory create did not return a row');
       return saved;
     },
+    async lookupConversationCapture(workspace, body) {
+      return lookupCapture(scope(workspace), content(body).normalize('NFC'));
+    },
     async captureConversation(workspace, body, capture) {
       if (!captureEmbedLocal) throw new Error('Conversation capture not enabled');
       const w = scope(workspace),
@@ -309,44 +345,24 @@ export function createOwnerMemoryStore({
         !capture ||
         typeof capture.ref !== 'string' ||
         !/^turn:[0-9a-f]{64}$/.test(capture.ref) ||
+        (capture.authorizeWrite !== undefined && typeof capture.authorizeWrite !== 'function') ||
         !['preference', 'project-decision', 'working-convention'].includes(capture.category)
       )
         throw new TypeError('Invalid conversation capture');
-      const key = hash(JSON.stringify(['owner-conversation-fact@1', w, b]));
-      const id = [
-        key.slice(0, 8),
-        key.slice(8, 12),
-        '8' + key.slice(13, 16),
-        '8' + key.slice(17, 20),
-        key.slice(20, 32)
-      ].join('-');
-      const prior = async (): Promise<OwnerConversationReceipt | null> => {
-        const row = (
-          await db.query(
-            `SELECT ${fields},deleted_at FROM owner_memory_records
-            WHERE workspace_id=$1 AND id=$2`,
-            [w, id]
-          )
-        ).rows[0];
-        if (!row) return null;
-        if (row.deleted_at != null) return { status: 'deleted' };
-        const saved = decode(row);
-        if (saved.body !== b) return { status: 'changed' };
-        if (!saved.enabled) return { status: 'disabled' };
-        return {
-          status: 'already-saved',
-          id: saved.id,
-          version: saved.version,
-          sha256: saved.sha256
-        };
-      };
+      const id = captureId(w, b);
+      const prior = () => lookupCapture(w, b);
       const known = await prior();
       if (known) return known;
       const v = await vector(b, 'document', captureEmbedLocal);
+      if (capture.authorizeWrite && (await capture.authorizeWrite()) !== true)
+        return { status: 'not-authorized' };
       const source = normalizeOwnerMemorySource({
         kind: 'conversation',
         ref: capture.ref,
-        label: 'Explicit owner request · ' + capture.category
+        label:
+          (capture.confirmedSuggestion === true
+            ? 'Confirmed owner suggestion · '
+            : 'Explicit owner request · ') + capture.category
       });
       // The primary key arbitrates concurrent contenders. Insert and revision
       // commit together; no duplicate or conflict path can touch an older row.

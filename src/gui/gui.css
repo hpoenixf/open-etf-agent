@@ -323,3 +323,12 @@ dialog::backdrop{background:#14282480}
 .workspace-page-header h1{margin:0;font-size:clamp(1.55rem,2.8vw,2.15rem);line-height:1.24}
 .workspace-page-header p{margin:.4rem 0}
 .workspace-page-primary{min-height:44px}
+
+.workspace-memory-receipt {
+  margin-block: 0.85rem;
+  padding: 0.65rem 0.8rem;
+  border-inline-start: 2px solid currentColor;
+  font-size: 0.875rem;
+}
+.workspace-memory-receipt p { margin: 0.4rem 0; overflow-wrap: anywhere; }
+.workspace-memory-receipt button { margin-block-start: 0.25rem; }
