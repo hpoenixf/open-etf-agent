@@ -1,4 +1,4 @@
-import {mountScheduleManagementPage} from './schedule-management-page.mjs';
+import {mountScheduleManagementPage,readScheduleManagement} from './schedule-management-page.mjs';
 import {downloadAnswerImage} from './answer-image.mjs';
 import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
@@ -892,7 +892,7 @@ function failed(e) {
 const scheduleRoot=byId('schedule-management-page'), scheduleNav=byId('schedule-management-link');
 const draftView=byId('schedule-draft'), dailyForm=byId('daily-form'), digestView=byId('daily-digest-settings');
 const scheduleStatus=byId('schedule-status'), scheduleCancel=byId('schedule-cancel');
-let scheduleEditor=null,scheduleSaving=false,scheduleScrollTop=0,scheduleRead=0;
+let scheduleEditor=null,scheduleSaving=false,scheduleScrollTop=0,scheduleRead=0,scheduleReadFlight=null;
 let dailyRequestId=null,dailyEmailToken=null,dailyDigestToken=null;
 const dailyStatuses={unknown:'结果未知，不会自动重跑',submitted:'已提交',completed:'已完成',failed:'未完成',cancelled:'已取消'};
 const emailStatuses={pending:'邮件待处理',accepted:'邮件服务已接收','not-dispatched':'邮件未发出',unknown:'邮件结果未知，不会自动重发',unavailable:'无可发送的正文',empty:'没有纳入摘要的追踪'};
@@ -902,16 +902,24 @@ const scheduleManagement=mountScheduleManagementPage({
   root:byId('schedule-management-pane'),mayCreate:canEditDaily,
   async read(){
     const revision=++scheduleRead;
-    const [management,detail]=await Promise.allSettled([
-      api('/api/schedule-management',undefined,8000),
-      canEditDaily()?api('/api/daily-watch',undefined,8000):Promise.resolve(null)
-    ]);
-    if(revision===scheduleRead&&scheduleMode()==='manage')byId('schedule-digest-link').hidden=!(detail.status==='fulfilled'&&detail.value?.digest?.available);
-    if(management.status==='rejected')throw management.reason;
-    const data=management.value, watch=detail.status==='fulfilled'?detail.value:null;
-    const labels=new Map((watch?.items??[]).map(item=>[item.id,item.question]));
-    return {...data,detailsUnavailable:detail.status==='rejected',
-      items:data.items.map(item=>item.kind==='daily-watch'&&labels.has(item.id)?{...item,title:labels.get(item.id)}:item)};
+    const current=()=>revision===scheduleRead&&scheduleMode()==='manage';
+    const start=async()=>current()?readScheduleManagement({
+      readMain:()=>api('/api/schedule-management',undefined,8000),
+      readDetails:canEditDaily()?()=>api('/api/daily-watch',undefined,8000):null,
+      isCurrent:current,
+    }):null;
+    // Reopening while an old read settles must not take the same database slot.
+    // Existing per-request timeouts bound this wait; stale queued reads never start.
+    const flight=scheduleReadFlight?scheduleReadFlight.then(start,start):start();
+    scheduleReadFlight=flight;
+    try {
+      const view=await flight;
+      if(!view||!current())return null;
+      byId('schedule-digest-link').hidden=!view.digestAvailable;
+      return view.data;
+    } finally {
+      if(scheduleReadFlight===flight)scheduleReadFlight=null;
+    }
   },
   openEditor({mode,item}){void openScheduleEditor({mode,item});},
   back(){leaveSchedule();byId('history-toggle').focus();}

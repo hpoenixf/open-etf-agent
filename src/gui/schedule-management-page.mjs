@@ -88,9 +88,9 @@ export function mountScheduleManagementPage({
     retry.hidden = true;
     rows.setAttribute('aria-busy', 'true');
     try {
-      const view = await read(),
-        list = scheduleRows(view);
+      const view = await read();
       if (latest !== revision) return;
+      const list = scheduleRows(view);
       rows.replaceChildren();
       status.textContent = list.length ? `共 ${list.length} 项任务` : '还没有定时任务。';
       if (view.detailsUnavailable) status.textContent += ' 暂时无法读取追踪详情。';
@@ -130,4 +130,31 @@ export function mountScheduleManagementPage({
       retry.hidden = true;
     }
   };
+}
+
+// The management list and optional Watch labels share a database role.
+// Fetch labels only after the management request has released its connection.
+export async function readScheduleManagement({ readMain, readDetails, isCurrent = () => true }) {
+  const data = await readMain();
+  if (!readDetails || !isCurrent()) return { data, digestAvailable: false };
+  try {
+    const watch = await readDetails();
+    const labels = new Map((watch?.items ?? []).map((item) => [item.id, item.question]));
+    return {
+      data: {
+        ...data,
+        items: data.items.map((item) =>
+          item.kind === 'daily-watch' && labels.has(item.id)
+            ? { ...item, title: labels.get(item.id) }
+            : item
+        )
+      },
+      digestAvailable: watch?.digest?.available === true
+    };
+  } catch {
+    return {
+      data: { ...data, detailsUnavailable: true },
+      digestAvailable: false
+    };
+  }
 }
