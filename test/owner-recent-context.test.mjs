@@ -369,3 +369,39 @@ test('privacy changes while summarizer is in progress prevent old data publicati
   assert.equal(await tick(host), 'up-to-date-or-pending');
   assert.equal(state.requests.length, 1);
 });
+
+test('one scheduled tick per local calendar day does not silently recover or replay a missed date', async () => {
+  const { host, state } = fixture();
+  const dayMillis = 24 * 60 * 60 * 1000; // This fixture uses a fixed offset Shanghai calendar.
+  const missed = dates[2];
+  const missedRaw = 'fixture from the day whose rollover was skipped';
+  state.all = [
+    row('before-outage', dates[3].startAt, 'before outage'),
+    row('missed', missed.startAt, missedRaw),
+    row('after-outage', dates[1].startAt, 'after outage'),
+    row('latest', dates[0].startAt, 'newest closed day on third tick')
+  ];
+
+  assert.equal(await tick(host, now - 2 * dayMillis), 'produced');
+  // Deliberately omit the scheduled tick at now - dayMillis. On resumption the
+  // newer closed day wins the only attempt available at the regular cadence.
+  assert.equal(await tick(host, now), 'produced');
+  const resumed = await project(host);
+  assert.ok(resumed.gaps.some((g) => g.date === missed.date && g.reason === 'not-produced'));
+  assert.ok(!resumed.context.prior.some((c) => c.date === missed.date));
+  assert.ok(!JSON.stringify(resumed.context).includes(missedRaw));
+
+  assert.equal(await tick(host, now + dayMillis), 'produced');
+  const nextDay = await project(host, [], now + dayMillis);
+  assert.ok(nextDay.gaps.some((g) => g.date === missed.date && g.reason === 'not-produced'));
+  assert.deepEqual(
+    state.requests.map((q) => q.segments[0].text),
+    ['before outage', 'after outage', 'newest closed day on third tick']
+  );
+  assert.ok(!state.reads.some((q) => q.bound.date === missed.date));
+
+  // It remains a gap only while that date is inside the seven-date projection.
+  const agedOut = await project(host, [], now + 5 * dayMillis);
+  assert.ok(!agedOut.gaps.some((g) => g.date === missed.date));
+  assert.equal(state.requests.length, 3);
+});
