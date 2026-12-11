@@ -21,21 +21,11 @@ import {
   validateProtectedSourcePayload,
   validateProtectedArtifactDescriptor
 } from './artifacts.mjs';
-import {
-  saveReport,
-  renderReportContent,
-  REPORT_TEXT_MAX_BYTES,
-  validateProtectedReportReceipt
-} from './report.mjs';
+import { saveReport, renderReportContent, REPORT_TEXT_MAX_BYTES } from './report.mjs';
 import { projectMemoryEffect } from './memory-effects.mjs';
 import { readFile, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  createResultStore,
-  derivedDescriptor,
-  validateSourceDescriptor,
-  reportReferenceIssue
-} from './results.mjs';
+import { createResultStore, derivedDescriptor, reportReferenceIssue } from './results.mjs';
 import { calculateChange } from './calculation.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { safeDirectory } from './storage-files.mjs';
@@ -50,26 +40,22 @@ import {
   readCatalogPage
 } from './source.mjs';
 export { sha256, validateSource, readFixturePage, READ_PAGE_SCHEMA } from './source.mjs';
+import {
+  assertHostSnapshotVersion,
+  checkpointJsonStable,
+  recoveryFail,
+  requestIdentity,
+  validateProtectedCsvResult
+} from './tools/host-checkpoint.mts';
+export {
+  assertHostSnapshotVersion,
+  validateProtectedCsvResult,
+  validateProtectedHostSnapshot
+} from './tools/host-checkpoint.mts';
 const checkSignal = (signal) => signal?.throwIfAborted();
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fail = (message) => {
   throw new Error(message);
-};
-// Bounded identity of the submitted JSON call, not source qualification or authority.
-const requestIdentity = (original, effective, hookUsed) =>
-  sha256(
-    JSON.stringify(['tool-request@1', original, hookUsed, effective], (_, value) =>
-      object(value)
-        ? Object.fromEntries(
-            Object.keys(value)
-              .sort()
-              .map((key) => [key, value[key]])
-          )
-        : value
-    )
-  );
-const recoveryFail = (message) => {
-  throw Object.assign(new Error(message), { code: 'RECOVERY_CHECKPOINT_MISMATCH' });
 };
 // Only this original builtin validator can mint a correction-eligible rejection.
 const validationBrand = Symbol('builtin-calculation-validation');
@@ -78,13 +64,6 @@ const reportValidationBrand = Symbol('builtin-report-input-validation');
 const reportReferenceBrand = Symbol('builtin-report-reference-validation');
 const csvValidationBrand = Symbol('builtin-csv-input-validation');
 const reportDeliveryBrand = Symbol('builtin-report-delivery');
-function checkpointJsonStable(value) {
-  try {
-    return isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)));
-  } catch {
-    return false;
-  }
-}
 const reportInputFail = (code) => {
   const error = new Error(code);
   error[reportValidationBrand] = true;
@@ -177,91 +156,6 @@ function originalReadWithSelection(args) {
     selection.limit >= 1 &&
     selection.limit <= 4096
   );
-}
-export function validateProtectedHostSnapshot(snapshot, protection) {
-  const p = validateArtifactProtection(protection);
-  if (
-    !object(snapshot) ||
-    Object.keys(snapshot).sort().join(',') !==
-      [
-        'schemaVersion',
-        'protection',
-        'definitionsHash',
-        'results',
-        'methods',
-        'saveAttempted',
-        'receipt'
-      ]
-        .sort()
-        .join(',') ||
-    snapshot.schemaVersion !== 'tool-host-protected@1' ||
-    !isDeepStrictEqual(snapshot.protection, p) ||
-    typeof snapshot.definitionsHash !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(snapshot.definitionsHash) ||
-    !Array.isArray(snapshot.results) ||
-    snapshot.results.length > 4 ||
-    Object.keys(snapshot.results).length !== snapshot.results.length ||
-    !Array.isArray(snapshot.methods) ||
-    snapshot.methods.length ||
-    Object.keys(snapshot.methods).length ||
-    typeof snapshot.saveAttempted !== 'boolean' ||
-    (snapshot.receipt !== null && (!object(snapshot.receipt) || !snapshot.saveAttempted))
-  )
-    recoveryFail('Invalid protected Host snapshot');
-  if (snapshot.receipt !== null) validateProtectedReportReceipt(snapshot.receipt);
-  const seen = new Set();
-  for (const ref of snapshot.results) {
-    validateSourceDescriptor(ref);
-    if (seen.has(ref.resultRef)) recoveryFail('Invalid protected Host result set');
-    seen.add(ref.resultRef);
-  }
-  return structuredClone(snapshot);
-}
-export function validateProtectedCsvResult(call, result, protection) {
-  const reject = () => {
-    throw Object.assign(new Error('INVALID_PROTECTED_CSV_RESULT'), {
-      code: 'INVALID_PROTECTED_CSV_RESULT'
-    });
-  };
-  if (
-    !object(call) ||
-    Object.keys(call).sort().join(',') !== 'arguments,id,name' ||
-    call.name !== 'create_csv' ||
-    typeof call.id !== 'string' ||
-    !call.id ||
-    call.id.length > 200 ||
-    /[\u0000-\u001f]/.test(call.id) ||
-    !object(call.arguments) ||
-    Object.keys(call.arguments).join(',') !== 'rows' ||
-    !object(result) ||
-    Object.keys(result).sort().join(',') !==
-      'callId,dispatched,durationMs,requestHash,status,value' ||
-    result.callId !== call.id ||
-    result.status !== 'succeeded' ||
-    result.dispatched !== true ||
-    typeof result.durationMs !== 'number' ||
-    !Number.isFinite(result.durationMs) ||
-    result.durationMs < 0 ||
-    result.requestHash !== requestIdentity(call, call, false)
-  )
-    reject();
-  const descriptor = validateProtectedArtifactDescriptor(result.value, protection, 'csv'),
-    bytes = Buffer.from(encodeCsv(call.arguments.rows));
-  if (descriptor.sha256 !== sha256(bytes) || descriptor.bytes !== bytes.length) reject();
-  return descriptor;
-}
-export function assertHostSnapshotVersion(snapshot, protection) {
-  if (protection !== undefined) {
-    validateProtectedHostSnapshot(snapshot, protection);
-    return;
-  }
-  if (snapshot?.schemaVersion !== 'tool-host@2')
-    throw Object.assign(
-      new Error(
-        'UNSUPPORTED_HOST_SNAPSHOT_VERSION: finish old Runs before upgrading; stored results and artifacts remain readable'
-      ),
-      { code: 'UNSUPPORTED_HOST_SNAPSHOT_VERSION' }
-    );
 }
 // These builtin consumers cannot be replaced by extensions. Check their explicit
 // selection before Runtime activates plugins, creates a Run or reserves a model.
