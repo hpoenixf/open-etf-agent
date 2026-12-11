@@ -8,9 +8,9 @@ import { hasInteractionBinding, validateInteractionConfig } from '../human-inter
 import {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
-  DAILY_TOOL_MAX
-} from '../research-control-policy.mjs';
-import { INPUT_CHART_PROMPT_REVISION } from '../financial-chart-input.mjs';
+  DAILY_TOOL_MAX,
+  INPUT_CHART_PROMPT_REVISION
+} from './product-contract.mts';
 import { PUBLICATION_BINDING } from '../publication.mjs';
 import { isReasoningEffort } from '../gateway.mjs';
 import { validResearchProfile } from '../research-intent.mjs';

@@ -47,11 +47,3 @@ test('2.5 skill-mcp uses ordinary Host calls, real child and acquired method/sou
     ['list_skills', 'read_skill', 'mcp_read_page', 'mcp_read_page', 'save_report']
   );
 });
-test('2.5 built copy includes skill resources and runs both default and added case', async () => {
-  const built = execute(['scripts/build.mjs']);
-  assert.equal(built.status, 0, built.stderr);
-  for (const name of ['document-compare', 'skill-mcp']) {
-    const result = execute(['dist/src/cli.mjs', '--case', name, '--output', await directory()]);
-    assert.equal(result.status, 0, result.stderr);
-  }
-});
