@@ -1,3 +1,4 @@
+import { bindOwnerCaptureTool, ownerCaptureBinding } from './owner-memory/conversation-capture.mjs';
 import { visibleResearchOutput, partialResearchOutput } from './research-output-view.mts';
 import { ON_DEMAND_TOOL_MENU, planResearchToolMenu } from './research-tool-menu.mjs';
 import {
@@ -1097,6 +1098,15 @@ async function readTask(projectDir, runId) {
   validateOwnerWebExcerpts(record.definition);
   validateReasoningEffort(record.definition);
   validateFrozenMemory(record.definition);
+  if (
+    record.definition.ownerMemoryCaptureBinding !== undefined &&
+    (!hex(record.definition.ownerMemoryCaptureBinding) ||
+      record.definition.schedule ||
+      record.definition.sourceManifestSha256 !== null ||
+      record.definition.geminiPublicSha256 ||
+      !supportsOwnerFreeform(record.definition.config))
+  )
+    fail('PROJECT_OWNER_MEMORY_CAPTURE_INVALID');
   validateGeminiConsent(record.definition);
   const project = await readProjectRecord(projectDir);
   if (record.definition.projectId !== project.projectId) fail('PROJECT_IDENTITY_CHANGED');
@@ -1395,7 +1405,9 @@ function frozenTaskQuestion(definition, sources) {
     if (!c)
       return (
         definition.question +
-        '\n\nNo external sources, web access, current market prices, or analysis tools were supplied. Answer the question directly where general knowledge suffices. For recent facts or prices that cannot be verified, state that limitation; do not invent citations, quotes or market events.'
+        (definition.ownerMemoryCaptureBinding
+          ? '\n\nNo external sources, web access, or current market prices were supplied. A bounded memory proposal tool, when present, concerns only the newest user message and is not a source. Answer directly where general knowledge suffices and do not invent citations or recent facts.'
+          : '\n\nNo external sources, web access, current market prices, or analysis tools were supplied. Answer the question directly where general knowledge suffices. For recent facts or prices that cannot be verified, state that limitation; do not invent citations, quotes or market events.')
       );
     return (
       definition.question +
@@ -1468,7 +1480,8 @@ async function assemble(
     observeGuiRun,
     ownerAdmission = false,
     checkpointAccess,
-    onDelivery
+    onDelivery,
+    ownerMemoryCapture
   } = {},
   allowSessionCreation = false
 ) {
@@ -1809,6 +1822,29 @@ async function assemble(
     }
     const adapters = [PUBLICATION_BINDING],
       extensions = [];
+    if (definition.ownerMemoryCaptureBinding !== undefined) {
+      const tool = bindOwnerCaptureTool(
+        ownerMemoryCapture,
+        definition.ownerMemoryCaptureBinding,
+        async (callId) => {
+          const view = store.inspectAsync ? await store.inspectAsync(runId) : store.inspect(runId);
+          const checkpoint = view.snapshot;
+          return (
+            checkpoint.rounds === 1 &&
+            checkpoint.phase === 'tool-dispatched' &&
+            checkpoint.inFlight?.callId === callId &&
+            checkpoint.proposal?.calls?.length === 1
+          );
+        }
+      );
+      if (!tool) fail('PROJECT_OWNER_MEMORY_CAPTURE_AUTHORITY_REQUIRED');
+      extensions.push(tool);
+      adapters.push({
+        id: 'owner-memory-capture',
+        version: '1',
+        contentSha256: definition.ownerMemoryCaptureBinding
+      });
+    }
     let workingInput, knowledgeQueryEffects;
     const plugins = await loadProjectPlugins({ projectDir, config });
     if (config.researchDelivery === RESEARCH_DELIVERY) {
@@ -2281,7 +2317,8 @@ export async function submitResearchTask({
   ownerLinkedPdfRevision,
   skillId,
   geminiPublicSha256,
-  enableOwnerClarification
+  enableOwnerClarification,
+  ownerMemoryCapture
 }) {
   projectDir = await safeDirectory(projectDir);
   id(runId);
@@ -2291,6 +2328,19 @@ export async function submitResearchTask({
     !(hex(sourceManifestSha256) || sourceManifestSha256 === null)
   )
     fail('PROJECT_TASK_INPUT');
+  const captureBinding = ownerCaptureBinding(ownerMemoryCapture);
+  if (
+    ownerMemoryCapture !== undefined &&
+    (!captureBinding ||
+      sourceManifestSha256 !== null ||
+      schedule ||
+      memoryMode ||
+      geminiPublicSha256 ||
+      !authorization?.providerApproved ||
+      !authorization?.dataApproved ||
+      !authorization?.costApproved)
+  )
+    fail('PROJECT_OWNER_MEMORY_CAPTURE_INVALID');
   if (reportDelivery !== undefined && reportDelivery !== 'artifact-required@1')
     fail('PROJECT_REPORT_DELIVERY');
   if (reportDelivery !== undefined && schedule)
@@ -2512,6 +2562,7 @@ export async function submitResearchTask({
     chartSkill
   });
   const definition = {
+    ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
     ...(enableOwnerClarification === true ? { ownerClarification: OWNER_CLARIFICATION } : {}),
     ...(researchControl ? { researchControl } : {}),
@@ -2610,7 +2661,7 @@ export async function submitResearchTask({
   if (ownerEvidenceReadRevision !== undefined)
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
   if (prior && hash(prior) !== hash(definition)) fail('PROJECT_TASK_ALREADY_DEFINED');
-  const opened = await assemble(projectDir, definition, {}, !prior);
+  const opened = await assemble(projectDir, definition, { ownerMemoryCapture }, !prior);
   try {
     if (!prior) {
       try {
@@ -2621,6 +2672,7 @@ export async function submitResearchTask({
       } catch (error) {
         if (error.code !== 'EEXIST') throw error;
         return submitResearchTask({
+          ownerMemoryCapture,
           projectDir,
           runId,
           question,
@@ -3692,11 +3744,13 @@ export async function resumeResearchTaskAdmission({
   ownerLinkedPdfRevision,
   skillId,
   geminiPublicSha256,
-  enableOwnerClarification
+  enableOwnerClarification,
+  ownerMemoryCapture
 }) {
   projectDir = await safeDirectory(projectDir);
   const definition = await readTask(projectDir, runId);
   if (
+    definition.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture) ||
     ownerClarification(definition) !== (enableOwnerClarification === true) ||
     definition.geminiPublicSha256 !== geminiPublicSha256 ||
     definition.schedule ||
@@ -3711,7 +3765,7 @@ export async function resumeResearchTaskAdmission({
     hash(definition.config) !== expectedConfigSha256
   )
     fail('PROJECT_TASK_ALREADY_DEFINED');
-  const opened = await assemble(projectDir, definition);
+  const opened = await assemble(projectDir, definition, { ownerMemoryCapture });
   try {
     return await submitRun(opened.options);
   } finally {

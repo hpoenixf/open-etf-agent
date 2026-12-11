@@ -1873,6 +1873,7 @@ async function drive(
                 ? []
                 : host.definitions.filter(
                     (tool) =>
+                      (tool.name !== 'propose_owner_memory' || state.rounds === 0) &&
                       (tool.name !== RESEARCH_INTENT_TOOL ||
                         !controlled ||
                         state.rounds === 0 ||

@@ -1,3 +1,4 @@
+import { ownerCaptureBinding, readConversationMemoryCard, confirmSuggestedConversationMemory } from './owner-memory/conversation-capture.mjs';
 import {ownerToolCatalog} from './gui-tool-catalog.mjs';
 import {isResearchSkillChoice} from './financial-analysis-methods.mjs';
 import {INPUT_CHART_SKILL,INPUT_CHART_AUTO,hasSuppliedChartData} from './financial-chart-input.mjs';
@@ -13,7 +14,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, titleForConversationInput, submitConversationMessage,
+  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -45,7 +46,7 @@ const progressPath = new RegExp('^/api/conversations/('+routeId+')/messages/('+r
 const reportPath = new RegExp('^/api/conversations/('+routeId+')/messages/('+routeId+')/report[.]md$');
 const bodyPath = new RegExp('^/api/conversations/('+routeId+')/messages/('+routeId+')/body$');
 const sourcesPath = new RegExp('^/api/conversations/('+routeId+')/messages/('+routeId+')/sources$');
-const actionPath = new RegExp('^/api/conversations/('+routeId+')/messages(?:/('+routeId+')/(work|cancel))?$');
+const actionPath = new RegExp('^/api/conversations/('+routeId+')/messages(?:/('+routeId+')/(work|cancel|confirm-memory))?$');
 const config = {
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'fixture', protocol: 'fixture@1', model: 'gui-local-demo' },
@@ -137,9 +138,11 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, scheduleManagement, processRole = 'combined' } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, resolveOwnerMemoryCapture, scheduleManagement, processRole = 'combined' } = {}) {
   if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
   const consumesDaily=processRole!=='web';
+  if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
+    reject(500,'INVALID_OWNER_MEMORY_CAPTURE_HOST');
   if (ownerMemoryManagement !== undefined && (!ownerMemoryManagement ||
     typeof ownerMemoryManagement.handle !== 'function' ||
     typeof ownerMemoryManagement.available !== 'function')) {
@@ -282,7 +285,18 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     return rows.sort((a,b)=>activity(a)>activity(b)?-1:activity(a)<activity(b)?1:a.id.localeCompare(b.id))
       .map(({id,title})=>({id,title}));
   }
-  async function detail(conversationId) {
+  async function captureAuthority(req, conversationId, messageId, input) {
+    if (!resolveOwnerMemoryCapture || !live || !freeform || processRole==='scheduled-worker' ||
+        input.sourceManifestSha256!==null || input.approveGeminiPublic || input.geminiPublicSha256)
+      return undefined;
+    try {
+      const grant = await resolveOwnerMemoryCapture({
+        req, conversationId, messageId, ownerText: input.text, projectId: demo.projectId
+      });
+      return ownerCaptureBinding(grant) ? grant : undefined;
+    } catch { return undefined; }
+  }
+  async function detail(conversationId, req) {
     const messages = [];
     const isWorking=messageId=>working.has(workKey(conversationId,messageId));
     for await (const m of readConversationDisplayTurns({projectDir,conversationId,isWorking})){
@@ -296,7 +310,15 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       const effectiveResearchIntent=observedResearchRoute(input,run);
       const deepProgress=readDeepResearchProgress(run?.definition?.config?.researchProfile,run?.snapshot,{deliveryReadback:status==='completed'&&readableDelivery(output)});
       const effort=await readGuiReasoningEffort(projectDir,run,input.reasoningEffort);
+      let memoryCapture;
+      if (m.input.ownerMemoryCaptureBinding && run?.status==='completed') {
+        try {
+          const grant=await captureAuthority(req,conversationId,m.messageId,m.input);
+          if(grant)memoryCapture=await readConversationMemoryCard(grant,m.input.ownerMemoryCaptureBinding,run.snapshot);
+        } catch {}
+      }
       messages.push({
+        ...(memoryCapture?{memoryCapture}:{}),
         id: m.messageId, runId: m.runId, status, phase: run?.snapshot?.phase ?? null,
         // Durable output may already be readable while the worker still owns
         // this conversation's submission slot. Keep the composer waiting for that slot.
@@ -316,7 +338,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       return {id,name,pages};
     } catch(e) { if(e.code==='ENOENT')return null; throw e; }
   }
-  function begin(conversationId, messageId, sourceId) {
+  function begin(conversationId, messageId, sourceId, ownerMemoryCapture) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
     if (hostSignal.signal.aborted||cancelling.has(conversationId)||working.size>=workerCapacity||[...working.keys()].some(other=>other.split('/')[0]===conversationId))reject(409,'GUI_WORKER_BUSY');
@@ -324,7 +346,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     if (!freeform&&!source) reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace=telemetry?.start();
     const perform = () =>
-      workConversationMessage({ projectDir, conversationId, messageId,
+      workConversationMessage({ projectDir, conversationId, messageId, ownerMemoryCapture,
         ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source),...(asyncOfflineCancel?{checkpointAccess:'postgres-async@1'}:{})}), hostSignal: hostSignal.signal });
     const start = Promise.resolve().then(perform);
     // Trusted in-process fixture hook; normal workers take the original path.
@@ -599,7 +621,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           });
         }
         const match = conversationPath.exec(req.url);
-        if (match) return send(200, await detail(match[1]));
+        if (match) return send(200, await detail(match[1],req));
         reject(404,'NOT_FOUND');
       }
       if(req.url==='/api/daily-digest'&&daily){
@@ -648,6 +670,18 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       const match = actionPath.exec(req.url);
       if (!match) reject(404,'NOT_FOUND');
       const [,conversationId,messageId,action] = match;
+      if (action==='confirm-memory') {
+        if(req.headers.origin!==origin)reject(403,'GUI_ORIGIN_REQUIRED');
+        const input=await inputFor(req);
+        if(!exact(input,['callId'])||typeof input.callId!=='string'||input.callId.length>200)
+          reject(400,'INVALID_ACTION');
+        const evidence=await readConversationMemoryCapture({projectDir,conversationId,messageId});
+        const grant=evidence&&await captureAuthority(req,conversationId,messageId,evidence.input);
+        if(!grant)reject(404,'NOT_FOUND');
+        const result=await confirmSuggestedConversationMemory(grant,evidence.binding,evidence.snapshot,input.callId);
+        if(!result)reject(404,'NOT_FOUND');
+        return send(200,result,undefined,{'cache-control':'private, no-store',vary:'Cookie'});
+      }
       if (!action) {
         const input = await inputFor(req);
         if (needsConsent && input?.approveLive!==true) reject(400,'GUI_LIVE_APPROVAL_REQUIRED');
@@ -682,11 +716,19 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
            freeform&&!attachment&&agentChart?(chartCompute?(env.ETF_GUI_PDF_CHART_CHAIN==='1'&&connectivity.linkedPdf===true?CHART_PDF_COMPUTE_CANONICAL:CHART_COMPUTE_DATE_MODE):AGENT_CHART_SKILL):
            explicit?(connectivity.wind?OWNER_CHART_SKILL:undefined):
            freeform&&!attachment&&input.researchDepth!=='standard'&&chartAuto?OWNER_CHART_AUTO:undefined;
+          const ownerMemoryCapture=retry&&!priorInput?.ownerMemoryCaptureBinding
+            ? undefined
+            : await captureAuthority(req,conversationId,input.messageId,{
+                text:input.question,sourceManifestSha256:sourceId,approveGeminiPublic:input.approveGeminiPublic
+              });
+          if(retry&&priorInput?.ownerMemoryCaptureBinding!==ownerCaptureBinding(ownerMemoryCapture))
+            reject(409,'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
           const m = await submitConversationMessage({ projectDir, conversationId, messageId: input.messageId,
+            ownerMemoryCapture,
             text: input.question, sourceManifestSha256: sourceId, skillId:input.skillId,approveGeminiPublic:input.approveGeminiPublic,
             ownerLinkedPdfRevision:retry?priorInput?.ownerLinkedPdfRevision:live&&freeform&&!attachment&&!input.approveGeminiPublic&&connectivity.linkedPdf===true?(linkedChartComputeMode(chartSkill)?OWNER_LINKED_PDF_INDEXED_CELLS:agentChartChoice(chartSkill)?OWNER_LINKED_PDF_LOCAL_MISS:OWNER_LINKED_PDF_REVISION):undefined,...(chartSkill?{chartSkill}:{}),...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}),...(input.reasoningEffort===undefined?{}:{reasoningEffort:input.reasoningEffort}),
             ...(live?{authorization:{providerApproved:true,dataApproved:true,costApproved:true,...(goHealth&&!attachment?{openAIApproved:true}:{})}}:{}) });
-          if (m.status === 'active' && !retry) begin(conversationId,input.messageId,sourceId);
+          if (m.status === 'active' && !retry) begin(conversationId,input.messageId,sourceId,ownerMemoryCapture);
           return send(202,{ id:m.messageId,runId:m.runId,status:m.status });
         } finally { submitting.delete(inputKey); }
       }
@@ -707,7 +749,14 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       const { definition } = await inspectResearchTask({ projectDir,runId:found.runId });
       if (!isDeepStrictEqual(definition.config,expectedConfig)) reject(409,wrongProject);
       if (freeform&&definition.sourceManifestSha256!==null&&!(await pdfAttachment(conversationId,definition.sourceManifestSha256))) reject(409,'GUI_LIVE_LEGACY_RETRY_DISABLED');
-      begin(conversationId,messageId,definition.sourceManifestSha256);
+      let ownerMemoryCapture;
+      if(definition.ownerMemoryCaptureBinding){
+        const input=await readConversationInput({projectDir,conversationId,messageId});
+        ownerMemoryCapture=await captureAuthority(req,conversationId,messageId,input);
+        if(ownerCaptureBinding(ownerMemoryCapture)!==definition.ownerMemoryCaptureBinding)
+          reject(409,'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
+      }
+      begin(conversationId,messageId,definition.sourceManifestSha256,ownerMemoryCapture);
       return send(202, { id: messageId });
       } finally { submitting.delete(retryKey); }
     } catch (e) {
