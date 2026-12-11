@@ -3,7 +3,7 @@ import {downloadAnswerImage} from './answer-image.mjs';
 import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
 import { renderMarkdown } from './markdown.mjs';
-import {mountOwnerMemory} from './owner-memory.mjs';
+import {createComposerMemoryWriter,mountOwnerMemory} from './owner-memory.mjs';
 const byId = id => document.getElementById(id);
 const state = { workspace: null, conversation: null, detail: null, poll: null, submitting: false, sending:false, sendAcknowledged:false, loading:null, loadFailed:false, pending: null, failures: 0, selection:0, refreshSequence:0, appliedRefresh:0, progress:new Map(), readSources:new Map(), stopping:new Map() };
 const statusLabels = {
@@ -162,6 +162,7 @@ async function stopCurrentRun() {
   catch { scheduleRefresh(); } // Keep the pending state until a fresh Run view, not the POST alone.
 }
 const memoryLink=byId('owner-memory-link');
+const writeComposerMemory=createComposerMemoryWriter();
 let memoryScrollTop=0;
 const memoryView=mountOwnerMemory({root:byId('owner-memory-page'),navigate(open){
   const main=byId('main'),pane=byId('reading-pane');
@@ -1123,6 +1124,22 @@ byId('composer').addEventListener('submit',async e=>{
     const file=!state.pending&&!byId('pdf-picker').hidden?byId('pdf-file').files[0]:null;
     const chartSkill=!state.pending?original.chartSkill:undefined;
     if(file&&chartSkill){message('请在图表 Skill 和 PDF 附件之间选择一种。');return;}
+    if(!state.pending){
+      const memory=await writeComposerMemory({question:original.question,owner:ownerMode(),
+        capability:state.workspace?.capabilities?.includes('owner-memory'),
+        temporary:Boolean(state.workspace?.temporary||state.detail?.temporary),
+        hasAttachment:Boolean(file||chartSkill)});
+      if(memory!=='not-handled'){
+        const saved=memory==='saved'||memory==='already-saved';
+        if(saved){q.value='';saveDraft();}
+        message({saved:'已记住。可以在记忆管理中查看。','already-saved':'这条记忆已经保存。',
+          disabled:'这条记忆已存在，但处于停用状态。请在记忆管理中启用。',
+          attachment:'请单独发送要记住的内容，不要同时附加文件或选择图表。',
+          unknown:'保存结果还没确认。请先打开记忆管理查看，不要重复提交。',
+          unavailable:'暂时没能读取记忆，未执行保存。请稍后重试。'}[memory]);
+        return;
+      }
+    }
     if (!state.conversation) await create(original);
     else if (!state.pending) saveDraft(original);
     let attachment;
