@@ -15,7 +15,7 @@ async function output() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/cli-'));
 }
-test('1.5 built package runs independently with its own fixtures', async () => {
+test('one built package runs the general CLI, legacy demo and actual MCP with their fixtures', async () => {
   // Syntax checks spawn once per module; installation growth is not a demo deadline.
   const build = execute(['scripts/build.mjs'], 30000);
   assert.equal(build.status, 0, build.stderr);
@@ -23,6 +23,16 @@ test('1.5 built package runs independently with its own fixtures', async () => {
   const demo = execute(['dist/src/cli.mjs', '--case', 'document-compare', '--output', root]);
   assert.equal(demo.status, 0, demo.stderr);
   assert.equal(JSON.parse(demo.stdout).denominator, 4);
+  // Verify both paths against these same bytes; another per-file build exercises
+  // the host's repeated startup time, not the feature's package contract.
+  const mcp = execute(['dist/src/agent/cli.mjs', '--case', 'skill-mcp', '--output', root]);
+  assert.equal(mcp.status, 0, mcp.stderr);
+  const model = JSON.parse(mcp.stdout);
+  assert.equal(model.status, 'completed');
+  assert.equal(model.mcp.closed, true);
+  const legacyMcp = execute(['dist/src/cli.mjs', '--case', 'skill-mcp', '--output', root]);
+  assert.equal(legacyMcp.status, 0, legacyMcp.stderr);
+  assert.equal(JSON.parse(legacyMcp.stdout).receipt.sha256, model.receipt.sha256);
 });
 test('1.5 default demo preserves all four cases and fresh-process file readback', async () => {
   const root = await output();

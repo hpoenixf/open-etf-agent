@@ -15,10 +15,10 @@ import {
 import {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
-  omitsToolDebit
-} from './research-control-policy.mjs';
+  INPUT_CHART_PROMPT_REVISION
+} from './runtime/product-contract.mts';
 import { isResearchToolMenu } from './research-tool-menu.mjs';
-import { INPUT_CHART_PROMPT_REVISION } from './financial-chart-input.mjs';
+import { createRequire } from 'node:module';
 import { isReasoningEffort } from './gateway.mjs';
 import { validResearchProfile } from './research-intent.mjs';
 import {
@@ -177,6 +177,10 @@ const canonical = (value) =>
         )
       : item;
   });
+// This synchronous ledger validator runs for both products. Load the accounting
+// table only for a persisted metered research contract, never for generic CLI work.
+const requirePolicy = createRequire(import.meta.url);
+
 function fields(value, required, optional = [], code = 'INVALID_DEFINITION') {
   if (
     !object(value) ||
@@ -3095,9 +3099,10 @@ async function openSessionOwner(
           effect = snapshot.inFlight;
         if (
           row.parent_run_id !== null ||
-          !omitsToolDebit(
-            definition.config.researchControl === RESEARCH_CONTROL ||
-              definition.config.dailyBriefBudget === DAILY_BRIEF_BUDGET,
+          (definition.config.researchControl !== RESEARCH_CONTROL &&
+            definition.config.dailyBriefBudget !== DAILY_BRIEF_BUDGET) ||
+          !requirePolicy('./research-budget-policy.mts').omitsToolDebit(
+            true,
             call?.name,
             effect?.name
           ) ||

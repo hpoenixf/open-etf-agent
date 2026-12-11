@@ -12,15 +12,16 @@
   <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
 
-**Open ETF Agent 是一套可自部署的 ETF 与基金投研工作台。** 在线工作台可配置网页和 PDF 取证、金融图表及定时研究；独立 CLI 可对已准备的资料进行财报复算或持仓对比。开源仓提供 CLI、浏览器工作台和按需启用的部署组件；配套文章讲清楚它是怎么做出来的。
+**Open ETF Agent 是一套可自部署的 ETF 与基金投研工作台，也提供独立的 Agent CLI，用来运行和检视 Agent 任务。** 按你的目标选一条路，两条路共用同一套代码。
 
-**[快速运行](#quickstart) · [读架构系列](https://hpoenixf.com/eff-agent-article/open-etf-agent) · [最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest)**
+| 先选一条 | 第一步 | 你会看到什么 |
+| --- | --- | --- |
+| **[Agent CLI](#quickstart)** | `npm run agent` | 无需模型密钥，跑文档比较，查看报告、证据和执行轨迹。 |
+| **[试用投研工作台](#try-workspace)** | `npm run workspace` | 无需模型密钥，打开浏览器体验对话、研究进度、报告和来源。 |
 
-| 你想做什么？ | 从这里开始 |
-| --- | --- |
-| 了解 Runtime | [不配密钥跑示例](#quickstart)，查看报告和执行记录。 |
-| 使用浏览器投研工作台 | `npm run gui -- --project ./test-output/local-gui` 离线启动。[配置在线研究](docs/local-gui-live.md)。 |
-| 处理金融数据 | 用自备资料做 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)，或维护[持仓账本](docs/portfolio-ledger.md)。 |
+只想做一次计算？直接用 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)或[持仓账本](docs/portfolio-ledger.md)，不用先开工作台。
+
+[架构教学系列](https://hpoenixf.com/eff-agent-article/open-etf-agent) · [最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest)
 
 **实际产物预览。** 这是 CLI 用合成财报生成的 HTML 报告截图。报告里的证据链接可以打开包内原始 PDF 页。[复现这份报告](docs/financial-report.md#先跑完整用户路径)。
 
@@ -51,7 +52,7 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 | L5 结果发布与交付 | [Main → Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) |
 | L6 用户界面 | [Loopback Reader](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) |
 
-**当前地图: v1.1.6** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**当前地图: v1.1.7** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 文章关联是阅读导航，不等于实现全文能力或覆盖资格。图中是公开实现范围，不是全功能完成率。真实模型验证只覆盖[各版记录](docs/verification/README.md)中的指定路径；金融语义、生产与浏览器体验不因此获得认证。
 <!-- module-map:end -->
@@ -90,7 +91,7 @@ cd open-etf-agent
 
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
-npm run demo -- --case document-compare
+npm run agent -- --case document-compare
 ```
 
 如果要修改仓库，可另跑 `npm run typecheck` 和 `npm test`。构建检查并复制原生 ESM 与示例资料。默认比较保留四题完整分母；每次 Run 在 `runs/` 下产生独立目录，包含 `report.md`、`manifest.json` 和 `run.jsonl`。CLI 输出实际运行目录；观察某次运行可使用 `node src/cli.mjs --observe runs/<run-id>`，将占位符换成实际 ID。
@@ -104,15 +105,37 @@ npm run demo -- --case document-compare
 
 [离线测评：用 CLI 验证正文交付、比较基线](docs/evaluation-cli.md)
 
+用 `npm run agent -- --list` 查看通用案例。例如 `npm run agent -- --case skill-mcp` 会运行一次离线 MCP 工具交互。此入口不启动 GUI，也不提供持仓、日报或账号管理命令。
+
+**不限定示例题。** 用 `npm run --silent agent -- --task "你的问题"` 运行自选问题。CLI 每轮输出模型输入，从标准输入接收模型提议；Runtime 仍负责校验、调工具和结束任务。加 `--fixture-mcp` 可使用本地 MCP 读取工具。此命令本身不连接付费模型。[协议与可运行示例](docs/agent-cli.md)。
+
+**Agent CLI 如何随版本更新？** 默认任务保持短小；产品能力升级时，对应的可公开机制会加入[进阶练习](docs/module-guide.zh-CN.md)，列清命令、预期结果和对应版本。需要账号、数据库或真实模型的能力，另标前置条件，不当成默认任务已覆盖。
+
+<a id="try-workspace"></a>
+## 试用投研工作台
+
+完成上面的安装后，运行：
+
+```sh
+npm run workspace
+```
+
+打开终端打印的本机地址，选一份自带的合成资料提问。你可以查看研究进度、打开报告，再从证据回到原文。离线试用不会调用真实模型、发邮件或开放公网。想研究真实资料，下一步是[配置本机真实模型与可选工具](docs/local-gui-live.md)；这不是共享的线上试用站，也不会载入托管环境的个人数据。
+
+`npm run demo` 和 `npm run gui` 是旧教程仍可使用的命令。
+
 <a id="versions"></a>
 <a id="最近三个模块"></a>
 ## 最近版本与开发状态
 
+**v1.1.7 源码：Agent CLI 与投研工作台各有独立入口。** [范围与验证](docs/handoffs/v1.1.7-agent-cli.md)。
+
 **最近三个 GitHub 正式发布**
+
+- **[v1.1.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.6) · 所有者工作台管理。** 记忆与定时任务分别支持整页管理。[范围与验收](docs/handoffs/v1.1.6-owner-workspace.md)。
 
 - **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · 本地投研工作流。** 在 CLI 使用项目内研究模板、回读已保存结果和运行离线持仓情景。[范围与验收](docs/handoffs/v1.1.5-local-research-workflow.md)
 - **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · 运行时与会话治理。** 拆分准入和检查点校验，保留现有协议；补强静态检查，加入真实离线报告预览。[范围与验收](docs/handoffs/v1.1.4-core-governance.md)
-- **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 

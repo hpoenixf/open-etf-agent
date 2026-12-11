@@ -1,28 +1,9 @@
 import { validateCompactionCheckpoint } from './runtime/compaction-checkpoint.mjs';
 import { validateExecutionProfile } from './runtime/execution-profile.mts';
-import {
-  RESEARCH_CONTROL,
-  DAILY_SEARCH_MAX,
-  isDailySearchTool,
-  dailySearchCount,
-  dailyBriefTurn,
-  omitsToolDebit,
-  evidenceMilestone,
-  evidenceAdvisory,
-  evidenceUsage,
-  complexFiling,
-  closeFilingAcquisition,
-  savedChartCount,
-  FINANCIAL_CHART_VIEW_LIMIT,
-  canOfferFilingChartComposition,
-  filingPdfEvidence,
-  repeatedInvalidChartInput
-} from './research-control-policy.mjs';
+import { RESEARCH_CONTROL } from './runtime/product-contract.mts';
 import { isResearchToolMenu, projectResearchToolMenu } from './research-tool-menu.mjs';
-import { finalizeFilingAnswer } from './filing-answer-finalizer.mjs';
 import { finalizeFromOriginals } from './protected-final-originals.mjs';
 import { currentOwnerRequest } from './conversation-owner-context.mjs';
-import { INPUT_CHART_GUIDANCE } from './financial-chart-input.mjs';
 import {
   readResearchNeeds,
   researchNeedsInstruction,
@@ -666,6 +647,11 @@ async function drive(
       reasoningEffort,
       researchProfile
     });
+  // Product policy is selected by verified host configuration, never by prompt text.
+  // Keep the generic execution and accounting path usable without the product modules.
+  const researchPolicy = meteredControl ? await import('./research-control-policy.mjs') : null;
+  const omitDebit = (active, proposed, effective = proposed) =>
+    active && researchPolicy.omitsToolDebit(true, proposed, effective);
   // Worker reuses the original durable Host/working-input lifecycle. Trusted plugin
   // Nested Child ownership remains a separate contract; submit never activates plugins.
   if ((submitting || hostSignal !== undefined) && (!durable || durable.parentRunId))
@@ -1765,12 +1751,15 @@ async function drive(
                   (durable.rootLimits?.tool ?? budget.maxTools) - rootBudget.snapshot().tool
                 )
               : budget.maxTools - state.toolsDispatched;
-            const filing = controlled && complexFiling(currentOwnerRequest(question));
+            const filing =
+              controlled && researchPolicy.complexFiling(currentOwnerRequest(question));
             const filingEvidence = filing ? readDeepResearchProgress(researchProfile, state) : null;
-            const acquisitionCalls = filing ? evidenceUsage(state.messages).calls : 0;
+            const acquisitionCalls = filing
+              ? researchPolicy.evidenceUsage(state.messages).calls
+              : 0;
             const filingCloseout =
               filingEvidence &&
-              closeFilingAcquisition({
+              researchPolicy.closeFilingAcquisition({
                 filing,
                 originalsRead: filingEvidence.originalsRead,
                 acquisitionCalls,
@@ -1778,7 +1767,9 @@ async function drive(
                 modelLimit: durable?.rootLimits?.model ?? budget.maxRounds
               });
             const chartCapacityReached =
-              filing && savedChartCount(state.messages) >= FINANCIAL_CHART_VIEW_LIMIT;
+              filing &&
+              researchPolicy.savedChartCount(state.messages) >=
+                researchPolicy.FINANCIAL_CHART_VIEW_LIMIT;
             const reserveFilingFinal =
               filing && slots <= 2 && (durable?.rootLimits?.model ?? budget.maxRounds) > 4;
             // Spend at most one existing output slot composing from an already
@@ -1790,7 +1781,10 @@ async function drive(
               state.filingCompositionRound === undefined &&
               slots >= (gateway.protectedFinalAlternate && !state.openAISelected ? 3 : 2) &&
               host.definitions.some((t) => t.name === 'render_financial_chart') &&
-              canOfferFilingChartComposition(currentOwnerRequest(question), state.messages)
+              researchPolicy.canOfferFilingChartComposition(
+                currentOwnerRequest(question),
+                state.messages
+              )
             ) {
               state.filingCompositionRound = state.rounds;
               await record('filing_chart_composition_offered', { remainingRounds: slots });
@@ -1804,10 +1798,14 @@ async function drive(
               controlled &&
               !requireReport &&
               !scheduleOperation &&
-              repeatedInvalidChartInput(state.messages);
-            const dailySearches = dailyBudget ? dailySearchCount(state.messages) : 0;
+              researchPolicy.repeatedInvalidChartInput(state.messages);
+            const dailySearches = dailyBudget ? researchPolicy.dailySearchCount(state.messages) : 0;
             const dailyTurn = dailyBudget
-              ? dailyBriefTurn({ searches: dailySearches, remainingTools: meteredRemaining, slots })
+              ? researchPolicy.dailyBriefTurn({
+                  searches: dailySearches,
+                  remainingTools: meteredRemaining,
+                  slots
+                })
               : null;
             const phase =
               dailyTurn === 'deliver'
@@ -1827,9 +1825,9 @@ async function drive(
                   : null;
             const pdfRefs =
               filing && phase === 'deliver'
-                ? filingPdfEvidence(currentOwnerRequest(question), state.messages).map(
-                    (row) => row.sourceRef
-                  )
+                ? researchPolicy
+                    .filingPdfEvidence(currentOwnerRequest(question), state.messages)
+                    .map((row) => row.sourceRef)
                 : [];
             const phaseTools = () =>
               phase === 'deliver'
@@ -1848,10 +1846,10 @@ async function drive(
                             deadlineAt,
                             budget.timeoutMs
                           ))) &&
-                      (phase !== 'output' || omitsToolDebit(controlled, tool.name)) &&
+                      (phase !== 'output' || omitDebit(controlled, tool.name)) &&
                       (!dailyBudget ||
-                        dailySearches < DAILY_SEARCH_MAX ||
-                        !isDailySearchTool(tool.name)) &&
+                        dailySearches < researchPolicy.DAILY_SEARCH_MAX ||
+                        !researchPolicy.isDailySearchTool(tool.name)) &&
                       (phase !== 'compose' || tool.name === 'render_financial_chart') &&
                       (tool.name !== RESEARCH_NEEDS_TOOL ||
                         isDeepResearchNeedsActive(researchProfile, state.messages)) &&
@@ -1871,9 +1869,11 @@ async function drive(
                   })
                 : eligible;
             };
-            const stage = controlled ? evidenceMilestone(state.messages, budget) : 0;
+            const stage = controlled ? researchPolicy.evidenceMilestone(state.messages, budget) : 0;
             const advisory =
-              stage > (state.evidenceAdvisoryDelivered ?? 0) ? evidenceAdvisory(stage) : null;
+              stage > (state.evidenceAdvisoryDelivered ?? 0)
+                ? researchPolicy.evidenceAdvisory(stage)
+                : null;
             if (!state.working) {
               const lookupMemory = (ref) => {
                 if (ref.libraryId !== workingInput.memoryLibrary.libraryId)
@@ -1894,7 +1894,11 @@ async function drive(
                   chartFraming
                     ? [
                         memoryMessages[0],
-                        { role: 'system', content: INPUT_CHART_GUIDANCE },
+                        {
+                          role: 'system',
+                          content: (await import('./financial-chart-input.mjs'))
+                            .INPUT_CHART_GUIDANCE
+                        },
                         ...memoryMessages.slice(1)
                       ]
                     : memoryMessages,
@@ -2645,7 +2649,10 @@ async function drive(
               rootBudget.snapshot().model < (durable.rootLimits?.model ?? budget.maxRounds) - 1 &&
               filingEvidence?.originalsRead > 0 &&
               host.definitions.some((t) => t.name === 'render_financial_chart') &&
-              canOfferFilingChartComposition(currentOwnerRequest(question), state.messages)
+              researchPolicy.canOfferFilingChartComposition(
+                currentOwnerRequest(question),
+                state.messages
+              )
             ) {
               state.filingCompositionRound = state.rounds;
               state.working = null;
@@ -2682,7 +2689,7 @@ async function drive(
                 ids.add(c.id);
               }
               const counted = proposal.calls.filter(
-                (c) => !omitsToolDebit(meteredControl, c.name)
+                (c) => !omitDebit(meteredControl, c.name)
               ).length;
               // Keep the settled provider proposal intact. In the hook-free owner
               // path, enforce the cap at dispatch so even an acquisition-only
@@ -2740,8 +2747,8 @@ async function drive(
               throw failure('RECOVERY_CORRECTION_MISMATCH');
             const ownerRequest = currentOwnerRequest(question);
             const final =
-              researchControl === RESEARCH_CONTROL && complexFiling(ownerRequest)
-                ? finalizeFilingAnswer({
+              researchControl === RESEARCH_CONTROL && researchPolicy.complexFiling(ownerRequest)
+                ? (await import('./filing-answer-finalizer.mjs')).finalizeFilingAnswer({
                     text: state.proposal.text,
                     question: ownerRequest,
                     messages: state.messages
@@ -2877,9 +2884,10 @@ async function drive(
               meteredControl &&
               !hooks &&
               ((dailyBudget &&
-                isDailySearchTool(call.name) &&
-                dailySearchCount(state.messages) >= DAILY_SEARCH_MAX) ||
-                (!omitsToolDebit(true, call.name) &&
+                researchPolicy.isDailySearchTool(call.name) &&
+                researchPolicy.dailySearchCount(state.messages) >=
+                  researchPolicy.DAILY_SEARCH_MAX) ||
+                (!omitDebit(true, call.name) &&
                   (state.toolsDispatched >= budget.maxTools ||
                     rootBudget.snapshot().tool >= (durable.rootLimits?.tool ?? budget.maxTools))));
             const result = boundedRefusal
@@ -2901,7 +2909,7 @@ async function drive(
                         effective,
                         ...(effective.name !== original.name ? { originalName: original.name } : {})
                       };
-                      const free = omitsToolDebit(meteredControl, original.name, effective.name);
+                      const free = omitDebit(meteredControl, original.name, effective.name);
                       if (
                         meteredControl &&
                         !free &&
@@ -2984,9 +2992,10 @@ async function drive(
                 !gatewayUnsettled &&
                 state.gatewayOutcome === 'settled' &&
                 ((dailyBudget &&
-                  isDailySearchTool(call.name) &&
-                  dailySearchCount(state.messages) >= DAILY_SEARCH_MAX) ||
-                  (!omitsToolDebit(true, call.name) &&
+                  researchPolicy.isDailySearchTool(call.name) &&
+                  researchPolicy.dailySearchCount(state.messages) >=
+                    researchPolicy.DAILY_SEARCH_MAX) ||
+                  (!omitDebit(true, call.name) &&
                     (state.toolsDispatched >= budget.maxTools ||
                       rootBudget.snapshot().tool >=
                         (durable.rootLimits?.tool ?? budget.maxTools)))),
