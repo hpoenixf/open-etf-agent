@@ -130,9 +130,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.1.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.7) · 独立 Agent CLI。** 用 `npm run agent` 体验运行循环、工具与本地 MCP，或用 `npm run workspace` 打开投研工作台。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.7/docs/handoffs/v1.1.7-agent-cli.md)
 - **[v1.1.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.6) · 记忆与定时任务管理。** 逐条新增、编辑、启停和删除记忆；在独立页面管理定时任务。[范围与验收](docs/handoffs/v1.1.6-owner-workspace.md)
 - **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · 本地投研工作流。** 在 CLI 使用项目内研究模板、回读已保存结果和运行离线持仓情景。[范围与验收](docs/handoffs/v1.1.5-local-research-workflow.md)
-- **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · 运行时与会话治理。** 拆分准入和检查点校验，保留现有协议；补强静态检查，加入真实离线报告预览。[范围与验收](docs/handoffs/v1.1.4-core-governance.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 

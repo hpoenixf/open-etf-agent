@@ -132,9 +132,9 @@ The existing `npm run demo` and `npm run gui` commands still work.
 
 **Three recent GitHub releases**
 
+- **[v1.1.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.7) · Independent Agent CLI.** Use `npm run agent` for the Agent loop, tools, and local MCP, or `npm run workspace` for the research workspace. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.7/docs/handoffs/v1.1.7-agent-cli.md)
 - **[v1.1.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.6) · Owner memory and scheduled tasks.** Add, edit, enable, disable, or delete individual memory entries; manage schedules on a dedicated page. [Scope and checks](docs/handoffs/v1.1.6-owner-workspace.md)
 - **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · Local research workflows.** Use project-local research templates, browse saved research results and run offline portfolio scenarios through the CLI. [Scope and checks](docs/handoffs/v1.1.5-local-research-workflow.md)
-- **[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · Runtime and Session governance.** Split admission and checkpoint checks without changing their formats. Add a real offline report preview and stronger static checks. [Scope and checks](docs/handoffs/v1.1.4-core-governance.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
