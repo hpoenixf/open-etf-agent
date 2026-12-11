@@ -132,9 +132,9 @@ The existing `npm run demo` and `npm run gui` commands still work.
 
 **Three recent GitHub releases**
 
+- **[v1.1.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.8) · PostgreSQL readback and TypeScript core boundaries.** Selected readback and paused-response writes use native PostgreSQL paths. The tool-host and calculation contracts gain TypeScript checks; the synchronous bridge remains. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.8/docs/handoffs/v1.1.8-core-boundaries.md)
 - **[v1.1.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.7) · Independent Agent CLI.** Use `npm run agent` for the Agent loop, tools, and local MCP, or `npm run workspace` for the research workspace. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.7/docs/handoffs/v1.1.7-agent-cli.md)
 - **[v1.1.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.6) · Owner memory and scheduled tasks.** Add, edit, enable, disable, or delete individual memory entries; manage schedules on a dedicated page. [Scope and checks](docs/handoffs/v1.1.6-owner-workspace.md)
-- **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · Local research workflows.** Use project-local research templates, browse saved research results and run offline portfolio scenarios through the CLI. [Scope and checks](docs/handoffs/v1.1.5-local-research-workflow.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -142,6 +142,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · Local research workflows.** Use project-local research templates, browse saved research results and run offline portfolio scenarios through the CLI. [Scope and checks](docs/handoffs/v1.1.5-local-research-workflow.md)
 
 **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · Typed core boundaries and a faster Quickstart.** Strict TypeScript checks selected configuration, Session, Runtime and Research contracts. Start without an API key on Ubuntu or macOS. [Migration scope](docs/handoffs/v1.1.3-typescript-scope.md)
 
