@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.6",
-  "reviewedSource": "ab1cc7ef3aaeef3a8e8a7bf31f2f912d5ba333c6",
+  "reviewedVersion": "1.1.8",
+  "reviewedSource": "09a14f5f4201a1120223d23d9b8f3f1717c5f30e",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.6-owner-workspace.md",
+  "evidence": "docs/handoffs/v1.1.8-core-boundaries.md",
   "layers": [
     {
       "id": "L1",
@@ -255,12 +255,12 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "en": "Typed stored checkpoint checks",
-        "zh": "持久化检查点校验已类型化"
+        "zh": "原生回读与部分写入",
+        "en": "Native reads and selected writes"
       },
       "boundary": {
-        "en": "No storage schema change",
-        "zh": "不变更存储协议和数据库结构"
+        "zh": "PG 同步桥仍保留",
+        "en": "Legacy PostgreSQL bridge remains"
       },
       "status": "enhanced",
       "source": "src/session.mjs",
@@ -480,14 +480,14 @@
       "group": "task",
       "name": "Worker",
       "summary": {
-        "zh": "接手续跑原任务",
-        "en": "Resume original work"
+        "zh": "工作进程原生回读结果",
+        "en": "Read worker results natively"
       },
       "boundary": {
-        "zh": "仅支持的检查点",
-        "en": "Supported checkpoints only"
+        "zh": "租约与检查点写入未切换",
+        "en": "Lease/checkpoint writes unchanged"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/worker.mjs",
       "kind": "module",
       "article": {
@@ -562,7 +562,7 @@
         "en": "Stable ESM entry and behavior",
         "zh": "保留原入口和持久化行为"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime.mjs",
       "kind": "module",
       "article": {
@@ -680,14 +680,14 @@
       "group": "tools",
       "name": "Tool Host",
       "summary": {
-        "zh": "核权再执行",
-        "en": "Check authority, then execute"
+        "zh": "工具宿主检查点类型化",
+        "en": "Typed tool-host checkpoints"
       },
       "boundary": {
-        "zh": "参数、路径与来源约束",
-        "en": "Argument, path and source bounds"
+        "zh": "保留已落盘的指纹",
+        "en": "Preserves persisted fingerprints"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/tools.mjs",
       "kind": "module",
       "article": {
@@ -880,14 +880,14 @@
       "group": "result",
       "name": "Calculation",
       "summary": {
-        "zh": "选区到结果可复算",
-        "en": "Recompute selected inputs"
+        "zh": "计算结果契约类型化",
+        "en": "Typed calculation result contract"
       },
       "boundary": {
-        "zh": "非行情 / 交易服务",
-        "en": "Not market data or trading"
+        "zh": "算法和输出字节不变",
+        "en": "Same arithmetic and output bytes"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/calculation.mjs",
       "kind": "module",
       "article": {
