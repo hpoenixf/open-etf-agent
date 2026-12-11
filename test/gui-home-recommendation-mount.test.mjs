@@ -77,11 +77,16 @@ test('authenticated GUI exposes recommendation reads and consumes without callin
   assert.ok((await capabilities(authenticated)).includes('home-recommendations'));
   assert.ok(!(await capabilities({})).includes('home-recommendations'));
   assert.equal(reads, 0);
-  assert.equal((await call('/api/home-recommendations')).status, 404);
+  const anonymous = await call('/api/home-recommendations');
+  assert.equal(anonymous.status, 404);
+  assert.equal(anonymous.headers.get('cache-control'), 'private, no-store');
+  assert.equal(anonymous.headers.get('vary'), 'Cookie');
   assert.equal(reads, 0);
   const response = await call('/api/home-recommendations', { headers: authenticated });
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.equal(response.headers.get('vary'), 'Cookie');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.deepEqual((await response.json()).items, [card]);
   const consume = (origin) =>
     call('/api/home-recommendations/consume', {

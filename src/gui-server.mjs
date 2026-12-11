@@ -562,7 +562,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         const result = await homeRecommendations.handle(request);
         if (!result) reject(404,'NOT_FOUND');
         const contentType = result.headers.get('content-type') ?? 'application/json; charset=utf-8';
-        return send(result.status,Buffer.from(await result.arrayBuffer()),contentType);
+        return send(result.status,Buffer.from(await result.arrayBuffer()),contentType,
+          {'cache-control':'private, no-store',vary:'Cookie','x-content-type-options':'nosniff'});
       }
       if (req.method !== 'POST') {
         const asset = assetsByPath.get(req.url);
