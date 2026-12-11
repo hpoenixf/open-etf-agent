@@ -290,6 +290,29 @@ dialog::backdrop{background:#14282480}
   #send[data-sending="true"] .send-spinner,.conversation-feedback[data-loading="true"] p::before { animation:none; }
 }
 
+/* Keep suggestions on the same reading edge and visual scale as in-turn actions. */
+.home-recommendations{margin-block:.5rem 1.25rem}
+.home-recommendations > :is(header,footer,.home-feed-cards){max-inline-size:42rem}
+.home-recommendations header,.home-recommendations footer{display:flex;align-items:center;gap:.3rem .65rem;flex-wrap:wrap}
+.home-recommendations header > div{display:flex;align-items:baseline;gap:.15rem .55rem;flex-wrap:wrap}
+.home-recommendations header > button{margin-inline-start:auto}
+.home-recommendations h2{font-size:.875rem;font-weight:600;line-height:1.5;margin:0}
+.home-recommendations .muted{font-size:.8125rem;line-height:1.5;margin:0}
+.home-recommendations #home-feed-status:not(:empty){padding-block:.45rem}
+.home-recommendations :is(header,footer) button.secondary{background:transparent;border-color:transparent;color:var(--muted);padding-inline:.45rem;font-size:.8125rem;font-weight:500}
+.home-recommendations :is(header,footer) button.secondary:hover{background:#eeefe9;color:var(--ink)}
+.home-feed-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:.35rem}
+button.home-feed-card{
+  width:100%;min-inline-size:0;min-height:44px;display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:baseline;gap:.12rem .65rem;text-align:start;white-space:normal;overflow-wrap:anywhere;
+  border:1px solid var(--line);border-radius:.55rem;background:transparent;color:var(--ink);padding:.42rem .68rem
+}
+button.home-feed-card:hover:not(:disabled){background:#eeefe9}
+.home-feed-card strong{font-size:.9375rem;line-height:1.45;font-weight:550}
+.home-feed-card small{font-size:.75rem;line-height:1.5;font-weight:450;color:var(--muted)}
+.home-feed-card span{grid-column:1/-1;font-size:.8125rem;line-height:1.45;font-weight:400;color:var(--muted)}
+.home-feed-card span:empty{display:none}
+.home-recommendations footer{justify-content:flex-start}
 #schedule-draft{margin-block:1.3rem;padding:.5rem 0;color:var(--ink)}
 .schedule-nav:not([hidden]){width:100%;margin:.35rem 0 .55rem;text-align:left}
 .schedule-nav[aria-current="page"]{background:var(--accent);color:var(--primary)}
