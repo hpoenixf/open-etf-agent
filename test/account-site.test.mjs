@@ -193,6 +193,7 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
     '/markdown.mjs',
     '/vendor/marked-16.4.2.mjs',
     '/financial-chart-view.mjs',
+    '/home-recommendations.mjs',
     '/owner-memory.mjs',
     '/schedule-management-page.mjs'
   ]) {

@@ -46,7 +46,14 @@ test(
     for (const width of [390, 1440]) {
       await page.setViewport({ width, height: width === 390 ? 844 : 990, isMobile: width === 390 });
       await page.goto(app.origin + '/preview/sign-in');
-      assert.equal(await page.$('#home-recommendations'), null);
+      // The packaged recommendation shell may exist, but an unconfigured host
+      // must not display it or mount the product API.
+      const feed = await page.$('#home-recommendations');
+      assert.ok(!feed || (await feed.evaluate((node) => node.hidden)));
+      assert.equal(
+        await page.evaluate(async () => (await fetch('/api/home-recommendations')).status),
+        404
+      );
       await page.waitForSelector('#owner-memory-link:not([hidden])');
       await pick('#owner-memory-link');
       await waitText('#owner-memory-page [role="status"]', '共 2 条');
