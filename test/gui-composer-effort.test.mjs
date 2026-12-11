@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import { mountOwnerMemory } from '../src/gui/owner-memory.mjs';
-import { mountScheduleManagementPage } from '../src/gui/schedule-management-page.mjs';
+import {
+  mountScheduleManagementPage,
+  readScheduleManagement
+} from '../src/gui/schedule-management-page.mjs';
 
 const src = await readFile(new URL('../src/gui/gui.mjs', import.meta.url), 'utf8');
 const html = await readFile(new URL('../src/gui/index.html', import.meta.url), 'utf8');
@@ -101,6 +104,7 @@ function boot({ realSelect = false } = {}) {
   const context = createContext({
     mountOwnerMemory,
     mountScheduleManagementPage,
+    readScheduleManagement,
     document: {
       getElementById: get,
       querySelectorAll() {
@@ -247,19 +251,91 @@ test('daily forms live in one initially hidden template; the sidebar points to t
   }
 });
 
-test('opening management reads the authoritative list and authorized detail; returning does not reload them', async () => {
+test('schedule management serializes current reads and ignores a stale optional response after reopening', async () => {
   const { get, run, calls } = boot();
-  run(`state.workspace.capabilities=['daily-watch']; api=async path=>{
-    calls.push(path); return path==='/api/schedule-management' ?
-      {schemaVersion:'schedule-management-view@1',items:[]} : {items:[],autorun:false};
-  };`);
+  run(`state.workspace.capabilities=['daily-watch'];
+    const main = Promise.withResolvers(), staleDetail = Promise.withResolvers(),
+      currentMain = Promise.withResolvers();
+    const gates = [main.promise, staleDetail.promise, currentMain.promise];
+    let active=0, peak=0;
+    api=async path=>{
+      const index=calls.push(path)-1;
+      active++;
+      peak=Math.max(peak,active);
+      try {
+        if(index<gates.length)return await gates[index];
+        throw Error('OPTIONAL_DAILY_WATCH_UNAVAILABLE');
+      }finally{active--;}
+    };`);
+  const flush = () => new Promise((done) => setImmediate(done));
+  const list = '/api/schedule-management',
+    details = '/api/daily-watch';
   get('schedule-management-link').listeners.click();
-  await Promise.resolve();
+  await flush();
   assert.equal(get('main').dataset.scheduleView, 'manage');
-  assert.deepEqual(calls, ['/api/schedule-management', '/api/daily-watch']);
+  assert.deepEqual(calls, [list]);
+  assert.equal(run('active'), 1);
+
+  run("main.resolve({schemaVersion:'schedule-management-view@1',items:[]})");
+  await flush();
+  assert.deepEqual(calls, [list, details]);
+  assert.equal(run('active'), 1);
+
   run('leaveSchedule()');
   assert.equal(get('schedule-management-page').hidden, true);
-  assert.deepEqual(calls, ['/api/schedule-management', '/api/daily-watch']);
+  get('schedule-management-link').listeners.click();
+  await flush();
+  assert.deepEqual(calls, [list, details]);
+  assert.equal(get('schedule-digest-link').hidden, true);
+
+  run('staleDetail.resolve({items:[],digest:{available:true}})');
+  await flush();
+  assert.deepEqual(calls, [list, details, list]);
+  assert.equal(get('schedule-digest-link').hidden, true);
+  assert.equal(run('active'), 1);
+
+  run(`currentMain.resolve({schemaVersion:'schedule-management-view@1',items:
+    Array.from({length:9},(_,i)=>({kind:'daily-watch',id:'fixture-'+i,title:'任务 '+i,state:'enabled'}))
+  })`);
+  await flush();
+  assert.deepEqual(calls, [list, details, list, details]);
+  assert.equal(run('peak'), 1);
+  assert.equal(run('active'), 0);
+  const [, , status, , rows] = get('schedule-management-pane').children;
+  assert.equal(rows.children.length, 9);
+  assert.match(status.textContent, /共 9 项任务.*暂时无法读取追踪详情/);
+  assert.equal(get('schedule-digest-link').hidden, true);
+  run('leaveSchedule()');
+  assert.equal(get('schedule-management-page').hidden, true);
+  assert.deepEqual(calls, [list, details, list, details]);
+});
+
+test('a stale list timeout releases the next management read without fetching stale details', async () => {
+  const { get, run, calls } = boot();
+  run(`state.workspace.capabilities=['daily-watch'];
+    const timedOut = Promise.withResolvers();
+    api=async(path,_body,timeout)=>{
+      calls.push(path+':'+timeout);
+      if(calls.length===1)return await timedOut.promise;
+      if(path==='/api/schedule-management')return {schemaVersion:'schedule-management-view@1',items:[]};
+      return {items:[]};
+    };`);
+  const open = get('schedule-management-link').listeners.click;
+  const flush = () => new Promise((done) => setImmediate(done));
+  open();
+  run('leaveSchedule()');
+  open();
+  await flush();
+  assert.deepEqual(calls, ['/api/schedule-management:8000']);
+  run("timedOut.reject(Object.assign(Error('fixture deadline'),{name:'TimeoutError'}))");
+  await flush();
+  assert.deepEqual(calls, [
+    '/api/schedule-management:8000',
+    '/api/schedule-management:8000',
+    '/api/daily-watch:8000'
+  ]);
+  const [, , status] = get('schedule-management-pane').children;
+  assert.equal(status.textContent, '还没有定时任务。');
 });
 
 test('transcript separates user question, rendered answer, and neutral optional settings', () => {
