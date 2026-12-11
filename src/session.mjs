@@ -2787,10 +2787,14 @@ async function openSessionOwner(
           },
           createAsync(input) {
             if (scheduled) fail('SCHEDULE_MATERIALIZATION_REQUIRED');
-            return withPostgresSessionOperation(false, async (tx) => {
-              const row = await runSessionEffectsAsync(tx, insertRunEffects(input));
-              return asyncView(tx, row);
-            });
+            // A child shares its parent's Session lock. Queue the whole transaction
+            // so a legacy heartbeat cannot block the event loop needed for COMMIT.
+            return withPostgresDispatchSessionTurn(postgres, () =>
+              withPostgresSessionOperation(false, async (tx) => {
+                const row = await runSessionEffectsAsync(tx, insertRunEffects(input));
+                return asyncView(tx, row);
+              })
+            );
           }
         }
       : {}),
