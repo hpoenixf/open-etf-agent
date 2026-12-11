@@ -847,6 +847,14 @@ export function cancelExistingPostgresSession({ directory, profile, postgres, ru
   );
 }
 
+export function receiveExistingPostgresResponse({ directory, profile, postgres, input }) {
+  if (postgres === undefined) fail('POSTGRES_CONFIG');
+  return openSessionOwner(
+    { directory, profile, postgres, existingOnly: true },
+    { kind: 'response', input }
+  );
+}
+
 // Read the profile, schedule occurrence and run in the same MVCC snapshot.
 export function inspectExistingPostgresSession({ directory, profile, postgres, runId, reference }) {
   if (postgres === undefined) fail('POSTGRES_CONFIG');
@@ -1572,6 +1580,17 @@ async function openSessionOwner(
             return await asyncView(tx, row);
           }
 
+          if (operation.kind === 'response') {
+            const { input } = operation;
+            validateResponseInput(input);
+            const existing = await runSessionEffectsAsync(tx, responseReuseEffects(input));
+            const row = await runSessionEffectsAsync(tx, getRunEffects(input.runId));
+            const state = await asyncView(tx, row);
+            return await runSessionEffectsAsync(
+              tx,
+              receiveResponseEffects(row, state, input, existing)
+            );
+          }
           const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [operation.runId]))
             .rows;
           if (!row) fail('UNKNOWN_RUN');
@@ -1646,6 +1665,71 @@ async function openSessionOwner(
     if (interaction) return interactionFacts(row, state).at(-1) ?? null;
     const slot = db.row(RESPONSE_ROW_SQL, row.run_id);
     return validateStoredResponse(slot, state ?? view(row), parsed);
+  }
+  function validateResponseInput(input) {
+    if (
+      !object(input) ||
+      Object.keys(input).sort().join(',') !== 'questionId,responseId,runId,text'
+    )
+      fail('INVALID_ORDINARY_RESPONSE');
+    for (const key of ['runId', 'questionId', 'responseId']) responseId(input[key]);
+    responseText(input.text);
+  }
+  function responseTable() {
+    return interaction ? 'human_interactions' : 'ordinary_responses';
+  }
+  function* responseReuseEffects(input) {
+    if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
+    const existing = yield [
+      'row',
+      `SELECT run_id,question_id FROM ${responseTable()} WHERE response_id=$1`,
+      input.responseId
+    ];
+    if (existing && (existing.run_id !== input.runId || existing.question_id !== input.questionId))
+      fail('RESPONSE_ID_CONFLICT');
+    return existing;
+  }
+  function* receiveResponseEffects(row, state, input, existing) {
+    const facts = interaction
+      ? validateStoredInteractions(yield ['rows', INTERACTION_ROWS_SQL, row.run_id], state, parsed)
+      : [validateStoredResponse(yield ['row', RESPONSE_ROW_SQL, row.run_id], state, parsed)];
+    const fact = facts.find((value) => value?.questionId === input.questionId);
+    if (!fact) {
+      if (existing) fail('RESPONSE_ID_CONFLICT');
+      fail('UNKNOWN_QUESTION');
+    }
+    if (fact.receipt) {
+      if (fact.receipt.responseId === input.responseId && fact.receipt.text === input.text)
+        return structuredClone(fact.receipt);
+      fail(
+        fact.receipt.responseId === input.responseId
+          ? 'RESPONSE_ID_CONFLICT'
+          : 'QUESTION_ALREADY_ANSWERED'
+      );
+    }
+    const root = active(
+      row,
+      (yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id]) ?? null
+    );
+    const time = now();
+    if (Math.min(root.deadline_at, fact.deadlineAt) <= time) fail('DEADLINE_EXPIRED');
+    fact.receipt = {
+      responseId: input.responseId,
+      text: input.text,
+      responseHash: responseHash(input.text),
+      receivedAt: time
+    };
+    if (interaction) validateInteractionFacts(facts, state);
+    else validateResponseFact(fact, state);
+    yield [
+      'change',
+      `UPDATE ${responseTable()} SET response_id=$1,fact=$2 WHERE run_id=$3 AND question_id=$4`,
+      input.responseId,
+      json(fact),
+      input.runId,
+      fact.questionId
+    ];
+    return structuredClone(fact.receipt);
   }
   function originalResponseState(row, expected, phase) {
     const state = view(row);
@@ -2911,65 +2995,11 @@ async function openSessionOwner(
       });
     },
     receiveResponse(input) {
-      if (
-        !object(input) ||
-        Object.keys(input).sort().join(',') !== 'questionId,responseId,runId,text'
-      )
-        fail('INVALID_ORDINARY_RESPONSE');
-      for (const key of ['runId', 'questionId', 'responseId']) responseId(input[key]);
-      responseText(input.text);
+      validateResponseInput(input);
       return transaction(() => {
-        if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
-        const existing = db.row(
-          `SELECT run_id,question_id FROM ${interaction ? 'human_interactions' : 'ordinary_responses'} WHERE response_id=$1`,
-          input.responseId
-        );
-        if (
-          existing &&
-          (existing.run_id !== input.runId || existing.question_id !== input.questionId)
-        )
-          fail('RESPONSE_ID_CONFLICT');
-        const row = getRun(input.runId),
-          state = view(row),
-          fact = interaction
-            ? interactionFacts(row, state).find((f) => f.questionId === input.questionId)
-            : responseFacts(row, state);
-        if (!fact || fact.questionId !== input.questionId) {
-          if (existing) fail('RESPONSE_ID_CONFLICT');
-          fail('UNKNOWN_QUESTION');
-        }
-        if (fact.receipt) {
-          if (fact.receipt.responseId === input.responseId && fact.receipt.text === input.text)
-            return structuredClone(fact.receipt);
-          fail(
-            fact.receipt.responseId === input.responseId
-              ? 'RESPONSE_ID_CONFLICT'
-              : 'QUESTION_ALREADY_ANSWERED'
-          );
-        }
-        const root = active(row),
-          time = now();
-        if (Math.min(root.deadline_at, fact.deadlineAt) <= time) fail('DEADLINE_EXPIRED');
-        fact.receipt = {
-          responseId: input.responseId,
-          text: input.text,
-          responseHash: responseHash(input.text),
-          receivedAt: time
-        };
-        if (interaction)
-          validateInteractionFacts(
-            interactionFacts(row, state).map((f) => (f.questionId === fact.questionId ? fact : f)),
-            state
-          );
-        else validateResponseFact(fact, state);
-        db.change(
-          `UPDATE ${interaction ? 'human_interactions' : 'ordinary_responses'} SET response_id=$1,fact=$2 WHERE run_id=$3 AND question_id=$4`,
-          input.responseId,
-          json(fact),
-          input.runId,
-          fact.questionId
-        );
-        return structuredClone(fact.receipt);
+        const existing = runSessionEffectsSync(db, responseReuseEffects(input));
+        const row = getRun(input.runId);
+        return runSessionEffectsSync(db, receiveResponseEffects(row, view(row), input, existing));
       });
     },
     confirmResponse(runId, call, result) {
