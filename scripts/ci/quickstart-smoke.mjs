@@ -23,8 +23,8 @@ try {
   const options = ['--case', 'document-compare', '--output', join(home, 'runs')];
   const start = performance.now();
   const raw = artifact
-    ? run(process.execPath, [join(sources, 'cli.mjs'), ...options])
-    : run('npm', ['run', '--silent', 'demo', '--', ...options]);
+    ? run(process.execPath, [join(sources, 'agent/cli.mjs'), ...options])
+    : run('npm', ['run', '--silent', 'agent', '--', ...options]);
   const demoMs = Math.round(performance.now() - start);
   const demo = JSON.parse(raw);
   assert.equal(demo.mode, 'fixture');
@@ -40,7 +40,7 @@ try {
     assert.equal(createHash('sha256').update(report).digest('hex'), row.receipt.sha256);
     assert.equal(manifest.receipt.sha256, row.receipt.sha256);
     const timeline = JSON.parse(
-      run(process.execPath, [join(sources, 'cli.mjs'), '--observe', directory])
+      run(process.execPath, [join(sources, 'agent/cli.mjs'), '--observe', directory])
     );
     assert.equal(timeline.replayable, false);
     assert.ok(timeline.entries.some((entry) => entry.runId === row.runId));
