@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
-import { mountOwnerMemory } from '../src/gui/owner-memory.mjs';
+import { createComposerMemoryWriter, mountOwnerMemory } from '../src/gui/owner-memory.mjs';
 import { mountScheduleManagementPage } from '../src/gui/schedule-management-page.mjs';
 
 const src = await readFile(new URL('../src/gui/gui.mjs', import.meta.url), 'utf8');
@@ -99,6 +99,7 @@ function boot({ realSelect = false } = {}) {
     }
   };
   const context = createContext({
+    createComposerMemoryWriter,
     mountOwnerMemory,
     mountScheduleManagementPage,
     document: {

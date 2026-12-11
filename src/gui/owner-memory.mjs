@@ -1,4 +1,4 @@
-const PATH = "/api/owner/memories";
+const PATH = '/api/owner/memories';
 const LIMIT = 8 * 1024;
 const markup = `
 <button type="button" data-memory="back" class="secondary workspace-page-back">返回工作台</button>
@@ -39,18 +39,18 @@ export async function requestOwnerMemory(method, path, payload) {
   const response = await fetch(path, {
     method,
     signal: AbortSignal.timeout(15000),
-    cache: "no-store",
-    credentials: "same-origin",
+    cache: 'no-store',
+    credentials: 'same-origin',
     ...(payload === undefined
       ? {}
       : {
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        }),
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        })
   });
   if (!response.ok)
-    throw Object.assign(Error("MEMORY_REQUEST_FAILED"), {
-      status: response.status,
+    throw Object.assign(Error('MEMORY_REQUEST_FAILED'), {
+      status: response.status
     });
   if (response.status === 204) return null;
   return response.json();
@@ -59,65 +59,51 @@ export async function requestOwnerMemory(method, path, payload) {
 // Explicit user-authored requests only. Never derive a write from assistant
 // output, an attachment, tool output, the conversation history, or a model.
 export function explicitMemoryBody(question) {
-  if (typeof question !== "string" || /[\r\n？?]/u.test(question)) return null;
-  const match =
-    /^(?:请(?:帮我)?记住|帮我记住|remember(?: that)?\s+)\s*[:：]?\s*(.+)$/iu.exec(
-      question.trim(),
-    );
+  if (typeof question !== 'string' || /[\r\n？?]/u.test(question)) return null;
+  const match = /^(?:请(?:帮我)?记住|帮我记住|remember(?: that)?\s+)\s*[:：]?\s*(.+)$/iu.exec(
+    question.trim()
+  );
   const body = match?.[1]?.trim();
-  return body && /[\p{L}\p{N}]/u.test(body) && !/[。！？；;!].+/u.test(body)
-    ? body
-    : null;
+  return body && /[\p{L}\p{N}]/u.test(body) && !/[。！？；;!].+/u.test(body) ? body : null;
 }
 
 export function createComposerMemoryWriter(request = requestOwnerMemory) {
   const unsettled = new Set();
   const valid = (row, body) =>
-    row?.body === body &&
-    typeof row.id === "string" &&
-    Number.isSafeInteger(row.version);
+    row?.body === body && typeof row.id === 'string' && Number.isSafeInteger(row.version);
   return async ({ question, owner, capability, temporary, hasAttachment }) => {
     const body = explicitMemoryBody(question);
-    if (
-      body === null ||
-      owner !== true ||
-      capability !== true ||
-      temporary !== false
-    )
-      return "not-handled";
-    if (hasAttachment) return "attachment";
+    if (body === null || owner !== true || capability !== true || temporary !== false)
+      return 'not-handled';
+    if (hasAttachment) return 'attachment';
     try {
-      const snapshot = await request("GET", PATH);
-      if (!Array.isArray(snapshot?.memories)) return "unavailable";
+      const snapshot = await request('GET', PATH);
+      if (!Array.isArray(snapshot?.memories)) return 'unavailable';
       const existing = snapshot.memories.find((row) => valid(row, body));
       if (existing) {
         unsettled.delete(body);
-        return existing.enabled === true ? "already-saved" : "disabled";
+        return existing.enabled === true ? 'already-saved' : 'disabled';
       }
       // Do not replay an ambiguous POST, even if an immediate read does not
       // show it; the user can check the management panel before retrying.
-      if (unsettled.has(body)) return "unknown";
+      if (unsettled.has(body)) return 'unknown';
       unsettled.add(body);
-      const receipt = await request("POST", PATH, { body, enabled: true });
-      if (!valid(receipt, body) || receipt.enabled !== true) return "unknown";
+      const receipt = await request('POST', PATH, { body, enabled: true });
+      if (!valid(receipt, body) || receipt.enabled !== true) return 'unknown';
       unsettled.delete(body);
-      return "saved";
+      return 'saved';
     } catch {
-      return unsettled.has(body) ? "unknown" : "unavailable";
+      return unsettled.has(body) ? 'unknown' : 'unavailable';
     }
   };
 }
 
-export function mountOwnerMemory({
-  root,
-  navigate,
-  request = requestOwnerMemory,
-}) {
+export function mountOwnerMemory({ root, navigate, request = requestOwnerMemory }) {
   root.innerHTML = markup;
   const node = (key) => root.querySelector('[data-memory="' + key + '"]');
-  const form = node("form"),
-    body = node("body"),
-    enabled = node("enabled");
+  const form = node('form'),
+    body = node('body'),
+    enabled = node('enabled');
   let scope,
     epoch = 0,
     rows = [],
@@ -127,23 +113,23 @@ export function mountOwnerMemory({
     busy = false,
     visible = false,
     ready = false;
-  const label = (value) => (value ? "已启用" : "已停用");
+  const label = (value) => (value ? '已启用' : '已停用');
   const status = (text) => {
-    node("status").textContent = text;
+    node('status').textContent = text;
   };
-  const address = (id) => PATH + "/" + encodeURIComponent(id);
+  const address = (id) => PATH + '/' + encodeURIComponent(id);
   function valid(row, id) {
     return (
       row &&
-      typeof row.id === "string" &&
+      typeof row.id === 'string' &&
       (id === undefined || row.id === id) &&
-      typeof row.body === "string" &&
-      typeof row.enabled === "boolean" &&
-      (Number.isSafeInteger(row.version) || typeof row.version === "string")
+      typeof row.body === 'string' &&
+      typeof row.enabled === 'boolean' &&
+      (Number.isSafeInteger(row.version) || typeof row.version === 'string')
     );
   }
   function unavailable() {
-    status("暂时无法访问记忆管理，请返回并重新登录。");
+    status('暂时无法访问记忆管理，请返回并重新登录。');
     rows = [];
     editor = null;
     current = null;
@@ -152,9 +138,9 @@ export function mountOwnerMemory({
     scope = null;
     busy = false;
     epoch++;
-    body.value = "";
+    body.value = '';
     enabled.checked = false;
-    node("current-body").textContent = "";
+    node('current-body').textContent = '';
     render();
   }
   function failure(error, text) {
@@ -180,27 +166,25 @@ export function mountOwnerMemory({
     }
   }
   function render(redraw = true) {
-    root.setAttribute("aria-busy", String(busy));
-    node("refresh").disabled = busy || !scope;
-    node("add").disabled = busy || !ready || Boolean(editor);
-    node("editor").hidden = !editor;
-    node("editor-title").textContent = editor?.id ? "编辑记忆" : "新增记忆";
+    root.setAttribute('aria-busy', String(busy));
+    node('refresh').disabled = busy || !scope;
+    node('add').disabled = busy || !ready || Boolean(editor);
+    node('editor').hidden = !editor;
+    node('editor-title').textContent = editor?.id ? '编辑记忆' : '新增记忆';
     body.readOnly = busy;
     enabled.disabled = busy;
-    node("cancel").disabled = busy;
-    node("save").disabled = busy || conflict;
-    node("conflict").hidden = !conflict;
-    node("load-current").disabled = busy;
-    node("keep").disabled = busy;
-    node("use-current").disabled = busy;
-    node("compare").hidden = !current;
-    node("current-body").textContent = current?.body ?? "";
-    node("current-status").textContent = current
-      ? "最新版本 · " + label(current.enabled)
-      : "";
-    const list = node("list");
+    node('cancel').disabled = busy;
+    node('save').disabled = busy || conflict;
+    node('conflict').hidden = !conflict;
+    node('load-current').disabled = busy;
+    node('keep').disabled = busy;
+    node('use-current').disabled = busy;
+    node('compare').hidden = !current;
+    node('current-body').textContent = current?.body ?? '';
+    node('current-status').textContent = current ? '最新版本 · ' + label(current.enabled) : '';
+    const list = node('list');
     if (!redraw) {
-      for (const button of list.querySelectorAll("button"))
+      for (const button of list.querySelectorAll('button'))
         button.disabled = busy || Boolean(editor);
       return;
     }
@@ -212,24 +196,24 @@ export function mountOwnerMemory({
     };
     list.replaceChildren(
       ...rows.map((row) => {
-        const item = make("li", ""),
-          actions = make("div", "", "memory-page-actions");
-        const edit = make("button", "编辑", "secondary"),
-          remove = make("button", "删除", "secondary");
+        const item = make('li', ''),
+          actions = make('div', '', 'memory-page-actions');
+        const edit = make('button', '编辑', 'secondary'),
+          remove = make('button', '删除', 'secondary');
         for (const button of [edit, remove]) {
-          button.type = "button";
+          button.type = 'button';
           button.disabled = busy || Boolean(editor);
         }
-        edit.addEventListener("click", () => void editEntry(row.id));
-        remove.addEventListener("click", () => void deleteEntry(row));
+        edit.addEventListener('click', () => void editEntry(row.id));
+        remove.addEventListener('click', () => void deleteEntry(row));
         actions.append(edit, remove);
         item.append(
-          make("p", label(row.enabled), "memory-badge"),
-          make("p", row.body, "memory-copy"),
-          actions,
+          make('p', label(row.enabled), 'memory-badge'),
+          make('p', row.body, 'memory-copy'),
+          actions
         );
         return item;
-      }),
+      })
     );
   }
   function update(row) {
@@ -238,7 +222,7 @@ export function mountOwnerMemory({
     else rows = rows.map((entry) => (entry.id === row.id ? row : entry));
   }
   function setEditor(row, focus = true) {
-    editor = row ?? { id: null, enabled: true, body: "" };
+    editor = row ?? { id: null, enabled: true, body: '' };
     current = null;
     conflict = false;
     body.value = editor.body;
@@ -250,166 +234,151 @@ export function mountOwnerMemory({
     editor = null;
     current = null;
     conflict = false;
-    body.value = "";
+    body.value = '';
     enabled.checked = false;
     render();
   }
   function refresh() {
     return perform(async (active) => {
-      status("正在读取记忆…");
+      status('正在读取记忆…');
       try {
-        const data = await request("GET", PATH);
+        const data = await request('GET', PATH);
         if (!active()) return;
-        if (
-          !Array.isArray(data?.memories) ||
-          !data.memories.every((row) => valid(row))
-        )
-          throw Error("INVALID_MEMORY_LIST");
+        if (!Array.isArray(data?.memories) || !data.memories.every((row) => valid(row)))
+          throw Error('INVALID_MEMORY_LIST');
         rows = data.memories;
         ready = true;
-        status(
-          rows.length ? `共 ${rows.length} 条记忆。` : "还没有保存的记忆。",
-        );
+        status(rows.length ? `共 ${rows.length} 条记忆。` : '还没有保存的记忆。');
       } catch (error) {
-        if (active()) failure(error, "暂时读不到记忆列表，请重试。");
+        if (active()) failure(error, '暂时读不到记忆列表，请重试。');
       }
     });
   }
   function editEntry(id) {
     return perform(async (active) => {
       try {
-        const row = await request("GET", address(id));
+        const row = await request('GET', address(id));
         if (!active()) return;
-        if (!valid(row, id)) throw Error("INVALID_MEMORY");
+        if (!valid(row, id)) throw Error('INVALID_MEMORY');
         update(row);
         setEditor(row);
-        status("");
+        status('');
       } catch (error) {
-        if (active()) failure(error, "未能打开该条记忆，请刷新列表。");
+        if (active()) failure(error, '未能打开该条记忆，请刷新列表。');
       }
     });
   }
   function deleteEntry(row) {
-    if (
-      !scope ||
-      busy ||
-      editor ||
-      !window.confirm("确定删除这条记忆？删除后将不再参与检索。")
-    )
+    if (!scope || busy || editor || !window.confirm('确定删除这条记忆？删除后将不再参与检索。'))
       return;
     return perform(async (active) => {
       try {
-        await request("DELETE", address(row.id), { version: row.version });
+        await request('DELETE', address(row.id), { version: row.version });
         if (!active()) return;
         rows = rows.filter((entry) => entry.id !== row.id);
-        status("已删除记忆。" + (rows.length ? "" : "还没有保存的记忆。"));
+        status('已删除记忆。' + (rows.length ? '' : '还没有保存的记忆。'));
       } catch (error) {
         if (active())
           failure(
             error,
             error?.status === 409
-              ? "这条记忆已变化或已删除。请先刷新列表，再决定是否删除。"
-              : "未确认删除，请先刷新列表核对。",
+              ? '这条记忆已变化或已删除。请先刷新列表，再决定是否删除。'
+              : '未确认删除，请先刷新列表核对。'
           );
       }
     });
   }
-  form.addEventListener("submit", (event) => {
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!editor || conflict || busy || !scope) return;
     const text = body.value.trim(),
       activeFlag = enabled.checked;
     if (!text || new TextEncoder().encode(text).length > LIMIT) {
-      status(text ? "记忆正文不能超过 8 KiB。" : "请输入记忆内容。");
+      status(text ? '记忆正文不能超过 8 KiB。' : '请输入记忆内容。');
       return;
     }
     const { id, version } = editor;
     if (id && text === editor.body && activeFlag === editor.enabled) {
-      status("没有需要保存的更改。");
+      status('没有需要保存的更改。');
       return;
     }
     void perform(async (active) => {
       try {
-        const row = await request(
-          id ? "PATCH" : "POST",
-          id ? address(id) : PATH,
-          {
-            ...(id ? { version } : {}),
-            body: text,
-            enabled: activeFlag,
-          },
-        );
+        const row = await request(id ? 'PATCH' : 'POST', id ? address(id) : PATH, {
+          ...(id ? { version } : {}),
+          body: text,
+          enabled: activeFlag
+        });
         if (!active()) return;
-        if (!valid(row, id || undefined)) throw Error("INVALID_MEMORY");
+        if (!valid(row, id || undefined)) throw Error('INVALID_MEMORY');
         update(row);
         clearEditor();
-        status(id ? "已更新记忆。" : "已新增记忆。");
-        node("add").focus();
+        status(id ? '已更新记忆。' : '已新增记忆。');
+        node('add').focus();
       } catch (error) {
         if (!active()) return;
         if (id && error?.status === 409) {
           conflict = true;
           current = null;
-          status("未保存：版本已变化。");
-        } else failure(error, "未确认保存。草稿已保留，请先刷新列表核对。");
+          status('未保存：版本已变化。');
+        } else failure(error, '未确认保存。草稿已保留，请先刷新列表核对。');
       }
     });
   });
-  node("load-current").addEventListener("click", () => {
+  node('load-current').addEventListener('click', () => {
     if (!conflict || !editor?.id) return;
     const id = editor.id;
     void perform(async (active) => {
       try {
-        const row = await request("GET", address(id));
+        const row = await request('GET', address(id));
         if (!active()) return;
-        if (!valid(row, id)) throw Error("INVALID_MEMORY");
+        if (!valid(row, id)) throw Error('INVALID_MEMORY');
         current = row;
         update(row);
-        status("可以保留草稿并继续编辑，或采用最新版本。");
+        status('可以保留草稿并继续编辑，或采用最新版本。');
       } catch (error) {
         if (!active()) return;
-        if (error?.status === 404)
-          rows = rows.filter((entry) => entry.id !== id);
+        if (error?.status === 404) rows = rows.filter((entry) => entry.id !== id);
         failure(
           error,
           error?.status === 404
-            ? "原记忆已删除。可复制当前草稿，再新增一条。"
-            : "暂时读不到最新版本。",
+            ? '原记忆已删除。可复制当前草稿，再新增一条。'
+            : '暂时读不到最新版本。'
         );
       }
     });
   });
-  node("keep").addEventListener("click", () => {
+  node('keep').addEventListener('click', () => {
     if (!current || busy) return;
     editor = current;
     current = null;
     conflict = false;
     render();
-    status("保留了当前草稿。确认后再保存。");
+    status('保留了当前草稿。确认后再保存。');
     body.focus();
   });
-  node("use-current").addEventListener("click", () => {
+  node('use-current').addEventListener('click', () => {
     if (!current || busy) return;
     setEditor(current);
-    status("草稿已替换为最新版本。");
+    status('草稿已替换为最新版本。');
   });
-  node("cancel").addEventListener("click", () => {
+  node('cancel').addEventListener('click', () => {
     if (!busy) {
       clearEditor();
-      status("已取消编辑。");
-      node("add").focus();
+      status('已取消编辑。');
+      node('add').focus();
     }
   });
-  node("add").addEventListener("click", () => {
+  node('add').addEventListener('click', () => {
     if (ready && !busy && !editor) {
       setEditor(null);
-      status("");
+      status('');
     }
   });
-  node("refresh").addEventListener("click", () => void refresh());
-  node("back").addEventListener("click", () => {
+  node('refresh').addEventListener('click', () => void refresh());
+  node('back').addEventListener('click', () => {
     hide();
-    document.getElementById("history-toggle")?.focus();
+    document.getElementById('history-toggle')?.focus();
   });
   function hide() {
     if (!visible) return;
@@ -426,7 +395,7 @@ export function mountOwnerMemory({
       busy = false;
       ready = false;
       clearEditor();
-      status("");
+      status('');
       if (!scope && visible) hide();
     },
     show() {
@@ -434,10 +403,10 @@ export function mountOwnerMemory({
       visible = true;
       root.hidden = false;
       navigate(true);
-      root.querySelector("h1").focus();
+      root.querySelector('h1').focus();
       if (!editor) void refresh();
       return true;
     },
-    hide,
+    hide
   };
 }
