@@ -2777,6 +2777,17 @@ async function openSessionOwner(
           inspectAsync(runId) {
             return withExistingPostgresRun(runId, asyncView, true);
           },
+          inspectWorkerCompletionAsync(runId, includePublication) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => {
+                const run = await asyncView(tx, row);
+                const values = includePublication ? await publicationFactsAsync(tx, row, run) : [];
+                return { run, publication: values.at(-1)?.receipt ?? null };
+              },
+              true
+            );
+          },
           inspectAdmissionPairAsync(parentId, childId) {
             return withExistingPostgresRun(
               parentId,
@@ -3196,16 +3207,14 @@ async function openSessionOwner(
       });
       return claimHandles.make(runId, owner, initial);
     },
-    ...(postgres !== undefined && !readOnly && !scheduled
+    ...(postgres !== undefined && !readOnly
       ? {
           async claimAsync(runId, owner) {
             if (!identifier(owner)) fail('INVALID_OWNER');
             const initial = await withExistingPostgresRun(runId, async (tx, row) => {
               const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id]))
                 .rows[0];
-              if (!root) fail('CORRUPT_ROOT');
-              if (row.status === 'cancelled' || root.status === 'cancelled') fail('RUN_CANCELLED');
-              if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
+              active(row, root ?? null);
               await asyncView(tx, row);
               const time = now();
               if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');

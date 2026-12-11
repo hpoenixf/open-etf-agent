@@ -6,7 +6,8 @@ export async function workRun(options) {
   const { store, runId } = options?.durable ?? {};
   if (typeof store?.inspect !== 'function' || typeof runId !== 'string')
     throw Object.assign(new Error('WORKER_RUN_REQUIRED'), { code: 'WORKER_RUN_REQUIRED' });
-  const admitted = store.inspect(runId);
+  const inspect = (store.inspectAsync ?? store.inspect).bind(store);
+  const admitted = await inspect(runId);
   if (admitted.parentRunId !== null || admitted.rootId !== runId)
     throw Object.assign(new Error('WORKER_ROOT_REQUIRED'), { code: 'WORKER_ROOT_REQUIRED' });
   let outcome;
@@ -17,10 +18,14 @@ export async function workRun(options) {
     });
   } catch (error) {
     if (error.code !== 'LEASE_BUSY') throw error;
-    return { workerStatus: 'busy', run: store.inspect(runId) };
+    return { workerStatus: 'busy', run: await inspect(runId) };
   }
-  const original = store.inspect(runId);
-  const body = options.publication ? store.publication(runId) : null;
+  const { run: original, publication } = store.inspectWorkerCompletionAsync
+    ? await store.inspectWorkerCompletionAsync(runId, Boolean(options.publication))
+    : {
+        run: store.inspect(runId),
+        publication: options.publication ? (store.publication(runId)?.receipt ?? null) : null
+      };
   return {
     workerStatus:
       original.status !== 'active'
@@ -31,7 +36,7 @@ export async function workRun(options) {
             ? 'interrupted'
             : 'unresolved',
     run: original,
-    publication: body?.receipt ?? null,
+    publication,
     observationCode: outcome.code,
     ...(outcome.status === 'awaiting-response'
       ? { questionId: outcome.questionId, deadlineAt: outcome.deadlineAt }
