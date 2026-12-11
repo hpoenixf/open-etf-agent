@@ -541,7 +541,7 @@ export async function runResearchCli(
       return 0;
     }
     if (command === 'schedule cancel') {
-      emit(taskResult(await cancelScheduledTask({ projectDir, runId })));
+      emit(taskResult(await cancelScheduledTask({ projectDir, runId, preferAsyncSession: true })));
       return 0;
     }
     if (command === 'schedule run-due') {
@@ -846,7 +846,7 @@ export async function runResearchCli(
       return 0;
     }
     if (command === 'run cancel') {
-      await cancelResearchTask({ projectDir, runId });
+      await cancelResearchTask({ projectDir, runId, preferAsyncSession: true });
       emit(taskResult(await inspectResearchTask({ projectDir, runId })));
       return 0;
     }

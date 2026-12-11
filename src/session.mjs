@@ -9,6 +9,7 @@ import {
   hasResearchDelivery,
   hasResearchDeliveryTable,
   readResearchDeliveryParts,
+  readResearchDeliveryPartsEffects,
   appendResearchDeliveryPart,
   validateResearchDeliveryDatabaseEffects
 } from './research-delivery-parts.mjs';
@@ -22,6 +23,7 @@ import { INPUT_CHART_PROMPT_REVISION } from './financial-chart-input.mjs';
 import { isReasoningEffort } from './gateway.mjs';
 import { validResearchProfile } from './research-intent.mjs';
 import {
+  initializeKnowledgeQueryEffects,
   knowledgeQuerySchemas,
   hasKnowledgeQueryTables,
   validateKnowledgeQueryConfig,
@@ -94,6 +96,7 @@ import { ensureSafeDirectory } from './storage-files.mjs';
 import { prepareSessionRecovery } from './session-recovery.mjs';
 import { resolveStorageDirectory } from './storage-path.mts';
 import {
+  cancelSessionRootEffects,
   cancelSessionRootSync,
   cancelSessionRunAsync,
   cancelSessionRunSync
@@ -831,10 +834,38 @@ export function openSession(options) {
 
 // Used only by callers that have retired competing synchronous writes in this
 // process. Opening the legacy writable owner would take the same lock synchronously.
-export function cancelExistingPostgresSession({ directory, profile, postgres, runId }) {
+export function cancelExistingPostgresSession({ directory, profile, postgres, runId, reference }) {
   if (postgres === undefined) fail('POSTGRES_CONFIG');
   if (!identifier(runId)) fail('INVALID_RUN_ID');
-  return openSessionOwner({ directory, profile, postgres, existingOnly: true }, runId);
+  return openSessionOwner(
+    { directory, profile, postgres, existingOnly: true },
+    { kind: 'cancel', runId, reference }
+  );
+}
+
+// Read the profile, schedule occurrence and run in the same MVCC snapshot.
+export function inspectExistingPostgresSession({ directory, profile, postgres, runId, reference }) {
+  if (postgres === undefined) fail('POSTGRES_CONFIG');
+  if (!identifier(runId)) fail('INVALID_RUN_ID');
+  return openSessionOwner(
+    { directory, profile, postgres, readOnly: true, existingOnly: true },
+    { kind: 'inspect', runId, reference }
+  );
+}
+
+export function readExistingPostgresPublication({
+  directory,
+  profile,
+  postgres,
+  runId,
+  includeParts = false
+}) {
+  if (postgres === undefined) fail('POSTGRES_CONFIG');
+  if (!identifier(runId)) fail('INVALID_RUN_ID');
+  return openSessionOwner(
+    { directory, profile, postgres, readOnly: true, existingOnly: true },
+    { kind: 'publication', runId, includeParts }
+  );
 }
 
 async function openSessionOwner(
@@ -847,7 +878,7 @@ async function openSessionOwner(
     existingOnly = false,
     postgres
   } = {},
-  asyncCancelRunId
+  operation
 ) {
   if (
     typeof readOnly !== 'boolean' ||
@@ -1107,9 +1138,6 @@ async function openSessionOwner(
       )
         fail('PROTECTED_SCOPE_MISMATCH');
     }
-  }
-  function scheduleFact(connection, scheduleId) {
-    return runSessionEffectsSync(connection, scheduleFactEffects(connection, scheduleId));
   }
   function* scheduleFactEffects(connection, scheduleId) {
     const row = yield [
@@ -1487,6 +1515,15 @@ async function openSessionOwner(
       }
     });
   };
+  async function validatePostgresContents(tx, tables, version) {
+    const metadata = {
+      dialect: 'postgres',
+      profileVersion: version,
+      hasTable: (name) => tables.includes(name)
+    };
+    await runSessionEffectsAsync(tx, validateContentsEffects(metadata, version));
+    return metadata;
+  }
   let db, transaction;
   if (postgres !== undefined) {
     const expected = scheduled
@@ -1500,61 +1537,83 @@ async function openSessionOwner(
             : dynamicKnowledge
               ? 7
               : undefined;
-    if (asyncCancelRunId !== undefined) {
-      if (scheduled) fail('SCHEDULE_PROFILE_REQUIRED');
+    if (operation !== undefined) {
+      if (operation.kind === 'cancel' && scheduled && operation.reference === undefined)
+        fail('SCHEDULE_PROFILE_REQUIRED');
       const profileVersions = expected === undefined ? [2, 3, 6, 7] : [expected];
       return await withExistingPostgresSession(
         postgres,
-        { profileVersions, readOnly: false },
+        { profileVersions, readOnly },
         async (tx, tables, version) => {
-          const metadata = {
-            dialect: 'postgres',
-            profileVersion: version,
-            hasTable: (name) => tables.includes(name)
-          };
-          await runSessionEffectsAsync(tx, validateContentsEffects(metadata, version));
-          const row = await cancelSessionRunAsync(
-            tx,
-            asyncCancelRunId,
-            cancelledCheckpointBytes,
-            identifier
-          );
-          return await asyncView(tx, row);
+          const metadata = await validatePostgresContents(tx, tables, version);
+          if (scheduled && operation.reference !== undefined) {
+            const cancelling = operation.kind === 'cancel';
+            const fact = await runSessionEffectsAsync(
+              tx,
+              cancelling
+                ? cancelScheduleEffects(metadata, operation.reference, false)
+                : boundScheduleEffects(metadata, operation.reference)
+            );
+            if (fact.runId !== operation.runId) fail('SCHEDULE_BINDING_MISMATCH');
+            const schedule = await scheduleViewAsync(tx, fact);
+            return cancelling ? schedule : { schedule, run: schedule.run };
+          }
+          if (operation.kind === 'cancel') {
+            const row = await cancelSessionRunAsync(
+              tx,
+              operation.runId,
+              cancelledCheckpointBytes,
+              identifier
+            );
+            return await asyncView(tx, row);
+          }
+
+          const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [operation.runId]))
+            .rows;
+          if (!row) fail('UNKNOWN_RUN');
+          const run = await asyncView(tx, row);
+          if (operation.kind === 'publication') {
+            const versions = await publicationFactsAsync(tx, row, run, metadata);
+            const latest = versions.at(-1);
+            const publication = latest
+              ? matchPublication(validatePublicationReceipt(latest.receipt), versions)
+              : null;
+            const parts = operation.includeParts
+              ? await runSessionEffectsAsync(tx, readResearchDeliveryPartsEffects(metadata, row))
+              : undefined;
+            return { run, publication, parts };
+          }
+          return { run };
         }
       );
     }
-    db = await openPostgresRows(postgres, {
-      kind: 'session',
-      profileVersion: expected,
-      readOnly,
-      existingOnly
-    });
+    db = await openPostgresRows(
+      postgres,
+      { kind: 'session', profileVersion: expected, readOnly, existingOnly },
+      async (tx, tables, version) => {
+        if (
+          !(scheduled
+            ? version === 5
+            : protectedProfile
+              ? version === 4
+              : [2, 3, 6, 7].includes(version))
+        )
+          fail('UNSUPPORTED_SESSION_SCHEMA');
+        await validatePostgresContents(tx, tables, version);
+      }
+    );
     transaction = db.transaction;
-    try {
-      const version = db.profileVersion;
-      if (
-        !(scheduled
-          ? version === 5
-          : protectedProfile
-            ? version === 4
-            : [2, 3, 6, 7].includes(version))
-      )
-        fail('UNSUPPORTED_SESSION_SCHEMA');
-      db.consistentRead(() => validateContents(db, version));
-    } catch (error) {
-      db.close();
-      throw error;
-    }
   } else {
     ({ db, transaction } = await openLocal());
   }
   const observe = postgres === undefined ? transaction : db.consistentRead;
-  const getRun = (runId) => {
+  function* getRunEffects(runId) {
     if (!identifier(runId)) fail('INVALID_RUN_ID');
-    const row = db.row('SELECT * FROM runs WHERE run_id=$1', runId);
+    const row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', runId];
     if (!row) fail('UNKNOWN_RUN');
     return row;
-  };
+  }
+  const getRun = (runId) => runSessionEffectsSync(db, getRunEffects(runId));
   const getRoot = (rootId) => {
     const row = db.row('SELECT * FROM roots WHERE root_id=$1', rootId);
     if (!row) fail('CORRUPT_ROOT');
@@ -1593,8 +1652,8 @@ async function openSessionOwner(
       fail('STALE_RESPONSE_CHECKPOINT');
     return state;
   }
-  function active(row) {
-    const root = getRoot(row.root_id);
+  function active(row, root = getRoot(row.root_id)) {
+    if (!root) fail('CORRUPT_ROOT');
     if (row.status === 'cancelled' || root.status === 'cancelled') fail('RUN_CANCELLED');
     if (row.status !== 'active' || root.status !== 'active') fail('RUN_TERMINAL');
     return root;
@@ -1616,18 +1675,22 @@ async function openSessionOwner(
     const row = getRun(runId);
     return checkWriter(row, getRoot(row.root_id), owner, fence, checkDeadline);
   }
-  async function withExistingPostgresRun(runId, effect) {
+  async function withPostgresSessionOperation(readOnly, effect) {
     if (closed) fail('SESSION_CLOSED');
-    return await withExistingPostgresSession(
+    return withExistingPostgresSession(
       postgres,
-      { profileVersion: db.profileVersion, readOnly: false },
-      async (tx) => {
+      { profileVersion: db.profileVersion, readOnly },
+      (tx) => {
         if (closed) fail('SESSION_CLOSED');
-        const row = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [runId])).rows[0];
-        if (!row) fail('UNKNOWN_RUN');
-        return await effect(tx, row);
+        return effect(tx);
       }
     );
+  }
+  function withExistingPostgresRun(runId, effect, readOnly = false) {
+    return withPostgresSessionOperation(readOnly, async (tx) => {
+      const row = await runSessionEffectsAsync(tx, getRunEffects(runId));
+      return effect(tx, row);
+    });
   }
   async function withClaimedPostgresWriter(runId, owner, fence, checkDeadline, effect) {
     return await withExistingPostgresRun(runId, async (tx, row) => {
@@ -1776,30 +1839,39 @@ async function openSessionOwner(
     return state;
   }
   function protectedScope(row) {
+    return runSessionEffectsSync(db, protectedScopeEffects(row));
+  }
+  function* protectedScopeEffects(row) {
     if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-    const authority = authorityFrom(db),
+    const authority = yield* authorityFromEffects(),
       definition = parsed(row.definition, 65536);
     encodeDefinition(definition);
     validateProtectedSessionScope(row, definition, authority);
     return { authority, definition };
   }
   function currentDependencies(row) {
+    return runSessionEffectsSync(db, currentDependenciesEffects(db, row));
+  }
+  function* currentDependenciesEffects(connection, row) {
     if (!protectedProfile) return [];
-    const { authority, definition } = protectedScope(row),
-      dependencies = db.rows(
+    const { authority, definition } = yield* protectedScopeEffects(row),
+      dependencies = yield [
+        'rows',
         'SELECT * FROM protected_dependencies WHERE run_id=$1 ORDER BY result_ref',
         row.run_id
-      );
-    const hints = db.rows(
+      ];
+    const hints = yield [
+      'rows',
       'SELECT * FROM protected_query_facts WHERE run_id=$1 ORDER BY call_id',
       row.run_id
-    );
+    ];
     if (hints.length > definition.limits.maxTools) fail('PROTECTED_QUERY_LIMIT');
-    for (const hint of hints) queryFactFrom(db, hint, true);
+    for (const hint of hints) yield* queryFactFromEffects(connection, hint, true);
     if (dependencies.length > 4) fail('PROTECTED_DEPENDENCY_LIMIT');
-    return dependencies.map((item) => {
+    const facts = [];
+    for (const item of dependencies) {
       const fact = parsed(item.fact, 4096),
-        grant = grantFrom(db, fact.documentId);
+        grant = yield* grantFromEffects(connection, fact.documentId);
       validateProtectedSourceBinding(fact, authority, grant.manifest);
       if (
         item.result_ref !== fact.resultRef ||
@@ -1807,8 +1879,9 @@ async function openSessionOwner(
       )
         fail('PROTECTED_SCOPE_MISMATCH');
       if (grant.status !== 'allowed') fail('DOCUMENT_REVOKED');
-      return fact;
-    });
+      facts.push(fact);
+    }
+    return facts;
   }
   function outputProtection(row) {
     const { authority } = protectedScope(row);
@@ -1816,11 +1889,15 @@ async function openSessionOwner(
   }
   function registeredOutput(row) {
     currentDependencies(row);
-    const item = db.row('SELECT fact FROM protected_outputs WHERE run_id=$1', row.run_id);
+    return runSessionEffectsSync(db, storedOutputEffects(row));
+  }
+  function* storedOutputEffects(row) {
+    const item = yield ['row', 'SELECT fact FROM protected_outputs WHERE run_id=$1', row.run_id];
     if (!item) return null;
+    const { authority } = yield* protectedScopeEffects(row);
     return validateProtectedOutputFact(
       parsed(item.fact, PROTECTED_OUTPUT_BYTES),
-      outputProtection(row)
+      protectedSessionArtifactScope(row, authority)
     );
   }
   function requiredReport(row) {
@@ -1852,27 +1929,31 @@ async function openSessionOwner(
   }
   function publicationFacts(row) {
     publicationScope(row);
-    currentDependencies(row);
-    const versions = db.rows(
+    return runSessionEffectsSync(db, publicationRowsEffects(db, row));
+  }
+  async function publicationFactsAsync(tx, row, state, metadata = db) {
+    publicationScope(row, state);
+    return runSessionEffectsAsync(tx, publicationRowsEffects(metadata, row));
+  }
+  function* publicationRowsEffects(metadata, row) {
+    yield* currentDependenciesEffects(metadata, row);
+    const versions = yield [
+      'rows',
       'SELECT * FROM publication_versions WHERE run_id=$1 ORDER BY revision',
       row.run_id
-    );
-    const slot = db.row('SELECT event FROM publication_events WHERE run_id=$1', row.run_id);
-    return decodePublicationFacts(row, versions, slot);
+    ];
+    const slot = yield ['row', 'SELECT event FROM publication_events WHERE run_id=$1', row.run_id];
+    let protectedOutput;
+    if (protectedProfile && versions.length) {
+      try {
+        protectedOutput = yield* storedOutputEffects(row);
+      } catch {
+        fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+      }
+    }
+    return decodePublicationFacts(row, versions, slot, protectedOutput);
   }
-  async function publicationFactsAsync(tx, row, state) {
-    publicationScope(row, state);
-    const versions = (
-      await tx.query('SELECT * FROM publication_versions WHERE run_id=$1 ORDER BY revision', [
-        row.run_id
-      ])
-    ).rows;
-    const [slot] = (
-      await tx.query('SELECT event FROM publication_events WHERE run_id=$1', [row.run_id])
-    ).rows;
-    return decodePublicationFacts(row, versions, slot);
-  }
-  function decodePublicationFacts(row, versions, slot) {
+  function decodePublicationFacts(row, versions, slot, protectedOutput) {
     if (!versions.length) {
       if (slot) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
       return [];
@@ -1898,8 +1979,10 @@ async function openSessionOwner(
           ...(protectedProfile ? ['protectedOutputHash'] : [])
         ]);
         if (protectedProfile) {
-          const output = registeredOutput(row);
-          if (!output || binding.protectedOutputHash !== digest(canonical(output)))
+          if (
+            !protectedOutput ||
+            binding.protectedOutputHash !== digest(canonical(protectedOutput))
+          )
             fail('PUBLICATION_IDENTITY_UNAVAILABLE');
         }
         if (
@@ -2146,7 +2229,10 @@ async function openSessionOwner(
       return controlFactFrom(db, runId);
     });
   }
-  function insertRun({
+  function insertRun(input) {
+    return view(runSessionEffectsSync(db, insertRunEffects(input)));
+  }
+  function* insertRunEffects({
     runId = 'run-' + randomUUID(),
     rootId,
     parentRunId = null,
@@ -2168,19 +2254,23 @@ async function openSessionOwner(
     if (snapshot.phase !== 'ready' || !identifier(runId)) fail('INVALID_CHECKPOINT');
     runDirectory = safeExistingDirectory(runDirectory);
     if (protectedProfile) {
-      const a = authorityFrom(db);
+      const a = yield* authorityFromEffects();
       if (
         canonical(definition.config.documentProtection) !==
         canonical({ authorityId: a.authorityId, libraryId: a.libraryId })
       )
         fail('PROTECTED_SCOPE_MISMATCH');
-      for (const documentId of definition.config.allowedDocuments) grantFrom(db, documentId);
+      for (const documentId of definition.config.allowedDocuments)
+        yield* grantFromEffects(db, documentId);
     }
-    if (db.row('SELECT 1 FROM runs WHERE run_id=$1', runId)) fail('RUN_EXISTS');
+    if (yield ['row', 'SELECT 1 FROM runs WHERE run_id=$1', runId]) fail('RUN_EXISTS');
     if (parentRunId !== null && dynamicKnowledge) fail('KNOWLEDGE_QUERY_SCOPE');
     if (parentRunId !== null) {
-      const parent = getRun(parentRunId);
-      const root = active(parent);
+      const parent = yield* getRunEffects(parentRunId);
+      const root = active(
+        parent,
+        (yield ['row', 'SELECT * FROM roots WHERE root_id=$1', parent.root_id]) ?? null
+      );
       if (
         !object(parentClaim) ||
         !identifier(parentClaim.owner) ||
@@ -2188,9 +2278,13 @@ async function openSessionOwner(
         parentClaim.fence < 1
       )
         fail('PARENT_CLAIM_REQUIRED');
-      writer(parentRunId, parentClaim.owner, parentClaim.fence);
+      checkWriter(parent, root, parentClaim.owner, parentClaim.fence);
       if (!identifier(definition.config.taskId)) fail('CHILD_TASK_REQUIRED');
-      const siblings = db.rows('SELECT definition FROM runs WHERE parent_run_id=$1', parentRunId);
+      const siblings = yield [
+        'rows',
+        'SELECT definition FROM runs WHERE parent_run_id=$1',
+        parentRunId
+      ];
       if (
         siblings.some(
           (row) => parsed(row.definition, 65536).config.taskId === definition.config.taskId
@@ -2236,16 +2330,18 @@ async function openSessionOwner(
     } else {
       if (rootId !== undefined && rootId !== runId) fail('ROOT_SCOPE_MISMATCH');
       rootId = runId;
-      db.change(
+      yield [
+        'change',
         'INSERT INTO roots(root_id,grant_id,model_limit,tool_limit,deadline_at) VALUES($1,$2,$3,$4,$5)',
         rootId,
         definition.grantId,
         definition.rootLimits.model,
         definition.rootLimits.tool,
         definition.deadlineAt
-      );
+      ];
     }
-    db.change(
+    yield [
+      'change',
       'INSERT INTO runs(run_id,root_id,parent_run_id,directory,definition,snapshot,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
       runId,
       rootId,
@@ -2254,19 +2350,39 @@ async function openSessionOwner(
       encodedDefinition,
       encodedSnapshot,
       now()
-    );
-    knowledgeQueries.initialize(runId);
-    return view(getRun(runId));
+    ];
+    yield* initializeKnowledgeQueryEffects(db, runId);
+    return yield* getRunEffects(runId);
   }
   function boundSchedule(reference) {
+    return runSessionEffectsSync(db, boundScheduleEffects(db, reference));
+  }
+  function* boundScheduleEffects(connection, reference) {
     if (!scheduled) fail('SCHEDULE_PROFILE_REQUIRED');
     validateScheduleReference(reference);
-    const fact = scheduleFact(db, reference.scheduleId);
+    const fact = yield* scheduleFactEffects(connection, reference.scheduleId);
     if (scheduleCanonical(fact.reference) !== scheduleCanonical(reference))
       fail('SCHEDULE_BINDING_MISMATCH');
     return fact;
   }
-  function scheduleView(fact) {
+  function* cancelScheduleEffects(connection, reference, revoke) {
+    const fact = yield* boundScheduleEffects(connection, reference);
+    if (['cancelled', 'revoked', 'missed'].includes(fact.state)) return fact;
+    if (fact.materializedRunId !== null)
+      yield* cancelSessionRootEffects(fact.materializedRunId, cancelledCheckpointBytes);
+    yield [
+      'change',
+      'UPDATE schedule_occurrences SET state=$1,decided_at=$2 WHERE schedule_id=$3',
+      revoke ? 'revoked' : 'cancelled',
+      now(),
+      reference.scheduleId
+    ];
+    return yield* boundScheduleEffects(connection, reference);
+  }
+  function scheduleView(
+    fact,
+    run = fact.materializedRunId === null ? null : view(getRun(fact.materializedRunId))
+  ) {
     return {
       reference: fact.reference,
       envelope: fact.envelope,
@@ -2275,7 +2391,101 @@ async function openSessionOwner(
       decidedAt: fact.decidedAt,
       materializedAt: fact.materializedAt,
       runId: fact.materializedRunId,
-      run: fact.materializedRunId === null ? null : view(getRun(fact.materializedRunId))
+      run
+    };
+  }
+  async function scheduleViewAsync(tx, fact) {
+    if (fact.materializedRunId === null) return scheduleView(fact, null);
+    const row = await runSessionEffectsAsync(tx, getRunEffects(fact.materializedRunId));
+    return scheduleView(fact, await asyncView(tx, row));
+  }
+  function applyScheduleSync(effects) {
+    return transaction(() => {
+      const { fact, extra } = runSessionEffectsSync(db, effects);
+      return { ...scheduleView(fact), ...extra };
+    });
+  }
+  function applyScheduleAsync(effects) {
+    return withPostgresSessionOperation(false, async (tx) => {
+      const { fact, extra } = await runSessionEffectsAsync(tx, effects);
+      return { ...(await scheduleViewAsync(tx, fact)), ...extra };
+    });
+  }
+  function prepareConfirmation({ schedule, definition, snapshot }) {
+    if (!scheduled) fail('SCHEDULE_PROFILE_REQUIRED');
+    encodeDefinition(definition);
+    encodeCheckpoint(snapshot);
+    validateRuntimeCheckpoint(snapshot, definition);
+    const prepared = prepareSchedule(schedule, definition, snapshot);
+    return { schedule, encoded: json(prepared.envelope, 131072), reference: prepared.reference };
+  }
+  function* confirmScheduleEffects({ schedule, encoded, reference }) {
+    const existing = yield [
+      'row',
+      'SELECT 1 FROM schedule_definitions WHERE schedule_id=$1',
+      schedule.scheduleId
+    ];
+    if (!existing) {
+      const time = now();
+      if (time >= Date.parse(schedule.scheduledInstant)) fail('SCHEDULE_CONFIRMATION_TOO_LATE');
+      yield [
+        'change',
+        'INSERT INTO schedule_definitions VALUES($1,$2,$3,$4)',
+        schedule.scheduleId,
+        encoded,
+        reference.confirmationHash,
+        time
+      ];
+      yield [
+        'change',
+        "INSERT INTO schedule_occurrences VALUES($1,'confirmed',NULL,NULL,NULL)",
+        schedule.scheduleId
+      ];
+    }
+    return { fact: yield* boundScheduleEffects(db, reference) };
+  }
+  function* materializeScheduleEffects({
+    reference,
+    definition,
+    snapshot,
+    directory,
+    reportFresh = false
+  }) {
+    if (typeof reportFresh !== 'boolean') fail('INVALID_SCHEDULE_OBSERVATION');
+    const fact = yield* boundScheduleEffects(db, reference);
+    const prepared = prepareSchedule(fact.envelope.schedule, definition, snapshot);
+    if (scheduleCanonical(prepared.reference) !== scheduleCanonical(reference))
+      fail('SCHEDULE_BINDING_MISMATCH');
+    if (fact.state !== 'confirmed') return { fact };
+    const time = now(),
+      due = Date.parse(fact.envelope.schedule.scheduledInstant);
+    if (time < due) return { fact, extra: { state: 'not-due' } };
+    if (time >= due + fact.envelope.schedule.maxLatenessMs) {
+      yield [
+        'change',
+        "UPDATE schedule_occurrences SET state='missed',decided_at=$1 WHERE schedule_id=$2",
+        time,
+        reference.scheduleId
+      ];
+      return { fact: yield* boundScheduleEffects(db, reference) };
+    }
+    if (directory === undefined) return { fact, extra: { state: 'due' } };
+    yield* insertRunEffects({
+      runId: fact.runId,
+      directory,
+      definition: fact.envelope.definition,
+      snapshot: fact.envelope.snapshot
+    });
+    yield [
+      'change',
+      "UPDATE schedule_occurrences SET state='materialized',run_id=$1,decided_at=$2,materialized_at=$2 WHERE schedule_id=$3",
+      fact.runId,
+      time,
+      reference.scheduleId
+    ];
+    return {
+      fact: yield* boundScheduleEffects(db, reference),
+      extra: reportFresh ? { materializedNow: true } : undefined
     };
   }
   const knowledgeQueries = createSessionKnowledgeQueries({ db, transaction, writer });
@@ -2294,88 +2504,38 @@ async function openSessionOwner(
       encodeCheckpoint(snapshot);
       return true;
     },
-    confirmSchedule({ schedule, definition, snapshot }) {
-      if (!scheduled) fail('SCHEDULE_PROFILE_REQUIRED');
-      encodeDefinition(definition);
-      encodeCheckpoint(snapshot);
-      validateRuntimeCheckpoint(snapshot, definition);
-      const prepared = prepareSchedule(schedule, definition, snapshot),
-        encoded = json(prepared.envelope, 131072);
-      return transaction(() => {
-        if (db.row('SELECT 1 FROM schedule_definitions WHERE schedule_id=$1', schedule.scheduleId))
-          return scheduleView(boundSchedule(prepared.reference));
-        const time = now();
-        if (time >= Date.parse(schedule.scheduledInstant)) fail('SCHEDULE_CONFIRMATION_TOO_LATE');
-        db.change(
-          'INSERT INTO schedule_definitions VALUES($1,$2,$3,$4)',
-          schedule.scheduleId,
-          encoded,
-          prepared.reference.confirmationHash,
-          time
-        );
-        db.change(
-          "INSERT INTO schedule_occurrences VALUES($1,'confirmed',NULL,NULL,NULL)",
-          schedule.scheduleId
-        );
-        return scheduleView(boundSchedule(prepared.reference));
-      });
+    confirmSchedule(input) {
+      return applyScheduleSync(confirmScheduleEffects(prepareConfirmation(input)));
     },
     inspectSchedule(reference) {
       return transaction(() => scheduleView(boundSchedule(reference)));
     },
-    materializeSchedule({ reference, definition, snapshot, directory, reportFresh = false }) {
-      if (typeof reportFresh !== 'boolean') fail('INVALID_SCHEDULE_OBSERVATION');
-      return transaction(() => {
-        const fact = boundSchedule(reference),
-          prepared = prepareSchedule(fact.envelope.schedule, definition, snapshot);
-        if (scheduleCanonical(prepared.reference) !== scheduleCanonical(reference))
-          fail('SCHEDULE_BINDING_MISMATCH');
-        if (fact.state !== 'confirmed') return scheduleView(fact);
-        const time = now(),
-          due = Date.parse(fact.envelope.schedule.scheduledInstant);
-        if (time < due) return { ...scheduleView(fact), state: 'not-due' };
-        if (time >= due + fact.envelope.schedule.maxLatenessMs) {
-          db.change(
-            "UPDATE schedule_occurrences SET state='missed',decided_at=$1 WHERE schedule_id=$2",
-            time,
-            reference.scheduleId
-          );
-          return scheduleView(boundSchedule(reference));
-        }
-        if (directory === undefined) return { ...scheduleView(fact), state: 'due' };
-        insertRun({
-          runId: fact.runId,
-          directory,
-          definition: fact.envelope.definition,
-          snapshot: fact.envelope.snapshot
-        });
-        db.change(
-          "UPDATE schedule_occurrences SET state='materialized',run_id=$1,decided_at=$2,materialized_at=$3 WHERE schedule_id=$4",
-          fact.runId,
-          time,
-          time,
-          reference.scheduleId
-        );
-        return {
-          ...scheduleView(boundSchedule(reference)),
-          ...(reportFresh ? { materializedNow: true } : {})
-        };
-      });
+    materializeSchedule(input) {
+      return applyScheduleSync(materializeScheduleEffects(input));
     },
+    ...(postgres && scheduled
+      ? {
+          confirmScheduleAsync(input) {
+            return applyScheduleAsync(confirmScheduleEffects(prepareConfirmation(input)));
+          },
+          inspectScheduleAsync(reference) {
+            return withPostgresSessionOperation(true, async (tx) =>
+              scheduleViewAsync(
+                tx,
+                await runSessionEffectsAsync(tx, boundScheduleEffects(db, reference))
+              )
+            );
+          },
+          materializeScheduleAsync(input) {
+            return applyScheduleAsync(materializeScheduleEffects(input));
+          }
+        }
+      : {}),
     cancelSchedule(reference, { revoke = false } = {}) {
       if (typeof revoke !== 'boolean') fail('INVALID_SCHEDULE');
-      return transaction(() => {
-        const fact = boundSchedule(reference);
-        if (['cancelled', 'revoked', 'missed'].includes(fact.state)) return scheduleView(fact);
-        if (fact.materializedRunId !== null) cancelRoot(fact.materializedRunId);
-        db.change(
-          'UPDATE schedule_occurrences SET state=$1,decided_at=$2 WHERE schedule_id=$3',
-          revoke ? 'revoked' : 'cancelled',
-          now(),
-          reference.scheduleId
-        );
-        return scheduleView(boundSchedule(reference));
-      });
+      return transaction(() =>
+        scheduleView(runSessionEffectsSync(db, cancelScheduleEffects(db, reference, revoke)))
+      );
     },
 
     initializeDocumentLibrary(manifests) {
@@ -2608,6 +2768,32 @@ async function openSessionOwner(
     inspect(runId) {
       return observe(() => view(getRun(runId)));
     },
+    ...(postgres
+      ? {
+          inspectAsync(runId) {
+            return withExistingPostgresRun(runId, asyncView, true);
+          },
+          inspectAdmissionPairAsync(parentId, childId) {
+            return withExistingPostgresRun(
+              parentId,
+              async (tx, row) => {
+                const parent = await asyncView(tx, row);
+                if (childId === parentId) return [parent, parent];
+                const child = await runSessionEffectsAsync(tx, getRunEffects(childId));
+                return [parent, await asyncView(tx, child)];
+              },
+              true
+            );
+          },
+          createAsync(input) {
+            if (scheduled) fail('SCHEDULE_MATERIALIZATION_REQUIRED');
+            return withPostgresSessionOperation(false, async (tx) => {
+              const row = await runSessionEffectsAsync(tx, insertRunEffects(input));
+              return asyncView(tx, row);
+            });
+          }
+        }
+      : {}),
     researchDeliveryParts(runId) {
       return observe(() => readResearchDeliveryParts(db, getRun(runId)));
     },
@@ -3955,6 +4141,12 @@ async function openSessionOwner(
         confirmPublication: store.confirmPublication,
         ...(store.confirmPublicationAsync ? { confirmPublicationAsync } : {}),
         inspect: store.inspect,
+        ...(postgres
+          ? {
+              inspectAsync: store.inspectAsync,
+              inspectAdmissionPairAsync: store.inspectAdmissionPairAsync
+            }
+          : {}),
         findChild: store.findChild,
         listChildren: store.listChildren,
         ...(ordinary

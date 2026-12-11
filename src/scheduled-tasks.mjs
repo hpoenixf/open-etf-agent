@@ -19,9 +19,9 @@ export const inspectScheduledTask = inspectResearchScheduledTask;
 export async function listScheduledTasks({ projectDir }) {
   return { items: await listResearchScheduledTasks({ projectDir }) };
 }
-export async function cancelScheduledTask({ projectDir, runId }) {
+export async function cancelScheduledTask({ projectDir, runId, preferAsyncSession = false }) {
   await inspectScheduledTask({ projectDir, runId });
-  await cancelResearchTask({ projectDir, runId });
+  await cancelResearchTask({ projectDir, runId, preferAsyncSession });
   return inspectScheduledTask({ projectDir, runId });
 }
 // One bounded serial sweep. No timer, background process, recurrence, or automatic

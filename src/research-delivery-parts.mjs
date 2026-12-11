@@ -274,7 +274,7 @@ function identityFor(fact) {
 export function readResearchDeliveryParts(db, row) {
   return runSessionEffectsSync(db, readResearchDeliveryPartsEffects(db, row));
 }
-function* readResearchDeliveryPartsEffects(db, row) {
+export function* readResearchDeliveryPartsEffects(db, row) {
   if (!hasResearchDeliveryTable(db)) return [];
   const records = yield [
     'rows',

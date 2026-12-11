@@ -18,6 +18,12 @@ import {
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { cancelExistingPostgresSession, openSession } from '../src/session.mjs';
+import { createSharedAdmission } from '../src/admission.mjs';
+import {
+  postgresOwnerScope,
+  postgresScopeLockKey,
+  POSTGRES_SCOPE_LOCK
+} from '../src/postgres-owner-scope.mjs';
 import { run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
 import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
 import { readProtectedSessionViewAsync } from '../src/session-protected-view.mjs';
@@ -33,6 +39,65 @@ const insert = (tx, profile) =>
   tx.query("INSERT INTO owner_bindings(kind, profile_version) VALUES ('session', $1)", [profile]);
 const rows = async (tx) =>
   (await tx.query('SELECT scope, profile_version FROM owner_bindings ORDER BY scope')).rows;
+
+test(
+  'generic PostgreSQL owner opening waits for a fresh Session lock without blocking Admission',
+  realDatabase,
+  async (t) => {
+    const postgres = { connectionString, workspace: scopeId(), namespace: 'session-a' };
+    const key = postgresScopeLockKey(postgresOwnerScope(postgres, 'session'));
+    const blocker = new pg.Client({ connectionString });
+    await blocker.connect();
+    let pending, owner, admission;
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(POSTGRES_SCOPE_LOCK, [key]);
+      const {
+        rows: [{ pid }]
+      } = await blocker.query('SELECT pg_backend_pid() AS pid');
+      const guard = t.mock.method(Atomics, 'wait', () => {
+        throw new Error('synchronous owner opening');
+      });
+      // Releasing the lock requires progress on this very event loop.
+      pending = openSession({ directory: 'unused-postgres-directory', postgres });
+      pending.catch(() => {});
+      const until = Date.now() + 3000;
+      let waiting = false;
+      do {
+        // pg_blocking_pids reads lock manager state even across transactions.
+        waiting = (
+          await blocker.query(
+            'SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid))) AS waiting',
+            [pid]
+          )
+        ).rows[0].waiting;
+        if (!waiting) await delay(10);
+      } while (!waiting && Date.now() < until);
+      assert.equal(waiting, true);
+      admission = await createSharedAdmission({
+        directory: 'unused-postgres-directory',
+        routeId: 'route-b',
+        postgres: { ...postgres, namespace: 'route-b' }
+      });
+      await blocker.query('ROLLBACK');
+      owner = await pending;
+      assert.equal(guard.mock.callCount(), 0);
+      guard.mock.restore();
+      assert.equal(owner.schemaVersion, 2);
+      assert.deepEqual(admission.snapshot().requests, []);
+      const closing = t.mock.method(Atomics, 'wait', () => {
+        throw new Error('synchronous owner close');
+      });
+      owner.close();
+      admission.close();
+      assert.equal(closing.mock.callCount(), 0);
+    } finally {
+      await blocker.end();
+      (owner ?? (await pending?.catch(() => undefined)))?.close();
+      admission?.close();
+    }
+  }
+);
 
 test(
   'PostgreSQL scope B commits while scope A is waiting on a real lock in the same Node process',
@@ -512,9 +577,10 @@ test(
     for (const postgres of [asyncBinding, syncBinding]) {
       const owner = await openSession({ ...opts, postgres });
       try {
-        owner.create({ runId: 'parent', directory, definition, snapshot: ready });
+        const create = (postgres === asyncBinding ? owner.createAsync : owner.create).bind(owner);
+        await create({ runId: 'parent', directory, definition, snapshot: ready });
         const parent = owner.claim('parent', 'setup-parent');
-        owner.create({
+        await create({
           runId: 'child',
           parentRunId: 'parent',
           parentClaim: { owner: parent.owner, fence: parent.fence },
@@ -522,6 +588,37 @@ test(
           definition: { ...definition, config: { taskId: 'child' } },
           snapshot: ready
         });
+        if (postgres === asyncBinding) {
+          const admission = await createSharedAdmission({
+            directory,
+            routeId: 'parity-route',
+            postgres: { ...postgres, namespace: 'parity-route' }
+          });
+          try {
+            const gateway = admission.wrap(
+              {
+                next() {
+                  assert.fail('binding cannot dispatch');
+                }
+              },
+              { session: owner, runId: 'parent' }
+            );
+            const waits = t.mock.method(Atomics, 'wait', () => {
+              throw Error('unexpected bridge during parent/child proof');
+            });
+            try {
+              const child = await gateway.bindRunAsync({ session: owner, runId: 'child' });
+              await assert.rejects(child.bindRunAsync({ session: owner, runId: 'parent' }), {
+                code: 'ADMISSION_BINDING_MISMATCH'
+              });
+              assert.equal(waits.mock.callCount(), 0);
+            } finally {
+              waits.mock.restore();
+            }
+          } finally {
+            admission.close();
+          }
+        }
         parent.release();
         owner
           .claim('child', 'fixture-worker')
@@ -764,7 +861,8 @@ test(
       const reserveLimit = Date.now() + 3000;
       while (!(await blocked()) && Date.now() < reserveLimit) await delay(15);
       assert.equal(await blocked(), true, 'reservation must wait inside PostgreSQL');
-      assert.equal(other.inspect('root').status, 'active');
+      assert.equal((await other.inspectAsync('root')).status, 'active');
+      assert.equal((await store.inspectAsync(reserveRun)).snapshot.phase, 'ready');
       assert.equal(await blocked(), true, 'the independent read completed before reservation');
       await locker.query('ROLLBACK');
       const reservedView = await pending;

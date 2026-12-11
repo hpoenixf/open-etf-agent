@@ -120,6 +120,64 @@ async function withQualifiedRuntimeClient(connectionString, work) {
   }
 }
 
+function validateConnection(connectionString) {
+  let url;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    throw failure('POSTGRES_CONFIG');
+  }
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)) throw failure('POSTGRES_CONFIG');
+}
+
+export async function verifyPostgresRuntime(connectionString) {
+  validateConnection(connectionString);
+  await withQualifiedRuntimeClient(connectionString, () => undefined);
+}
+
+// Existing bindings only require an MVCC snapshot. Two first-time openers
+// recheck the same immutable binding under the owner lock before inserting.
+export async function preparePostgresOwner(
+  binding,
+  { kind, profileVersion, readOnly = false, existingOnly = false },
+  inspect
+) {
+  validateConnection(binding?.connectionString);
+  if (
+    !validPostgresScopeName(binding.workspace) ||
+    !validPostgresScopeName(binding.namespace) ||
+    !['session', 'admission'].includes(kind)
+  )
+    throw failure('POSTGRES_CONFIG');
+  const scope = postgresOwnerScope(binding, kind);
+  return withQualifiedRuntimeClient(binding.connectionString, async (client, tables) => {
+    const open = (reading) =>
+      runPostgresScopeTransaction(client, { scope, readOnly: reading }, async (tx) => {
+        const [owner] = (await tx.query('SELECT kind, profile_version FROM owner_bindings')).rows;
+        if (
+          owner &&
+          (owner.kind !== kind ||
+            (profileVersion !== undefined && owner.profile_version !== profileVersion))
+        )
+          throw failure('POSTGRES_PROFILE_MISMATCH');
+        const version = owner?.profile_version ?? profileVersion ?? 2;
+        if (!owner) {
+          if (readOnly || existingOnly)
+            throw failure(kind === 'session' ? 'SESSION_NOT_FOUND' : 'ADMISSION_OWNER_MISSING');
+          if (reading) return null;
+          await tx.query('INSERT INTO owner_bindings(kind, profile_version) VALUES ($1, $2)', [
+            kind,
+            version
+          ]);
+        }
+        await inspect?.(tx, tables, version);
+        return version;
+      });
+    const existing = await open(true);
+    return existing ?? (await open(false));
+  });
+}
+
 export function withPostgresRuntimeScope(connectionString, options, work) {
   return withQualifiedRuntimeClient(connectionString, (client, tables) =>
     runPostgresScopeTransaction(client, options, (scope) => work(scope, tables))
