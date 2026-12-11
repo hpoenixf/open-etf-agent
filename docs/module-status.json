@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.8",
-  "reviewedSource": "09a14f5f4201a1120223d23d9b8f3f1717c5f30e",
+  "reviewedVersion": "1.1.9",
+  "reviewedSource": "a0e1e04f2ec177403ed019b25a02af7a001e8cb3",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.8-core-boundaries.md",
+  "evidence": "docs/handoffs/v1.1.9-run-finalization.md",
   "layers": [
     {
       "id": "L1",
@@ -255,12 +255,12 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "zh": "原生回读与部分写入",
-        "en": "Native reads and selected writes"
+        "zh": "异步模式终态回执回读",
+        "en": "Read native terminal receipt"
       },
       "boundary": {
-        "zh": "PG 同步桥仍保留",
-        "en": "Legacy PostgreSQL bridge remains"
+        "zh": "仅已启用异步检查点；保留同步桥",
+        "en": "Opt-in only; legacy bridge remains"
       },
       "status": "enhanced",
       "source": "src/session.mjs",
@@ -487,7 +487,7 @@
         "zh": "租约与检查点写入未切换",
         "en": "Lease/checkpoint writes unchanged"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/worker.mjs",
       "kind": "module",
       "article": {
@@ -605,15 +605,15 @@
       "group": "main",
       "name": "Run Control",
       "summary": {
-        "en": "Decide terminal Run outcome",
-        "zh": "决定 Run 是否及如何终结"
+        "en": "Typed Run outcome decisions",
+        "zh": "运行终态决策契约类型化"
       },
       "boundary": {
-        "en": "Verified answers survive later faults",
-        "zh": "次要错误不抹掉已确认正文"
+        "en": "Original import and authority retained",
+        "zh": "保留原有导入与权限边界"
       },
-      "status": "bounded",
-      "source": "src/run-control.mjs",
+      "status": "enhanced",
+      "source": "src/runtime/run-control.mts",
       "kind": "module",
       "article": {
         "slug": "agent-veto-authority-and-run-termination",
@@ -687,7 +687,7 @@
         "zh": "保留已落盘的指纹",
         "en": "Preserves persisted fingerprints"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/tools.mjs",
       "kind": "module",
       "article": {
@@ -887,7 +887,7 @@
         "zh": "算法和输出字节不变",
         "en": "Same arithmetic and output bytes"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/calculation.mjs",
       "kind": "module",
       "article": {
