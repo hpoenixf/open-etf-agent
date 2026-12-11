@@ -15,6 +15,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import pg from 'pg';
+import {
+  POSTGRES_SCOPE_LOCK,
+  postgresOwnerScope,
+  postgresScopeLockKey
+} from '../src/postgres-owner-scope.mjs';
 import { newProjectPersistence, projectPostgres } from '../src/project-persistence.mjs';
 
 const exec = promisify(execFile);
@@ -46,6 +52,17 @@ async function runCli(project, env, args, executable = cli) {
     timeout: 45000
   });
   return JSON.parse(stdout);
+}
+
+function withoutPostgresBridge(env) {
+  const guard =
+    'data:text/javascript,' +
+    encodeURIComponent(
+      `let waited = false;
+       Atomics.wait = () => { waited = true; throw Error('unexpected synchronous PostgreSQL bridge') };
+       process.on('exit', () => { if (waited) process.exitCode = 1 })`
+    );
+  return { ...env, NODE_OPTIONS: '--import=' + guard };
 }
 
 async function assertCliError(project, env, args, expected, executable = cli) {
@@ -167,7 +184,7 @@ test(
     const files = await writeInput(root, 'files.json', [source]);
     const bundle = await runCli(project, env, ['source', 'import', '--files', files]);
     const run = 'project-cold';
-    const submitted = await runCli(project, env, [
+    const submitted = await runCli(project, withoutPostgresBridge(env), [
       'run',
       'submit',
       '--run',
@@ -177,19 +194,35 @@ test(
       '--manifest',
       bundle.manifestSha256
     ]);
-    const reopened = await runCli(project, env, ['run', 'inspect', '--run', run]);
-    assert.equal(submitted.run.status, 'active');
-    assert.equal(reopened.grantId, submitted.grantId);
-    assert.deepEqual(reopened.run, submitted.run);
-    const capacity = await runCli(project, env, ['capacity', 'inspect', '--run', run]);
+    // The real CLI must only need an MVCC snapshot, even when a writer owns
+    // this Session. Refuse the old main-thread driver on the complete read path.
+    const readEnv = withoutPostgresBridge(env);
+    const writer = new pg.Client({ connectionString: fixtureUrl });
+    await writer.connect();
+    try {
+      const scope = postgresOwnerScope({ workspace: initial.projectId, namespace: run }, 'session');
+      await writer.query('BEGIN');
+      await writer.query(POSTGRES_SCOPE_LOCK, [postgresScopeLockKey(scope)]);
+      const reopened = await runCli(project, readEnv, ['run', 'inspect', '--run', run]);
+      assert.equal(submitted.run.status, 'active');
+      assert.equal(reopened.grantId, submitted.grantId);
+      assert.deepEqual(reopened.run, submitted.run);
+      assert.equal(
+        (await runCli(project, readEnv, ['project', 'inspect'])).projectId,
+        initial.projectId
+      );
+    } finally {
+      await writer.end();
+    }
+    const capacity = await runCli(project, readEnv, ['capacity', 'inspect', '--run', run]);
     assert.equal(capacity.projectId, initial.projectId);
     assert.deepEqual(capacity.requests, []);
     assert.deepEqual(
-      (await runCli(project, env, ['capacity', 'maintain', '--run', run])).items,
+      (await runCli(project, readEnv, ['capacity', 'maintain', '--run', run])).items,
       []
     );
-    await runCli(project, env, ['run', 'cancel', '--run', run]);
-    const cancelled = await runCli(project, env, ['run', 'inspect', '--run', run]);
+    const cancelled = await runCli(project, readEnv, ['run', 'cancel', '--run', run]);
+    assert.deepEqual(await runCli(project, readEnv, ['run', 'inspect', '--run', run]), cancelled);
     assert.equal(cancelled.run.status, 'cancelled');
     assert.equal(cancelled.run.rootStatus, 'cancelled');
     assert.equal(cancelled.run.rootUsage.model, 0);
@@ -223,6 +256,87 @@ test(
       const body = await readFile(join(project, file), 'utf8');
       assert.equal(body.includes(fixtureUrl), false);
       assert.equal(JSON.parse(body).projectId, initial.projectId);
+    }
+  }
+);
+
+test(
+  'scheduled PostgreSQL CLI cancellation preserves the occurrence and run across cold readback',
+  { skip: !fixtureUrl && 'requires a migrated disposable PostgreSQL role' },
+  async (t) => {
+    const root = await directory(t);
+    const project = join(root, 'scheduled');
+    const env = { ...localEnvironment(), [storeKey]: 'postgres', [databaseKey]: fixtureUrl };
+    const guarded = withoutPostgresBridge(env);
+    const cfg = await writeInput(root, 'config.json', {
+      ...config,
+      capabilities: ['report', 'schedule']
+    });
+    await runCli(project, env, ['project', 'init', '--config', cfg]);
+    const source = join(root, 'source.md');
+    const question = join(root, 'question.txt');
+    await writeFile(source, 'Synthetic source for an isolated schedule.');
+    await writeFile(question, 'Describe the source.');
+    const files = await writeInput(root, 'files.json', [source]);
+    const bundle = await runCli(project, env, ['source', 'import', '--files', files]);
+
+    for (const materialized of [false, true]) {
+      const run = materialized ? 'materialized' : 'unstarted';
+      const due = Date.now() + (materialized ? 1500 : 60000);
+      const schedule = await writeInput(root, run + '.json', {
+        scheduleId: 'schedule-' + run,
+        definitionRevision: 1,
+        scheduledInstant: new Date(due).toISOString(),
+        timeZone: 'UTC',
+        maxLatenessMs: 60000
+      });
+      const args = [
+        'schedule',
+        'confirm',
+        '--confirm-once',
+        '--run',
+        run,
+        '--question',
+        question,
+        '--manifest',
+        bundle.manifestSha256,
+        '--schedule',
+        schedule
+      ];
+      const original = await runCli(project, guarded, args);
+      assert.equal(original.schedule.state, 'confirmed');
+      if (materialized) {
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, due - Date.now() + 10)));
+        const module = new URL('../src/research-project.mjs', import.meta.url).href;
+        const script =
+          'const {materializeResearchScheduledTask} = await import(process.argv[1]); ' +
+          'console.log(JSON.stringify(await materializeResearchScheduledTask({projectDir: process.argv[2], runId: process.argv[3]})))';
+        const materialize = async () => {
+          const { stdout } = await exec(
+            process.execPath,
+            ['--input-type=module', '-e', script, module, project, run],
+            { env: guarded }
+          );
+          return JSON.parse(stdout);
+        };
+        const [first, second] = await Promise.all([materialize(), materialize()]);
+        assert.equal(first.state, 'materialized');
+        assert.ok(first.runId);
+        assert.deepEqual(second, first);
+      }
+      const cancelled = await runCli(project, guarded, ['schedule', 'cancel', '--run', run]);
+      assert.equal(cancelled.schedule.state, 'cancelled');
+      assert.deepEqual(cancelled.schedule.envelope, original.schedule.envelope);
+      if (materialized) assert.equal(cancelled.run.status, 'cancelled');
+      else assert.equal(cancelled.run, null);
+      assert.deepEqual(
+        await runCli(project, guarded, ['schedule', 'inspect', '--run', run]),
+        cancelled
+      );
+      assert.deepEqual(
+        await runCli(project, guarded, ['schedule', 'cancel', '--run', run]),
+        cancelled
+      );
     }
   }
 );
@@ -371,11 +485,21 @@ test(
       }
     });
     assert.equal(result.run.status, 'completed');
-    const capacity = await runCli(project, process.env, ['capacity', 'inspect', '--run', runId]);
+    const capacity = await runCli(project, withoutPostgresBridge(process.env), [
+      'capacity',
+      'inspect',
+      '--run',
+      runId
+    ]);
     assert.equal(capacity.requests.length, 1);
     assert.equal(capacity.requests[0].fallbackModel, OPENAI_RESPONSES_MODEL);
     assert.equal(capacity.requests[0].state, 'completed');
-    const report = await runCli(project, process.env, ['report', 'inspect', '--run', runId]);
+    const report = await runCli(project, withoutPostgresBridge(process.env), [
+      'report',
+      'inspect',
+      '--run',
+      runId
+    ]);
     assert.equal(report.publicationStatus, 'published');
     assert.equal(report.publication.content.text, 'Synthetic alternate answer.');
 
@@ -396,10 +520,20 @@ test(
     );
     assert.deepEqual(old, retained.snapshot);
     assert.deepEqual(
-      await runCli(project, process.env, ['capacity', 'inspect', '--run', runId]),
+      await runCli(project, withoutPostgresBridge(process.env), [
+        'capacity',
+        'inspect',
+        '--run',
+        runId
+      ]),
       capacity
     );
-    const preserved = await runCli(project, process.env, ['report', 'inspect', '--run', runId]);
+    const preserved = await runCli(project, withoutPostgresBridge(process.env), [
+      'report',
+      'inspect',
+      '--run',
+      runId
+    ]);
     assert.deepEqual(preserved.publication, report.publication);
     assert.equal(calls, 1);
     assert.equal(

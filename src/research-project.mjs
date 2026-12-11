@@ -108,7 +108,12 @@ import {
 } from './gui-owner-web.mjs';
 import { ORIGINAL_READ_OUTCOME } from './original-read-outcome.mjs';
 import { readOriginalEvidence } from './conversation-owner-read-sources.mjs';
-import { cancelExistingPostgresSession, openSession } from './session.mjs';
+import {
+  cancelExistingPostgresSession,
+  inspectExistingPostgresSession,
+  readExistingPostgresPublication,
+  openSession
+} from './session.mjs';
 import { withPostgresDispatchSessionTurn } from './postgres-async-transaction.mjs';
 import { newProjectPersistence, projectPostgres } from './project-persistence.mjs';
 import { submitRun, confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
@@ -125,7 +130,11 @@ import {
   matchesGoGlmEffortRoute,
   offerReasoningEffort
 } from './gateway.mjs';
-import { createSharedAdmission } from './admission.mjs';
+import {
+  createSharedAdmission,
+  openPostgresAdmissionReader,
+  readPostgresAdmissionGroup
+} from './admission.mjs';
 import { terraRouteUnavailable } from './terra-route-health.mjs';
 import {
   createGeminiFreeGateway,
@@ -210,7 +219,8 @@ async function postgresBinding(projectDir) {
 
 async function openProjectAdmission(projectDir, routeId, options = {}, binding) {
   const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
-  return createSharedAdmission({
+  const open = postgres && options.readOnly ? openPostgresAdmissionReader : createSharedAdmission;
+  return open({
     directory: join(projectDir, 'admission', routeId),
     routeId,
     ...options,
@@ -368,13 +378,7 @@ async function requireCapacityRegistration(projectDir, group, binding) {
   const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
   if (postgres) {
     try {
-      const owner = await openProjectAdmission(
-        projectDir,
-        group.groupId,
-        { readOnly: true, existingOnly: true },
-        postgres
-      );
-      owner.close();
+      await readPostgresAdmissionGroup({ ...postgres, namespace: group.groupId }, group.groupId);
     } catch (error) {
       if (error.code === 'ADMISSION_OWNER_MISSING') fail('PROJECT_CAPACITY_OWNER_MISSING');
       throw error;
@@ -1791,7 +1795,15 @@ async function assemble(
           bindRun(binding) {
             const bound = base.bindRun(binding);
             return binding?.runId === runId ? wrapRoot(bound) : bound;
-          }
+          },
+          ...(base.bindRunAsync
+            ? {
+                async bindRunAsync(binding) {
+                  const bound = await base.bindRunAsync(binding);
+                  return binding?.runId === runId ? wrapRoot(bound) : bound;
+                }
+              }
+            : {})
         });
       wrapped = wrapRoot(wrapped);
     }
@@ -2678,10 +2690,14 @@ export async function listResearchScheduledTasks({ projectDir }) {
 export async function inspectResearchScheduledTask({ projectDir, runId }) {
   const definition = await readTask(projectDir, runId);
   if (!definition.schedule) fail('PROJECT_SCHEDULE_REQUIRED');
-  const store = await openProjectSession(projectDir, runId, {
-    profile: taskProfile(definition),
-    readOnly: true
-  });
+  const binding = await postgresBinding(projectDir);
+  if (binding) return { definition, ...(await readPostgresTask(projectDir, definition, binding)) };
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile: taskProfile(definition), readOnly: true },
+    { binding: null }
+  );
   try {
     const schedule = store.inspectSchedule(
       await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
@@ -2738,14 +2754,35 @@ export async function workResearchTask({
     }
   }
 }
+async function readPostgresTask(projectDir, definition, binding) {
+  const runId = definition.runId;
+  const reference = definition.schedule
+    ? await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
+    : undefined;
+  return inspectExistingPostgresSession({
+    directory: paths(projectDir, runId).session,
+    profile: taskProfile(definition),
+    postgres: { ...binding, namespace: runId },
+    runId: definition.schedule ? scheduleRunId(definition.schedule) : runId,
+    reference
+  });
+}
 export async function inspectResearchTask({ projectDir, runId }) {
   const d = await readTask(projectDir, runId);
-  const store = await openProjectSession(projectDir, runId, {
-    ...(taskProfile(d) ? { profile: taskProfile(d) } : {}),
-    readOnly: true
-  });
+  const binding = await postgresBinding(projectDir);
+  if (binding) {
+    const state = await readPostgresTask(projectDir, d, binding);
+    return state.run ? { definition: d, run: state.run } : { definition: d, ...state };
+  }
+  const profile = taskProfile(d);
+  const actual = d.schedule ? scheduleRunId(d.schedule) : runId;
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile, readOnly: true },
+    { binding: null }
+  );
   try {
-    const actual = d.schedule ? scheduleRunId(d.schedule) : runId;
     if (d.schedule) {
       const scheduled = store.inspectSchedule(
         await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
@@ -2820,15 +2857,17 @@ export async function inspectResearchMemory({ projectDir, runId }) {
 export async function cancelResearchTask({ projectDir, runId, preferAsyncSession = false }) {
   const d = await readTask(projectDir, runId);
   // Only an execution host that excludes competing local writes may opt in.
-  // Scheduled cancellation owns additional facts and keeps its original path.
   const binding = await postgresBinding(projectDir);
   const owner = binding ? { ...binding, namespace: runId } : undefined;
-  if (preferAsyncSession && owner && !d.schedule)
+  if (preferAsyncSession && owner)
     return cancelExistingPostgresSession({
       directory: paths(projectDir, runId).session,
       postgres: owner,
       profile: taskProfile(d),
-      runId
+      runId: d.schedule ? scheduleRunId(d.schedule) : runId,
+      reference: d.schedule
+        ? await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
+        : undefined
     });
   const cancel = async () => {
     const store = await openProjectSession(
@@ -3004,15 +3043,23 @@ export async function inspectResearchRequests({ projectDir, runId, reservations 
   )
     fail('PROJECT_REQUEST_IDENTITIES');
   const actual = definition.schedule ? scheduleRunId(definition.schedule) : runId;
-  const session = await openProjectSession(
-    projectDir,
-    runId,
-    { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}), readOnly: true },
-    { binding }
-  );
+  const profile = taskProfile(definition);
+  const session = binding
+    ? null
+    : await openProjectSession(projectDir, runId, { profile, readOnly: true }, { binding });
+  const inspectRun = async (id) => {
+    if (session) return session.inspect(id);
+    const state = await inspectExistingPostgresSession({
+      directory: paths(projectDir, runId).session,
+      profile,
+      postgres: { ...binding, namespace: runId },
+      runId: id
+    });
+    return state.run;
+  };
   let admission, directAdmission, geminiAdmission;
   try {
-    const root = session.inspect(actual);
+    const root = await inspectRun(actual);
     if (root.rootId !== actual || root.parentRunId !== null) fail('PROJECT_REQUEST_ROOT');
     admission = await openProjectAdmission(projectDir, group.groupId, { readOnly: true }, binding);
     if (frozenDirectAuthority(definition))
@@ -3031,33 +3078,42 @@ export async function inspectResearchRequests({ projectDir, runId, reservations 
       }
     }
     const seen = new Set();
-    return reservations.map((identity) => {
+    for (const identity of reservations) {
       if (identity.rootId !== actual || seen.has(identity.modelOrdinal))
         fail('PROJECT_REQUEST_ROOT');
       seen.add(identity.modelOrdinal);
-      const primary = admission.inspectReservation(identity),
-        alternate = directAdmission?.inspectReservation(identity);
-      const google = geminiAdmission?.inspectReservation(identity);
-      if ([primary, alternate, google].filter(Boolean).length > 1) fail('PROJECT_REQUEST_OWNER');
-      const ticket =
-        primary ??
-        alternate ??
-        (google ? { ...google, fallbackModel: definition.config.ownerGeminiFree.model } : null);
-      if (!ticket) return null;
-      const owner = session.inspect(ticket.runId);
+    }
+    const primary = await admission.inspectReservations(reservations);
+    const alternate = await directAdmission?.inspectReservations(reservations);
+    const google = await geminiAdmission?.inspectReservations(reservations);
+    const tickets = primary.map((ticket, i) => {
+      const backup = alternate?.[i],
+        gemini = google?.[i];
+      if ([ticket, backup, gemini].filter(Boolean).length > 1) fail('PROJECT_REQUEST_OWNER');
+      return (
+        ticket ??
+        backup ??
+        (gemini ? { ...gemini, fallbackModel: definition.config.ownerGeminiFree.model } : null)
+      );
+    });
+    const owners = new Map();
+    for (const ticket of tickets) {
+      if (!ticket) continue;
+      if (!owners.has(ticket.runId)) owners.set(ticket.runId, await inspectRun(ticket.runId));
+      const owner = owners.get(ticket.runId);
       if (
         owner.rootId !== actual ||
         (owner.runId !== actual && owner.parentRunId !== actual) ||
         ticket.modelOrdinal > owner.rootUsage.model
       )
         fail('PROJECT_REQUEST_OWNER');
-      return ticket;
-    });
+    }
+    return tickets;
   } finally {
     geminiAdmission?.close();
     directAdmission?.close();
     admission?.close();
-    session.close();
+    session?.close();
   }
 }
 
@@ -3264,7 +3320,19 @@ export async function inspectResearchKnowledge({ projectDir, runId }) {
 }
 
 // Publication owns delivered answer bytes. No failed proposal is a delivery.
+async function readPostgresPublication(projectDir, definition, run, binding, includeParts) {
+  return readExistingPostgresPublication({
+    directory: paths(projectDir, definition.runId).session,
+    profile: taskProfile(definition),
+    postgres: { ...binding, namespace: definition.runId },
+    runId: run.runId,
+    includeParts
+  });
+}
 async function readVerifiedPublication(projectDir, runId, definition, run) {
+  const binding = await postgresBinding(projectDir);
+  if (binding)
+    return (await readPostgresPublication(projectDir, definition, run, binding, false)).publication;
   const store = await openProjectSession(projectDir, runId, {
     ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}),
     readOnly: true
@@ -3293,6 +3361,22 @@ export async function readResearchDelivery({ projectDir, runId }) {
       status: 'not-materialized',
       final: null
     };
+  const binding = await postgresBinding(projectDir);
+  if (binding) {
+    const {
+      run: state,
+      publication,
+      parts
+    } = await readPostgresPublication(projectDir, definition, run, binding, true);
+    return {
+      schemaVersion: 'research-delivery@1',
+      runId: state.runId,
+      status: state.status,
+      code: state.snapshot.code ?? null,
+      parts,
+      final: publication
+    };
+  }
   const store = await openProjectSession(projectDir, runId, {
     ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}),
     readOnly: true
@@ -3463,7 +3547,7 @@ export async function maintainResearchUnknownCapacity({ projectDir, runId, short
   );
   let admission, directAdmission, geminiAdmission;
   try {
-    const root = session.inspect(actual);
+    const root = binding ? await session.inspectAsync(actual) : session.inspect(actual);
     if (root.parentRunId !== null || root.rootId !== actual) fail('PROJECT_REQUEST_ROOT');
     if (shortUnknown && !supportsOwnerFreeform(definition.config))
       fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
@@ -3473,14 +3557,19 @@ export async function maintainResearchUnknownCapacity({ projectDir, runId, short
       { existingOnly: true },
       binding
     );
-    const primary = admission.maintainUnknown({ session, rootId: actual, shortUnknown });
+    const maintenance = { session, rootId: actual, shortUnknown };
+    const maintain = (owner) =>
+      owner?.maintainUnknownWithPostgresScan
+        ? owner.maintainUnknownWithPostgresScan(maintenance)
+        : owner?.maintainUnknown(maintenance);
+    const primary = await maintain(admission);
     if (frozenDirectAuthority(definition))
       directAdmission = await openExistingDirectAdmission(projectDir, false, binding);
-    const direct = directAdmission?.maintainUnknown({ session, rootId: actual, shortUnknown });
+    const direct = await maintain(directAdmission);
     const google = frozenGeminiRoute(definition);
     if (google)
       geminiAdmission = await openExistingBackupAdmission(projectDir, google, false, binding);
-    const gemini = geminiAdmission?.maintainUnknown({ session, rootId: actual, shortUnknown });
+    const gemini = await maintain(geminiAdmission);
     return direct || gemini
       ? {
           ...primary,
@@ -3542,10 +3631,12 @@ async function maintainProjectAdmissionGroup(
       const backup = await openExistingBackupAdmission(projectDir, routeId, true, binding);
       if (backup) backups.push(backup);
     }
-    tickets = [
-      ...admission.snapshot().requests,
-      ...backups.flatMap((owner) => owner.snapshot().requests)
-    ].filter(
+    const observed = [];
+    for (const owner of [admission, ...backups]) {
+      const snapshot = await owner.snapshot();
+      for (const ticket of snapshot.requests) observed.push(ticket);
+    }
+    tickets = observed.filter(
       (t) =>
         (t.state === 'unknown' || (!unknownOnly && t.state === 'dispatched')) &&
         !t.localRelease &&

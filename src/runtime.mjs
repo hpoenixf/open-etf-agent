@@ -306,13 +306,17 @@ export function materializeScheduledRun(options, reference, observation = {}) {
     throw failure('INVALID_SCHEDULE_OBSERVATION');
   if (typeof options?.durable?.store?.inspectSchedule !== 'function')
     throw failure('SCHEDULE_PROFILE_REQUIRED');
-  const prior = options.durable.store.inspectSchedule(reference);
-  return drive(options, true, {
-    kind: 'materialize',
-    schedule: prior.envelope.schedule,
-    reference,
-    reportFresh: observation.reportFresh === true
-  });
+  const store = options.durable.store;
+  const materialize = (prior) =>
+    drive(options, true, {
+      kind: 'materialize',
+      schedule: prior.envelope.schedule,
+      reference,
+      reportFresh: observation.reportFresh === true
+    });
+  return store.inspectScheduleAsync
+    ? store.inspectScheduleAsync(reference).then(materialize)
+    : materialize(store.inspectSchedule(reference));
 }
 async function drive(
   {
@@ -684,10 +688,13 @@ async function drive(
   // claiming execution. Session/Artifact reads remain separate from resumption.
   if (durable && typeof durable.store.validateCheckpoint !== 'function')
     throw failure('SESSION_CONTRACT_UNSUPPORTED');
+  const inspectPostgresRun = durable?.store.inspectAsync?.bind(durable.store);
   let terminalRead = false;
   if (durable?.runId) {
     try {
-      const prior = durable.store.inspect(durable.runId);
+      const prior = inspectPostgresRun
+        ? await inspectPostgresRun(durable.runId)
+        : durable.store.inspect(durable.runId);
       if (!submitting && prior.snapshot.host != null)
         assertHostSnapshotVersion(prior.snapshot.host, protectionFor(prior));
       terminalRead = ['completed', 'failed', 'cancelled'].includes(prior.status);
@@ -744,7 +751,9 @@ async function drive(
     let temporal, admitted;
     if (durable?.runId) {
       try {
-        const saved = durable.store.inspect(durable.runId);
+        const saved = inspectPostgresRun
+          ? await inspectPostgresRun(durable.runId)
+          : durable.store.inspect(durable.runId);
         admitted = saved;
         temporal = saved.definition.config.taskTime;
         if (taskTime !== undefined) {
@@ -933,8 +942,7 @@ async function drive(
       throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
 
     if (submitting) {
-      const original = () => {
-        const saved = durable.store.inspect(durable.runId);
+      const original = (saved) => {
         // A concurrent first submit may have won after our preflight read. An omitted
         // instant means adopt that first admission, never compare a second wall clock.
         if (
@@ -963,6 +971,10 @@ async function drive(
           throw failure('RUN_BINDINGS_MISMATCH');
         return saved;
       };
+      const readOriginal = () =>
+        inspectPostgresRun
+          ? inspectPostgresRun(durable.runId).then(original)
+          : original(durable.store.inspect(durable.runId));
       if (signal?.aborted) throw failure('CANCELLED');
       if (scheduleOperation) {
         const definition = {
@@ -974,16 +986,22 @@ async function drive(
           deadlineAt: durable.deadlineAt,
           config
         };
+        const store = durable.store;
         if (scheduleOperation.kind === 'confirm')
-          return durable.store.confirmSchedule({
+          return (store.confirmScheduleAsync ?? store.confirmSchedule).call(store, {
             schedule: scheduleOperation.schedule,
             definition,
             snapshot: state
           });
-        const prior = durable.store.inspectSchedule(scheduleOperation.reference);
+        const prior = store.inspectScheduleAsync
+          ? await store.inspectScheduleAsync(scheduleOperation.reference)
+          : store.inspectSchedule(scheduleOperation.reference);
+        const materialize = (store.materializeScheduleAsync ?? store.materializeSchedule).bind(
+          store
+        );
         // Existing links still pass the original full Runtime binding checks.
-        if (prior.runId !== null) original();
-        const checked = durable.store.materializeSchedule({
+        if (prior.runId !== null) await readOriginal();
+        const checked = await materialize({
           reference: scheduleOperation.reference,
           definition,
           snapshot: state,
@@ -994,7 +1012,7 @@ async function drive(
         const root = await ensureSafeDirectory(outputRoot);
         directory = await mkdtemp(join(root, 'run-'));
         if (signal?.aborted) throw failure('CANCELLED');
-        return durable.store.materializeSchedule({
+        return materialize({
           reference: scheduleOperation.reference,
           definition,
           snapshot: state,
@@ -1003,7 +1021,7 @@ async function drive(
         });
       }
       try {
-        return original();
+        return await readOriginal();
       } catch (error) {
         if (error.code !== 'UNKNOWN_RUN') throw error;
       }
@@ -1012,7 +1030,7 @@ async function drive(
       runId = durable.runId;
       if (signal?.aborted) throw failure('CANCELLED');
       try {
-        return durable.store.create({
+        const input = {
           runId,
           directory,
           definition: {
@@ -1025,14 +1043,21 @@ async function drive(
             config
           },
           snapshot: state
-        });
+        };
+        return durable.store.createAsync
+          ? await durable.store.createAsync(input)
+          : durable.store.create(input);
       } catch (error) {
-        if (error.code === 'RUN_EXISTS') return original();
+        if (error.code === 'RUN_EXISTS') return await readOriginal();
         throw error;
       }
     }
     if (durable?.runId) {
-      stored = admitted ?? durable.store.inspect(durable.runId);
+      stored =
+        admitted ??
+        (inspectPostgresRun
+          ? await inspectPostgresRun(durable.runId)
+          : durable.store.inspect(durable.runId));
       boundToOriginal(stored);
       directory = stored.directory;
       runId = stored.runId;
@@ -1063,7 +1088,9 @@ async function drive(
                     hostProjection,
                     projectionOwner: {
                       runId,
-                      rootId: durable?.store.inspect(runId).rootId ?? runId
+                      rootId: inspectPostgresRun
+                        ? stored.rootId
+                        : (durable?.store.inspect(runId).rootId ?? runId)
                     },
                     confirmDerivedConsumption: async (record) => {
                       const groups = state.messages.filter(
@@ -1153,7 +1180,7 @@ async function drive(
       directory = await mkdtemp(join(root, 'run-'));
       runId = basename(directory);
       if (durable) {
-        const created = durable.store.create({
+        const input = {
           runId,
           directory,
           rootId: durable.rootId,
@@ -1169,7 +1196,10 @@ async function drive(
             config
           },
           snapshot: state
-        });
+        };
+        const created = durable.store.createAsync
+          ? await durable.store.createAsync(input)
+          : durable.store.create(input);
         deadlineAt = created.definition.deadlineAt;
         claim = asyncCheckpoint
           ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
@@ -1207,8 +1237,12 @@ async function drive(
       claim &&
       gateway.admission === 'shared-admission@1' &&
       typeof gateway.bindRun === 'function'
-    )
-      gateway = gateway.bindRun({ session: durable.store, runId });
+    ) {
+      const binding = { session: durable.store, runId };
+      gateway = gateway.bindRunAsync
+        ? await gateway.bindRunAsync(binding)
+        : gateway.bindRun(binding);
+    }
     rootBudget =
       claim?.rootBudget ??
       rootBudget ??
@@ -1602,7 +1636,12 @@ async function drive(
             ...(hostProjection
               ? {
                   hostProjection,
-                  projectionOwner: { runId, rootId: durable?.store.inspect(runId).rootId ?? runId },
+                  projectionOwner: {
+                    runId,
+                    rootId: inspectPostgresRun
+                      ? claim.rootId
+                      : (durable?.store.inspect(runId).rootId ?? runId)
+                  },
                   confirmDerivedConsumption: async (record) => {
                     const groups = state.messages.filter(
                       (m) => m.role === 'assistant' && m.calls?.some((c) => c.id === record.call.id)
@@ -3058,7 +3097,9 @@ async function drive(
           ['CANCELLED', 'RUN_CANCELLED'].includes(controlErrorCode(controller.signal.reason));
         if (!cancelled && claim) {
           try {
-            const original = durable.store.inspect(runId);
+            const original = inspectPostgresRun
+              ? await inspectPostgresRun(runId)
+              : durable.store.inspect(runId);
             cancelled = original.status === 'cancelled' || original.rootStatus === 'cancelled';
           } catch {}
         }
@@ -3224,7 +3265,9 @@ async function drive(
         let proof;
         try {
           const prior = cancellationReservation,
-            current = durable.store.inspect(runId);
+            current = inspectPostgresRun
+              ? await inspectPostgresRun(runId)
+              : durable.store.inspect(runId);
           boundToOriginal(current);
           if (
             current.runId === prior.runId &&
@@ -3320,7 +3363,9 @@ async function drive(
         try {
           if (asyncCheckpoint) await claim.releaseAsync();
           else claim.release();
-          const current = durable.store.inspect(runId);
+          const current = inspectPostgresRun
+            ? await inspectPostgresRun(runId)
+            : durable.store.inspect(runId);
           // Cancellation may release the original claim while release hooks run.
           // A no-op release is not evidence that the question is still available.
           if (current.status === 'cancelled' || current.rootStatus === 'cancelled')
@@ -3333,7 +3378,9 @@ async function drive(
             deadlineAt
           };
         } catch (error) {
-          const current = durable.store.inspect(runId),
+          const current = inspectPostgresRun
+              ? await inspectPostgresRun(runId)
+              : durable.store.inspect(runId),
             cancelled = current.status === 'cancelled' || current.rootStatus === 'cancelled';
           return {
             ...outcome,
@@ -3349,7 +3396,9 @@ async function drive(
             leaseReleased = asyncCheckpoint ? await claim.releaseAsync() : claim.release();
           } catch {}
         }
-        const original = durable.store.inspect(runId);
+        const original = inspectPostgresRun
+          ? await inspectPostgresRun(runId)
+          : durable.store.inspect(runId);
         return {
           ...outcome,
           status: original.status === 'active' ? 'interrupted' : original.status,

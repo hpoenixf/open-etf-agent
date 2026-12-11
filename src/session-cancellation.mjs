@@ -2,7 +2,7 @@ import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-eff
 
 // Both adapters execute these effects under the original Session write lock.
 // The owner supplies the existing checked checkpoint transformation.
-function* cancelRootEffects(rootId, cancelledSnapshot) {
+export function* cancelSessionRootEffects(rootId, cancelledSnapshot) {
   const root = yield ['row', 'SELECT * FROM roots WHERE root_id=$1', rootId];
   if (!root) throw Object.assign(new Error('CORRUPT_ROOT'), { code: 'CORRUPT_ROOT' });
   if (root.status !== 'active') return;
@@ -24,18 +24,18 @@ function* cancelRunEffects(runId, cancelledSnapshot, validRunId) {
   const query = ['row', 'SELECT * FROM runs WHERE run_id=$1', runId];
   const row = yield query;
   if (!row) throw Object.assign(new Error('UNKNOWN_RUN'), { code: 'UNKNOWN_RUN' });
-  yield* cancelRootEffects(row.root_id, cancelledSnapshot);
+  yield* cancelSessionRootEffects(row.root_id, cancelledSnapshot);
   const settled = yield query;
   if (!settled) throw Object.assign(new Error('UNKNOWN_RUN'), { code: 'UNKNOWN_RUN' });
   return settled;
 }
 
 export function cancelSessionRootSync(db, rootId, cancelledSnapshot) {
-  return runSessionEffectsSync(db, cancelRootEffects(rootId, cancelledSnapshot));
+  return runSessionEffectsSync(db, cancelSessionRootEffects(rootId, cancelledSnapshot));
 }
 
 export function cancelSessionRootAsync(transaction, rootId, cancelledSnapshot) {
-  return runSessionEffectsAsync(transaction, cancelRootEffects(rootId, cancelledSnapshot));
+  return runSessionEffectsAsync(transaction, cancelSessionRootEffects(rootId, cancelledSnapshot));
 }
 
 export function cancelSessionRunSync(db, runId, cancelledSnapshot, validRunId) {

@@ -36,6 +36,15 @@ function* hasKnowledgeQueryTablesEffects(db) {
   if (n !== 0 && n !== 2) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
   return n === 2;
 }
+export function* initializeKnowledgeQueryEffects(db, runId) {
+  if (!(yield* scopeEffects(db, runId))) return;
+  if (!(yield* hasKnowledgeQueryTablesEffects(db))) {
+    if (db.dialect === 'postgres') fail('KNOWLEDGE_QUERY_SCOPE');
+    for (const sql of knowledgeQuerySchemas) db.exec(sql);
+  }
+  yield ['change', 'INSERT INTO knowledge_query_usage VALUES($1,0)', runId];
+}
+
 export function validateKnowledgeQueryConfig(v) {
   if (
     !exact(v, [
@@ -260,10 +269,7 @@ export function createSessionKnowledgeQueries({ db, transaction, writer }) {
   };
   return {
     initialize(runId) {
-      const s = scope(db, runId);
-      if (!s) return;
-      if (!hasKnowledgeQueryTables(db)) for (const sql of knowledgeQuerySchemas) db.exec(sql);
-      db.change('INSERT INTO knowledge_query_usage VALUES($1,0)', runId);
+      return runSessionEffectsSync(db, initializeKnowledgeQueryEffects(db, runId));
     },
     read: readFact.bind(null, db),
     budget(runId) {

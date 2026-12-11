@@ -151,7 +151,7 @@ export async function runResearchRecoveryCli(
       return 0;
     }
     if (command === 'cancel') {
-      await cancelResearchTask({ projectDir, runId });
+      await cancelResearchTask({ projectDir, runId, preferAsyncSession: true });
       emit(await inspectResearchRecovery({ projectDir, runId }));
       return 0;
     }

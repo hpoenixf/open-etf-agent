@@ -26,16 +26,18 @@ try {
 }
 
 port.on('message', async ({ id, sql, params, close }) => {
+  if (close) {
+    try {
+      await client.end();
+    } finally {
+      port.close();
+    }
+    return;
+  }
   try {
     if (unavailable) throw new Error('unavailable');
-    if (close) {
-      await client.end();
-      port.postMessage({ id, rows: [], count: 0 });
-      port.close();
-    } else {
-      const result = await client.query(sql, params);
-      port.postMessage({ id, rows: result.rows, count: result.rowCount });
-    }
+    const result = await client.query(sql, params);
+    port.postMessage({ id, rows: result.rows, count: result.rowCount });
   } catch (error) {
     // SQL error strings can include row values and credentials. Only return a SQLSTATE.
     const sqlstate = /^[A-Z0-9]{5}$/.test(error?.code) ? error.code : undefined;

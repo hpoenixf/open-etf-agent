@@ -9,7 +9,7 @@ import { readAdmissionReservation } from './admission-reservation.mjs';
 import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
 import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
-import { withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
+import { preparePostgresOwner, withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
 import { postgresOwnerScope } from './postgres-owner-scope.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { lstatSync, openSync, closeSync } from 'node:fs';
@@ -65,24 +65,66 @@ const reservationId = ({ rootId, modelOrdinal }) =>
   createHash('sha256')
     .update(JSON.stringify([rootId, 'model', modelOrdinal]))
     .digest('hex');
-function reserved(session, runId, initial = false, value = session.inspect(runId)) {
-  return readAdmissionReservation(runId, initial, value);
+
+const capacitySql = 'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1';
+
+function validateCapacityGroup(group, routeId, maxQueue, requestedCapacity) {
+  if (
+    group.route_id !== routeId ||
+    group.max_queue !== maxQueue ||
+    (requestedCapacity !== undefined &&
+      group.capacity_limit !== null &&
+      group.capacity_limit !== requestedCapacity)
+  )
+    fail('ADMISSION_GROUP_MISMATCH');
+}
+
+// Registration checks see the owner profile and its capacity group at one point in time.
+export async function readPostgresAdmissionGroup(
+  postgres,
+  routeId,
+  maxQueue = 8,
+  requestedCapacity
+) {
+  let group;
+  await preparePostgresOwner(
+    postgres,
+    { kind: 'admission', profileVersion: 1, readOnly: true },
+    async ({ query }) => {
+      [group] = (await query(capacitySql)).rows;
+      if (!group) fail('ADMISSION_OWNER_MISSING');
+      validateCapacityGroup(group, routeId, maxQueue, requestedCapacity);
+    }
+  );
+  return group;
 }
 
 // One local capacity group, not a provider registry or a billing owner.
 // A dispatched request stays occupied until its original Gateway returns.
-export async function createSharedAdmission({
-  directory,
-  routeId,
-  maxQueue = 8,
-  pollMs = 20,
-  queueTimeoutMs = 30000,
-  readOnly = false,
-  existingOnly = false,
-  capacity: requestedCapacity,
-  maxAttempts,
-  postgres
-}) {
+export function createSharedAdmission(options) {
+  return openAdmissionOwner(options);
+}
+
+export function openPostgresAdmissionReader(options) {
+  if (!options.postgres) fail('POSTGRES_CONFIG');
+  return openAdmissionOwner({ ...options, readOnly: true, existingOnly: true }, true);
+}
+
+async function openAdmissionOwner(
+  {
+    directory,
+    routeId,
+    maxQueue = 8,
+    pollMs = 20,
+    queueTimeoutMs = 30000,
+    readOnly = false,
+    existingOnly = false,
+    capacity: requestedCapacity,
+    maxAttempts,
+    postgres
+  },
+  nativeReader = false
+) {
   let capacity = requestedCapacity ?? 1;
   if (
     typeof readOnly !== 'boolean' ||
@@ -168,44 +210,32 @@ export async function createSharedAdmission({
   }
   let db, transaction;
   const checkGroup = (group) => {
-    if (
-      group.route_id !== routeId ||
-      group.max_queue !== maxQueue ||
-      (requestedCapacity !== undefined &&
-        group.capacity_limit !== null &&
-        group.capacity_limit !== requestedCapacity)
-    )
-      fail('ADMISSION_GROUP_MISMATCH');
+    validateCapacityGroup(group, routeId, maxQueue, requestedCapacity);
     if (group.capacity_limit !== null) capacity = group.capacity_limit;
   };
   const postgresScope = postgres ? postgresOwnerScope(postgres, 'admission') : undefined;
   const nativeAdmission = (work, readOnly = false) =>
     withPostgresRuntimeScope(postgres.connectionString, { scope: postgresScope, readOnly }, work);
 
-  if (postgres !== undefined) {
-    db = await openPostgresRows(postgres, {
-      kind: 'admission',
-      profileVersion: 1,
-      readOnly,
-      existingOnly
-    });
+  if (nativeReader) {
+    const group = await readPostgresAdmissionGroup(postgres, routeId, maxQueue, requestedCapacity);
+    capacity = group.capacity_limit ?? capacity;
+  } else if (postgres !== undefined) {
+    let group;
+    const readCapacity = async ({ query }) => {
+      const [current] = (await query(capacitySql)).rows;
+      if (current) checkGroup(current);
+      return current;
+    };
+    db = await openPostgresRows(
+      postgres,
+      { kind: 'admission', profileVersion: 1, readOnly, existingOnly },
+      async (tx) => {
+        group = await readCapacity(tx);
+      }
+    );
     transaction = db.transaction;
     try {
-      const capacitySql = 'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1';
-      const readCapacity = async ({ query }) => {
-        const {
-          rows: [group]
-        } = await query(capacitySql);
-        if (group) checkGroup(group);
-        return group;
-      };
-      // Existing capacity is a read-only snapshot. Reuse the qualified bridge
-      // rather than opening a second physical connection just for readback.
-      const group = db.consistentRead(() => {
-        const current = db.row(capacitySql);
-        if (current) checkGroup(current);
-        return current;
-      });
       if (!group && (readOnly || existingOnly)) fail('ADMISSION_OWNER_MISSING');
       if (
         !group ||
@@ -234,8 +264,8 @@ export async function createSharedAdmission({
     ({ db, transaction } = await openLocal());
   }
 
-  const consistentRead =
-    postgres === undefined ? (operation) => transaction(operation, true) : db.consistentRead;
+  const consistentRead = (operation) =>
+    postgres === undefined ? transaction(operation, true) : db.consistentRead(operation);
   const hasReleaseTable = () => Boolean(db.hasTable('local_releases'));
   const releaseFor = (ticketId) =>
     hasReleaseTable() ? db.row('SELECT * FROM local_releases WHERE ticket_id=$1', ticketId) : null;
@@ -426,12 +456,22 @@ export async function createSharedAdmission({
       fail('ADMISSION_STOP_CORRUPT');
     return event;
   };
+  function* ticketAndStopSteps(ticketId) {
+    const current = yield [
+      'row',
+      `SELECT ${ticketColumns} FROM requests WHERE request_id=$1`,
+      ticketId
+    ];
+    if (!current) fail('ADMISSION_TICKET_MISSING');
+    const stop = (yield ['hasTable', 'expiry_stops'])
+      ? yield ['row', 'SELECT * FROM expiry_stops WHERE ticket_id=$1', ticketId]
+      : null;
+    return { current, prior: stopFor(current, stop ?? null) };
+  }
   const ticketAndStop = (ticketId) =>
-    consistentRead(() => {
-      const current = row(ticketId);
-      if (!current) fail('ADMISSION_TICKET_MISSING');
-      return { current, prior: stopFor(current) };
-    });
+    consistentRead(() => runSyncSteps(ticketAndStopSteps(ticketId)));
+  const readPostgresTicketAndStop = (ticketId) =>
+    nativeAdmission((tx, tables) => runNativeSteps(ticketAndStopSteps(ticketId), tx, tables), true);
   const revokeExpired = (session, ticketId, observedAt) => {
     const ticket = row(ticketId);
     if (!ticket || ticket.state !== 'dispatched') fail('ADMISSION_STOP_STATE');
@@ -483,10 +523,6 @@ export async function createSharedAdmission({
     root_id AS "rootId", run_id AS "runId", model_ordinal AS "modelOrdinal", round,
     input_hash AS "inputHash", owner, fence, deadline_at AS "deadlineAt", state,
     created_at AS "createdAt", updated_at AS "updatedAt"`;
-  const readReceipts = () => ({
-    stops: hasStopTable() ? db.rows('SELECT * FROM expiry_stops') : [],
-    releases: hasReleaseTable() ? db.rows('SELECT * FROM local_releases') : []
-  });
   function checkedReceipts(tickets, stops, releases) {
     const byId = new Map(tickets.map((ticket) => [ticket.ticketId, ticket]));
     const stopEvents = new Map(),
@@ -605,18 +641,18 @@ export async function createSharedAdmission({
     }
     return { requestId, deadline: now + queueTimeoutMs };
   }
-  const runQueueSteps = (steps) => {
-    if (postgres === undefined)
-      return transaction(() => {
-        let next = steps.next();
-        while (!next.done) {
-          const [method, ...args] = next.value;
-          next = steps.next(db[method](...args));
-        }
-        return next.value;
-      });
-    return nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables));
+  const runSyncSteps = (steps) => {
+    let next = steps.next();
+    while (!next.done) {
+      const [method, ...args] = next.value;
+      next = steps.next(db[method](...args));
+    }
+    return next.value;
   };
+  const runQueueSteps = (steps) =>
+    postgres === undefined
+      ? transaction(() => runSyncSteps(steps))
+      : nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables));
   async function runNativeSteps(steps, { query }, tables) {
     let next = steps.next();
     while (!next.done) {
@@ -656,10 +692,6 @@ export async function createSharedAdmission({
   const acquire = (requestId) => runQueueSteps(acquireSteps(requestId));
   const row = (ticketId) =>
     db.row(`SELECT ${ticketColumns} FROM requests WHERE request_id=$1`, ticketId) ?? null;
-  const fallbackRoute = (ticketId) =>
-    db.hasTable('fallback_routes')
-      ? db.row('SELECT model FROM fallback_routes WHERE request_id=$1', ticketId)?.model
-      : undefined;
   const projectTicket = (ticket, fallbackModel, expiryStop, localRelease) => ({
     ...ticket,
     ...(fallbackModel ? { fallbackModel } : {}),
@@ -667,39 +699,88 @@ export async function createSharedAdmission({
     ticketSha256: digest({ routeId, ...ticket }),
     ...(localRelease ? { localRelease } : {})
   });
-  const projectRow = (ticketId) => {
-    const ticket = row(ticketId);
+  function* projectRowSteps(ticketId) {
+    const ticket = yield [
+      'row',
+      `SELECT ${ticketColumns} FROM requests WHERE request_id=$1`,
+      ticketId
+    ];
     if (!ticket) return null;
-    const release = releaseFor(ticketId),
-      expiryStop = stopFor(ticket);
+    const release = (yield ['hasTable', 'local_releases'])
+      ? yield ['row', 'SELECT * FROM local_releases WHERE ticket_id=$1', ticketId]
+      : null;
+    const stop = (yield ['hasTable', 'expiry_stops'])
+      ? yield ['row', 'SELECT * FROM expiry_stops WHERE ticket_id=$1', ticketId]
+      : null;
+    const route = (yield ['hasTable', 'fallback_routes'])
+      ? yield ['row', 'SELECT model FROM fallback_routes WHERE request_id=$1', ticketId]
+      : null;
     return projectTicket(
       ticket,
-      fallbackRoute(ticketId),
-      expiryStop,
+      route?.model,
+      stopFor(ticket, stop ?? null),
       validateRelease(ticket, release)
     );
+  }
+  function* reservationSteps(identity) {
+    const value = yield [
+      'row',
+      'SELECT request_id FROM requests WHERE reservation_id=$1',
+      reservationId(identity)
+    ];
+    return value ? yield* projectRowSteps(value.request_id) : null;
+  }
+  function* reservationsSteps(identities) {
+    const results = [];
+    for (const identity of identities) results.push(yield* reservationSteps(identity));
+    return results;
+  }
+  function* snapshotSteps() {
+    const tickets = yield ['rows', `SELECT ${ticketColumns} FROM requests ORDER BY sequence`];
+    const stops = (yield ['hasTable', 'expiry_stops'])
+      ? yield ['rows', 'SELECT * FROM expiry_stops']
+      : [];
+    const releases = (yield ['hasTable', 'local_releases'])
+      ? yield ['rows', 'SELECT * FROM local_releases']
+      : [];
+    const { stopEvents, releaseEvents } = checkedReceipts(tickets, stops, releases);
+    const routes = (yield ['hasTable', 'fallback_routes'])
+      ? yield ['rows', 'SELECT request_id, model FROM fallback_routes']
+      : [];
+    const fallbackModels = new Map(routes.map((record) => [record.request_id, record.model]));
+    let occupied = 0;
+    const requests = tickets.map((ticket) => {
+      const id = ticket.ticketId;
+      if (occupiedStates.includes(ticket.state) && !releaseEvents.has(id)) occupied++;
+      return projectTicket(
+        ticket,
+        fallbackModels.get(id),
+        stopEvents.get(id),
+        releaseEvents.get(id)
+      );
+    });
+    return { routeId, capacity, maxQueue, occupied, requests };
+  }
+
+  let readerClosed = false;
+  const readSteps = (steps) => {
+    if (readerClosed) fail('POSTGRES_OWNER_CLOSED');
+    if (nativeReader)
+      return nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables), true);
+    return consistentRead(() => runSyncSteps(steps));
   };
-  const snapshot = () =>
-    consistentRead(() => {
-      const tickets = db.rows(`SELECT ${ticketColumns} FROM requests ORDER BY sequence`);
-      const { stops, releases } = readReceipts();
-      const { stopEvents, releaseEvents } = checkedReceipts(tickets, stops, releases);
-      const routes = db.hasTable('fallback_routes')
-        ? db.rows('SELECT request_id, model FROM fallback_routes')
-        : [];
-      const fallbackModels = new Map(routes.map((record) => [record.request_id, record.model]));
-      let occupied = 0;
-      const requests = tickets.map((ticket) => {
-        const id = ticket.ticketId;
-        if (occupiedStates.includes(ticket.state) && !releaseEvents.has(id)) occupied++;
-        return projectTicket(
-          ticket,
-          fallbackModels.get(id),
-          stopEvents.get(id),
-          releaseEvents.get(id)
-        );
-      });
-      return { routeId, capacity, maxQueue, occupied, requests };
+  const history = {
+    snapshot: () => readSteps(snapshotSteps()),
+    inspect: (ticketId) => readSteps(projectRowSteps(ticketId)),
+    inspectReservation: (identity) => readSteps(reservationSteps(identity)),
+    inspectReservations: (identities) => readSteps(reservationsSteps(identities))
+  };
+  if (nativeReader)
+    return Object.freeze({
+      ...history,
+      close() {
+        readerClosed = true;
+      }
     });
   const appendRelease = ({
     session,
@@ -873,38 +954,25 @@ export async function createSharedAdmission({
       canonical({ stop, release, ...(alreadyReleased ? { alreadyReleased: true } : {}) })
     );
   };
-  return {
-    recoverExpiredOwner,
-    releaseUnknown({
-      session,
-      operationId,
-      identity,
-      expectedTicketSha256,
-      reason,
-      acknowledgements
-    } = {}) {
-      return appendRelease({
-        session,
-        operationId,
-        identity,
-        expectedTicketSha256,
-        reason,
-        acknowledgements
-      });
-    },
-    maintainUnknown({ session, rootId, shortUnknown = false } = {}) {
-      assertAdmissionWorkspace(session, postgres);
-      if (readOnly) fail('ADMISSION_READ_ONLY');
-      if (typeof rootId !== 'string' || !rootId || typeof shortUnknown !== 'boolean')
-        fail('ADMISSION_MAINTENANCE_ROOT_REQUIRED');
-      const observedAt = Date.now();
-      if (!Number.isSafeInteger(observedAt) || observedAt < 1)
-        fail('ADMISSION_POLICY_CLOCK_INVALID');
+  function maintainUnknown({ session, rootId, shortUnknown = false } = {}, native = false) {
+    assertAdmissionWorkspace(session, postgres);
+    if (readOnly) fail('ADMISSION_READ_ONLY');
+    if (typeof rootId !== 'string' || !rootId || typeof shortUnknown !== 'boolean')
+      fail('ADMISSION_MAINTENANCE_ROOT_REQUIRED');
+    const observedAt = Date.now();
+    if (!Number.isSafeInteger(observedAt) || observedAt < 1) fail('ADMISSION_POLICY_CLOCK_INVALID');
+    const sql =
+      "SELECT request_id FROM requests WHERE root_id=$1 AND state IN ('unknown','dispatched') ORDER BY sequence";
+    // Scanning is a read-only native transaction. Nonempty tickets still use
+    // the existing paired Session/Admission proof for their state transition.
+    if (native)
+      return nativeAdmission(async (tx) => (await tx.query(sql, [rootId])).rows, true).then(
+        reconcile
+      );
+    return reconcile(db.rows(sql, rootId));
+    function reconcile(records) {
       const items = [];
-      for (const record of db.rows(
-        "SELECT request_id FROM requests WHERE root_id=$1 AND state IN ('unknown','dispatched') ORDER BY sequence",
-        rootId
-      )) {
+      for (const record of records) {
         const { current: original, prior: originalStop } = ticketAndStop(record.request_id);
         if (
           original.state === 'dispatched' ||
@@ -1051,25 +1119,37 @@ export async function createSharedAdmission({
         observedAt,
         items
       };
+    }
+  }
+  return {
+    recoverExpiredOwner,
+    releaseUnknown({
+      session,
+      operationId,
+      identity,
+      expectedTicketSha256,
+      reason,
+      acknowledgements
+    } = {}) {
+      return appendRelease({
+        session,
+        operationId,
+        identity,
+        expectedTicketSha256,
+        reason,
+        acknowledgements
+      });
     },
+    maintainUnknown: (options) => maintainUnknown(options),
+    ...(postgres
+      ? { maintainUnknownWithPostgresScan: (options) => maintainUnknown(options, true) }
+      : {}),
     attemptLimitReached() {
       return (
         maxAttempts !== undefined && db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
       );
     },
-    snapshot,
-    inspect(ticketId) {
-      return consistentRead(() => projectRow(ticketId));
-    },
-    inspectReservation(identity) {
-      return consistentRead(() => {
-        const value = db.row(
-          'SELECT request_id FROM requests WHERE reservation_id=$1',
-          reservationId(identity)
-        );
-        return value ? projectRow(value.request_id) : null;
-      });
-    },
+    ...history,
     close() {
       db.close();
     },
@@ -1111,6 +1191,26 @@ export async function createSharedAdmission({
         fail('INVALID_ADMISSION_FALLBACK');
       const glmFinalAlternate = Boolean(independentFallback && protectedGlmAlternate === true);
       const bind = (selectedRunId) => {
+        const targetRun = ({ session: selectedSession, runId: childRunId } = {}) => {
+          if (selectedSession !== session || typeof childRunId !== 'string')
+            fail('ADMISSION_BINDING_MISMATCH');
+          return childRunId;
+        };
+        const bindRelated = (childRunId, parent, child) => {
+          if (
+            !parent ||
+            !child ||
+            parent.rootStatus !== 'active' ||
+            child.rootStatus !== 'active' ||
+            parent.status !== 'active' ||
+            child.status !== 'active' ||
+            child.rootId !== parent.rootId ||
+            (childRunId !== selectedRunId &&
+              (parent.parentRunId !== null || child.parentRunId !== selectedRunId))
+          )
+            fail('ADMISSION_BINDING_MISMATCH');
+          return bind(childRunId);
+        };
         const settledDenials = new WeakMap();
         const result = {
           mode: gateway.mode,
@@ -1125,25 +1225,26 @@ export async function createSharedAdmission({
             : {}),
           // Rebind the same route/capacity owner only after Session created the Run.
           // A Child receives its own Runtime receipt; a parent's ticket is never reusable.
-          bindRun({ session: selectedSession, runId: childRunId } = {}) {
-            if (selectedSession !== session || typeof childRunId !== 'string')
-              fail('ADMISSION_BINDING_MISMATCH');
-            const parent = session.inspect(selectedRunId),
-              child = session.inspect(childRunId);
-            if (
-              !parent ||
-              !child ||
-              parent.rootStatus !== 'active' ||
-              child.rootStatus !== 'active' ||
-              parent.status !== 'active' ||
-              child.status !== 'active' ||
-              child.rootId !== parent.rootId ||
-              (childRunId !== selectedRunId &&
-                (parent.parentRunId !== null || child.parentRunId !== selectedRunId))
-            )
-              fail('ADMISSION_BINDING_MISMATCH');
-            return childRunId === selectedRunId ? bind(selectedRunId) : bind(childRunId);
+          bindRun(binding) {
+            const childRunId = targetRun(binding);
+            return bindRelated(
+              childRunId,
+              session.inspect(selectedRunId),
+              session.inspect(childRunId)
+            );
           },
+          ...(postgres
+            ? {
+                async bindRunAsync(binding) {
+                  const childRunId = targetRun(binding);
+                  const [parent, child] = await session.inspectAdmissionPairAsync(
+                    selectedRunId,
+                    childRunId
+                  );
+                  return bindRelated(childRunId, parent, child);
+                }
+              }
+            : {}),
           async next(input) {
             return dispatch(input, null);
           },
@@ -1216,7 +1317,11 @@ export async function createSharedAdmission({
           signal?.throwIfAborted();
           const reservation = projectModelReservation(input?.reservation);
           if (!reservation || reservation.runId !== runId) fail('ADMISSION_RESERVATION_REQUIRED');
-          const original = reserved(session, runId, true);
+          const original = readAdmissionReservation(
+            runId,
+            true,
+            postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+          );
           if (
             original.rootId !== reservation.rootId ||
             original.round !== reservation.round ||
@@ -1237,8 +1342,8 @@ export async function createSharedAdmission({
             reservation,
             alternate ? GO_MIMO_MODEL : modelRoute
           );
-          const currentFence = (dispatch = false, lockedState) => {
-            const current = reserved(session, runId, dispatch, lockedState);
+          const currentFence = (dispatch, state) => {
+            const current = readAdmissionReservation(runId, dispatch, state);
             if (
               current.owner !== reservation.owner ||
               current.fence !== reservation.fence ||
@@ -1269,7 +1374,10 @@ export async function createSharedAdmission({
           // Cancellation before dispatch is known not to have reached the provider.
           try {
             signal?.throwIfAborted();
-            currentFence(true);
+            currentFence(
+              true,
+              postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+            );
           } catch (error) {
             await transition(requestId, reservation, 'admitted', 'cancelled');
             if (error instanceof Error) knownPredispatch.add(error);
@@ -1289,7 +1397,10 @@ export async function createSharedAdmission({
               );
               signal?.throwIfAborted();
               if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
-              currentFence(true);
+              currentFence(
+                true,
+                postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+              );
             } catch (cause) {
               await transition(requestId, reservation, 'admitted', 'cancelled');
               const code =
@@ -1334,7 +1445,9 @@ export async function createSharedAdmission({
               throw error;
             }
           }
-          const dispatchTicket = row(requestId),
+          const dispatchTicket = postgres
+              ? (await readPostgresTicketAndStop(requestId)).current
+              : row(requestId),
             monotonicStart = performance.now(),
             wallStart = Date.now(),
             localAbort = new AbortController();
@@ -1380,21 +1493,36 @@ export async function createSharedAdmission({
           try {
             // Install both race handlers before the first arm can synchronously
             // revoke an already-overdue ticket. Never dispatch after that stop.
-            const pending = Promise.resolve().then(() => {
+            const pending = Promise.resolve().then(async () => {
               armExpiry();
-              if (ticketAndStop(requestId).prior) throw expiryError();
+              if (
+                (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
+                  .prior
+              )
+                throw expiryError();
               return (alternate ?? gateway).next({
                 ...input,
                 signal: signal ? AbortSignal.any([signal, localAbort.signal]) : localAbort.signal
               });
             });
             const result = await Promise.race([pending, stopped]);
-            if (ticketAndStop(requestId).prior) throw expiryError();
-            currentFence();
+            if (
+              (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
+                .prior
+            )
+              throw expiryError();
+            currentFence(
+              false,
+              postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+            );
             await transition(requestId, reservation, 'dispatched', 'completed');
             return result;
           } catch (error) {
-            if (ticketAndStop(requestId).prior) throw error;
+            if (
+              (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
+                .prior
+            )
+              throw error;
             // Only the original Gateway's branded complete finish or exact model denial is termination evidence.
             // A caller-invented error.code or local AbortSignal is never such evidence.
             const diagnostic = projectProviderProtocolDiagnostic(error);
@@ -1443,7 +1571,10 @@ export async function createSharedAdmission({
               (diagnostic?.reason === 'NON_SUCCESS_FINISH' &&
                 diagnostic.hashScope === 'complete-body');
             try {
-              currentFence();
+              currentFence(
+                false,
+                postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+              );
             } catch {
               terminal = false;
             }
