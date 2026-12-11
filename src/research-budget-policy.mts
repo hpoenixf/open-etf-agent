@@ -1,3 +1,8 @@
+export {
+  RESEARCH_CONTROL,
+  DAILY_BRIEF_BUDGET,
+  DAILY_TOOL_MAX
+} from './runtime/product-contract.mts';
 // Project the existing run frames to the fields used by acquisition accounting.
 type ToolCall = { id: string; name: string };
 type ToolReceipt = { callId?: string; dispatched?: boolean; effective?: { name?: string } };
@@ -122,11 +127,8 @@ export const evidenceAdvisory = (level: number) =>
       ' This is not task progress and does not grant more budget.'
     : null;
 
-export const RESEARCH_CONTROL = 'research-control@1';
-export const DAILY_BRIEF_BUDGET = 'daily-brief-budget@1';
 export const DAILY_SEARCH_RECOMMENDED = 15;
 export const DAILY_SEARCH_MAX = 25;
-export const DAILY_TOOL_MAX = 60;
 const dailySearchTools = new Set([
   'public_web_search',
   'public_web_search_deepseek',

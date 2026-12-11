@@ -18,6 +18,9 @@ try {
       throw new Error('INVALID_OPTIONS');
     options.set(flag, value);
   }
+  // A zero-argument first visit is a loopback, offline project under the current directory.
+  // Live configuration and specialized worker roles still require an explicit project.
+  if (args.length === 0) options.set('--project', './research-example');
   if (!options.has('--project') || (options.has('--port') && !/^\d+$/.test(options.get('--port'))))
     throw new Error('INVALID_OPTIONS');
   const liveConfig = options.has('--live-config')

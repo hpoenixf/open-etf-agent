@@ -14,15 +14,16 @@
   <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
 
-**Open ETF Agent is a self-hostable research workspace for ETFs and funds.** Configure the live workspace for web/PDF evidence, financial charts, and scheduled research. Separate CLI tools compute from prepared financial inputs and compare local holdings. The open-source repository includes the CLI, a browser workspace, and opt-in deployment components. The companion articles explain how the same system is built.
+**Open ETF Agent is a self-hostable ETF and fund research workspace, with a standalone Agent CLI for running and inspecting agent tasks.** Choose what to try first. Both paths use the same code.
 
-**[Quickstart](#quickstart) · [Read the architecture series](https://hpoenixf.com/eff-agent-article/en/open-etf-agent) · [Latest GitHub release](https://github.com/hpoenixf/open-etf-agent/releases/latest)**
+| Choose a path | First command | What you'll see |
+| --- | --- | --- |
+| **[Agent CLI](#quickstart)** | `npm run agent` | Compare documents and inspect the report, evidence, and execution trace. No model key needed. |
+| **[Try the research workspace](#try-workspace)** | `npm run workspace` | Open a browser and try conversations, progress, reports, and sources. No model key needed. |
 
-| What do you want to do? | Start here |
-| --- | --- |
-| Learn the Runtime | [Run the no-key demo](#quickstart) and inspect its report and execution trail. |
-| Use the browser workspace | `npm run gui -- --project ./test-output/local-gui` starts offline. [Configure live research](docs/local-gui-live.md). |
-| Work with financial data | Use your own inputs with [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.md), or the [holdings ledger](docs/portfolio-ledger.md). |
+Just need a calculation? Run [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.en.md), or the [holdings ledger](docs/portfolio-ledger.md) without starting the workspace.
+
+[Architecture tutorials](https://hpoenixf.com/eff-agent-article/en/open-etf-agent) · [Latest GitHub release](https://github.com/hpoenixf/open-etf-agent/releases/latest)
 
 **What the output looks like.** This is a browser capture of the CLI-generated financial report using synthetic filings. Its evidence links open the source PDF pages in the generated bundle. [Reproduce this report](docs/financial-report.en.md#run-the-offline-example).
 
@@ -92,7 +93,7 @@ cd open-etf-agent
 
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
-npm run demo -- --case document-compare
+npm run agent -- --case document-compare
 ```
 
 Contributors can run `npm run typecheck` and `npm test` separately. The build checks and copies native ESM and example data. The comparison keeps all four questions. Each Run creates a separate directory under `runs/` with `report.md`, `manifest.json` and `run.jsonl`. The CLI prints the actual directory. Inspect a Run with `node src/cli.mjs --observe runs/<run-id>`, replacing the placeholder with that ID.
@@ -105,6 +106,25 @@ Contributors can run `npm run typecheck` and `npm test` separately. The build ch
 
 
 [Offline evaluation: run delivery checks and compare baselines from the CLI](docs/evaluation-cli.md)
+
+**Bring your own loop driver.** `npm run --silent agent -- --task "Your question"` emits JSONL model inputs and accepts a proposal per turn on stdin. Use `--fixture-mcp` to expose the local MCP reader. This runs the same validation, tool execution, and finish logic as the fixtures; it doesn't select or pay for a model. [Protocol and a runnable example](docs/agent-cli.md).
+
+Use `npm run agent -- --list` to see the general-purpose cases. For example, `npm run agent -- --case skill-mcp` runs an offline MCP tool interaction. This command does not start a GUI or expose holdings, daily reports, or account management.
+
+**The Agent CLI evolves alongside the workspace.** The first task stays short. As the product adds a mechanism we can demonstrate publicly, the [hands-on guide](docs/module-guide.md) adds or updates a runnable exercise with its command, expected result, and release. Features that require an account, database, or live model say so separately; the first task does not claim to cover them.
+
+<a id="try-workspace"></a>
+## Try the research workspace
+
+After installing the dependencies above, run:
+
+```sh
+npm run workspace
+```
+
+Open the local address printed by the command and ask about one of the bundled synthetic sources. Follow the research progress, open the report, and follow an evidence link back to the source. The offline workspace does not call a live model, send email, or open a public listener. To research real material, [configure a local model provider and optional tools](docs/local-gui-live.md). This is not a shared hosted demo and does not load private hosted data.
+
+The existing `npm run demo` and `npm run gui` commands still work.
 
 <a id="versions"></a>
 <a id="latest-three-modules"></a>
