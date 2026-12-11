@@ -34,6 +34,7 @@ import { prepareOwnerLangfuse } from './gui-langfuse.mjs';
 import { OWNER_MEMORY_JSON_LIMIT } from './owner-memory/http.mjs';
 import { projectPostgres } from './project-persistence.mjs';
 import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs';
+import { isOwnerReferenceRehearsal } from './recent-context/application-rehearsal.mjs';
 
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
@@ -137,9 +138,10 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, scheduleManagement, processRole = 'combined' } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, scheduleManagement, ownerReferenceRehearsal, processRole = 'combined' } = {}) {
   if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
   const consumesDaily=processRole!=='web';
+  if(ownerReferenceRehearsal!==undefined&&(!isOwnerReferenceRehearsal(ownerReferenceRehearsal)||processRole!=='web'))reject(500,'INVALID_OWNER_REFERENCE_REHEARSAL');
   if (ownerMemoryManagement !== undefined && (!ownerMemoryManagement ||
     typeof ownerMemoryManagement.handle !== 'function' ||
     typeof ownerMemoryManagement.available !== 'function')) {
@@ -170,6 +172,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const chartAuto=chartAvailable&&connectivity.wind===true&&env.ETF_GUI_FINANCIAL_CHART_AUTO==='1';
   const ownerSearchSettings=Object.fromEntries([connectivity.search,...(connectivity.searchAlternates??[])].filter(Boolean).map(provider=>[provider,prepareOwnerSearch(provider,env)]));
   const ownerWindSettings=connectivity.wind?((await import('./gui-owner-wind.mjs')).prepareOwnerWind(true,env)):undefined;
+  if(ownerReferenceRehearsal!==undefined){
+    if(!ownerAdmission||!freeform||!live?.openAIKey)reject(500,'INVALID_OWNER_REFERENCE_REHEARSAL');
+    const boundProject=await inspectResearchProject({projectDir});
+    if(ownerReferenceRehearsal.workspaceId!==boundProject.projectId||
+      !isDeepStrictEqual(boundProject.config,expectedConfig))reject(500,'INVALID_OWNER_REFERENCE_REHEARSAL');
+  }
   const demo = await guiProject(projectDir, expectedConfig, live, freeform);
   projectDir = demo.projectDir;
   const assetsByPath = new Map(await Promise.all([...assets].map(async ([route, [name,type]]) =>
@@ -323,8 +331,10 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const source = sourceFor(sourceId);
     if (!freeform&&!source) reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace=telemetry?.start();
+    const referenceRehearsal=ownerReferenceRehearsal?.bind(demo.projectId,conversationId,messageId);
     const perform = () =>
       workConversationMessage({ projectDir, conversationId, messageId,
+        ...(referenceRehearsal?{referenceRehearsal}:{}),
         ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source),...(asyncOfflineCancel?{checkpointAccess:'postgres-async@1'}:{})}), hostSignal: hostSignal.signal });
     const start = Promise.resolve().then(perform);
     // Trusted in-process fixture hook; normal workers take the original path.

@@ -148,6 +148,7 @@ import {
   validateMemorySelection as validateSelectedMemory
 } from './selected-memory.mjs';
 import { projectMemory } from './memory-projection.mjs';
+import { ownerReferenceDispatchHooks } from './recent-context/application-rehearsal.mjs';
 import { createSpecialistChildBinding, sourceCheckBinding } from './specialist-child.mjs';
 import { normalizeChildMethod } from './child.mjs';
 import {
@@ -1462,6 +1463,7 @@ async function assemble(
     ownerSearchSettings,
     ownerWindFetch,
     observeGuiRun,
+    referenceRehearsal,
     ownerAdmission = false,
     checkpointAccess,
     onDelivery
@@ -1701,11 +1703,16 @@ async function assemble(
     let independentFallback, terraOwner;
     if (directResponses && dispatch && typeof openAIKey === 'string' && openAIKey) {
       const spec = config.ownerOpenAIResponses;
+      const rehearsal = ownerReferenceDispatchHooks(referenceRehearsal, {
+        definition,
+        ownerAdmission
+      });
       const direct = createOpenAIResponsesGateway({
         apiKey: openAIKey,
         authorization: definition.authorization,
         maxOutputTokens: spec.maxOutputTokens,
         maxInputBytes: OPENAI_OWNER_REQUEST_BYTES,
+        ...(rehearsal ? { projectRequestMessages: rehearsal.project } : {}),
         ownerIdleTimeout: ownerAdmission,
         observeTransport: observeGuiRun,
         fetchImpl
@@ -1721,7 +1728,13 @@ async function assemble(
       independentFallback = owner.wrap(direct, {
         session: store,
         runId,
-        modelRoute: OPENAI_RESPONSES_MODEL
+        modelRoute: OPENAI_RESPONSES_MODEL,
+        ...(rehearsal
+          ? {
+              beforeDispatch: (input, ticket) =>
+                rehearsal.prepare(input, ticket, direct.inputBudget)
+            }
+          : {})
       });
     }
     let wrapped = admission.wrap(selectedGateway, {
