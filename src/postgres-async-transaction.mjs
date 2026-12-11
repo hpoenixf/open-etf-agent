@@ -1,5 +1,4 @@
 import pg from 'pg';
-import { createHash } from 'node:crypto';
 import {
   postgresRuntimeClientOptions,
   qualifyPostgresRuntimeClient
@@ -283,10 +282,7 @@ export async function runPostgresDispatchProof(
 // provider call. PostgreSQL still owns ordering and fences across processes.
 const dispatchSessionTurns = new Map();
 export function withPostgresDispatchSessionTurn(session, operation) {
-  const key = createHash('sha256')
-    .update(session.connectionString)
-    .update(postgresOwnerScope(session, 'session'))
-    .digest('hex');
+  const key = postgresScopeLockKey(postgresOwnerScope(session, 'session'));
   const previous = dispatchSessionTurns.get(key) ?? Promise.resolve();
   const result = previous.then(operation);
   const tail = result.then(

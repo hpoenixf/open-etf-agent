@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
-import { preparePostgresOwner } from './postgres-async-transaction.mjs';
+import {
+  preparePostgresOwner,
+  withPostgresDispatchSessionTurn
+} from './postgres-async-transaction.mjs';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
@@ -168,6 +171,47 @@ export function assertAdmissionWorkspace(session, binding) {
   if (sessionBindings.get(session) !== workspaceIdentity(binding)) fail('POSTGRES_SCOPE_MISMATCH');
 }
 
+// A legacy synchronous writer must not wait on an advisory lock whose native
+// transaction needs this same event loop to finish. Track the database lock
+// key (including when two local clients use different URLs for the same DB).
+const localSessionLocks = new Map();
+function localSessionLock(scope) {
+  const key = postgresScopeLockKey(scope);
+  let lock = localSessionLocks.get(key);
+  if (!lock) {
+    lock = { key, writers: 0, cancelling: null };
+    localSessionLocks.set(key, lock);
+  }
+  return lock;
+}
+function forgetIdleLock(lock) {
+  if (!lock.writers && !lock.cancelling) localSessionLocks.delete(lock.key);
+}
+export async function cancelWithPostgresSessionOwner(
+  binding,
+  preferNative,
+  nativeCancel,
+  legacyCancel
+) {
+  const lock = localSessionLock(postgresOwnerScope(binding, 'session'));
+  if (lock.writers && !preferNative) return withPostgresDispatchSessionTurn(binding, legacyCancel);
+  // Every call validates its own target and receipt, including duplicates.
+  const result = (lock.cancelling ?? Promise.resolve()).then(nativeCancel);
+  const settled = result.then(
+    () => {},
+    () => {}
+  );
+  lock.cancelling = settled;
+  try {
+    return await result;
+  } finally {
+    if (lock.cancelling === settled) {
+      lock.cancelling = null;
+      forgetIdleLock(lock);
+    }
+  }
+}
+
 // The same connection owns an entire nested proof. Session obtains its lock
 // before Admission. A callback failure aborts the nested append and outer
 // owner mutation together. Independent processes coordinate in PostgreSQL.
@@ -175,7 +219,24 @@ export async function openPostgresRows(binding, options, inspect) {
   const { kind, readOnly = false } = options;
   const actualVersion = await preparePostgresOwner(binding, options, inspect);
   const scope = postgresOwnerScope(binding, kind);
-  const { connection, release } = await acquire(binding.connectionString);
+  const lock = kind === 'session' && !readOnly ? localSessionLock(scope) : null;
+  // Owner qualification is native. Reserve before exposing a synchronous connection.
+  if (lock) lock.writers++;
+  const releaseWriter = () => {
+    if (lock) {
+      lock.writers--;
+      forgetIdleLock(lock);
+    }
+  };
+  let handle;
+  try {
+    while (lock?.cancelling) await lock.cancelling;
+    handle = await acquire(binding.connectionString);
+  } catch (error) {
+    releaseWriter();
+    throw error;
+  }
+  const { connection, release } = handle;
   const query = connection.request;
   let closed = false;
   function activate() {
@@ -267,7 +328,11 @@ export async function openPostgresRows(binding, options, inspect) {
     close() {
       if (!closed) {
         closed = true;
-        release();
+        try {
+          release();
+        } finally {
+          releaseWriter();
+        }
       }
     }
   };
