@@ -3323,6 +3323,56 @@ async function openSessionOwner(
           receipt: structuredClone(saved.receipt)
         };
       }
+      function terminalFinishCandidate(expected) {
+        // A terminal row is no longer an active claim; finish retains the
+        // fence while clearing owner/lease. Only the existing receipt policy
+        // can reconcile a failed final acknowledgement.
+        if (
+          scheduled ||
+          protectedProfile ||
+          (ordinary &&
+            (!hasOwnerClarification(initial.definition.bindings) ||
+              expected?.responseQuestion !== undefined)) ||
+          expected?.phase !== 'terminal' ||
+          expected.status !== 'completed' ||
+          expected.gatewayOutcome !== 'settled' ||
+          expected.inFlight ||
+          expected.unknownEffects?.length ||
+          expected.partialEffects?.length ||
+          expected.cleanup?.effectsStopped === false ||
+          expected.outcome?.cleanup?.effectsStopped === false ||
+          !expected.publication
+        )
+          return false;
+        encodeCheckpoint(expected, true);
+        return true;
+      }
+      function matchesTerminalFinish(row, state, expected) {
+        return (
+          row.parent_run_id === null &&
+          runId === rootId &&
+          state.rootId === rootId &&
+          state.fence === fence &&
+          state.owner === null &&
+          state.leaseUntil === 0 &&
+          state.status === 'completed' &&
+          state.rootStatus === 'completed' &&
+          state.definition.config.reportDelivery === undefined &&
+          canonical(state.definition) === canonical(initial.definition) &&
+          canonical(state.snapshot) === canonical(expected)
+        );
+      }
+      function terminalFinishProof(saved, expected) {
+        if (
+          !saved ||
+          canonical(saved.receipt) !== canonical(expected.publication) ||
+          canonical(saved.receipt) !== canonical(expected.outcome?.publication) ||
+          saved.content.text !== expected.answer ||
+          saved.content.text !== expected.outcome?.answer
+        )
+          return null;
+        return { kind: 'same-fence-finish-committed', status: 'completed' };
+      }
       const requireUnmeteredDispatch = (row, { definition, snapshot: prior }, snapshot) => {
         const call = prior.proposal?.calls?.[prior.cursor],
           effect = snapshot.inFlight;
@@ -4094,55 +4144,33 @@ async function openSessionOwner(
           });
         },
         confirmTerminalFinish(expected) {
-          // Read proof only. A terminal row is no longer an active claim; the fence
-          // is retained by finish even after owner/lease are cleared.
-          if (
-            scheduled ||
-            protectedProfile ||
-            (ordinary &&
-              (!hasOwnerClarification(initial.definition.bindings) ||
-                expected?.responseQuestion !== undefined)) ||
-            expected?.phase !== 'terminal' ||
-            expected.status !== 'completed' ||
-            expected.gatewayOutcome !== 'settled' ||
-            expected.inFlight ||
-            expected.unknownEffects?.length ||
-            expected.partialEffects?.length ||
-            expected.cleanup?.effectsStopped === false ||
-            expected.outcome?.cleanup?.effectsStopped === false ||
-            !expected.publication
-          )
-            return null;
-          encodeCheckpoint(expected, true);
+          if (!terminalFinishCandidate(expected)) return null;
           return transaction(() => {
             const row = getRun(runId),
               state = view(row);
-            if (
-              row.parent_run_id !== null ||
-              runId !== rootId ||
-              state.rootId !== rootId ||
-              state.fence !== fence ||
-              state.owner !== null ||
-              state.leaseUntil !== 0 ||
-              state.status !== 'completed' ||
-              state.rootStatus !== 'completed' ||
-              state.definition.config.reportDelivery !== undefined ||
-              canonical(state.definition) !== canonical(initial.definition) ||
-              canonical(state.snapshot) !== canonical(expected)
-            )
-              return null;
-            const saved = publicationFacts(row).at(-1);
-            if (
-              !saved ||
-              canonical(saved.receipt) !== canonical(expected.publication) ||
-              canonical(saved.receipt) !== canonical(expected.outcome?.publication) ||
-              saved.content.text !== expected.answer ||
-              saved.content.text !== expected.outcome?.answer
-            )
-              return null;
-            return { kind: 'same-fence-finish-committed', status: state.status };
+            if (!matchesTerminalFinish(row, state, expected)) return null;
+            return terminalFinishProof(publicationFacts(row).at(-1), expected);
           });
         },
+        ...(postgres !== undefined
+          ? {
+              async confirmTerminalFinishAsync(expected) {
+                if (!terminalFinishCandidate(expected)) return null;
+                // This is a fresh, read-only snapshot after the old transaction
+                // has closed. Do not acquire the writer lock or replay a finish.
+                return await withExistingPostgresRun(
+                  runId,
+                  async (tx, row) => {
+                    const state = await asyncView(tx, row);
+                    if (!matchesTerminalFinish(row, state, expected)) return null;
+                    const saved = (await publicationFactsAsync(tx, row, state)).at(-1);
+                    return terminalFinishProof(saved, expected);
+                  },
+                  true
+                );
+              }
+            }
+          : {}),
         release() {
           return transaction(() => {
             const row = getRun(runId);

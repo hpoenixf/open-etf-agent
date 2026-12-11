@@ -141,3 +141,106 @@ for (const mode of ['lost-after-commit', 'before-write', 'mismatched-readback'])
     assert.deepEqual(counters(), counts);
   });
 }
+
+for (const mode of ['committed', 'ack-lost-after-commit', 'ack-unknown-active', 'known-rejected']) {
+  test('async terminal control uses only the matching adapter: ' + mode, async (t) => {
+    await mkdir('test-output', { recursive: true });
+    const directory = await mkdtemp(resolve('test-output/finish-async-control-'));
+    const store = await openSession({ directory });
+    t.after(async () => {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    });
+    const counts = { model: 0, publish: 0, finish: 0, proof: 0, release: 0 };
+    const forbidden = () => assert.fail('async terminal control used the synchronous adapter');
+    const afterCommit = mode === 'committed' || mode === 'ack-lost-after-commit';
+    const claimed = {
+      ...store,
+      // This is SQLite plus a contract adapter, not a PostgreSQL qualification.
+      async claimAsync(...args) {
+        const claim = store.claim(...args);
+        return {
+          ...claim,
+          async readAsync() {
+            return claim.read();
+          },
+          async renewAsync() {
+            return claim.renew();
+          },
+          async checkpointAsync(value) {
+            return claim.checkpoint(value);
+          },
+          async reserveAsync(...args) {
+            return claim.reserve(...args);
+          },
+          async publishAsync(prepared) {
+            counts.publish++;
+            return claim.publish(prepared);
+          },
+          async confirmInitialPublicationAsync(prepared) {
+            return claim.confirmInitialPublication(prepared);
+          },
+          finish: forbidden,
+          release: forbidden,
+          confirmTerminalFinish: forbidden,
+          async finishAsync(expected) {
+            counts.finish++;
+            if (afterCommit) claim.finish(expected);
+            if (mode !== 'committed')
+              throw Object.assign(new Error('synthetic terminal fault'), {
+                code: mode === 'known-rejected' ? 'KNOWN_REJECTED' : 'POSTGRES_ACK_UNKNOWN'
+              });
+          },
+          async confirmTerminalFinishAsync(expected) {
+            counts.proof++;
+            return claim.confirmTerminalFinish(expected);
+          },
+          async releaseAsync() {
+            counts.release++;
+            return claim.release();
+          }
+        };
+      },
+      async confirmPublicationAsync(receipt) {
+        return store.confirmPublication(receipt);
+      }
+    };
+    const value = await run({
+      question: 'Read the original preserved synthetic answer.',
+      publication: true,
+      outputRoot: join(directory, 'outputs'),
+      limits: { maxRounds: 2, maxTools: 2, timeoutMs: 30000 },
+      gateway: {
+        mode: 'fixture',
+        async next() {
+          counts.model++;
+          return { kind: 'final', text: body };
+        }
+      },
+      durable: {
+        store: claimed,
+        grantId: 'finish-async-control',
+        owner: 'original',
+        bindings,
+        checkpointAccess: 'postgres-async@1'
+      }
+    });
+    assert.equal(value.status, afterCommit ? 'completed' : 'failed');
+    assert.equal(
+      value.code,
+      afterCommit ? null : mode === 'known-rejected' ? 'KNOWN_REJECTED' : 'POSTGRES_ACK_UNKNOWN'
+    );
+    assert.deepEqual(counts, {
+      model: 1,
+      publish: 1,
+      finish: 1,
+      proof: mode === 'committed' ? 0 : 1,
+      release: mode === 'known-rejected' ? 1 : 0
+    });
+    const saved = store.inspect(value.runId);
+    assert.equal(saved.status, afterCommit ? 'completed' : 'active');
+    assert.equal(saved.owner, mode === 'ack-unknown-active' ? 'original' : null);
+    assert.deepEqual(store.confirmPublication(value.publication).content.text, body);
+    assert.equal(store.publicationRevisions(value.runId).length, 1);
+  });
+}

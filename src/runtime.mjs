@@ -3417,15 +3417,21 @@ async function drive(
         };
       }
       if (claim) {
-        let verifiedFinish = false;
+        let releaseAfterFinish = true;
         try {
           state.phase = 'terminal';
           state.host = host?.snapshot() ?? state.host;
           state.outcome = outcome;
-          if (asyncCheckpoint) await claim.finishAsync(state);
-          else claim.finish(state);
+          if (asyncCheckpoint) {
+            await claim.finishAsync(state);
+            // Native finish commits terminal state and clears the lease together.
+            releaseAfterFinish = false;
+          } else claim.finish(state);
         } catch (error) {
           let proof;
+          const confirmFinish = asyncCheckpoint
+            ? claim.confirmTerminalFinishAsync
+            : claim.confirmTerminalFinish;
           if (
             !boundChild &&
             !protectedMode &&
@@ -3436,23 +3442,29 @@ async function drive(
             effectsStopped &&
             state.status === 'completed' &&
             state.publication &&
-            typeof claim.confirmTerminalFinish === 'function'
+            typeof confirmFinish === 'function'
           ) {
             try {
-              proof = claim.confirmTerminalFinish(state);
+              proof = asyncCheckpoint
+                ? await confirmFinish.call(claim, state)
+                : confirmFinish.call(claim, state);
             } catch {
               /* Unreadable state is not proof. */
             }
           }
-          verifiedFinish =
+          const verifiedFinish =
             decideRunControl({ kind: 'finish-ack-missing', proof }).action === 'preserve';
+          // An unconfirmed native COMMIT is neither a new write nor a reason
+          // to unlock a possibly-active writer. Let the original lease expire.
+          releaseAfterFinish =
+            !verifiedFinish && (!asyncCheckpoint || error.code !== 'POSTGRES_ACK_UNKNOWN');
           if (!verifiedFinish) {
             outcome.status = error.code === 'RUN_CANCELLED' ? 'cancelled' : 'failed';
             outcome.code =
               error.code === 'RUN_CANCELLED' ? 'CANCELLED' : error.code || 'CHECKPOINT_FAILED';
           }
         } finally {
-          if (!verifiedFinish) {
+          if (releaseAfterFinish) {
             try {
               if (asyncCheckpoint) await claim.releaseAsync();
               else claim.release();
