@@ -22,8 +22,22 @@ type MemoryEdit = { body?: unknown; enabled?: unknown };
 export type MemorySelection = Pick<OwnerMemoryRecord, 'id' | 'version' | 'sha256'>;
 type DbRow = Record<string, unknown>;
 type QueryPort = { query(sql: string, values?: unknown[]): Promise<{ rows: DbRow[] }> };
+type OwnerConversationCapture = {
+  ref: string;
+  category: 'preference' | 'project-decision' | 'working-convention';
+};
+type OwnerConversationReceipt =
+  | { status: 'saved' | 'already-saved'; id: string; version: number; sha256: string }
+  | { status: 'disabled' | 'deleted' | 'changed' };
+
 export interface OwnerMemoryStore {
   readonly embeddingSpace: string;
+  readonly conversationCaptureAvailable?: boolean;
+  captureConversation?(
+    workspace: string,
+    body: unknown,
+    capture: OwnerConversationCapture
+  ): Promise<OwnerConversationReceipt>;
   list(workspace: string): Promise<OwnerMemoryRecord[]>;
   get(workspace: string, id: string): Promise<OwnerMemoryRecord | null>;
   source(
@@ -147,17 +161,21 @@ export const OWNER_MEMORY_BODY_LIMIT = 8 * 1024;
 export function createOwnerMemoryStore({
   db,
   embed,
+  captureEmbedLocal,
   dimensions,
   embeddingSpace
 }: {
   db: QueryPort;
   embed: (body: string, kind: 'document' | 'query') => Promise<unknown>;
+  /** Trusted local embedding only. No provider fallback is allowed for capture. */
+  captureEmbedLocal?: (body: string, kind: 'document' | 'query') => Promise<unknown>;
   dimensions: number;
   embeddingSpace: string;
 }): OwnerMemoryStore {
   if (
     typeof db?.query !== 'function' ||
     typeof embed !== 'function' ||
+    (captureEmbedLocal !== undefined && typeof captureEmbedLocal !== 'function') ||
     typeof embeddingSpace !== 'string' ||
     !/^[a-z0-9][a-z0-9:._@/-]{0,127}$/i.test(embeddingSpace) ||
     !Number.isInteger(dimensions) ||
@@ -174,8 +192,8 @@ export function createOwnerMemoryStore({
       throw new TypeError('Invalid memory body');
     return body.trim();
   };
-  const vector = async (body: string, kind: 'document' | 'query' = 'document') => {
-    const v = await embed(body, kind);
+  const vector = async (body: string, kind: 'document' | 'query' = 'document', encoder = embed) => {
+    const v = await encoder(body, kind);
     if (
       !Array.isArray(v) ||
       v.length !== dimensions ||
@@ -225,6 +243,7 @@ export function createOwnerMemoryStore({
   const one = (row: DbRow | undefined): OwnerMemoryRecord | null => (row ? decode(row) : null);
   const store: OwnerMemoryStore = {
     embeddingSpace,
+    conversationCaptureAvailable: captureEmbedLocal !== undefined,
     async list(workspace) {
       return (
         await db.query(
@@ -279,6 +298,80 @@ export function createOwnerMemoryStore({
       );
       if (!saved) throw new Error('Memory create did not return a row');
       return saved;
+    },
+    async captureConversation(workspace, body, capture) {
+      if (!captureEmbedLocal) throw new Error('Conversation capture not enabled');
+      const w = scope(workspace),
+        b = content(body).normalize('NFC');
+      if (
+        b.length > 240 ||
+        Buffer.byteLength(b) > 768 ||
+        !capture ||
+        typeof capture.ref !== 'string' ||
+        !/^turn:[0-9a-f]{64}$/.test(capture.ref) ||
+        !['preference', 'project-decision', 'working-convention'].includes(capture.category)
+      )
+        throw new TypeError('Invalid conversation capture');
+      const key = hash(JSON.stringify(['owner-conversation-fact@1', w, b]));
+      const id = [
+        key.slice(0, 8),
+        key.slice(8, 12),
+        '8' + key.slice(13, 16),
+        '8' + key.slice(17, 20),
+        key.slice(20, 32)
+      ].join('-');
+      const prior = async (): Promise<OwnerConversationReceipt | null> => {
+        const row = (
+          await db.query(
+            `SELECT ${fields},deleted_at FROM owner_memory_records
+            WHERE workspace_id=$1 AND id=$2`,
+            [w, id]
+          )
+        ).rows[0];
+        if (!row) return null;
+        if (row.deleted_at != null) return { status: 'deleted' };
+        const saved = decode(row);
+        if (saved.body !== b) return { status: 'changed' };
+        if (!saved.enabled) return { status: 'disabled' };
+        return {
+          status: 'already-saved',
+          id: saved.id,
+          version: saved.version,
+          sha256: saved.sha256
+        };
+      };
+      const known = await prior();
+      if (known) return known;
+      const v = await vector(b, 'document', captureEmbedLocal);
+      const source = normalizeOwnerMemorySource({
+        kind: 'conversation',
+        ref: capture.ref,
+        label: 'Explicit owner request · ' + capture.category
+      });
+      // The primary key arbitrates concurrent contenders. Insert and revision
+      // commit together; no duplicate or conflict path can touch an older row.
+      const saved = one(
+        (
+          await db.query(
+            `WITH changed AS (
+      INSERT INTO owner_memory_records (workspace_id,id,body,embedding,embedding_space,source,enabled)
+      VALUES ($1,$2,$3,$4::vector,$5,$6::jsonb,true)
+      ON CONFLICT (workspace_id,id) DO NOTHING RETURNING *
+     ), revision AS (
+      INSERT INTO owner_memory_revisions(workspace_id,id,version,body,source,enabled,operation)
+      SELECT workspace_id,id,version,body,source,enabled,'created' FROM changed
+     ) SELECT ${fields} FROM changed`,
+            [w, id, b, v, embeddingSpace, JSON.stringify(source)]
+          )
+        ).rows[0]
+      );
+      if (saved)
+        return { status: 'saved', id: saved.id, version: saved.version, sha256: saved.sha256 };
+      // A new statement sees the concurrent winner under READ COMMITTED,
+      // including an intervening disable/delete. It is not a second write.
+      const found = await prior();
+      if (!found) throw new Error('Conversation capture result unknown');
+      return found;
     },
     async update(workspace, id, version, body) {
       return store.edit(workspace, id, version, { body });
