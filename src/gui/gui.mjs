@@ -1,4 +1,4 @@
-import {mountScheduleManagementPage} from './schedule-management-page.mjs';
+import {mountScheduleManagementPage,readScheduleManagement} from './schedule-management-page.mjs';
 import {downloadAnswerImage} from './answer-image.mjs';
 import {createFinancialChartView} from './financial-chart-view.mjs';
 import {publicPdfNavigationQuery} from './public-pdf-navigation.mjs';
@@ -871,16 +871,14 @@ const scheduleManagement=mountScheduleManagementPage({
   root:byId('schedule-management-pane'),mayCreate:canEditDaily,
   async read(){
     const revision=++scheduleRead;
-    const [management,detail]=await Promise.allSettled([
-      api('/api/schedule-management',undefined,8000),
-      canEditDaily()?api('/api/daily-watch',undefined,8000):Promise.resolve(null)
-    ]);
-    if(revision===scheduleRead&&scheduleMode()==='manage')byId('schedule-digest-link').hidden=!(detail.status==='fulfilled'&&detail.value?.digest?.available);
-    if(management.status==='rejected')throw management.reason;
-    const data=management.value, watch=detail.status==='fulfilled'?detail.value:null;
-    const labels=new Map((watch?.items??[]).map(item=>[item.id,item.question]));
-    return {...data,detailsUnavailable:detail.status==='rejected',
-      items:data.items.map(item=>item.kind==='daily-watch'&&labels.has(item.id)?{...item,title:labels.get(item.id)}:item)};
+    const current=()=>revision===scheduleRead&&scheduleMode()==='manage';
+    const {data,digestAvailable}=await readScheduleManagement({
+      readMain:()=>api('/api/schedule-management',undefined,8000),
+      readDetails:canEditDaily()?()=>api('/api/daily-watch',undefined,8000):null,
+      isCurrent:current,
+    });
+    if(current())byId('schedule-digest-link').hidden=!digestAvailable;
+    return data;
   },
   openEditor({mode,item}){void openScheduleEditor({mode,item});},
   back(){leaveSchedule();byId('history-toggle').focus();}
