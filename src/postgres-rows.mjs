@@ -179,34 +179,38 @@ function localSessionLock(scope) {
   const key = postgresScopeLockKey(scope);
   let lock = localSessionLocks.get(key);
   if (!lock) {
-    lock = { key, writers: 0, cancelling: null };
+    lock = { key, writers: 0, nativeWrite: null };
     localSessionLocks.set(key, lock);
   }
   return lock;
 }
 function forgetIdleLock(lock) {
-  if (!lock.writers && !lock.cancelling) localSessionLocks.delete(lock.key);
+  if (!lock.writers && !lock.nativeWrite) localSessionLocks.delete(lock.key);
 }
-export async function cancelWithPostgresSessionOwner(
+export function cancelWithPostgresSessionOwner(binding, preferNative, nativeCancel, legacyCancel) {
+  return withPostgresSessionOwnerWrite(binding, { preferNative }, nativeCancel, legacyCancel);
+}
+
+export async function withPostgresSessionOwnerWrite(
   binding,
-  preferNative,
-  nativeCancel,
-  legacyCancel
+  { preferNative = false },
+  nativeWrite,
+  legacyWrite
 ) {
   const lock = localSessionLock(postgresOwnerScope(binding, 'session'));
-  if (lock.writers && !preferNative) return withPostgresDispatchSessionTurn(binding, legacyCancel);
-  // Every call validates its own target and receipt, including duplicates.
-  const result = (lock.cancelling ?? Promise.resolve()).then(nativeCancel);
+  if (lock.writers && !preferNative) return withPostgresDispatchSessionTurn(binding, legacyWrite);
+  // Each operation independently validates its target and any persisted receipt.
+  const result = (lock.nativeWrite ?? Promise.resolve()).then(nativeWrite);
   const settled = result.then(
     () => {},
     () => {}
   );
-  lock.cancelling = settled;
+  lock.nativeWrite = settled;
   try {
     return await result;
   } finally {
-    if (lock.cancelling === settled) {
-      lock.cancelling = null;
+    if (lock.nativeWrite === settled) {
+      lock.nativeWrite = null;
       forgetIdleLock(lock);
     }
   }
@@ -230,7 +234,7 @@ export async function openPostgresRows(binding, options, inspect) {
   };
   let handle;
   try {
-    while (lock?.cancelling) await lock.cancelling;
+    while (lock?.nativeWrite) await lock.nativeWrite;
     handle = await acquire(binding.connectionString);
   } catch (error) {
     releaseWriter();

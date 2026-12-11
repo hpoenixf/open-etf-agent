@@ -113,9 +113,10 @@ import {
   cancelExistingPostgresSession,
   inspectExistingPostgresSession,
   readExistingPostgresPublication,
+  receiveExistingPostgresResponse,
   openSession
 } from './session.mjs';
-import { cancelWithPostgresSessionOwner } from './postgres-rows.mjs';
+import { cancelWithPostgresSessionOwner, withPostgresSessionOwnerWrite } from './postgres-rows.mjs';
 import { newProjectPersistence, projectPostgres } from './project-persistence.mjs';
 import { submitRun, confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
 import { workRun } from './worker.mjs';
@@ -2947,12 +2948,36 @@ export async function cancelResearchTask({ projectDir, runId, preferAsyncSession
 export async function respondResearchTask({ projectDir, runId, questionId, responseId, text }) {
   const d = await readTask(projectDir, runId);
   if (!hasResponse(d)) fail('PROJECT_RESPONSE_NOT_ENABLED');
-  const store = await openProjectSession(projectDir, runId, { profile: taskProfile(d) });
-  try {
-    return store.receiveResponse({ runId, questionId, responseId, text });
-  } finally {
-    store.close();
-  }
+  const binding = await postgresBinding(projectDir);
+  const profile = taskProfile(d);
+  const input = { runId, questionId, responseId, text };
+  const legacyReceive = async () => {
+    const store = await openProjectSession(
+      projectDir,
+      runId,
+      { profile },
+      { binding: binding ?? null }
+    );
+    try {
+      return store.receiveResponse(input);
+    } finally {
+      store.close();
+    }
+  };
+  if (!binding) return legacyReceive();
+  const postgres = { ...binding, namespace: runId };
+  return withPostgresSessionOwnerWrite(
+    postgres,
+    {},
+    () =>
+      receiveExistingPostgresResponse({
+        directory: paths(projectDir, runId).session,
+        profile,
+        postgres,
+        input
+      }),
+    legacyReceive
+  );
 }
 export async function readResearchReport({ projectDir, runId }) {
   const { definition, run } = await inspectResearchTask({ projectDir, runId });
