@@ -24,3 +24,29 @@ if (plan) {
 }
 // @ts-expect-error not a supported route
 failoverRouteDescriptor('unregistered');
+
+import { createChatGateway, normalizeChatCompletion } from '../../src/gateway.mjs';
+import { readChatStream } from '../../src/stream.mjs';
+import type { GatewayRequest, Proposal } from '../../src/providers/contracts.mts';
+
+const answer = normalizeChatCompletion(raw);
+if (answer.kind === 'final') {
+  const text: string = answer.text;
+  // @ts-expect-error a final answer does not authorize tools
+  void answer.calls;
+  void text;
+} else {
+  const name: string = answer.calls[0].name;
+  // @ts-expect-error tool arguments are untrusted until checked
+  const amount: number = answer.calls[0].arguments.amount;
+  void [name, amount];
+}
+declare const request: GatewayRequest;
+declare const chat: ReturnType<typeof createChatGateway>;
+declare const body: ReadableStream<Uint8Array>;
+const results: Promise<Proposal>[] = [chat.next(request), readChatStream(body)];
+// @ts-expect-error tool results must refer to a call
+void chat.next({ messages: [{ role: 'tool', result: {} }], tools: [] });
+// @ts-expect-error wire usage is unverified data
+const usage: number = answer.usage;
+void [results, usage];
