@@ -68,7 +68,7 @@ export function json(value: unknown, maximum = MAX_JSON) {
   if (Buffer.byteLength(text) > maximum) fail('JSON_BOUND');
   return text;
 }
-export function parsed(text: string, maximum = MAX_JSON): unknown {
+export function parsed<T = unknown>(text: string, maximum = MAX_JSON): T {
   if (typeof text !== 'string' || Buffer.byteLength(text) > maximum) fail('JSON_BOUND');
   let value;
   try {
@@ -77,5 +77,5 @@ export function parsed(text: string, maximum = MAX_JSON): unknown {
     fail('INVALID_JSON');
   }
   json(value, maximum);
-  return value;
+  return value as T;
 }

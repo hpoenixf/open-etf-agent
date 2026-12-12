@@ -23,7 +23,7 @@ export interface Validators<R extends RunRow, T extends RootRow, D, S> {
   correspondence(row: R, root: T, definition: D, snapshot: S): void;
 }
 
-type SessionRowView<D, S> = {
+export type SessionRowView<D, S> = {
   runId: string;
   rootId: string;
   parentRunId: string | null;
