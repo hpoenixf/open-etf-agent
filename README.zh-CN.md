@@ -130,9 +130,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.1.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.12) · 运行时上下文与恢复 TypeScript 化。** 上下文投影、压缩检查点、工作笔记和恢复证据纳入严格类型检查。保留原有存储格式，不重放结果未知的模型调用。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.12/docs/handoffs/v1.1.12-runtime-typescript.md)
 - **[v1.1.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.11) · 运行恢复契约 TypeScript 化。** 检查点日志和取消结果纳入严格类型检查，保留已有检查点格式。恢复时不重放结果未知的模型调用，也不重复扣账。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.11/docs/handoffs/v1.1.11-recovery-contracts.md)
 - **[v1.1.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.10) · 长对话分页。** 每次加载 50 条，向上翻页不丢阅读位置，旧链接可直达原消息。续问只读取当前会话内的有限历史。PostgreSQL 不额外创建本地 SQLite 索引，也无需迁移库表。本次只发布开源代码，不启用跨会话上下文，不升级托管环境。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.10/docs/handoffs/v1.1.10-conversation-paging.md)
-- **[v1.1.9](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.9) · 运行终态回执与运行控制类型化。** 启用 PostgreSQL 原生终态写入时，回执丢失后只回读已提交结果，不重复写入。运行控制迁至严格 TypeScript，默认 PostgreSQL 同步桥仍保留。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.9/docs/handoffs/v1.1.9-run-finalization.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -140,6 +140,8 @@ npm run workspace
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.1.9](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.9) · 运行终态回执与运行控制类型化。** 启用 PostgreSQL 原生终态写入时，回执丢失后只回读已提交结果，不重复写入。运行控制迁至严格 TypeScript，默认 PostgreSQL 同步桥仍保留。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.9/docs/handoffs/v1.1.9-run-finalization.md)
 
 **[v1.1.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.8) · PostgreSQL 回读与核心契约 TypeScript 化。** 部分回读和暂停态写入改走 PostgreSQL 原生路径；工具宿主与计算契约纳入 TypeScript 检查，同步桥仍保留。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.8/docs/handoffs/v1.1.8-core-boundaries.md)
 
