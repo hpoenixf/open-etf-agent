@@ -18,14 +18,24 @@ function guiFile(name) {
   return new URL('../src/gui/' + name, import.meta.url);
 }
 
-test('the fixed browser list matches the three typed sources; generated asset drift fails closed', async () => {
+test('the fixed browser list matches the typed sources; generated asset drift fails closed', async () => {
   await verifyBrowserAssets();
   assert.deepEqual([...browserTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
     'answer-image.mts',
     'brand-mark.mts',
-    'markdown.mts'
+    'markdown.mts',
+    'owner-memory.mts',
+    'public-pdf-navigation.mts',
+    'schedule-management-page.mts'
   ]);
-  for (const name of ['answer-image', 'brand-mark', 'markdown']) {
+  for (const name of [
+    'answer-image',
+    'brand-mark',
+    'markdown',
+    'owner-memory',
+    'schedule-management-page',
+    'public-pdf-navigation'
+  ]) {
     const source = await readFile(guiFile(name + '.mts'), 'utf8');
     const asset = await readFile(guiFile(name + '.mjs'), 'utf8');
     assert.equal(asset, renderBrowserAsset(name, source));

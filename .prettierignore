@@ -14,3 +14,6 @@ src/gui/gui.mjs
 src/gui/brand-mark.mjs
 src/gui/answer-image.mjs
 src/gui/markdown.mjs
+src/gui/owner-memory.mjs
+src/gui/schedule-management-page.mjs
+src/gui/public-pdf-navigation.mjs
