@@ -562,12 +562,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         if (asset) return send(200, asset.bytes, asset.type+'; charset=utf-8');
         if (req.url === '/api/workspace') return send(200, {
           schemaVersion: 'local-gui@1', mode, reasoningEffort,
+          turnPagination:true,
           ...(live?.geminiFreeKey?{geminiFreePublicFallback:true}:{}),
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
           capabilities: ['conversations','progress','reports','sources','read-web-sources',
             ...(await memoryAvailable(req) ? ['owner-memory'] : []),...(await scheduleManagementAvailable(req) ? ['schedule-management'] : []),...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
-          turnPagination:true,
           projectId: demo.projectId, conversations: await list({titles:true}), sources: publicSources,
         });
         if(req.url==='/api/daily-watch'&&daily)return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,
