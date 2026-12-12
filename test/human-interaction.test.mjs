@@ -73,7 +73,10 @@ const receipt = (out, n, text = 'answer ' + n) => ({
   text
 });
 test('sequential questions retain original Run, ordered original pairs and cold history', async () => {
-  const f = await setup();
+  // This tests response identity and persistence, not timeout behavior. Keep
+  // the Session clock steady so runner stalls cannot expire its writer lease.
+  const sessionTime = Date.now();
+  const f = await setup(() => sessionTime);
   let count = 0;
   const gateway = {
     mode: 'fixture',
