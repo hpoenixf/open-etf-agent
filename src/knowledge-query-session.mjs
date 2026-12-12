@@ -77,9 +77,6 @@ export function validateKnowledgeQueryConfig(v) {
     fail('KNOWLEDGE_QUERY_CONFIG');
   return v;
 }
-function scope(db, runId) {
-  return runSessionEffectsSync(db, scopeEffects(db, runId));
-}
 function* scopeEffects(db, runId) {
   const row = yield ['row', 'SELECT * FROM runs WHERE run_id=$1', runId];
   if (!row) fail('UNKNOWN_RUN');
@@ -140,10 +137,7 @@ function validateEncoded(encoded, call, config) {
   )
     fail('KNOWLEDGE_QUERY_RECEIPT');
 }
-function readFact(db, runId, callId) {
-  return runSessionEffectsSync(db, readFactEffects(db, runId, callId));
-}
-function* readFactEffects(db, runId, callId) {
+export function* readKnowledgeQueryReceiptEffects(db, runId, callId) {
   const s = yield* scopeEffects(db, runId);
   if (!s) return null;
   if (!(yield* hasKnowledgeQueryTablesEffects(db))) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
@@ -234,7 +228,7 @@ export function* validateKnowledgeQueryDatabaseEffects(db) {
       ];
     if (!usage || usage.reserved !== effects.length || usage.reserved > s.config.maxQueries)
       fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
-    for (const e of effects) yield* readFactEffects(db, row.run_id, e.call_id);
+    for (const e of effects) yield* readKnowledgeQueryReceiptEffects(db, row.run_id, e.call_id);
   }
   if (present)
     for (const row of yield [
@@ -243,124 +237,138 @@ export function* validateKnowledgeQueryDatabaseEffects(db) {
     ])
       if (!(yield* scopeEffects(db, row.run_id))) fail('KNOWLEDGE_QUERY_RECORD_CHANGED');
 }
-export function createSessionKnowledgeQueries({ db, transaction, writer }) {
-  const update = (f) =>
-    db.change(
-      'UPDATE knowledge_query_effects SET fact=$1 WHERE run_id=$2 AND call_id=$3',
-      canonical(f),
-      f.runId,
-      f.call.id
-    );
-  const active = (token, callId) => {
-    const row = writer(token.runId, token.owner, token.fence),
-      s = scope(db, token.runId),
-      call = currentCall(row),
-      snapshot = JSON.parse(row.snapshot),
-      toolOrdinal = db.row('SELECT tool_used FROM roots WHERE root_id=$1', row.root_id).tool_used;
-    if (
-      !s ||
-      call?.id !== callId ||
-      call.name !== 'knowledge_query' ||
-      canonical(snapshot.inFlight?.effective) !== canonical(call) ||
-      toolOrdinal < 1
-    )
-      fail('KNOWLEDGE_QUERY_DISPATCH_REQUIRED');
-    return { ...s, call, toolOrdinal };
-  };
+// The caller supplies the row checked by the fenced writer. For reserve it
+// must also have installed the checkpoint and tool debit in this transaction.
+function* activeEffects(db, row, callId) {
+  const s = yield* scopeEffects(db, row.run_id),
+    call = currentCall(row),
+    snapshot = JSON.parse(row.snapshot),
+    toolOrdinal = (yield ['row', 'SELECT tool_used FROM roots WHERE root_id=$1', row.root_id])
+      .tool_used;
+  if (
+    !s ||
+    call?.id !== callId ||
+    call.name !== 'knowledge_query' ||
+    canonical(snapshot.inFlight?.effective) !== canonical(call) ||
+    toolOrdinal < 1
+  )
+    fail('KNOWLEDGE_QUERY_DISPATCH_REQUIRED');
+  return { ...s, call, toolOrdinal };
+}
+
+export function* readKnowledgeQueryBudgetEffects(db, runId) {
+  const s = yield* scopeEffects(db, runId);
+  if (!s) return null;
+  yield* validateKnowledgeQueryDatabaseEffects(db);
+  const usage = yield ['row', 'SELECT reserved FROM knowledge_query_usage WHERE run_id=$1', runId],
+    effects = yield ['rows', 'SELECT call_id FROM knowledge_query_effects WHERE run_id=$1', runId];
+  let completed = 0,
+    dispatchedPhysicalOperations = 0;
+  for (const { call_id } of effects) {
+    const f = yield* readKnowledgeQueryReceiptEffects(db, runId, call_id);
+    if (f.status === 'completed') completed++;
+    dispatchedPhysicalOperations += f.dispatchedPhysicalOperations;
+  }
   return {
-    initialize(runId) {
-      return runSessionEffectsSync(db, initializeKnowledgeQueryEffects(db, runId));
-    },
-    read: readFact.bind(null, db),
-    budget(runId) {
-      const s = scope(db, runId);
-      if (!s) return null;
-      validateKnowledgeQueryDatabase(db);
-      const usage = db.row('SELECT reserved FROM knowledge_query_usage WHERE run_id=$1', runId),
-        effects = db.rows('SELECT call_id FROM knowledge_query_effects WHERE run_id=$1', runId);
-      const facts = effects.map((e) => readFact(db, runId, e.call_id)),
-        completed = facts.filter((f) => f.status === 'completed').length;
-      return {
-        maxQueries: s.config.maxQueries,
-        reservedQueries: usage.reserved,
-        reservedPhysicalOperations: 2 * usage.reserved,
-        dispatchedPhysicalOperations: facts.reduce((n, f) => n + f.dispatchedPhysicalOperations, 0),
-        completedQueries: completed,
-        unsettledQueries: usage.reserved - completed
-      };
-    },
-    reserve(token, call) {
-      const s = active(token, call?.id);
-      if (canonical(call) !== canonical(s.call)) fail('KNOWLEDGE_QUERY_SCOPE');
-      validateKnowledgeQueryDatabase(db);
-      if (readFact(db, token.runId, call.id)) fail('KNOWLEDGE_QUERY_ALREADY_CLAIMED');
-      const usage = db.row(
-        'SELECT reserved FROM knowledge_query_usage WHERE run_id=$1',
-        token.runId
-      );
-      if (usage.reserved >= s.config.maxQueries) fail('KNOWLEDGE_QUERY_BUDGET_EXHAUSTED');
-      if (
-        db.row(
-          'SELECT 1 FROM knowledge_query_effects WHERE run_id=$1 AND tool_ordinal=$2',
-          token.runId,
-          s.toolOrdinal
-        )
-      )
-        fail('KNOWLEDGE_QUERY_DISPATCH_REQUIRED');
-      const profileSha256 = hash(s.config),
-        f = {
-          schemaVersion: 'knowledge-query-effect@1',
-          runId: token.runId,
-          call: structuredClone(call),
-          fence: token.fence,
-          toolOrdinal: s.toolOrdinal,
-          profileSha256,
-          requestSha256: hash({ runId: token.runId, call, profileSha256 }),
-          status: 'reserved',
-          dispatchedPhysicalOperations: 0,
-          encoded: null,
-          encodedSha256: null
-        };
-      db.change(
-        'UPDATE knowledge_query_usage SET reserved=reserved+1 WHERE run_id=$1',
-        token.runId
-      );
-      db.change(
-        'INSERT INTO knowledge_query_effects VALUES($1,$2,$3,$4)',
-        token.runId,
-        call.id,
-        s.toolOrdinal,
-        canonical(f)
-      );
-      return f;
-    },
-    dispatch(token, callId, stage) {
-      return transaction(() => {
-        active(token, callId);
-        const f = readFact(db, token.runId, callId),
-          expected = stage === 'tokenize' ? 0 : stage === 'encode' ? 1 : -1;
-        if (f && f.fence !== token.fence) fail('KNOWLEDGE_QUERY_OUTCOME_UNKNOWN');
-        if (!f || f.status !== 'reserved' || f.dispatchedPhysicalOperations !== expected)
-          fail('KNOWLEDGE_QUERY_STAGE');
-        f.dispatchedPhysicalOperations++;
-        update(f);
-        return f;
-      });
-    },
-    complete(token, callId, encoded) {
-      return transaction(() => {
-        const s = active(token, callId),
-          f = readFact(db, token.runId, callId);
-        if (f && f.fence !== token.fence) fail('KNOWLEDGE_QUERY_OUTCOME_UNKNOWN');
-        if (!f || f.status !== 'reserved' || f.dispatchedPhysicalOperations !== 2)
-          fail('KNOWLEDGE_QUERY_STAGE');
-        validateEncoded(encoded, f.call, s.config);
-        f.status = 'completed';
-        f.encoded = structuredClone(encoded);
-        f.encodedSha256 = hash(encoded);
-        update(f);
-        return f;
-      });
-    }
+    maxQueries: s.config.maxQueries,
+    reservedQueries: usage.reserved,
+    reservedPhysicalOperations: 2 * usage.reserved,
+    dispatchedPhysicalOperations,
+    completedQueries: completed,
+    unsettledQueries: usage.reserved - completed
+  };
+}
+
+export function* reserveKnowledgeQueryEffects(db, row, call) {
+  const runId = row.run_id,
+    s = yield* activeEffects(db, row, call?.id);
+  if (canonical(call) !== canonical(s.call)) fail('KNOWLEDGE_QUERY_SCOPE');
+  yield* validateKnowledgeQueryDatabaseEffects(db);
+  if (yield* readKnowledgeQueryReceiptEffects(db, runId, call.id))
+    fail('KNOWLEDGE_QUERY_ALREADY_CLAIMED');
+  const usage = yield ['row', 'SELECT reserved FROM knowledge_query_usage WHERE run_id=$1', runId];
+  if (usage.reserved >= s.config.maxQueries) fail('KNOWLEDGE_QUERY_BUDGET_EXHAUSTED');
+  if (
+    yield [
+      'row',
+      'SELECT 1 FROM knowledge_query_effects WHERE run_id=$1 AND tool_ordinal=$2',
+      runId,
+      s.toolOrdinal
+    ]
+  )
+    fail('KNOWLEDGE_QUERY_DISPATCH_REQUIRED');
+  const profileSha256 = hash(s.config),
+    f = {
+      schemaVersion: 'knowledge-query-effect@1',
+      runId,
+      call: structuredClone(call),
+      fence: row.fence,
+      toolOrdinal: s.toolOrdinal,
+      profileSha256,
+      requestSha256: hash({ runId, call, profileSha256 }),
+      status: 'reserved',
+      dispatchedPhysicalOperations: 0,
+      encoded: null,
+      encodedSha256: null
+    };
+  yield ['change', 'UPDATE knowledge_query_usage SET reserved=reserved+1 WHERE run_id=$1', runId];
+  yield [
+    'change',
+    'INSERT INTO knowledge_query_effects VALUES($1,$2,$3,$4)',
+    runId,
+    call.id,
+    s.toolOrdinal,
+    canonical(f)
+  ];
+  return f;
+}
+
+function* updateEffect(f) {
+  yield [
+    'change',
+    'UPDATE knowledge_query_effects SET fact=$1 WHERE run_id=$2 AND call_id=$3',
+    canonical(f),
+    f.runId,
+    f.call.id
+  ];
+}
+
+export function* dispatchKnowledgeQueryEffects(db, row, callId, stage) {
+  yield* activeEffects(db, row, callId);
+  const f = yield* readKnowledgeQueryReceiptEffects(db, row.run_id, callId),
+    expected = stage === 'tokenize' ? 0 : stage === 'encode' ? 1 : -1;
+  if (f && f.fence !== row.fence) fail('KNOWLEDGE_QUERY_OUTCOME_UNKNOWN');
+  if (!f || f.status !== 'reserved' || f.dispatchedPhysicalOperations !== expected)
+    fail('KNOWLEDGE_QUERY_STAGE');
+  f.dispatchedPhysicalOperations++;
+  yield* updateEffect(f);
+  return f;
+}
+
+export function* completeKnowledgeQueryEffects(db, row, callId, encoded) {
+  const s = yield* activeEffects(db, row, callId),
+    f = yield* readKnowledgeQueryReceiptEffects(db, row.run_id, callId);
+  if (f && f.fence !== row.fence) fail('KNOWLEDGE_QUERY_OUTCOME_UNKNOWN');
+  if (!f || f.status !== 'reserved' || f.dispatchedPhysicalOperations !== 2)
+    fail('KNOWLEDGE_QUERY_STAGE');
+  validateEncoded(encoded, f.call, s.config);
+  f.status = 'completed';
+  f.encoded = structuredClone(encoded);
+  f.encodedSha256 = hash(encoded);
+  yield* updateEffect(f);
+  return f;
+}
+
+export function createSessionKnowledgeQueries({ db, transaction, writer }) {
+  const apply = (effects) => runSessionEffectsSync(db, effects),
+    active = ({ runId, owner, fence }) => writer(runId, owner, fence);
+  return {
+    read: (runId, callId) => apply(readKnowledgeQueryReceiptEffects(db, runId, callId)),
+    budget: (runId) => apply(readKnowledgeQueryBudgetEffects(db, runId)),
+    reserve: (token, call) => apply(reserveKnowledgeQueryEffects(db, active(token), call)),
+    dispatch: (token, callId, stage) =>
+      transaction(() => apply(dispatchKnowledgeQueryEffects(db, active(token), callId, stage))),
+    complete: (token, callId, encoded) =>
+      transaction(() => apply(completeKnowledgeQueryEffects(db, active(token), callId, encoded)))
   };
 }

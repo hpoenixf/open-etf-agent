@@ -113,6 +113,7 @@ import {
   cancelExistingPostgresSession,
   inspectExistingPostgresSession,
   readExistingPostgresPublication,
+  readExistingPostgresControl,
   receiveExistingPostgresResponse,
   openNativePostgresSession,
   openSession
@@ -1213,17 +1214,42 @@ function usesNativeSpecialistCheckpoint(definition) {
   );
 }
 
+// A local PDF is part of the original manifest, not newly authorized data.
+function usesNativeLocalPdfCheckpoint(config) {
+  const { capabilities, allowedTools } = config;
+  return (
+    capabilities.length === 2 &&
+    capabilities.includes('report') &&
+    capabilities.includes('pdf') &&
+    config.researchDelivery === undefined &&
+    (allowedTools === undefined ||
+      (allowedTools.includes('read_pdf_page') &&
+        allowedTools.includes('save_report') &&
+        allowedTools.every((name) =>
+          ['read_page', 'read_pdf_page', 'read_pdf_cell', 'read_result', 'save_report'].includes(
+            name
+          )
+        )))
+  );
+}
+
+// Storage selection recognizes the original, frozen local-source profiles.
+// It neither supplies missing tools nor grants network or source access.
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
   if (definition.schedule) return false;
   if (usesNativeBoundChildCheckpoint(definition) || usesNativeSpecialistCheckpoint(definition))
     return true;
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
+  // Existing v7 eligibility and tool permissions remain enforced by the
+  // frozen Project, Session definition and local encoder binding.
+  if (config.knowledgeQuery?.schemaVersion === 'local-knowledge-query@1') return true;
   return (
     config.gateway.mode === 'live' &&
-    config.capabilities.length === 1 &&
-    config.capabilities[0] === 'report' &&
-    isNativeSourceReportToolList(config.allowedTools)
+    ((config.capabilities.length === 1 &&
+      config.capabilities[0] === 'report' &&
+      isNativeSourceReportToolList(config.allowedTools)) ||
+      usesNativeLocalPdfCheckpoint(config))
   );
 }
 function taskKnowledgeVersion(definition) {
@@ -1985,6 +2011,7 @@ async function assemble(
           store,
           runId: definition.runId,
           getClaim: () => claim,
+          nativeSession: nativeProfile,
           backendFactory: async () => {
             if (embeddingBackend !== undefined) return embeddingBackend;
             const backend = await createProjectLocalEmbedding({
@@ -3396,10 +3423,12 @@ export async function listResearchInteractions({ projectDir, runId, limit = 50, 
   for (const taskId of ids) {
     const d = await readTask(projectDir, taskId);
     if (!hasResponse(d)) continue;
-    const store = await openProjectSession(projectDir, taskId, {
-      profile: taskProfile(d),
-      readOnly: true
-    });
+    const store = await openProjectSession(
+      projectDir,
+      taskId,
+      { profile: taskProfile(d), readOnly: true },
+      { nativeOnly: true }
+    );
     try {
       let history;
       try {
@@ -3444,10 +3473,12 @@ export async function listResearchInteractions({ projectDir, runId, limit = 50, 
 export async function inspectResearchInteraction({ projectDir, runId, questionId }) {
   const d = await readTask(projectDir, runId);
   if (!hasResponse(d)) fail('PROJECT_RESPONSE_NOT_ENABLED');
-  const store = await openProjectSession(projectDir, runId, {
-    profile: taskProfile(d),
-    readOnly: true
-  });
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile: taskProfile(d), readOnly: true },
+    { nativeOnly: true }
+  );
   try {
     const history = store.responseHistoryAsync
         ? await store.responseHistoryAsync(runId)
@@ -3537,19 +3568,23 @@ export async function inspectResearchKnowledge({ projectDir, runId }) {
     pdfIndexed: false
   };
   if (d.config.knowledgeQuery) {
-    const store = await openProjectSession(projectDir, runId, {
-      profile: taskProfile(d),
-      readOnly: true
-    });
+    const store = await openProjectSession(
+      projectDir,
+      runId,
+      { profile: taskProfile(d), readOnly: true },
+      { nativeOnly: usesDefaultNativeCheckpoint(d) }
+    );
     try {
-      const admitted = store.inspect(runId);
-      output.binding = admitted.definition.bindings.adapters.find(
+      const { run, budget } = store.inspectKnowledgeQueriesAsync
+        ? await store.inspectKnowledgeQueriesAsync(runId)
+        : { run: store.inspect(runId), budget: store.knowledgeQueryBudget(runId) };
+      output.binding = run.definition.bindings.adapters.find(
         (b) => b.id === 'knowledge-query-effect'
       );
       output.dynamicQueries = {
         profile: d.config.knowledgeQuery.schemaVersion,
         baseIndexOnly: true,
-        budget: store.knowledgeQueryBudget(runId)
+        budget
       };
     } finally {
       store.close();
@@ -3975,12 +4010,23 @@ export async function resumeResearchTaskAdmission({
 
 export async function inspectResearchControl({ projectDir, runId }) {
   const d = await readTask(projectDir, runId),
-    store = await openProjectSession(projectDir, runId, {
-      profile: taskProfile(d),
-      readOnly: true
+    binding = await postgresBinding(projectDir),
+    profile = taskProfile(d);
+  if (binding)
+    return readExistingPostgresControl({
+      directory: paths(projectDir, runId).session,
+      profile,
+      postgres: { ...binding, namespace: runId },
+      runId
     });
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile, readOnly: true },
+    { binding: null }
+  );
   try {
-    return store.controlFactAsync ? await store.controlFactAsync(runId) : store.controlFact(runId);
+    return store.controlFact(runId);
   } finally {
     store.close();
   }
@@ -3988,7 +4034,14 @@ export async function inspectResearchControl({ projectDir, runId }) {
 export async function controlResearchTask({ projectDir, runId, kind, controlId, targetRunId }) {
   const d = await readTask(projectDir, runId);
   if (d.schedule) fail('PROJECT_CONTROL_SCHEDULE_UNSUPPORTED');
-  const store = await openProjectSession(projectDir, runId, { profile: taskProfile(d) });
+  // The native owner still delegates to the existing fenced control methods.
+  // Do not select a new Runtime/Admission dispatch path as a side effect.
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile: taskProfile(d) },
+    { nativeOnly: true }
+  );
   try {
     const prior = store.controlFactAsync
       ? await store.controlFactAsync(runId)
