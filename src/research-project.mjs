@@ -135,6 +135,7 @@ import {
 import {
   createSharedAdmission,
   openPostgresAdmissionReader,
+  openPostgresAdmissionWriter,
   readPostgresAdmissionGroup
 } from './admission.mjs';
 import { terraRouteUnavailable } from './terra-route-health.mjs';
@@ -222,7 +223,11 @@ async function postgresBinding(projectDir) {
 
 async function openProjectAdmission(projectDir, routeId, options = {}, binding) {
   const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
-  const open = postgres && options.readOnly ? openPostgresAdmissionReader : createSharedAdmission;
+  const open = !postgres
+    ? createSharedAdmission
+    : options.readOnly
+      ? openPostgresAdmissionReader
+      : openPostgresAdmissionWriter;
   return open({
     directory: join(projectDir, 'admission', routeId),
     routeId,

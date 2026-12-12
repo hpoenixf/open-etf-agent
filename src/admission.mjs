@@ -108,7 +108,13 @@ export function createSharedAdmission(options) {
 
 export function openPostgresAdmissionReader(options) {
   if (!options.postgres) fail('POSTGRES_CONFIG');
-  return openAdmissionOwner({ ...options, readOnly: true, existingOnly: true }, true);
+  return openAdmissionOwner({ ...options, readOnly: true, existingOnly: true }, 'native-reader');
+}
+
+export function openPostgresAdmissionWriter(options) {
+  if (!options.postgres || (options.readOnly !== undefined && options.readOnly !== false))
+    fail('POSTGRES_CONFIG');
+  return openAdmissionOwner(options, 'native-writer');
 }
 
 async function openAdmissionOwner(
@@ -124,8 +130,11 @@ async function openAdmissionOwner(
     maxAttempts,
     postgres
   },
-  nativeReader = false
+  implementation = 'compatibility'
 ) {
+  const nativeReader = implementation === 'native-reader',
+    nativeWriter = implementation === 'native-writer';
+  let nativeClosed = false;
   let capacity = requestedCapacity ?? 1;
   if (
     typeof readOnly !== 'boolean' ||
@@ -215,8 +224,14 @@ async function openAdmissionOwner(
     if (group.capacity_limit !== null) capacity = group.capacity_limit;
   };
   const postgresScope = postgres ? postgresOwnerScope(postgres, 'admission') : undefined;
-  const nativeAdmission = (work, readOnly = false) =>
-    withPostgresRuntimeScope(postgres.connectionString, { scope: postgresScope, readOnly }, work);
+  const nativeAdmission = (work, readOnly = false) => {
+    if (nativeClosed) fail('POSTGRES_OWNER_CLOSED');
+    return withPostgresRuntimeScope(
+      postgres.connectionString,
+      { scope: postgresScope, readOnly },
+      work
+    );
+  };
 
   if (nativeReader) {
     const group = await readPostgresAdmissionGroup(postgres, routeId, maxQueue, requestedCapacity);
@@ -228,14 +243,15 @@ async function openAdmissionOwner(
       if (current) checkGroup(current);
       return current;
     };
-    db = await openPostgresRows(
-      postgres,
-      { kind: 'admission', profileVersion: 1, readOnly, existingOnly },
-      async (tx) => {
-        group = await readCapacity(tx);
-      }
-    );
-    transaction = db.transaction;
+    const groupOptions = { kind: 'admission', profileVersion: 1, readOnly, existingOnly };
+    const inspect = async (tx) => {
+      group = await readCapacity(tx);
+    };
+    if (nativeWriter) await preparePostgresOwner(postgres, groupOptions, inspect);
+    else {
+      db = await openPostgresRows(postgres, groupOptions, inspect);
+      transaction = db.transaction;
+    }
     try {
       if (!group && (readOnly || existingOnly)) fail('ADMISSION_OWNER_MISSING');
       if (
@@ -258,7 +274,7 @@ async function openAdmissionOwner(
         });
       }
     } catch (error) {
-      db.close();
+      db?.close();
       throw error;
     }
   } else {
@@ -763,13 +779,10 @@ async function openAdmissionOwner(
     return { routeId, capacity, maxQueue, occupied, requests };
   }
 
-  let readerClosed = false;
-  const readSteps = (steps) => {
-    if (readerClosed) fail('POSTGRES_OWNER_CLOSED');
-    if (nativeReader)
-      return nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables), true);
-    return consistentRead(() => runSyncSteps(steps));
-  };
+  const readSteps = (steps) =>
+    nativeReader || nativeWriter
+      ? nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables), true)
+      : consistentRead(() => runSyncSteps(steps));
   const history = {
     snapshot: () => readSteps(snapshotSteps()),
     inspect: (ticketId) => readSteps(projectRowSteps(ticketId)),
@@ -780,7 +793,7 @@ async function openAdmissionOwner(
     return Object.freeze({
       ...history,
       close() {
-        readerClosed = true;
+        nativeClosed = true;
       }
     });
   const prepareRelease = ({
@@ -1378,25 +1391,35 @@ async function openAdmissionOwner(
     }
   }
   return {
-    recoverExpiredOwner,
-    releaseUnknown({
-      session,
-      operationId,
-      identity,
-      expectedTicketSha256,
-      reason,
-      acknowledgements
-    } = {}) {
-      return appendRelease({
-        session,
-        operationId,
-        identity,
-        expectedTicketSha256,
-        reason,
-        acknowledgements
-      });
-    },
-    maintainUnknown: (options) => maintainUnknown(options),
+    ...(!nativeWriter
+      ? {
+          recoverExpiredOwner,
+          releaseUnknown({
+            session,
+            operationId,
+            identity,
+            expectedTicketSha256,
+            reason,
+            acknowledgements
+          } = {}) {
+            return appendRelease({
+              session,
+              operationId,
+              identity,
+              expectedTicketSha256,
+              reason,
+              acknowledgements
+            });
+          },
+          maintainUnknown: (options) => maintainUnknown(options),
+          attemptLimitReached() {
+            return (
+              maxAttempts !== undefined &&
+              db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
+            );
+          }
+        }
+      : {}),
     ...(postgres
       ? {
           maintainUnknownWithPostgresScan: (options) => maintainUnknown(options, true),
@@ -1410,14 +1433,10 @@ async function openAdmissionOwner(
             )) >= maxAttempts
         }
       : {}),
-    attemptLimitReached() {
-      return (
-        maxAttempts !== undefined && db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
-      );
-    },
     ...history,
     close() {
-      db.close();
+      if (nativeWriter) nativeClosed = true;
+      else db.close();
     },
     wrap(
       gateway,
