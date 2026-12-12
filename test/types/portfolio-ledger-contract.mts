@@ -27,3 +27,31 @@ if (view.status !== 'unavailable') {
   void [coverage, weight];
 }
 void [nav, cents];
+
+// Host context is not a tool argument. Confirmation binds both the draft and
+// the reviewed digest; a query never supplies a path, role or writer.
+import { createPortfolioLedger } from '../../src/portfolio-ledger/store.mts';
+import { createPortfolioConversationTool } from '../../src/portfolio-ledger/query.mts';
+
+type Context = { subject: string };
+declare const ledger: ReturnType<typeof createPortfolioLedger<Context>>;
+declare const context: Context;
+
+const query = createPortfolioConversationTool({ ledger });
+query.execute(context, { question: 'history' });
+// @ts-expect-error Caller-selected owner is not part of the query shape.
+query.execute(context, { question: 'history', ownerId: 'other' });
+// @ts-expect-error The tool preserves the host's typed authorization context.
+query.execute({ role: 'owner' }, { question: 'history' });
+// @ts-expect-error A draft cannot be confirmed without its review digest.
+ledger.confirm(context, { draftId: 'draft', inputSha256: 'digest' });
+// @ts-expect-error An immutable version selector and a date are mutually exclusive.
+ledger.overview(context, { asOf: '2030-01-31', versionId: 'v' });
+const overview = await ledger.overview(context);
+if (overview.status === 'available') {
+  const cents: number = overview.reconciliation.knownTotalCents;
+  void cents;
+} else {
+  // @ts-expect-error Denied and empty responses do not carry portfolio rows.
+  void overview.rows;
+}
