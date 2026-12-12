@@ -27,7 +27,6 @@ import {
 } from '../research-intent.mjs';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { Dirent } from 'node:fs';
-import type { SQLOutputValue } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -142,29 +141,10 @@ type MailJob = {
   date: string;
   conversationId: string;
   messageId: string;
-  runId: string;
+  runId: string | null;
   scheduledAt: string;
   briefLabel?: string;
   signal: AbortSignal;
-};
-type ScheduleReadOptions = {
-  emailVersion?: string | null;
-  configVersion?: string | null;
-  digestVersion?: string | null;
-  fullWatchEmail?: boolean;
-};
-// The JavaScript adapter infers the defaulted digestVersion parameter as null-only.
-type DailyWatch = Omit<
-  Awaited<ReturnType<typeof openGuiDailyWatch>>,
-  'list' | 'save' | 'settlement'
-> & {
-  list(options?: ScheduleReadOptions): unknown;
-  settlement(
-    occurrence: { watchId: SQLOutputValue; date: string },
-    status: string,
-    runId?: string | null
-  ): void;
-  save(value: unknown, id?: string, options?: ScheduleReadOptions): unknown;
 };
 type WebSubmission = {
   projectDir: string;
@@ -555,9 +535,7 @@ export async function createLocalGuiWorkspace({
           })
         ).read('daily-watch-brief')
       : undefined;
-  const daily: DailyWatch | null = freeform
-    ? ((await openGuiDailyWatch(projectDir, { now: dailyClock })) as DailyWatch)
-    : null;
+  const daily = freeform ? await openGuiDailyWatch(projectDir, { now: dailyClock }) : null;
   let smtp: ReturnType<typeof prepareScheduledSmtp> | undefined,
     digestProfile: ReturnType<typeof prepareOwnerDailyDigest> | null,
     fullWatch: ReturnType<typeof prepareFullWatchEmail> | undefined;
@@ -1008,7 +986,7 @@ export async function createLocalGuiWorkspace({
         const result = await deliveryHook({
           projectDir,
           ...previous,
-          watchId: previous.watchId as string,
+          watchId: previous.watchId,
           date: previous.date,
           signal: hostSignal.signal
         });
@@ -1164,12 +1142,12 @@ export async function createLocalGuiWorkspace({
           projectDir,
           conversationId,
           messageId,
-          text: question as string,
+          text: question,
           sourceManifestSha256: null,
           dailyResearch: {
-            watchId: occurrence.watchId as string,
+            watchId: occurrence.watchId,
             date: occurrence.date,
-            revision: occurrence.revision as number,
+            revision: occurrence.revision,
             baseline
           },
           dailyBrief:
