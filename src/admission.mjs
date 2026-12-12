@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readAdmissionReservation } from './admission-reservation.mjs';
 import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
-import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
+import { assertAdmissionWorkspace } from './postgres-owner-binding.mjs';
 import { preparePostgresOwner, withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
 import { postgresOwnerScope } from './postgres-owner-scope.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -103,12 +103,22 @@ export async function readPostgresAdmissionGroup(
 // One local capacity group, not a provider registry or a billing owner.
 // A dispatched request stays occupied until its original Gateway returns.
 export function createSharedAdmission(options) {
+  if (options?.postgres !== undefined)
+    return options.readOnly === true
+      ? openPostgresAdmissionReader(options)
+      : openPostgresAdmissionWriter(options);
   return openAdmissionOwner(options);
 }
 
 export function openPostgresAdmissionReader(options) {
   if (!options.postgres) fail('POSTGRES_CONFIG');
-  return openAdmissionOwner({ ...options, readOnly: true, existingOnly: true }, true);
+  return openAdmissionOwner({ ...options, readOnly: true, existingOnly: true }, 'native-reader');
+}
+
+export function openPostgresAdmissionWriter(options) {
+  if (!options.postgres || (options.readOnly !== undefined && options.readOnly !== false))
+    fail('POSTGRES_CONFIG');
+  return openAdmissionOwner(options, 'native-writer');
 }
 
 async function openAdmissionOwner(
@@ -124,8 +134,11 @@ async function openAdmissionOwner(
     maxAttempts,
     postgres
   },
-  nativeReader = false
+  implementation = 'compatibility'
 ) {
+  const nativeReader = implementation === 'native-reader',
+    nativeWriter = implementation === 'native-writer';
+  let nativeClosed = false;
   let capacity = requestedCapacity ?? 1;
   if (
     typeof readOnly !== 'boolean' ||
@@ -215,8 +228,14 @@ async function openAdmissionOwner(
     if (group.capacity_limit !== null) capacity = group.capacity_limit;
   };
   const postgresScope = postgres ? postgresOwnerScope(postgres, 'admission') : undefined;
-  const nativeAdmission = (work, readOnly = false) =>
-    withPostgresRuntimeScope(postgres.connectionString, { scope: postgresScope, readOnly }, work);
+  const nativeAdmission = (work, readOnly = false) => {
+    if (nativeClosed) fail('POSTGRES_OWNER_CLOSED');
+    return withPostgresRuntimeScope(
+      postgres.connectionString,
+      { scope: postgresScope, readOnly },
+      work
+    );
+  };
 
   if (nativeReader) {
     const group = await readPostgresAdmissionGroup(postgres, routeId, maxQueue, requestedCapacity);
@@ -228,14 +247,11 @@ async function openAdmissionOwner(
       if (current) checkGroup(current);
       return current;
     };
-    db = await openPostgresRows(
-      postgres,
-      { kind: 'admission', profileVersion: 1, readOnly, existingOnly },
-      async (tx) => {
-        group = await readCapacity(tx);
-      }
-    );
-    transaction = db.transaction;
+    const groupOptions = { kind: 'admission', profileVersion: 1, readOnly, existingOnly };
+    const inspect = async (tx) => {
+      group = await readCapacity(tx);
+    };
+    await preparePostgresOwner(postgres, groupOptions, inspect);
     try {
       if (!group && (readOnly || existingOnly)) fail('ADMISSION_OWNER_MISSING');
       if (
@@ -258,15 +274,14 @@ async function openAdmissionOwner(
         });
       }
     } catch (error) {
-      db.close();
+      db?.close();
       throw error;
     }
   } else {
     ({ db, transaction } = await openLocal());
   }
 
-  const consistentRead = (operation) =>
-    postgres === undefined ? transaction(operation, true) : db.consistentRead(operation);
+  const consistentRead = (operation) => transaction(operation, true);
   const hasReleaseTable = () => Boolean(db.hasTable('local_releases'));
   const releaseFor = (ticketId) =>
     hasReleaseTable() ? db.row('SELECT * FROM local_releases WHERE ticket_id=$1', ticketId) : null;
@@ -763,13 +778,10 @@ async function openAdmissionOwner(
     return { routeId, capacity, maxQueue, occupied, requests };
   }
 
-  let readerClosed = false;
-  const readSteps = (steps) => {
-    if (readerClosed) fail('POSTGRES_OWNER_CLOSED');
-    if (nativeReader)
-      return nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables), true);
-    return consistentRead(() => runSyncSteps(steps));
-  };
+  const readSteps = (steps) =>
+    nativeReader || nativeWriter
+      ? nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables), true)
+      : consistentRead(() => runSyncSteps(steps));
   const history = {
     snapshot: () => readSteps(snapshotSteps()),
     inspect: (ticketId) => readSteps(projectRowSteps(ticketId)),
@@ -780,7 +792,7 @@ async function openAdmissionOwner(
     return Object.freeze({
       ...history,
       close() {
-        readerClosed = true;
+        nativeClosed = true;
       }
     });
   const prepareRelease = ({
@@ -1000,6 +1012,79 @@ async function openAdmissionOwner(
       canonical({ stop, release, ...(alreadyReleased ? { alreadyReleased: true } : {}) })
     );
   };
+  function* persistNativeExpiryStop({
+    ticketId,
+    current,
+    prior,
+    original,
+    observedAt,
+    originalTicketSha256
+  }) {
+    const retained = yield* ticketAndStopSteps(ticketId);
+    if (
+      canonical(retained.current) !== canonical(current) ||
+      canonical(retained.prior) !== canonical(prior)
+    )
+      fail('ADMISSION_STOP_CAS');
+    if (prior) return prior;
+    const event = {
+      schemaVersion: 'admission-expiry-stop@1',
+      policy: 'two-hour-local-revocation@1',
+      ticket: original,
+      originalTicketSha256,
+      createdAt: original.createdAt,
+      dueAt: original.createdAt + 7200000,
+      observedAt,
+      localEffect: 'logical-adoption-revocation',
+      remoteOutcome: 'unknown'
+    };
+    yield [
+      'change',
+      'INSERT INTO expiry_stops VALUES ($1,$2,$3)',
+      ticketId,
+      digest(event),
+      canonical(event)
+    ];
+    const changed = yield [
+      'change',
+      "UPDATE requests SET state='unknown',updated_at=$1 WHERE request_id=$2 AND state='dispatched'",
+      observedAt,
+      ticketId
+    ];
+    if (changed !== 1) fail('ADMISSION_STOP_CAS');
+    return event;
+  }
+  async function revokeExpiredPostgres(session, ticketId, observedAt) {
+    const { current, prior } = await readPostgresTicketAndStop(ticketId);
+    if (current.state !== 'dispatched') fail('ADMISSION_STOP_STATE');
+    if (
+      !Number.isSafeInteger(observedAt) ||
+      !Number.isSafeInteger(current.createdAt) ||
+      current.createdAt < 1 ||
+      !Number.isSafeInteger(current.createdAt + 7200000) ||
+      observedAt <= current.createdAt + 7200000
+    )
+      fail('ADMISSION_STOP_NOT_DUE');
+    return withPostgresAdmissionSettlementOwner(
+      session,
+      postgres,
+      current,
+      'active',
+      (tx, _proof, tables) =>
+        runNativeSteps(
+          persistNativeExpiryStop({
+            ticketId,
+            current,
+            prior,
+            original: current,
+            observedAt,
+            originalTicketSha256: digest({ routeId, ...current })
+          }),
+          tx,
+          tables
+        )
+    );
+  }
   async function recoverExpiredPostgresOwner({ session, ticketId, expectedTicketSha256 }) {
     assertAdmissionWorkspace(session, postgres);
     if (readOnly) fail('ADMISSION_READ_ONLY');
@@ -1021,40 +1106,14 @@ async function openAdmissionOwner(
       terminal ? 'terminal' : 'expired',
       (tx, _proof, tables) =>
         runNativeSteps(
-          (function* () {
-            const retained = yield* ticketAndStopSteps(ticketId);
-            if (
-              canonical(retained.current) !== canonical(current) ||
-              canonical(retained.prior) !== canonical(prior)
-            )
-              fail('ADMISSION_STOP_CAS');
-            if (prior) return prior;
-            const event = {
-              schemaVersion: 'admission-expiry-stop@1',
-              policy: 'two-hour-local-revocation@1',
-              ticket: original,
-              originalTicketSha256: expectedTicketSha256,
-              createdAt: original.createdAt,
-              dueAt: original.createdAt + 7200000,
-              observedAt,
-              localEffect: 'logical-adoption-revocation',
-              remoteOutcome: 'unknown'
-            };
-            yield [
-              'change',
-              'INSERT INTO expiry_stops VALUES ($1,$2,$3)',
-              ticketId,
-              digest(event),
-              canonical(event)
-            ];
-            yield [
-              'change',
-              "UPDATE requests SET state='unknown',updated_at=$1 WHERE request_id=$2 AND state='dispatched'",
-              observedAt,
-              ticketId
-            ];
-            return event;
-          })(),
+          persistNativeExpiryStop({
+            ticketId,
+            current,
+            prior,
+            original,
+            observedAt,
+            originalTicketSha256: expectedTicketSha256
+          }),
           tx,
           tables
         )
@@ -1330,47 +1389,59 @@ async function openAdmissionOwner(
       };
     }
   }
+  const attemptLimitReachedAsync = async () =>
+    maxAttempts !== undefined &&
+    (await nativeAdmission(
+      async (tx) => (await tx.query('SELECT count(*) AS n FROM requests')).rows[0].n,
+      true
+    )) >= maxAttempts;
   return {
-    recoverExpiredOwner,
-    releaseUnknown({
-      session,
-      operationId,
-      identity,
-      expectedTicketSha256,
-      reason,
-      acknowledgements
-    } = {}) {
-      return appendRelease({
-        session,
-        operationId,
-        identity,
-        expectedTicketSha256,
-        reason,
-        acknowledgements
-      });
-    },
-    maintainUnknown: (options) => maintainUnknown(options),
+    ...(nativeWriter
+      ? {
+          recoverExpiredOwner: recoverExpiredPostgresOwner,
+          releaseUnknown: appendPostgresRelease,
+          maintainUnknown: (options) => maintainUnknown(options, true),
+          attemptLimitReached: attemptLimitReachedAsync
+        }
+      : {
+          recoverExpiredOwner,
+          releaseUnknown({
+            session,
+            operationId,
+            identity,
+            expectedTicketSha256,
+            reason,
+            acknowledgements
+          } = {}) {
+            return appendRelease({
+              session,
+              operationId,
+              identity,
+              expectedTicketSha256,
+              reason,
+              acknowledgements
+            });
+          },
+          maintainUnknown: (options) => maintainUnknown(options),
+          attemptLimitReached() {
+            return (
+              maxAttempts !== undefined &&
+              db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
+            );
+          }
+        }),
     ...(postgres
       ? {
           maintainUnknownWithPostgresScan: (options) => maintainUnknown(options, true),
           releaseUnknownAsync: appendPostgresRelease,
           recoverExpiredOwnerAsync: recoverExpiredPostgresOwner,
-          attemptLimitReachedAsync: async () =>
-            maxAttempts !== undefined &&
-            (await nativeAdmission(
-              async (tx) => (await tx.query('SELECT count(*) AS n FROM requests')).rows[0].n,
-              true
-            )) >= maxAttempts
+          attemptLimitReachedAsync
         }
       : {}),
-    attemptLimitReached() {
-      return (
-        maxAttempts !== undefined && db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
-      );
-    },
     ...history,
     close() {
-      db.close();
+      if (nativeWriter) nativeClosed = true;
+      else db.close();
     },
     wrap(
       gateway,
@@ -1670,7 +1741,7 @@ async function openAdmissionOwner(
             monotonicStart = performance.now(),
             wallStart = Date.now(),
             localAbort = new AbortController();
-          let expiryTimer, stopReject;
+          let expiryTimer, stopReject, pendingExpiry;
           const stopped = new Promise((_, reject) => {
             stopReject = reject;
           });
@@ -1678,6 +1749,25 @@ async function openAdmissionOwner(
             Object.assign(new Error('ADMISSION_EXPIRED_LOCAL'), {
               code: 'ADMISSION_EXPIRED_LOCAL'
             });
+          const stopLocally = () => {
+            localAbort.abort(expiryError());
+            stopReject(expiryError());
+          };
+          const handleExpiryError = (error) => {
+            // Unsupported/active-sibling cases stay held. An acknowledged
+            // stop is not a remote settlement, replay or capacity release.
+            if (
+              [
+                'ADMISSION_RELEASE_SCOPE_UNSUPPORTED',
+                'ADMISSION_ACTIVE_OWNER_MISMATCH',
+                'ADMISSION_ACTIVE_CHILD_BLOCKED',
+                'ADMISSION_TERMINAL_RESERVATION_MISMATCH'
+              ].includes(error.code)
+            )
+              return;
+            localAbort.abort(error);
+            stopReject(error);
+          };
           const armExpiry = () => {
             const observedAt = Math.max(
               Date.now(),
@@ -1689,31 +1779,29 @@ async function openAdmissionOwner(
               expiryTimer.unref?.();
               return;
             }
+            if (postgres) {
+              pendingExpiry ??= revokeExpiredPostgres(session, requestId, observedAt).then(
+                stopLocally,
+                handleExpiryError
+              );
+              return pendingExpiry;
+            }
             try {
               revokeExpired(session, requestId, observedAt);
-              localAbort.abort(expiryError());
-              stopReject(expiryError());
+              stopLocally();
             } catch (error) {
-              // Unsupported/active-sibling cases stay held. A persistent stop
-              // committed before a later Session failure still blocks adoption.
-              if (
-                [
-                  'ADMISSION_RELEASE_SCOPE_UNSUPPORTED',
-                  'ADMISSION_ACTIVE_OWNER_MISMATCH',
-                  'ADMISSION_ACTIVE_CHILD_BLOCKED',
-                  'ADMISSION_TERMINAL_RESERVATION_MISMATCH'
-                ].includes(error.code)
-              )
-                return;
-              localAbort.abort(error);
-              stopReject(error);
+              handleExpiryError(error);
             }
           };
           try {
-            // Install both race handlers before the first arm can synchronously
-            // revoke an already-overdue ticket. Never dispatch after that stop.
+            // Install both race handlers before the first arm can revoke
+            // an already-overdue ticket. Never dispatch after that stop.
             const pending = Promise.resolve().then(async () => {
-              armExpiry();
+              const expiry = armExpiry();
+              if (expiry) {
+                await expiry;
+                localAbort.signal.throwIfAborted();
+              }
               if (
                 (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
                   .prior
@@ -1725,6 +1813,12 @@ async function openAdmissionOwner(
               });
             });
             const result = await Promise.race([pending, stopped]);
+            // Once the timer owns the local decision, its original atomic
+            // PG outcome must be known before the transport result is adopted.
+            if (pendingExpiry) {
+              await pendingExpiry;
+              localAbort.signal.throwIfAborted();
+            }
             if (
               (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
                 .prior
@@ -1737,6 +1831,7 @@ async function openAdmissionOwner(
             await transition(requestId, reservation, 'dispatched', 'completed');
             return result;
           } catch (error) {
+            if (pendingExpiry) await pendingExpiry;
             if (
               (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
                 .prior

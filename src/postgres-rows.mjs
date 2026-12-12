@@ -11,9 +11,9 @@ import {
 } from './postgres-owner-scope.mjs';
 
 export { verifyPostgresRuntime } from './postgres-async-transaction.mjs';
+export { assertAdmissionWorkspace, bindPostgresSession } from './postgres-owner-binding.mjs';
 
 const handles = new Map();
-const sessionBindings = new WeakMap();
 const proofStack = [];
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });
@@ -153,22 +153,6 @@ async function acquire(connectionString, replaceDead = true) {
       }
     }
   };
-}
-
-function workspaceIdentity(binding) {
-  if (binding === undefined) return undefined;
-  return createHash('sha256')
-    .update(JSON.stringify([binding.connectionString, binding.workspace]))
-    .digest('hex');
-}
-
-export function bindPostgresSession(session, binding) {
-  if (binding !== undefined) sessionBindings.set(session, workspaceIdentity(binding));
-  return session;
-}
-
-export function assertAdmissionWorkspace(session, binding) {
-  if (sessionBindings.get(session) !== workspaceIdentity(binding)) fail('POSTGRES_SCOPE_MISMATCH');
 }
 
 // A legacy synchronous writer must not wait on an advisory lock whose native

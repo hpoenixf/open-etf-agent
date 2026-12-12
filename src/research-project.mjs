@@ -114,6 +114,7 @@ import {
   inspectExistingPostgresSession,
   readExistingPostgresPublication,
   receiveExistingPostgresResponse,
+  openNativePostgresSession,
   openSession
 } from './session.mjs';
 import { cancelWithPostgresSessionOwner, withPostgresSessionOwnerWrite } from './postgres-rows.mjs';
@@ -135,6 +136,7 @@ import {
 import {
   createSharedAdmission,
   openPostgresAdmissionReader,
+  openPostgresAdmissionWriter,
   readPostgresAdmissionGroup
 } from './admission.mjs';
 import { terraRouteUnavailable } from './terra-route-health.mjs';
@@ -221,7 +223,11 @@ async function postgresBinding(projectDir) {
 
 async function openProjectAdmission(projectDir, routeId, options = {}, binding) {
   const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
-  const open = postgres && options.readOnly ? openPostgresAdmissionReader : createSharedAdmission;
+  const open = !postgres
+    ? createSharedAdmission
+    : options.readOnly
+      ? openPostgresAdmissionReader
+      : openPostgresAdmissionWriter;
   return open({
     directory: join(projectDir, 'admission', routeId),
     routeId,
@@ -234,7 +240,7 @@ async function openProjectSession(
   projectDir,
   runId,
   options = {},
-  { allowCreate = false, checkLocalFile = false, binding } = {}
+  { allowCreate = false, checkLocalFile = false, binding, nativeOnly = false } = {}
 ) {
   const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
   const directory = paths(projectDir, runId).session;
@@ -243,7 +249,8 @@ async function openProjectSession(
     const stat = await lstat(join(directory, 'session.sqlite'));
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail('PROJECT_UNSAFE_FILE');
   }
-  return openSession({
+  const open = postgres && nativeOnly ? openNativePostgresSession : openSession;
+  return open({
     directory,
     ...options,
     ...(postgres ? { postgres: { ...postgres, namespace: runId }, existingOnly: !allowCreate } : {})
@@ -1134,23 +1141,89 @@ export function supportsOwnerFreeform(config) {
     config.allowedTools === undefined
   );
 }
-// Storage selection follows the ordinary live report profile, not the presence
-// of a source. Existing consent, source authority and tool selection are unchanged.
+// One explicit Child profile has native same-owner read/receipt/cancel support.
+function usesNativeChildCheckpoint(definition) {
+  const { config } = definition;
+  return (
+    config.childExecution?.schemaVersion === 'child-execution@2' &&
+    config.capabilities.length === 2 &&
+    config.capabilities.includes('child') &&
+    config.capabilities.includes('report') &&
+    config.researchDelivery === undefined &&
+    definition.sourceManifestSha256 !== null &&
+    !definition.schedule &&
+    definition.reportDelivery === undefined &&
+    definition.dailyBriefBudget === undefined
+  );
+}
+
+function isNativeSourceReportToolList(allowedTools) {
+  return (
+    allowedTools === undefined ||
+    (allowedTools.includes('read_page') &&
+      allowedTools.includes('save_report') &&
+      allowedTools.every((name) => ['read_page', 'read_result', 'save_report'].includes(name)))
+  );
+}
+
+// Storage selection recognizes the original, frozen local-source report tool
+// profile. It neither supplies missing tools nor grants network or source access.
+function usesNativeScheduleWork(definition) {
+  const { config, schedule, sourceManifestSha256 } = definition;
+  return (
+    schedule !== undefined &&
+    sourceManifestSha256 !== null &&
+    config.gateway.mode === 'live' &&
+    config.capabilities.every((cap) => ['report', 'schedule', 'task-time'].includes(cap)) &&
+    isNativeSourceReportToolList(config.allowedTools)
+  );
+}
+
+function usesNativeSerialChildCheckpoint(definition) {
+  const { config } = definition;
+  return (
+    config.gateway.mode === 'live' &&
+    config.childExecution?.schemaVersion === 'child-execution@1' &&
+    config.capabilities.length === 2 &&
+    config.capabilities.includes('report') &&
+    config.capabilities.includes('child') &&
+    config.researchDelivery === undefined &&
+    [undefined, 'host-context@1'].includes(definition.childInputProjection) &&
+    definition.sourceManifestSha256 !== null &&
+    !definition.schedule &&
+    definition.reportDelivery === undefined &&
+    definition.dailyBriefBudget === undefined
+  );
+}
+function usesNativeBoundChildCheckpoint(definition) {
+  return usesNativeChildCheckpoint(definition) || usesNativeSerialChildCheckpoint(definition);
+}
+function usesNativeSpecialistCheckpoint(definition) {
+  const { config } = definition;
+  return (
+    config.gateway.mode === 'live' &&
+    config.childExecution === undefined &&
+    config.capabilities.length === 2 &&
+    config.capabilities.includes('report') &&
+    config.capabilities.includes('child') &&
+    config.researchDelivery === undefined &&
+    definition.sourceManifestSha256 !== null &&
+    !definition.schedule &&
+    definition.dailyBriefBudget === undefined
+  );
+}
+
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
-  if (
-    definition.schedule ||
-    definition.reportDelivery !== undefined ||
-    definition.dailyBriefBudget !== undefined
-  )
-    return false;
+  if (definition.schedule) return false;
+  if (usesNativeBoundChildCheckpoint(definition) || usesNativeSpecialistCheckpoint(definition))
+    return true;
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
   return (
     config.gateway.mode === 'live' &&
     config.capabilities.length === 1 &&
     config.capabilities[0] === 'report' &&
-    config.allowedTools === undefined &&
-    config.researchDelivery === undefined
+    isNativeSourceReportToolList(config.allowedTools)
   );
 }
 function taskKnowledgeVersion(definition) {
@@ -1517,7 +1590,8 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
-  const nativeDefault = dispatch && binding && usesDefaultNativeCheckpoint(definition);
+  const nativeProfile = Boolean(binding && usesDefaultNativeCheckpoint(definition));
+  const nativeDefault = dispatch && nativeProfile;
   if (checkpointAccess !== undefined) {
     const nativeFixture =
       dispatch &&
@@ -1564,7 +1638,11 @@ async function assemble(
     projectDir,
     definition.runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}), leaseMs: 30000 },
-    { allowCreate: allowSessionCreation, binding }
+    {
+      allowCreate: allowSessionCreation,
+      binding,
+      nativeOnly: nativeProfile || usesNativeScheduleWork(definition)
+    }
   );
   let admission;
   const closers = [];
@@ -1877,7 +1955,13 @@ async function assemble(
     const plugins = await loadProjectPlugins({ projectDir, config });
     if (config.researchDelivery === RESEARCH_DELIVERY) {
       extensions.push(
-        createResearchDeliveryTool({ store, runId, getClaim: () => claim, onDelivery })
+        createResearchDeliveryTool({
+          store,
+          runId,
+          getClaim: () => claim,
+          onDelivery,
+          nativeSession: nativeDefault
+        })
       );
       adapters.push(RESEARCH_DELIVERY_BINDING);
     }
@@ -2026,12 +2110,27 @@ async function assemble(
         ...(config.childExecution ? { onCheckpoint } : {})
       };
       if (config.childExecution?.schemaVersion === 'child-execution@2')
-        extensions.push(...createAsyncChildExecutionBindings(childOptions));
+        extensions.push(
+          ...createAsyncChildExecutionBindings({
+            ...childOptions,
+            ...(nativeDefault && usesNativeChildCheckpoint(definition) ? { checkpointAccess } : {})
+          })
+        );
       else
         extensions.push(
-          (config.childExecution ? createChildExecutionBinding : createSpecialistChildBinding)(
-            childOptions
-          )
+          config.childExecution
+            ? createChildExecutionBinding({
+                ...childOptions,
+                ...(nativeDefault && usesNativeSerialChildCheckpoint(definition)
+                  ? { checkpointAccess }
+                  : {})
+              })
+            : createSpecialistChildBinding({
+                ...childOptions,
+                ...(nativeDefault && usesNativeSpecialistCheckpoint(definition)
+                  ? { checkpointAccess }
+                  : {})
+              })
         );
     }
     const connectivity = freeform ? config.ownerConnectivity : null;
@@ -2820,6 +2919,14 @@ export async function workResearchTask({
       });
       if (!occurrence.runId || (requireFreshSchedule && occurrence.materializedNow !== true))
         return occurrence;
+      if (usesNativeScheduleWork(definition) && opened.store.inspectScheduleAsync) {
+        // A sweep still requires its own materialization acknowledgement.
+        // An explicit work request binds the existing occurrence independently;
+        // Runtime recovery still never dispatches an unknown saved reservation.
+        if (!requireFreshSchedule)
+          await opened.store.selectManualScheduledWorkAsync(occurrence.runId, reference);
+        opened.options.durable.checkpointAccess = 'postgres-async@1';
+      }
     }
     return await workRun(opened.options);
   } finally {
@@ -2958,7 +3065,7 @@ export async function cancelResearchTask({ projectDir, runId, preferAsyncSession
   const owner = { ...binding, namespace: runId };
   return cancelWithPostgresSessionOwner(
     owner,
-    preferAsyncSession || usesDefaultNativeCheckpoint(d),
+    preferAsyncSession || usesDefaultNativeCheckpoint(d) || usesNativeScheduleWork(d),
     async () =>
       cancelExistingPostgresSession({
         directory: paths(projectDir, runId).session,
@@ -3358,7 +3465,14 @@ export async function inspectResearchChildren({ projectDir, runId }) {
   const d = await readTask(projectDir, runId);
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
   const sources = await loadProjectSources({ projectDir, manifestSha256: d.sourceManifestSha256 }),
-    store = await openProjectSession(projectDir, runId, { readOnly: true });
+    store = await openProjectSession(
+      projectDir,
+      runId,
+      { readOnly: true },
+      {
+        nativeOnly: usesNativeBoundChildCheckpoint(d)
+      }
+    );
   try {
     return await inspectChildExecutions({
       store,
@@ -3367,6 +3481,9 @@ export async function inspectResearchChildren({ projectDir, runId }) {
       documents: sources.catalog.documents.map((doc) => doc.id),
       documentCatalog: sources.catalog,
       execution: d.config.childExecution,
+      ...(usesNativeBoundChildCheckpoint(d) && store.inspectAsync
+        ? { checkpointAccess: 'postgres-async@1' }
+        : {}),
       ...(d.childInputProjection === undefined ? {} : { projection: d.childInputProjection })
     });
   } finally {
@@ -3378,9 +3495,19 @@ export async function inspectResearchChildren({ projectDir, runId }) {
 export async function cancelResearchChild({ projectDir, runId, childRunId }) {
   const d = await readTask(projectDir, runId);
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
-  const store = await openProjectSession(projectDir, runId);
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    {},
+    {
+      nativeOnly: usesNativeBoundChildCheckpoint(d)
+    }
+  );
   try {
-    store.cancelChild(runId, childRunId);
+    if (usesNativeBoundChildCheckpoint(d) && store.inspectAsync) {
+      if (!store.cancelChildAsync) fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+      await store.cancelChildAsync(runId, childRunId);
+    } else store.cancelChild(runId, childRunId);
   } finally {
     store.close();
   }
@@ -3625,7 +3752,11 @@ export async function releaseResearchUnknownCapacity({ projectDir, runId, ...int
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding }
+    {
+      checkLocalFile: true,
+      binding,
+      nativeOnly: usesDefaultNativeCheckpoint(definition) || usesNativeScheduleWork(definition)
+    }
   );
   let admission;
   try {
@@ -3660,7 +3791,11 @@ export async function maintainResearchUnknownCapacity({ projectDir, runId, short
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding }
+    {
+      checkLocalFile: true,
+      binding,
+      nativeOnly: usesDefaultNativeCheckpoint(definition) || usesNativeScheduleWork(definition)
+    }
   );
   let admission, directAdmission, geminiAdmission;
   try {

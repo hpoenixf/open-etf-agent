@@ -84,7 +84,7 @@ test(
       assert.equal(guard.mock.callCount(), 0);
       guard.mock.restore();
       assert.equal(owner.schemaVersion, 2);
-      assert.deepEqual(admission.snapshot().requests, []);
+      assert.deepEqual((await admission.snapshot()).requests, []);
       const closing = t.mock.method(Atomics, 'wait', () => {
         throw new Error('synchronous owner close');
       });

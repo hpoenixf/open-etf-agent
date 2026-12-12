@@ -1,5 +1,6 @@
 import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mjs';
 import {
+  preparePostgresOwner,
   withExistingPostgresSession,
   withPostgresDispatchProof,
   withPostgresDispatchSessionTurn
@@ -11,6 +12,7 @@ import {
   readResearchDeliveryParts,
   readResearchDeliveryPartsEffects,
   appendResearchDeliveryPart,
+  appendResearchDeliveryPartEffects,
   validateResearchDeliveryDatabaseEffects
 } from './research-delivery-parts.mjs';
 import {
@@ -42,6 +44,7 @@ import { validateControlObservations, ORIGINAL_READ_CORRECTION } from './run-con
 import {
   SCHEDULE_PROFILE,
   prepareSchedule,
+  hasScheduleComposition,
   validateScheduleReference,
   scheduleCanonical
 } from './schedule.mjs';
@@ -83,7 +86,8 @@ import {
 import { validateTaskTime } from './temporal.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { localRows } from './local-runtime-rows.mjs';
-import { openPostgresRows, bindPostgresSession } from './postgres-rows.mjs';
+import { openPostgresRows } from './postgres-rows.mjs';
+import { bindPostgresSession } from './postgres-owner-binding.mjs';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -132,7 +136,11 @@ export function withAdmissionDispatchOwner(session, admission, runId, operation)
 }
 export function withPostgresAdmissionSettlementOwner(session, admission, ticket, mode, operation) {
   const check = postgresAdmissionOwners.get(session);
-  if (!check || typeof operation !== 'function' || !['terminal', 'expired'].includes(mode))
+  if (
+    !check ||
+    typeof operation !== 'function' ||
+    !['terminal', 'expired', 'active'].includes(mode)
+  )
     fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
   return check(admission, ticket, mode, operation);
 }
@@ -845,6 +853,13 @@ export function openSession(options) {
   return openSessionOwner(options);
 }
 
+// This owner is for production paths already qualified to await every effect.
+// Missing coverage fails closed; it never opens a compatibility Writer.
+export function openNativePostgresSession(options) {
+  if (!options?.postgres) fail('POSTGRES_CONFIG');
+  return openSessionOwner(options, undefined, true);
+}
+
 // Used only by callers that have retired competing synchronous writes in this
 // process. Opening the legacy writable owner would take the same lock synchronously.
 export function cancelExistingPostgresSession({ directory, profile, postgres, runId, reference }) {
@@ -899,7 +914,8 @@ async function openSessionOwner(
     existingOnly = false,
     postgres
   } = {},
-  operation
+  operation,
+  nativeOnly = false
 ) {
   if (
     typeof readOnly !== 'boolean' ||
@@ -1622,21 +1638,35 @@ async function openSessionOwner(
         }
       );
     }
-    db = await openPostgresRows(
-      postgres,
-      { kind: 'session', profileVersion: expected, readOnly, existingOnly },
-      async (tx, tables, version) => {
-        if (
-          !(scheduled
-            ? version === 5
-            : protectedProfile
-              ? version === 4
-              : [2, 3, 6, 7].includes(version))
-        )
-          fail('UNSUPPORTED_SESSION_SCHEMA');
-        await validatePostgresContents(tx, tables, version);
-      }
-    );
+    const ownerOptions = { kind: 'session', profileVersion: expected, readOnly, existingOnly };
+    let metadata;
+    const inspect = async (tx, tables, version) => {
+      if (
+        !(scheduled
+          ? version === 5
+          : protectedProfile
+            ? version === 4
+            : [2, 3, 6, 7].includes(version))
+      )
+        fail('UNSUPPORTED_SESSION_SCHEMA');
+      if (nativeOnly && ![2, 3, 5, 6].includes(version)) fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
+      metadata = await validatePostgresContents(tx, tables, version);
+    };
+    if (nativeOnly) {
+      await preparePostgresOwner(postgres, ownerOptions, inspect);
+      const forbid = () => fail('POSTGRES_SYNC_SESSION_DISABLED');
+      db = Object.freeze({
+        ...metadata,
+        transaction: forbid,
+        consistentRead: forbid,
+        row: forbid,
+        rows: forbid,
+        scan: forbid,
+        change: forbid,
+        exec: forbid,
+        close() {}
+      });
+    } else db = await openPostgresRows(postgres, ownerOptions, inspect);
     transaction = db.transaction;
   } else {
     ({ db, transaction } = await openLocal());
@@ -2244,6 +2274,7 @@ async function openSessionOwner(
         if (closed) fail('SESSION_CLOSED');
         const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [identity.runId])).rows;
         if (!row) fail('UNKNOWN_RUN');
+        if (scheduled) await assertScheduledWorkRun(tx, row, scheduledWorkReference(row.run_id));
         const state = await asyncView(tx, row);
         return matchPublication(identity, await publicationFactsAsync(tx, row, state));
       }
@@ -2530,6 +2561,30 @@ async function openSessionOwner(
       fail('SCHEDULE_BINDING_MISMATCH');
     return fact;
   }
+  // Only this Session handle can observe its own acknowledged materialization.
+  // An ambiguous COMMIT or a cold read of a persisted occurrence grants no writer.
+  const freshScheduleReferences = scheduled && postgres ? new Map() : null;
+  const manualScheduleReferences = scheduled && postgres ? new Map() : null;
+  const scheduledWorkReference = (runId) =>
+    freshScheduleReferences.get(runId) ?? manualScheduleReferences.get(runId);
+  async function assertScheduledWorkRun(tx, row, reference) {
+    if (!reference) fail('SCHEDULE_FRESH_WORKER_REQUIRED');
+    const fact = await runSessionEffectsAsync(tx, boundScheduleEffects(db, reference));
+    const { bindings, config } = fact.envelope.definition;
+    if (
+      fact.state !== 'materialized' ||
+      fact.materializedRunId !== row.run_id ||
+      !hasScheduleComposition(bindings) ||
+      bindings.gateway.mode !== 'live' ||
+      bindings.plugins.length ||
+      config.workingInput !== undefined ||
+      config.pdfSnapshot !== undefined ||
+      config.allowedTools.some(
+        (tool) => !['read_page', 'read_result', 'save_report'].includes(tool)
+      )
+    )
+      fail('SCHEDULE_BINDING_MISMATCH');
+  }
   function* cancelScheduleEffects(connection, reference, revoke) {
     const fact = yield* boundScheduleEffects(connection, reference);
     if (['cancelled', 'revoked', 'missed'].includes(fact.state)) return fact;
@@ -2654,6 +2709,123 @@ async function openSessionOwner(
     };
   }
   const knowledgeQueries = createSessionKnowledgeQueries({ db, transaction, writer });
+  function validateChildOperationInput(parentClaim, input) {
+    fields(input, ['call', 'childRunId', 'value'], [], 'INVALID_CHILD_OPERATION_REQUEST');
+    fields(parentClaim, ['runId', 'owner', 'fence'], ['rootId'], 'INVALID_CHILD_OPERATION_REQUEST');
+    if (
+      !identifier(parentClaim.runId) ||
+      !identifier(parentClaim.owner) ||
+      !Number.isSafeInteger(parentClaim.fence) ||
+      parentClaim.fence < 1
+    )
+      fail('INVALID_CHILD_OPERATION_REQUEST');
+    const { call, childRunId, value } = input;
+    fields(call, ['id', 'name', 'arguments'], [], 'INVALID_CHILD_OPERATION_REQUEST');
+    if (
+      !childOperationCallId(call.id) ||
+      !identifier(childRunId) ||
+      !['spawn_child', 'inspect_child', 'cancel_child'].includes(call.name) ||
+      !object(call.arguments) ||
+      !object(value)
+    )
+      fail('INVALID_CHILD_OPERATION_REQUEST');
+    json(input, MAX_CHECKPOINT_JSON);
+  }
+  function* commitChildOperationEffects(parentClaim, input, parent, child, p, c, install) {
+    const { call, childRunId, value } = input;
+    if (
+      parent.parent_run_id !== null ||
+      parent.root_id !== parent.run_id ||
+      child.parent_run_id !== parent.run_id ||
+      child.root_id !== parent.root_id ||
+      (parentClaim.rootId !== undefined && parentClaim.rootId !== parent.root_id)
+    )
+      fail('CHILD_OPERATION_SCOPE_MISMATCH');
+    const old = yield* childOperationFactFromEffects(db, parent.run_id, call.id);
+    if (old) {
+      if (
+        old.childRunId !== childRunId ||
+        canonical(old.call) !== canonical(call) ||
+        canonical(old.value) !== canonical(value)
+      )
+        fail('CHILD_OPERATION_CONFLICT');
+      return old;
+    }
+    const snapshot = p.snapshot,
+      current = snapshot.proposal?.calls?.[snapshot.cursor],
+      calls =
+        snapshot.messages?.flatMap((m) => m.calls ?? []).filter((x) => x.id === call.id) ?? [];
+    if (
+      snapshot.phase !== 'tool-dispatched' ||
+      canonical(current) !== canonical(call) ||
+      calls.length !== 1 ||
+      canonical(calls[0]) !== canonical(call) ||
+      snapshot.inFlight?.callId !== call.id ||
+      snapshot.inFlight?.name !== call.name
+    )
+      fail('CHILD_OPERATION_CALL_MISMATCH');
+    if (
+      call.name === 'spawn_child'
+        ? c.definition.config.taskId !== 'execution-' + digest(call.id).slice(0, 48)
+        : call.arguments.childRunId !== childRunId
+    )
+      fail('CHILD_OPERATION_SCOPE_MISMATCH');
+    const fact = {
+      schemaVersion: 'child-operation-receipt@1',
+      parentRunId: p.runId,
+      rootId: p.rootId,
+      callId: call.id,
+      childRunId,
+      call: structuredClone(call),
+      requestHash: digest(canonical(call)),
+      parentDefinitionHash: digest(canonical(p.definition)),
+      childDefinitionHash: digest(canonical(c.definition)),
+      value: structuredClone(value),
+      valueHash: digest(canonical(value)),
+      createdAt: now()
+    };
+    const encoded = json(fact, MAX_CHECKPOINT_JSON);
+    install?.();
+    const inserted = yield [
+      'change',
+      'INSERT INTO child_operation_receipts VALUES($1,$2,$3,$4)',
+      p.runId,
+      call.id,
+      childRunId,
+      encoded
+    ];
+    if (inserted !== 1 && inserted !== 1n) fail('CHILD_OPERATION_RECEIPT_NOT_WRITTEN');
+    return yield* childOperationFactFromEffects(db, p.runId, call.id);
+  }
+  function validateChildCancellation(parent, child) {
+    if (
+      parent.parent_run_id !== null ||
+      parent.root_id !== parent.run_id ||
+      child.parent_run_id !== parent.run_id ||
+      child.root_id !== parent.root_id
+    )
+      fail('CHILD_CANCEL_SCOPE_MISMATCH');
+  }
+  function validateChildReadClaim(token) {
+    if (
+      !object(token) ||
+      !identifier(token.runId) ||
+      !identifier(token.owner) ||
+      !Number.isSafeInteger(token.fence) ||
+      token.fence < 1
+    )
+      fail('INVALID_CLAIM');
+  }
+  function validateDeliveryClaim(token) {
+    if (
+      !object(token) ||
+      !identifier(token.runId) ||
+      !identifier(token.owner) ||
+      !Number.isSafeInteger(token.fence) ||
+      token.fence < 1
+    )
+      fail('INVALID_CLAIM');
+  }
   const store = {
     dispatchKnowledgeQuery: (token, callId, stage) =>
       knowledgeQueries.dispatch(token, callId, stage),
@@ -2691,8 +2863,24 @@ async function openSessionOwner(
               )
             );
           },
-          materializeScheduleAsync(input) {
-            return applyScheduleAsync(materializeScheduleEffects(input));
+          async materializeScheduleAsync(input) {
+            const result = await applyScheduleAsync(materializeScheduleEffects(input));
+            if (result.materializedNow === true)
+              freshScheduleReferences.set(result.runId, structuredClone(result.reference));
+            return result;
+          },
+          async selectManualScheduledWorkAsync(runId, reference) {
+            if (readOnly) fail('SESSION_READ_ONLY');
+            await withExistingPostgresRun(
+              runId,
+              async (tx, row) => {
+                const fact = await runSessionEffectsAsync(tx, boundScheduleEffects(db, reference));
+                if (fact.materializedRunId !== row.run_id) fail('SCHEDULE_BINDING_MISMATCH');
+                if (row.status === 'active') await assertScheduledWorkRun(tx, row, reference);
+              },
+              true
+            );
+            manualScheduleReferences.set(runId, structuredClone(reference));
           }
         }
       : {}),
@@ -2977,16 +3165,38 @@ async function openSessionOwner(
     researchDeliveryParts(runId) {
       return observe(() => readResearchDeliveryParts(db, getRun(runId)));
     },
+    ...(postgres && !scheduled && !protectedProfile && !dynamicKnowledge
+      ? {
+          readResearchDeliveryContextAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => ({
+                run: await asyncView(tx, row),
+                parts: await runSessionEffectsAsync(tx, readResearchDeliveryPartsEffects(db, row))
+              }),
+              true
+            );
+          },
+          ...(!readOnly
+            ? {
+                commitResearchDeliveryPartAsync(token, call) {
+                  validateDeliveryClaim(token);
+                  return withClaimedPostgresWriter(
+                    token.runId,
+                    token.owner,
+                    token.fence,
+                    true,
+                    (tx, row) =>
+                      runSessionEffectsAsync(tx, appendResearchDeliveryPartEffects(db, row, call))
+                  );
+                }
+              }
+            : {})
+        }
+      : {}),
     commitResearchDeliveryPart(token, call) {
       return transaction(() => {
-        if (
-          !object(token) ||
-          !identifier(token.runId) ||
-          !identifier(token.owner) ||
-          !Number.isSafeInteger(token.fence) ||
-          token.fence < 1
-        )
-          fail('INVALID_CLAIM');
+        validateDeliveryClaim(token);
         const row = writer(token.runId, token.owner, token.fence);
         return appendResearchDeliveryPart(db, row, call);
       });
@@ -3136,7 +3346,7 @@ async function openSessionOwner(
         matchPublication(identity, publicationFacts(getRun(identity.runId)))
       );
     },
-    ...(postgres !== undefined && !scheduled && !protectedProfile
+    ...(postgres !== undefined && !protectedProfile && (!scheduled || !readOnly)
       ? { confirmPublicationAsync }
       : {}),
     listChildren(parentRunId) {
@@ -3172,98 +3382,140 @@ async function openSessionOwner(
     },
     commitChildOperation(parentClaim, input) {
       return transaction(() => {
-        fields(input, ['call', 'childRunId', 'value'], [], 'INVALID_CHILD_OPERATION_REQUEST');
-        fields(
-          parentClaim,
-          ['runId', 'owner', 'fence'],
-          ['rootId'],
-          'INVALID_CHILD_OPERATION_REQUEST'
-        );
-        if (
-          !identifier(parentClaim.runId) ||
-          !identifier(parentClaim.owner) ||
-          !Number.isSafeInteger(parentClaim.fence) ||
-          parentClaim.fence < 1
-        )
-          fail('INVALID_CHILD_OPERATION_REQUEST');
-        const { call, childRunId, value } = input;
-        fields(call, ['id', 'name', 'arguments'], [], 'INVALID_CHILD_OPERATION_REQUEST');
-        if (
-          !childOperationCallId(call.id) ||
-          !identifier(childRunId) ||
-          !['spawn_child', 'inspect_child', 'cancel_child'].includes(call.name) ||
-          !object(call.arguments) ||
-          !object(value)
-        )
-          fail('INVALID_CHILD_OPERATION_REQUEST');
-        json(input, MAX_CHECKPOINT_JSON);
-        const parent = writer(parentClaim.runId, parentClaim.owner, parentClaim.fence),
-          child = getRun(childRunId),
-          p = view(parent),
-          c = view(child);
-        if (
-          parent.parent_run_id !== null ||
-          parent.root_id !== parent.run_id ||
-          child.parent_run_id !== parent.run_id ||
-          child.root_id !== parent.root_id ||
-          (parentClaim.rootId !== undefined && parentClaim.rootId !== parent.root_id)
-        )
-          fail('CHILD_OPERATION_SCOPE_MISMATCH');
-        const old = childOperationFactFrom(db, parent.run_id, call.id);
-        if (old) {
-          if (
-            old.childRunId !== childRunId ||
-            canonical(old.call) !== canonical(call) ||
-            canonical(old.value) !== canonical(value)
+        validateChildOperationInput(parentClaim, input);
+        const parent = writer(parentClaim.runId, parentClaim.owner, parentClaim.fence);
+        const child = getRun(input.childRunId);
+        return runSessionEffectsSync(
+          db,
+          commitChildOperationEffects(
+            parentClaim,
+            input,
+            parent,
+            child,
+            view(parent),
+            view(child),
+            () => {
+              if (!hasChildOperationTable(db)) db.exec(childOperationSchema);
+            }
           )
-            fail('CHILD_OPERATION_CONFLICT');
-          return old;
-        }
-        const snapshot = p.snapshot,
-          current = snapshot.proposal?.calls?.[snapshot.cursor],
-          calls =
-            snapshot.messages?.flatMap((m) => m.calls ?? []).filter((x) => x.id === call.id) ?? [];
-        if (
-          snapshot.phase !== 'tool-dispatched' ||
-          canonical(current) !== canonical(call) ||
-          calls.length !== 1 ||
-          canonical(calls[0]) !== canonical(call) ||
-          snapshot.inFlight?.callId !== call.id ||
-          snapshot.inFlight?.name !== call.name
-        )
-          fail('CHILD_OPERATION_CALL_MISMATCH');
-        if (
-          call.name === 'spawn_child'
-            ? c.definition.config.taskId !== 'execution-' + digest(call.id).slice(0, 48)
-            : call.arguments.childRunId !== childRunId
-        )
-          fail('CHILD_OPERATION_SCOPE_MISMATCH');
-        const fact = {
-          schemaVersion: 'child-operation-receipt@1',
-          parentRunId: p.runId,
-          rootId: p.rootId,
-          callId: call.id,
-          childRunId,
-          call: structuredClone(call),
-          requestHash: digest(canonical(call)),
-          parentDefinitionHash: digest(canonical(p.definition)),
-          childDefinitionHash: digest(canonical(c.definition)),
-          value: structuredClone(value),
-          valueHash: digest(canonical(value)),
-          createdAt: now()
-        };
-        const encoded = json(fact, MAX_CHECKPOINT_JSON);
-        if (!hasChildOperationTable(db)) db.exec(childOperationSchema);
-        db.change(
-          'INSERT INTO child_operation_receipts VALUES($1,$2,$3,$4)',
-          p.runId,
-          call.id,
-          childRunId,
-          encoded
         );
-        return childOperationFactFrom(db, p.runId, call.id);
       });
     },
+    ...(postgres && !scheduled && !protectedProfile && !dynamicKnowledge
+      ? {
+          listChildrenAsync(parentRunId) {
+            return withExistingPostgresRun(
+              parentRunId,
+              async (tx) => {
+                const rows = (
+                  await tx.query(
+                    'SELECT * FROM runs WHERE parent_run_id=$1 ORDER BY created_at,run_id LIMIT 65',
+                    [parentRunId]
+                  )
+                ).rows;
+                if (rows.length > 64) fail('CHILD_LIMIT');
+                const children = [];
+                for (const row of rows) children.push(await asyncView(tx, row));
+                return children;
+              },
+              true
+            );
+          },
+          readChildParentContextAsync(parentRunId) {
+            return withExistingPostgresRun(
+              parentRunId,
+              async (tx, parent) => {
+                const rows = (
+                  await tx.query(
+                    'SELECT * FROM runs WHERE parent_run_id=$1 ORDER BY created_at,run_id LIMIT 65',
+                    [parentRunId]
+                  )
+                ).rows;
+                if (rows.length > 64) fail('CHILD_LIMIT');
+                const children = [];
+                for (const row of rows) children.push(await asyncView(tx, row));
+                return { parent: await asyncView(tx, parent), children };
+              },
+              true
+            );
+          },
+          childOperationAsync(parentRunId, callId) {
+            if (!childOperationCallId(callId)) fail('INVALID_CHILD_OPERATION_REQUEST');
+            return withExistingPostgresRun(
+              parentRunId,
+              (tx) =>
+                runSessionEffectsAsync(tx, childOperationFactFromEffects(db, parentRunId, callId)),
+              true
+            );
+          },
+          ...(!readOnly
+            ? {
+                readChildParentClaimAsync(token) {
+                  validateChildReadClaim(token);
+                  return withClaimedPostgresWriter(
+                    token.runId,
+                    token.owner,
+                    token.fence,
+                    true,
+                    asyncView
+                  );
+                },
+                commitChildOperationAsync(parentClaim, input) {
+                  validateChildOperationInput(parentClaim, input);
+                  return withClaimedPostgresWriter(
+                    parentClaim.runId,
+                    parentClaim.owner,
+                    parentClaim.fence,
+                    true,
+                    async (tx, parent) => {
+                      if (!hasChildOperationTable(db)) fail('POSTGRES_RUNTIME_SCHEMA');
+                      const child = await runSessionEffectsAsync(
+                        tx,
+                        getRunEffects(input.childRunId)
+                      );
+                      return runSessionEffectsAsync(
+                        tx,
+                        commitChildOperationEffects(
+                          parentClaim,
+                          input,
+                          parent,
+                          child,
+                          await asyncView(tx, parent),
+                          await asyncView(tx, child)
+                        )
+                      );
+                    }
+                  );
+                },
+                cancelChildAsync(parentRunId, childRunId, token) {
+                  if (token !== undefined) {
+                    validateChildReadClaim(token);
+                    if (token.runId !== parentRunId) fail('CHILD_CANCEL_SCOPE_MISMATCH');
+                  }
+                  return withExistingPostgresRun(parentRunId, async (tx, parent) => {
+                    const child = await runSessionEffectsAsync(tx, getRunEffects(childRunId));
+                    validateChildCancellation(parent, child);
+                    await asyncView(tx, parent);
+                    const childState = await asyncView(tx, child);
+                    if (child.status !== 'active') return childState;
+                    const root = (
+                      await tx.query('SELECT * FROM roots WHERE root_id=$1', [parent.root_id])
+                    ).rows[0];
+                    if (token) checkWriter(parent, root, token.owner, token.fence);
+                    else active(parent, root ?? null);
+                    const [saved] = (
+                      await tx.query(
+                        "UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2 RETURNING *",
+                        [cancelledCheckpointBytes(child.snapshot), childRunId]
+                      )
+                    ).rows;
+                    return asyncView(tx, saved);
+                  });
+                }
+              }
+            : {})
+        }
+      : {}),
     controlFact(runId) {
       return transaction(() => {
         getRun(runId);
@@ -3300,13 +3552,7 @@ async function openSessionOwner(
       return transaction(() => {
         const parent = getRun(parentRunId),
           child = getRun(childRunId);
-        if (
-          parent.parent_run_id !== null ||
-          parent.root_id !== parent.run_id ||
-          child.parent_run_id !== parentRunId ||
-          child.root_id !== parent.root_id
-        )
-          fail('CHILD_CANCEL_SCOPE_MISMATCH');
+        validateChildCancellation(parent, child);
         view(parent);
         view(child);
         if (child.status !== 'active') return view(child);
@@ -3357,25 +3603,24 @@ async function openSessionOwner(
     },
     ...(postgres !== undefined && !readOnly
       ? {
-          async claimAsync(runId, owner) {
-            if (!identifier(owner)) fail('INVALID_OWNER');
-            const initial = await withExistingPostgresRun(runId, async (tx, row) => {
-              const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id]))
-                .rows[0];
-              active(row, root ?? null);
-              await asyncView(tx, row);
-              const time = now();
-              if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');
-              const [claimed] = (
-                await tx.query(
-                  'UPDATE runs SET owner=$1,fence=fence+1,lease_until=$2 WHERE run_id=$3 RETURNING *',
-                  [owner, time + leaseMs, runId]
-                )
-              ).rows;
-              return await asyncView(tx, claimed);
-            });
-            return claimHandles.make(runId, owner, initial);
-          }
+          claimAsync(runId, owner) {
+            return claimPostgresRun(runId, owner);
+          },
+          ...(scheduled
+            ? {
+                async claimFreshScheduleAsync(runId, owner) {
+                  const reference = freshScheduleReferences.get(runId);
+                  if (!reference) fail('SCHEDULE_FRESH_WORKER_REQUIRED');
+                  return claimPostgresRun(runId, owner, { reference, fresh: true });
+                },
+                async claimScheduledWorkAsync(runId, owner) {
+                  const reference = manualScheduleReferences.get(runId);
+                  return reference
+                    ? claimPostgresRun(runId, owner, { reference, fresh: false })
+                    : store.claimFreshScheduleAsync(runId, owner);
+                }
+              }
+            : {})
         }
       : {}),
     close() {
@@ -3385,9 +3630,40 @@ async function openSessionOwner(
       }
     }
   };
+  async function claimPostgresRun(runId, owner, scheduleWork) {
+    if (!identifier(owner)) fail('INVALID_OWNER');
+    const reference = scheduleWork?.reference;
+    const initial = await withExistingPostgresRun(runId, async (tx, row) => {
+      const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])).rows[0];
+      active(row, root ?? null);
+      const current = await asyncView(tx, row);
+      if (reference) {
+        await assertScheduledWorkRun(tx, row, reference);
+        if (
+          scheduleWork.fresh &&
+          (current.fence !== 0 ||
+            current.owner !== null ||
+            current.snapshot.phase !== 'ready' ||
+            current.rootUsage.model !== 0 ||
+            current.rootUsage.tool !== 0)
+        )
+          fail('SCHEDULE_FRESH_WORKER_REQUIRED');
+      }
+      const time = now();
+      if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');
+      const [claimed] = (
+        await tx.query(
+          'UPDATE runs SET owner=$1,fence=fence+1,lease_until=$2 WHERE run_id=$3 RETURNING *',
+          [owner, time + leaseMs, runId]
+        )
+      ).rows;
+      return await asyncView(tx, claimed);
+    });
+    return claimHandles.make(runId, owner, initial, reference);
+  }
   // Mint both claim handles from an acknowledged transaction, never from caller-provided state.
   const claimHandles = {
-    make(runId, owner, initial) {
+    make(runId, owner, initial, scheduleReference) {
       const { rootId, fence } = initial;
       // A witness binds the exact first INSERT attempt to the original claim.
       // It is never a receipt on its own. The native path may retain it after
@@ -3407,8 +3683,10 @@ async function openSessionOwner(
                 snapshot.responseQuestion === undefined)) &&
             (!definition.config.requireReport || (native && Boolean(snapshot.host?.receipt))) &&
             definition.config.reportDelivery === undefined &&
-            !definition.bindings.adapters.some((binding) =>
-              ['serial-child-execution', 'async-child-execution'].includes(binding.id)
+            !definition.bindings.adapters.some(
+              (binding) =>
+                ['serial-child-execution', 'async-child-execution'].includes(binding.id) ||
+                (native && ['serial-source-check', 'serial-child-method'].includes(binding.id))
             ) &&
             snapshot.phase === 'proposal-sealed' &&
             snapshot.proposal?.kind === 'final' &&
@@ -3969,7 +4247,11 @@ async function openSessionOwner(
                           return asyncView(tx, saved);
                         }
                       );
-                    },
+                    }
+                  }
+                : {}),
+              ...((!scheduled || scheduleReference) && !protectedProfile && !dynamicKnowledge
+                ? {
                     async reserveAsync(kind, snapshot) {
                       if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
                       const encoded =
@@ -4231,7 +4513,7 @@ async function openSessionOwner(
             return confirmPublicationWitness(witness, prepared, publicationFacts(row));
           });
         },
-        ...(postgres !== undefined && !scheduled && !protectedProfile
+        ...(postgres !== undefined && (!scheduled || scheduleReference) && !protectedProfile
           ? {
               async publishAsync(proposed) {
                 initialPublicationAck = undefined;
@@ -4243,6 +4525,7 @@ async function openSessionOwner(
                     fence,
                     true,
                     async (tx, row) => {
+                      if (scheduled) await assertScheduledWorkRun(tx, row, scheduleReference);
                       const state = await asyncView(tx, row);
                       publicationScope(row, state);
                       const prepared = validatePublication(proposed);
@@ -4395,9 +4678,19 @@ async function openSessionOwner(
                   : 2,
         readOnly: true,
         researchDeliveryParts: store.researchDeliveryParts,
+        ...(store.readResearchDeliveryContextAsync
+          ? { readResearchDeliveryContextAsync: store.readResearchDeliveryContextAsync }
+          : {}),
         knowledgeQueryEffect: store.knowledgeQueryEffect,
         knowledgeQueryBudget: store.knowledgeQueryBudget,
         childOperation: store.childOperation,
+        ...(store.childOperationAsync
+          ? {
+              childOperationAsync: store.childOperationAsync,
+              listChildrenAsync: store.listChildrenAsync,
+              readChildParentContextAsync: store.readChildParentContextAsync
+            }
+          : {}),
         controlFact: store.controlFact,
         ...(store.controlFactAsync ? { controlFactAsync: store.controlFactAsync } : {}),
         publication: store.publication,
@@ -4593,10 +4886,10 @@ async function openSessionOwner(
             fail('POSTGRES_PROFILE_MISMATCH');
           const row = await runSessionEffectsAsync(tx, getRunEffects(ticket.runId));
           const current = await asyncView(tx, row);
-          if (mode === 'expired') {
+          if (mode === 'expired' || mode === 'active') {
             const children = (await tx.query(activeChildrenSql, [ticket.rootId, ticket.runId]))
               .rows;
-            checkActiveAdmissionProof(ticket, current, true, children.length > 0);
+            checkActiveAdmissionProof(ticket, current, mode === 'expired', children.length > 0);
             // Session and Admission commit together after the ticket read/stop
             // check. A failed write rolls back the cancellation as well.
             await runSessionEffectsAsync(
