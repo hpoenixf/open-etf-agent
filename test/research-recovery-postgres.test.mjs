@@ -228,7 +228,7 @@ test(
     const before = {
       run: store.inspect(runId),
       publication: store.publication(runId),
-      tickets: admission.snapshot().requests
+      tickets: (await admission.snapshot()).requests
     };
     assert.deepEqual(before.run.rootUsage, { model: 1, tool: 0 });
     assert.equal(before.tickets.length, 1);
@@ -244,7 +244,7 @@ test(
       }
     };
     await assert.rejects(submitRun(blocked), { code: 'DELIVERY_SCHEMA_NOT_INSTALLED' });
-    assert.deepEqual(admission.snapshot().requests, before.tickets);
+    assert.deepEqual((await admission.snapshot()).requests, before.tickets);
     admission.close();
     store.close();
 
@@ -264,7 +264,7 @@ test(
       deliveryCanonical({
         run: store.inspect(runId),
         publication: store.publication(runId),
-        tickets: admission.snapshot().requests
+        tickets: (await admission.snapshot()).requests
       }),
       deliveryCanonical(before)
     );

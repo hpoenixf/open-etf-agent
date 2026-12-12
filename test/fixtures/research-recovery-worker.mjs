@@ -372,7 +372,7 @@ try {
       kind: 'observed',
       run: store.inspect(runId),
       parts: store.researchDeliveryParts(runId),
-      tickets: admission.snapshot().requests
+      tickets: (await admission.snapshot()).requests
     });
   else if (action === 'resume') {
     const policy = classifyResearchRecovery(
@@ -385,7 +385,7 @@ try {
         policy,
         run: store.inspect(runId),
         parts: store.researchDeliveryParts(runId),
-        tickets: admission.snapshot().requests
+        tickets: (await admission.snapshot()).requests
       });
     else {
       const result = await workRun(options);
@@ -393,7 +393,7 @@ try {
         kind: 'completed',
         result,
         parts: store.researchDeliveryParts(runId),
-        tickets: admission.snapshot().requests
+        tickets: (await admission.snapshot()).requests
       });
     }
   } else if (action === 'work') {
@@ -402,7 +402,7 @@ try {
       kind: 'completed',
       result,
       parts: store.researchDeliveryParts(runId),
-      tickets: admission.snapshot().requests
+      tickets: (await admission.snapshot()).requests
     });
   } else throw new Error('INVALID_FIXTURE_ACTION');
 } catch (error) {

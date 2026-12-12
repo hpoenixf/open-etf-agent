@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readAdmissionReservation } from './admission-reservation.mjs';
 import { admissionTransitionStatement } from './admission-transition.mjs';
 import { localRows } from './local-runtime-rows.mjs';
-import { openPostgresRows, assertAdmissionWorkspace } from './postgres-rows.mjs';
+import { assertAdmissionWorkspace } from './postgres-owner-binding.mjs';
 import { preparePostgresOwner, withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
 import { postgresOwnerScope } from './postgres-owner-scope.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -103,6 +103,10 @@ export async function readPostgresAdmissionGroup(
 // One local capacity group, not a provider registry or a billing owner.
 // A dispatched request stays occupied until its original Gateway returns.
 export function createSharedAdmission(options) {
+  if (options?.postgres !== undefined)
+    return options.readOnly === true
+      ? openPostgresAdmissionReader(options)
+      : openPostgresAdmissionWriter(options);
   return openAdmissionOwner(options);
 }
 
@@ -247,11 +251,7 @@ async function openAdmissionOwner(
     const inspect = async (tx) => {
       group = await readCapacity(tx);
     };
-    if (nativeWriter) await preparePostgresOwner(postgres, groupOptions, inspect);
-    else {
-      db = await openPostgresRows(postgres, groupOptions, inspect);
-      transaction = db.transaction;
-    }
+    await preparePostgresOwner(postgres, groupOptions, inspect);
     try {
       if (!group && (readOnly || existingOnly)) fail('ADMISSION_OWNER_MISSING');
       if (
@@ -281,8 +281,7 @@ async function openAdmissionOwner(
     ({ db, transaction } = await openLocal());
   }
 
-  const consistentRead = (operation) =>
-    postgres === undefined ? transaction(operation, true) : db.consistentRead(operation);
+  const consistentRead = (operation) => transaction(operation, true);
   const hasReleaseTable = () => Boolean(db.hasTable('local_releases'));
   const releaseFor = (ticketId) =>
     hasReleaseTable() ? db.row('SELECT * FROM local_releases WHERE ticket_id=$1', ticketId) : null;
@@ -1390,9 +1389,21 @@ async function openAdmissionOwner(
       };
     }
   }
+  const attemptLimitReachedAsync = async () =>
+    maxAttempts !== undefined &&
+    (await nativeAdmission(
+      async (tx) => (await tx.query('SELECT count(*) AS n FROM requests')).rows[0].n,
+      true
+    )) >= maxAttempts;
   return {
-    ...(!nativeWriter
+    ...(nativeWriter
       ? {
+          recoverExpiredOwner: recoverExpiredPostgresOwner,
+          releaseUnknown: appendPostgresRelease,
+          maintainUnknown: (options) => maintainUnknown(options, true),
+          attemptLimitReached: attemptLimitReachedAsync
+        }
+      : {
           recoverExpiredOwner,
           releaseUnknown({
             session,
@@ -1418,19 +1429,13 @@ async function openAdmissionOwner(
               db.row('SELECT count(*) AS n FROM requests').n >= maxAttempts
             );
           }
-        }
-      : {}),
+        }),
     ...(postgres
       ? {
           maintainUnknownWithPostgresScan: (options) => maintainUnknown(options, true),
           releaseUnknownAsync: appendPostgresRelease,
           recoverExpiredOwnerAsync: recoverExpiredPostgresOwner,
-          attemptLimitReachedAsync: async () =>
-            maxAttempts !== undefined &&
-            (await nativeAdmission(
-              async (tx) => (await tx.query('SELECT count(*) AS n FROM requests')).rows[0].n,
-              true
-            )) >= maxAttempts
+          attemptLimitReachedAsync
         }
       : {}),
     ...history,

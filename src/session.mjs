@@ -86,7 +86,8 @@ import {
 import { validateTaskTime } from './temporal.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { localRows } from './local-runtime-rows.mjs';
-import { openPostgresRows, bindPostgresSession } from './postgres-rows.mjs';
+import { openPostgresRows } from './postgres-rows.mjs';
+import { bindPostgresSession } from './postgres-owner-binding.mjs';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
