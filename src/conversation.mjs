@@ -62,11 +62,31 @@ export async function inspectConversation({projectDir,conversationId,chronologic
  }
  return {...loc.meta,messages};
 }
+// Verify the conversation on each request and hydrate only the selected page.
+export const CONVERSATION_DISPLAY_PAGE_SIZE = 50;
+export async function readConversationDisplayPage({projectDir,conversationId,before,isWorking=()=>false}){
+ const loc=await location(projectDir,conversationId);
+ const rows=await messageFiles(loc,{chronological:true});
+ const end=before===undefined?rows.length:rows.findIndex(({name})=>name===id(before)+'.json');
+ if(end<0)fail('CONVERSATION_CURSOR_NOT_FOUND');
+ const start=Math.max(0,end-CONVERSATION_DISPLAY_PAGE_SIZE);
+ const first=rows[0]&&await intent(loc,rows[0].name.slice(0,-5));
+ return {
+  firstQuestion:first?.input.text,
+  older:start>0?rows[start].name.slice(0,-5):null,
+  turns:projectDisplayTurns(loc,rows.slice(start,end),isWorking)
+ };
+}
+
 // Share the already verified conversation, intent and Run within this one GET.
 // Never cache validation or reuse a snapshot across reads, owners or requests.
 export async function* readConversationDisplayTurns({projectDir,conversationId,isWorking=()=>false}){
  const loc=await location(projectDir,conversationId);
- for(const {name} of await messageFiles(loc,{chronological:true})){
+ yield* projectDisplayTurns(loc,await messageFiles(loc,{chronological:true}),isWorking);
+}
+
+async function* projectDisplayTurns(loc,rows,isWorking){
+ for(const {name} of rows){
   const messageId=name.slice(0,-5),workerWasRunning=isWorking(messageId);
   const record=await intent(loc,messageId);
   const task=await findAdmittedTask(loc,record),run=task?.run;

@@ -14,7 +14,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
+  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayPage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -39,6 +39,7 @@ import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs'
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
 const conversationPath = new RegExp('^/api/conversations/('+routeId+')$');
+const pagedConversationPath = new RegExp('^/api/conversations/('+routeId+')\\?turns=50(?:&before=('+routeId+'))?$');
 const pdfPath = new RegExp('^/api/conversations/('+routeId+')/pdf$');
 const pdfId = /^[a-f0-9]{64}$/;
 const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
@@ -296,10 +297,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       return ownerCaptureBinding(grant) ? grant : undefined;
     } catch { return undefined; }
   }
-  async function detail(conversationId, req) {
+  async function detail(conversationId, req, paging) {
     const messages = [];
     const isWorking=messageId=>working.has(workKey(conversationId,messageId));
-    for await (const m of readConversationDisplayTurns({projectDir,conversationId,isWorking})){
+    const options={projectDir,conversationId,isWorking};
+    const page=paging&&await readConversationDisplayPage({...options,before:paging.before});
+    for await (const m of page?.turns??readConversationDisplayTurns(options)){
       const {input,run,chartViews,workerWasRunning}=m;
       let output=null,error=m.outputError;
       if(m.output){
@@ -326,7 +329,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         question: input.text, sourceId: input.sourceManifestSha256, ...(effort?{reasoningEffort:effort}:{}), ...(chartViews.length?{chartViews}:{}), ...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}), ...(effectiveResearchIntent?{effectiveResearchIntent}:{}), ...(deepProgress?{deepProgress}:{}), ...(['research','deep'].includes(effectiveResearchIntent)&&output?{evidenceAssessment:'unreviewed'}:{}), ...(freeform&&input.sourceManifestSha256?{attachment:await pdfAttachment(conversationId,input.sourceManifestSha256)}:{}), output, error,
       });
     }
-    return { id: conversationId, title: titleForConversationInput(messages[0]?.question), messages };
+    return { id: conversationId, title: titleForConversationInput(page?page.firstQuestion:messages[0]?.question), messages,
+      ...(page?{older:page.older}:{}) };
   }
   let uploading=false;
   const pdfDirectory=conversationId=>join(projectDir,'conversations',conversationId,'pdf-uploads');
@@ -563,6 +567,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
           capabilities: ['conversations','progress','reports','sources','read-web-sources',
             ...(await memoryAvailable(req) ? ['owner-memory'] : []),...(await scheduleManagementAvailable(req) ? ['schedule-management'] : []),...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
+          turnPagination:true,
           projectId: demo.projectId, conversations: await list({titles:true}), sources: publicSources,
         });
         if(req.url==='/api/daily-watch'&&daily)return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,
@@ -619,6 +624,11 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           return send(200,Buffer.from(output.report.text), 'text/markdown; charset=utf-8', {
             'content-disposition': 'attachment; filename="etf-report-'+messageId+'.md"',
           });
+        }
+        const pageMatch=pagedConversationPath.exec(req.url);
+        if(pageMatch){
+          try{return send(200,await detail(pageMatch[1],req,{before:pageMatch[2]}));}
+          catch(error){if(error.code==='CONVERSATION_CURSOR_NOT_FOUND')reject(404,'NOT_FOUND');throw error;}
         }
         const match = conversationPath.exec(req.url);
         if (match) return send(200, await detail(match[1],req));
