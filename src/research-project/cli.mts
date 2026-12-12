@@ -661,7 +661,10 @@ export async function runResearchCli(
     }
     if (command === 'capacity release-unknown') {
       const intent = await readProjectJson<
-        Pick<Parameters<typeof releaseResearchUnknownCapacity>[0], 'identity'>
+        Pick<
+          Parameters<typeof releaseResearchUnknownCapacity>[0],
+          'identity' | 'operationId' | 'expectedTicketSha256' | 'reason'
+        >
       >(o.release!, 8192);
       if (
         !intent ||
@@ -677,9 +680,9 @@ export async function runResearchCli(
           runId,
           ...intent,
           acknowledgements: {
-            preserveUnknown: o['preserve-unknown'] === true,
-            noReplay: o['no-replay'] === true,
-            noRefund: o['no-refund'] === true
+            preserveUnknown: o['preserve-unknown'],
+            noReplay: o['no-replay'],
+            noRefund: o['no-refund']
           }
         })
       );
