@@ -1,10 +1,17 @@
+import {
+  childExecutionBinding,
+  inputShapeIssue,
+  scope,
+  select
+} from './child/execution-profile.mts';
+export { childExecutionBinding, normalizeChildExecution } from './child/execution-profile.mts';
 import { setTimeout as waitForLease } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { normalizeChildMethod, childMethodQuestion, runMethodChild } from './child.mjs';
+import { childMethodQuestion, runMethodChild } from './child.mjs';
 import { validateRuntimeCheckpoint } from './runtime.mjs';
 import { createToolHost } from './tools.mjs';
 import { readChildSources } from './child-results.mjs';
-import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from './source.mjs';
+import { sha256, documentCatalogBinding } from './source.mjs';
 import { PUBLICATION_BINDING } from './publication.mjs';
 
 const fail = (code) => {
@@ -49,140 +56,6 @@ export function childExecutionGroupRefusal(binding, calls, historical = false) {
 }
 export function childExecutionHistoricalGroup(binding, callId) {
   return groupHistoryOwners.get(binding)?.(callId) ?? null;
-}
-export function normalizeChildExecution(input) {
-  if (
-    !exact(
-      input,
-      input?.schemaVersion === 'child-execution@2'
-        ? ['schemaVersion', 'maxChildren', 'maxConcurrent', 'methods']
-        : ['schemaVersion', 'maxChildren', 'methods']
-    ) ||
-    !['child-execution@1', 'child-execution@2'].includes(input.schemaVersion) ||
-    !Number.isSafeInteger(input.maxChildren) ||
-    input.maxChildren < 1 ||
-    input.maxChildren > 8 ||
-    !Array.isArray(input.methods) ||
-    !input.methods.length ||
-    input.methods.length > 8
-  )
-    fail('INVALID_CHILD_EXECUTION');
-  if (
-    input.schemaVersion === 'child-execution@2' &&
-    (!Number.isSafeInteger(input.maxConcurrent) ||
-      input.maxConcurrent < 1 ||
-      input.maxConcurrent > input.maxChildren)
-  )
-    fail('INVALID_CHILD_CONCURRENCY');
-  const methods = input.methods.map(normalizeChildMethod);
-  if (new Set(methods.map((m) => m.id)).size !== methods.length) fail('DUPLICATE_CHILD_METHOD');
-  return Object.freeze({
-    schemaVersion: input.schemaVersion,
-    maxChildren: input.maxChildren,
-    ...(input.schemaVersion === 'child-execution@2' ? { maxConcurrent: input.maxConcurrent } : {}),
-    methods: Object.freeze(methods)
-  });
-}
-function scope({ question, documents, documentCatalog, execution, projection }) {
-  if (projection !== undefined && projection !== 'host-context@1') fail('INVALID_CHILD_PROJECTION');
-  const catalog =
-      documentCatalog === undefined ? undefined : normalizeDocumentCatalog(documentCatalog),
-    allowed = catalog?.documents.map((d) => d.id) ?? ['atlas-a', 'atlas-b'];
-  if (
-    typeof question !== 'string' ||
-    !question.trim() ||
-    (projection === undefined && Buffer.byteLength(question) > 16000) ||
-    !Array.isArray(documents) ||
-    !documents.length ||
-    documents.length > 64 ||
-    new Set(documents).size !== documents.length ||
-    documents.some((d) => !allowed.includes(d))
-  )
-    fail('INVALID_CHILD_EXECUTION_SCOPE');
-  return {
-    question,
-    ...(projection === undefined ? {} : { projection }),
-    documents: [...documents],
-    ...(catalog ? { documentCatalog: catalog } : {}),
-    execution: normalizeChildExecution(execution)
-  };
-}
-export function childExecutionBinding(input) {
-  return Object.freeze({
-    id:
-      input.execution?.schemaVersion === 'child-execution@2'
-        ? 'async-child-execution'
-        : 'serial-child-execution',
-    version: '1',
-    contentSha256: sha256(canonical(scope(input)))
-  });
-}
-function select(value, selected) {
-  if (!exact(value, ['methodId', 'question', 'documents']))
-    fail('INVALID_CHILD_EXECUTION_ARGUMENTS');
-  const method = selected.execution.methods.find((m) => m.id === value.methodId);
-  if (
-    !method ||
-    typeof value.question !== 'string' ||
-    !value.question.trim() ||
-    (selected.projection === undefined &&
-      Buffer.byteLength(value.question) > method.input.maxQuestionBytes) ||
-    !Array.isArray(value.documents) ||
-    !value.documents.length ||
-    (selected.projection === undefined && value.documents.length > method.input.maxDocuments) ||
-    new Set(value.documents).size !== value.documents.length ||
-    value.documents.some((id) => !selected.documents.includes(id))
-  )
-    fail('INVALID_CHILD_EXECUTION_ARGUMENTS');
-  return {
-    method,
-    ...(selected.projection === undefined ? {} : { projection: selected.projection }),
-    question: selected.question,
-    localQuestion: value.question,
-    documents: [...value.documents],
-    ...(selected.documentCatalog ? { documentCatalog: selected.documentCatalog } : {})
-  };
-}
-// A missing/wrong-shaped field is local input feedback, not permission to guess
-// a method or document. Unknown identities, expanded fields and bounds stay hard.
-function inputShapeIssue(value, selected) {
-  const keys = ['methodId', 'question', 'documents'];
-  if (!object(value) || Object.keys(value).some((k) => !keys.includes(k))) return null;
-  const method = selected.execution.methods.find((m) => m.id === value.methodId);
-  if (typeof value.methodId === 'string' && !method) return null;
-  if (
-    selected.projection === undefined &&
-    typeof value.question === 'string' &&
-    Buffer.byteLength(value.question) >
-      (method?.input.maxQuestionBytes ??
-        Math.min(...selected.execution.methods.map((m) => m.input.maxQuestionBytes)))
-  )
-    return null;
-  if (typeof value.documents === 'string' && !selected.documents.includes(value.documents))
-    return null;
-  if (
-    Array.isArray(value.documents) &&
-    (value.documents.some((id) => typeof id === 'string' && !selected.documents.includes(id)) ||
-      (selected.projection === undefined &&
-        value.documents.length >
-          (method?.input.maxDocuments ??
-            Math.min(...selected.execution.methods.map((m) => m.input.maxDocuments)))) ||
-      new Set(value.documents).size !== value.documents.length)
-  )
-    return null;
-  for (const field of keys)
-    if (!Object.hasOwn(value, field)) return { code: 'CHILD_ARGUMENT_REQUIRED', field };
-  if (typeof value.methodId !== 'string')
-    return { code: 'CHILD_ARGUMENT_SHAPE', field: 'methodId' };
-  if (typeof value.question !== 'string' || !value.question.trim())
-    return { code: 'CHILD_ARGUMENT_SHAPE', field: 'question' };
-  if (
-    !Array.isArray(value.documents) ||
-    !value.documents.length ||
-    value.documents.some((id) => typeof id !== 'string')
-  )
-    return { code: 'CHILD_ARGUMENT_SHAPE', field: 'documents' };
-  return null;
 }
 // All authority stays in the admitted parent. Main-only adapters are not Child capabilities.
 function childBindings(bindings) {
