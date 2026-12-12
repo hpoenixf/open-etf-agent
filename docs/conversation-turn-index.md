@@ -2,7 +2,7 @@
 
 The workspace displays 50 turns at a time. The latest, before-cursor and old-link windows use keyset reads, not a full-history scan. Local SQLite workspaces store the ordering metadata in a derived `.display-turn-order.sqlite` sidecar. PostgreSQL conversation orders do not create a local database: the Web or worker process keeps a bounded cache of the same filesystem keys. The order is `(mtimeNs, filename)`, including ties; opaque IDs alone never determine chronology. An old link reads at most 50 turns ending at that turn; **回到最新** switches back to the latest page.
 
-The original conversation directory and immutable intent remain authoritative for scope, input bytes, lifecycle and answer readback. Neither the index nor a cursor authorizes a record. The existing legacy full-history/inspection bound and replay/continuation checks are unchanged. Owner follow-ups now seek the same existing 12 candidates without enumerating the directory; the prior attachment, configuration, completion, unknown/partial-effects, turn-count and token/context ceilings still apply.
+The original conversation directory and immutable intent remain authoritative for scope, input bytes, lifecycle and answer readback. Neither the index nor a cursor authorizes a record. The existing legacy full-history/inspection bound and replay/continuation checks are unchanged. Owner follow-ups now seek the same existing 12 candidates without enumerating the directory; the prior attachment, configuration, completion, unknown/partial-effects, turn-count and token/context ceilings still apply. Progress, Resume and Stop act on one exact turn; PDF upload verifies the conversation without listing its turns.
 
 ## Initial construction and recovery
 

@@ -14,7 +14,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayPage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
+  createConversation, verifyConversationTarget, inspectConversationMessage, readConversationTurn, readDailyConversationBaseline, readConversationMessage, readConversationDisplayPage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -577,12 +577,10 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         const progressMatch=progressPath.exec(req.url);
         if(progressMatch){
           const [,conversationId,messageId]=progressMatch;
-          const conversation=await inspectConversation({projectDir,conversationId});
-          const turn=conversation.messages.find(entry=>entry.messageId===messageId);
+          const turn=await readConversationTurn({projectDir,conversationId,messageId});
           if(!turn)reject(404,'NOT_FOUND');
-          const run=turn.status==='admission-pending'?null:(await inspectResearchTask({projectDir,runId:turn.runId})).run;
+          const {input}=turn,run=turn.task?.run??null;
           const timeline=await readGuiResearchProgress(projectDir,run);
-          const input=await readConversationInput({projectDir,conversationId,messageId});
           const researchIntent=observedResearchRoute(input,run);
           let deepProgress=readDeepResearchProgress(run?.definition?.config?.researchProfile,run?.snapshot);
           if(deepProgress?.phase==='delivery-unverified'){
@@ -671,7 +669,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         uploading=true;
         try {
           const [,conversationId]=pdfMatch;
-          await inspectConversation({projectDir,conversationId});
+          await verifyConversationTarget({projectDir,conversationId});
           let name;try{name=decodeURIComponent(req.headers['x-pdf-name']??'');}catch{reject(400,'GUI_PDF_NAME_INVALID');}
           const directory=await ensureSafeDirectory(pdfDirectory(conversationId));
           const bytes=await readBody(req,PROJECT_SOURCE_LIMITS.originalBytes);
@@ -749,18 +747,17 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       const actionInput=await inputFor(req);
       if (needsConsent && action==='work' && actionInput?.approveLive!==true) reject(400,'GUI_LIVE_APPROVAL_REQUIRED');
       if (!exact(actionInput,needsConsent&&action==='work'?['approveLive']:[])) reject(400,'INVALID_ACTION');
-      const m = await inspectConversation({ projectDir, conversationId });
-      const found = m.messages.find(x => x.messageId === messageId);
-      if (!found || found.status === 'admission-pending') reject(404,'NOT_FOUND');
+      const turn=await readConversationTurn({projectDir,conversationId,messageId});
+      if(!turn?.task)reject(404,'NOT_FOUND');
+      const {run,definition}=turn.task;
       if (action === 'cancel') {
         const result = await cancelMessage(conversationId,messageId);
         return send(200, { status: result.status ?? 'cancel-requested' });
       }
-      if (found.status !== 'active') reject(409,'RUN_NOT_ACTIVE');
+      if (run.status !== 'active') reject(409,'RUN_NOT_ACTIVE');
       const retryKey=workKey(conversationId,messageId);
       reserve(retryKey);
       try {
-      const { definition } = await inspectResearchTask({ projectDir,runId:found.runId });
       if (!isDeepStrictEqual(definition.config,expectedConfig)) reject(409,wrongProject);
       if (freeform&&definition.sourceManifestSha256!==null&&!(await pdfAttachment(conversationId,definition.sourceManifestSha256))) reject(409,'GUI_LIVE_LEGACY_RETRY_DISABLED');
       let ownerMemoryCapture;

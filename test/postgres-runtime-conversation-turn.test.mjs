@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -55,8 +55,10 @@ test(
     process.env[keys[0]] = 'postgres';
     process.env[keys[1]] = connectionString;
     const wire = [];
+    const releaseModel = Promise.withResolvers();
     let gui;
     t.after(async () => {
+      releaseModel.resolve();
       await gui?.close();
       for (const [index, key] of keys.entries()) {
         if (values[index] === undefined) delete process.env[key];
@@ -64,32 +66,35 @@ test(
       }
       await rm(projectDir, { recursive: true, force: true });
     });
-    gui = await startLocalGui({
-      projectDir,
-      env: { ETF_GUI_PROVIDER_KEY: 'synthetic-index-pg-key' },
-      liveConfig: {
-        gateway: {
-          provider: 'opencode-go-owner',
-          endpoint,
-          model: 'synthetic-index-pg',
-          apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+    const launch = () =>
+      startLocalGui({
+        projectDir,
+        env: { ETF_GUI_PROVIDER_KEY: 'synthetic-index-pg-key' },
+        liveConfig: {
+          gateway: {
+            provider: 'opencode-go-owner',
+            endpoint,
+            model: 'synthetic-index-pg',
+            apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+          },
+          limits: { model: 4 }
         },
-        limits: { model: 4 }
-      },
-      async fetchImpl(url, { method, body }) {
-        assert.equal(String(url), endpoint);
-        assert.notEqual(method, 'HEAD');
-        wire.push(JSON.parse(body));
-        return Response.json({
-          choices: [
-            {
-              message: { role: 'assistant', content: 'Synthetic PG answer ' + wire.length },
-              finish_reason: 'stop'
-            }
-          ]
-        });
-      }
-    });
+        async fetchImpl(url, { method, body }) {
+          assert.equal(String(url), endpoint);
+          assert.notEqual(method, 'HEAD');
+          wire.push(JSON.parse(body));
+          if (wire.length === 3) await releaseModel.promise;
+          return Response.json({
+            choices: [
+              {
+                message: { role: 'assistant', content: 'Synthetic PG answer ' + wire.length },
+                finish_reason: 'stop'
+              }
+            ]
+          });
+        }
+      });
+    gui = await launch();
     const get = async (suffix) => {
       const response = await fetch(gui.origin + path + suffix);
       assert.equal(response.status, 200, await response.clone().text());
@@ -220,6 +225,111 @@ test(
       windowKeys: 51
     });
     assert.equal(wire.length, 2);
+    // Target routes must not load the full conversation. A saved intent
+    // without admission has pending progress but cannot be worked or stopped.
+    const request = (url, body, headers = {}) =>
+      fetch(
+        gui.origin + url,
+        body === undefined
+          ? undefined
+          : {
+              method: 'POST',
+              headers: { origin: gui.origin, 'content-type': 'application/json', ...headers },
+              body: JSON.stringify(body)
+            }
+      );
+    const pathFor = (id) => path + '/messages/' + id;
+    const expect = async (response, status, error) => {
+      assert.equal(response.status, status, await response.clone().text());
+      const info = await response.json();
+      if (error) assert.equal(info.error, error);
+      return info;
+    };
+    assert.equal(
+      (await expect(await request(pathFor(ids[10]) + '/progress'), 200)).status,
+      'pending'
+    );
+    await expect(await request(pathFor(ids[10]) + '/work', {}), 404, 'NOT_FOUND');
+    await expect(await request(pathFor(ids[10]) + '/cancel', {}), 404, 'NOT_FOUND');
+    await expect(await request(pathFor('missing-turn') + '/progress'), 404, 'NOT_FOUND');
+    await expect(
+      await request('/api/conversations/different-conversation/messages/other-process/progress'),
+      404,
+      'NOT_FOUND'
+    );
+
+    const target = pathFor('other-process');
+    assert.equal((await expect(await request(target + '/progress'), 200)).status, 'pending');
+    await expect(await request(target + '/work', { invalid: true }), 400, 'INVALID_ACTION');
+    await expect(await request(target + '/work', {}), 202);
+    for (let i = 0; wire.length < 3 && i < 100; i++) await delay(25);
+    assert.equal(wire.length, 3, 'the deterministic model reached its in-flight barrier');
+    const progress = await expect(await request(target + '/progress'), 200);
+    assert.equal(progress.status, 'available');
+    assert.ok(progress.steps.some(({ code }) => code === 'started'));
+    await expect(await request(target + '/work', {}), 202);
+    await expect(
+      await request(target + '/cancel', {}, { origin: 'https://wrong.example' }),
+      403,
+      'GUI_ORIGIN_REQUIRED'
+    );
+    const stop = await expect(await request(target + '/cancel', {}), 200);
+    assert.ok(['cancel-requested', 'cancelled'].includes(stop.status), JSON.stringify(stop));
+    releaseModel.resolve();
+    for (let i = 0; i < 100; i++) {
+      const turn = (await get('?turns=50&through=other-process')).messages.at(-1);
+      if (turn.status === 'cancelled' && !turn.working) break;
+      if (i === 99) assert.fail(JSON.stringify(turn));
+      await delay(25);
+    }
+    const stopped = await expect(await request(target + '/progress'), 200);
+    assert.equal(stopped.steps.at(-1).code, 'cancelled');
+    await expect(await request(target + '/work', {}), 409, 'RUN_NOT_ACTIVE');
+    await expect(await request(target + '/body'), 409, 'BODY_NOT_PUBLISHED');
+
+    const pdfFixture = JSON.parse(
+      await readFile(new URL('../fixtures/local-pdf.json', import.meta.url))
+    );
+    const pdf = Buffer.from(pdfFixture.documents.text.base64, 'base64');
+    const upload = (prefix, body, headers = {}) =>
+      fetch(gui.origin + prefix + '/pdf', {
+        method: 'POST',
+        headers: {
+          origin: gui.origin,
+          'content-type': 'application/pdf',
+          'x-pdf-name': 'synthetic.pdf',
+          ...headers
+        },
+        body
+      });
+    await expect(
+      await upload(path, pdf, { 'content-type': 'application/json' }),
+      415,
+      'GUI_PDF_CONTENT_TYPE'
+    );
+    await expect(await upload('/api/conversations/missing-conversation', pdf), 404);
+    const attachment = await expect(await upload(path, pdf), 201);
+    assert.match(attachment.id, /^[a-f0-9]{64}$/);
+    assert.deepEqual(await expect(await upload(path, pdf), 201), attachment);
+    await expect(
+      await request('/api/conversations/different-conversation/messages', {
+        messageId: 'foreign-pdf',
+        question: 'Cannot attach another conversation’s fixture.',
+        attachmentId: attachment.id
+      }),
+      400,
+      'GUI_PDF_ATTACHMENT_UNKNOWN'
+    );
+    assert.equal(wire.length, 3);
+
+    await gui.close();
+    gui = await launch();
+    assert.deepEqual(await expect(await request(target + '/progress'), 200), stopped);
+    await expect(await request(target + '/work', {}), 409, 'RUN_NOT_ACTIVE');
+    const original = await expect(await request(pathFor('original') + '/body'), 200);
+    assert.equal(original.body.text, 'Synthetic PG answer 1');
+    assert.equal(wire.length, 3, 'reading and refusing retry did not dispatch a model again');
+
     // Unlike the existing offline restart gate (which must have no local DB
     // anywhere), Owner GUI starts its separately scoped Daily Watch store.
     // Neither the PG Session/admission nor Owner conversation may create SQLite.

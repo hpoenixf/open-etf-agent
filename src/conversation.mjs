@@ -64,6 +64,25 @@ export async function inspectConversation({projectDir,conversationId,chronologic
  }
  return {...loc.meta,messages};
 }
+// The upload target needs a verified conversation, not its turns or outputs.
+export async function verifyConversationTarget({projectDir,conversationId}){
+ const loc=await location(projectDir,conversationId);
+ await safeDirectory(join(loc.directory,'messages'));
+}
+// A turn action uses the same immutable intent and admission/Session proof as
+// full inspection, but must never depend on how many other turns are stored.
+export async function readConversationTurn({projectDir,conversationId,messageId}){
+ const loc=await location(projectDir,conversationId);
+ const directory=await safeDirectory(join(loc.directory,'messages'));
+ let record;
+ try{
+  const stat=await lstat(join(directory,id(messageId)+'.json'));
+  if(!stat.isFile())return null;
+  record=await intent(loc,messageId);
+ }catch(e){if(e.code==='ENOENT')return null;throw e;}
+ if(record.messageId!==messageId)fail('CONVERSATION_MESSAGE_CHANGED');
+ return {input:record.input,task:await findAdmittedTask(loc,record)};
+}
 // Verify the conversation on each request and hydrate only the selected page.
 export const CONVERSATION_DISPLAY_PAGE_SIZE = 50;
 const orderScope=loc=>({directory:loc.directory,projectId:loc.meta.projectId,conversationId:loc.meta.conversationId,postgres:loc.postgres});
