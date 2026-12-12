@@ -136,3 +136,106 @@ test('HTML escapes data markup and never draws incomparable returns', async () =
   assert.doesNotMatch(html, /<script|<svg/);
   assert.match(html, /Incomparable: snapshot-date-mismatch/);
 });
+
+test('CSV parser preserves quoted identifiers, unknown observations and error precedence', () => {
+  const quoted = csv.replace('holding,B,6000', 'holding,"B,""Class""",6000');
+  const parsed = parseEtfSnapshot(quoted, 'csv');
+  assert.ok(quoted !== csv);
+  assert.deepEqual(
+    parsed.holdings.weights.find((row) => row.id === 'B,"Class"'),
+    {
+      id: 'B,"Class"',
+      bps: 6000
+    }
+  );
+  const synthetic = parseEtfSnapshot(
+    'kind,key,value\nmeta,fundId,X\nmeta,feeBasis,\nmeta,feeBps,0\nobservation,2026-10-01,',
+    'csv'
+  );
+  assert.equal(synthetic.feeBasis, null);
+  assert.equal(synthetic.feeBps, 0);
+  assert.equal(synthetic.series.values[0].value, null);
+  assert.throws(
+    () => parseEtfSnapshot('bad,header\nmeta,asOf,"unclosed', 'csv'),
+    /^Error: INVALID_CSV_QUOTE$/
+  );
+  assert.throws(
+    () => parseEtfSnapshot('kind,key,value\nmeta,fundId,A\nmeta,fundId,B', 'csv'),
+    /^Error: INVALID_CSV_METADATA$/
+  );
+  assert.throws(
+    () => parseEtfSnapshot('kind,key,value\robs,one,4', 'csv'),
+    /^Error: INVALID_CSV_NEWLINE$/
+  );
+});
+
+test('preserves exact reasons, ordered absence, zero matches and range overflow', () => {
+  const empty = structuredClone(right);
+  delete empty.feeBps;
+  delete empty.feeBasis;
+  empty.holdings.weights[0].id += '-unmatched';
+  empty.holdings.weights[1].id += '-unmatched';
+  delete empty.series.values[0].value;
+  empty.series.values[1].value = null;
+  const result = compareEtfSnapshots({ ...left, series: null }, empty, window);
+  assert.deepEqual(result.fees, {
+    status: 'missing',
+    value: null,
+    missing: ['right.feeBps', 'right.feeBasis']
+  });
+  assert.equal(result.holdings.status, 'ok');
+  assert.equal(result.holdings.value, 0);
+  assert.deepEqual(result.holdings.inputs, []);
+  assert.deepEqual(result.returns.missing, [
+    'left.series',
+    'right.series.start',
+    'right.series.end'
+  ]);
+
+  const range = structuredClone(left);
+  range.series.values[0].value = Number.MIN_VALUE;
+  range.series.values[1].value = Number.MAX_VALUE;
+  assert.deepEqual(compareEtfSnapshots(range, right, window).returns, {
+    status: 'incomparable',
+    value: null,
+    missing: [],
+    reason: 'numeric-range'
+  });
+  assert.equal(
+    compareEtfSnapshots(left, { ...right, feeBasis: 'annual-management-fee' }, window).fees.reason,
+    'fee-basis-mismatch'
+  );
+  assert.equal(
+    compareEtfSnapshots(
+      left,
+      { ...right, holdings: { ...right.holdings, classification: 'unrelated' } },
+      window
+    ).holdings.reason,
+    'classification-mismatch'
+  );
+});
+
+test('validates snapshots in the same order before interpreting a window', () => {
+  const invalid = {
+    ...right,
+    feeBps: -1,
+    holdings: { ...right.holdings, weights: [] },
+    series: { ...right.series, shareClassId: 'wrong' }
+  };
+  assert.throws(
+    () => compareEtfSnapshots(left, invalid, { start: 'bad', end: 'bad' }),
+    /^Error: INVALID_FEE$/
+  );
+  assert.throws(
+    () => compareEtfSnapshots(left, { ...invalid, feeBps: 0 }, window),
+    /^Error: INVALID_SERIES_IDENTITY$/
+  );
+  assert.throws(
+    () => compareEtfSnapshots(left, { ...invalid, feeBps: 0, series: null }, window),
+    /^Error: INVALID_WEIGHT_TOTAL$/
+  );
+  assert.throws(
+    () => compareEtfSnapshots(left, right, { start: window.end, end: window.start }),
+    /^Error: INVALID_RETURN_WINDOW$/
+  );
+});
