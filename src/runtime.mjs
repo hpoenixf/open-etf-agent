@@ -1,4 +1,4 @@
-import { validateCompactionCheckpoint } from './runtime/compaction-checkpoint.mjs';
+import { validateCompactionCheckpoint } from './runtime/compaction-checkpoint.mts';
 import { validateExecutionProfile } from './runtime/execution-profile.mts';
 import { RESEARCH_CONTROL } from './runtime/product-contract.mts';
 import { isResearchToolMenu, projectResearchToolMenu } from './research-tool-menu.mjs';
@@ -50,7 +50,7 @@ import {
 } from './tools.mjs';
 import { createRootBudget } from './cooperation.mjs';
 import { normalizePdfSnapshot, pdfSnapshotBinding } from './pdf-input.mjs';
-import { compactWorkingView } from './compaction.mjs';
+import { compactWorkingView } from './runtime/compaction.mts';
 import { projectMemory } from './memory-projection.mjs';
 import { projectContext, projectControlProofs, assertContextCapacity } from './context.mjs';
 import { activateTrustedPlugins, inspectTrustedPlugins } from './plugins.mjs';

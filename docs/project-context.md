@@ -29,3 +29,12 @@ treated as no-gain evidence. A summary cannot take the last model slot in
 the shared root budget at reservation time. The original question, the latest
 complete tool group and exact source references remain authoritative; enabling
 this policy takes neither memory permissions nor additional billing approval.
+
+The [Runtime compaction implementation](../src/runtime/compaction.mts) and
+[recovery checkpoint validator](../src/runtime/compaction-checkpoint.mts) are
+checked by strict TypeScript. Encoded pressure requires its matching measurement
+budget, and an applied or reused summary carries an acknowledged note reference
+and frontier. The legacy `src/compaction.mjs` import forwards to the same
+implementation; it does not introduce a second compactor or a checkpoint format
+change. This does not move the surrounding Runtime, Host context projection or
+Session storage to TypeScript.
