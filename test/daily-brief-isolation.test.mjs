@@ -57,3 +57,15 @@ test('early brief includes overnight news, freezes late starts, and does not rea
   });
   strictAssert.match(early, /\[2026-12-08T20:30:00\+08:00, 2026-12-10T08:10:00\+08:00\]/);
 });
+
+for (const label of ['早报', '晚报']) {
+  test(label + ' tells the reporter to omit missing prior coverage and raw citation tokens', () => {
+    const text = buildDailyQuestion('【' + label + '】本期', { ...daily, baseline: null }, '', brief);
+    strictAssert.match(text, /omit comparisons and do not tell the reader it was missing/);
+    strictAssert.match(
+      text,
+      /Keep public source links beside claims; do not expose raw internal tool or citation tokens/
+    );
+    strictAssert.doesNotMatch(text, /Prior baseline: none|new baseline/);
+  });
+}
