@@ -49,7 +49,7 @@ const guidance =
   ' Clearly separate confirmed changes, no confirmed change, and what could not be verified. A research gap is not evidence that nothing changed. If no verified historical report is supplied, state that this is a new baseline. ' +
   guidancePrivate;
 const briefGuidance =
-  'Produce this report independently. Use this run’s authorized evidence and its specified time window. Cite essential facts with their source and date. Keep searches and exclusions internal; omit unsupported claims.';
+  'Produce this report independently. Use this run’s authorized evidence and its specified time window. Cite essential facts with their source and date. Keep searches, screening and input gaps internal. If no previous report is supplied, omit comparisons and do not tell the reader it was missing. Keep public source links beside claims; do not expose raw internal tool or citation tokens. Omit unsupported claims.';
 // Only explicitly labeled brief watches opt in to a window. Do not infer it
 // from wall-clock time, which can be later than the configured report slot.
 export function dailyBriefLabel(request) {
