@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { runPinnedValidation } from '../src/live-validation.mjs';
 const configuration = {
@@ -108,6 +109,22 @@ test('5.9 injected Git identity with real frozen v01 bytes executes actual Runti
   withGit({}, async (output) => {
     const result = await basic(output);
     assert.equal(result.baselineCommit, local);
+    for (const path of [
+      'src/live-options.mjs',
+      'src/live-config.mts',
+      'src/providers/live-options.mts',
+      'src/providers/live-transport.mts',
+      'src/providers/live-validation.mts',
+      'src/providers/live-trace.mts'
+    ]) {
+      assert.equal(
+        result.adapterInputs[path],
+        createHash('sha256')
+          .update(await readFile(path))
+          .digest('hex'),
+        path
+      );
+    }
   }));
 test('5.9 verified remote equivalent identity accepts the same actual source blobs', async () =>
   withGit({ head: remote }, async (output) => {
