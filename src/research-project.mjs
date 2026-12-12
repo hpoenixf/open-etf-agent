@@ -1134,15 +1134,23 @@ export function supportsOwnerFreeform(config) {
     config.allowedTools === undefined
   );
 }
-// Only the ordinary source-less Owner project selects the new default. Keep
-// scheduled/brief, attachment, specialty Session profiles and SQLite unchanged.
-function nativeOwnerCheckpoint(definition) {
+// Storage selection follows the ordinary live report profile, not the presence
+// of a source. Existing consent, source authority and tool selection are unchanged.
+function usesDefaultNativeCheckpoint(definition) {
+  const { config } = definition;
+  if (
+    definition.schedule ||
+    definition.reportDelivery !== undefined ||
+    definition.dailyBriefBudget !== undefined
+  )
+    return false;
+  if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
   return (
-    supportsOwnerFreeform(definition.config) &&
-    definition.sourceManifestSha256 === null &&
-    !definition.schedule &&
-    definition.reportDelivery === undefined &&
-    definition.dailyBriefBudget === undefined
+    config.gateway.mode === 'live' &&
+    config.capabilities.length === 1 &&
+    config.capabilities[0] === 'report' &&
+    config.allowedTools === undefined &&
+    config.researchDelivery === undefined
   );
 }
 function taskKnowledgeVersion(definition) {
@@ -1509,7 +1517,7 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
-  const nativeOwner = dispatch && binding && nativeOwnerCheckpoint(definition);
+  const nativeDefault = dispatch && binding && usesDefaultNativeCheckpoint(definition);
   if (checkpointAccess !== undefined) {
     const nativeFixture =
       dispatch &&
@@ -1518,10 +1526,10 @@ async function assemble(
       definition.sourceManifestSha256 !== null &&
       definition.reportDelivery === undefined &&
       definition.config.gateway.mode === 'fixture';
-    if (checkpointAccess !== 'postgres-async@1' || !(nativeOwner || nativeFixture))
+    if (checkpointAccess !== 'postgres-async@1' || !(nativeDefault || nativeFixture))
       fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
   }
-  if (nativeOwner) checkpointAccess = 'postgres-async@1';
+  if (nativeDefault) checkpointAccess = 'postgres-async@1';
   const config = definition.config,
     caps = config.capabilities,
     p = paths(projectDir, definition.runId);
@@ -2950,7 +2958,7 @@ export async function cancelResearchTask({ projectDir, runId, preferAsyncSession
   const owner = { ...binding, namespace: runId };
   return cancelWithPostgresSessionOwner(
     owner,
-    preferAsyncSession || nativeOwnerCheckpoint(d),
+    preferAsyncSession || usesDefaultNativeCheckpoint(d),
     async () =>
       cancelExistingPostgresSession({
         directory: paths(projectDir, runId).session,
@@ -2987,7 +2995,7 @@ export async function respondResearchTask({ projectDir, runId, questionId, respo
   const postgres = { ...binding, namespace: runId };
   return withPostgresSessionOwnerWrite(
     postgres,
-    { preferNative: nativeOwnerCheckpoint(d) },
+    { preferNative: usesDefaultNativeCheckpoint(d) },
     () =>
       receiveExistingPostgresResponse({
         directory: paths(projectDir, runId).session,

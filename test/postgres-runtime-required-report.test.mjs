@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
@@ -12,6 +12,7 @@ import {
   workResearchTask
 } from '../src/research-project.mjs';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres-owner-scope.mjs';
+import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const open = { skip: !connectionString && 'requires a disposable PostgreSQL role', timeout: 35000 };
@@ -27,9 +28,32 @@ async function waitFor(read, accept, message) {
   assert.fail(message);
 }
 
-for (const publicationCommitted of [true, false]) {
+const source = await readFile(new URL('../src/gui/etf-fees.md', import.meta.url));
+const pdf = JSON.parse(await readFile(new URL('../fixtures/local-pdf.json', import.meta.url)));
+const choice = (message, finish_reason) =>
+  Response.json({ choices: [{ message: { role: 'assistant', ...message }, finish_reason }] });
+const call = (name, args) =>
+  choice(
+    {
+      tool_calls: [
+        { type: 'function', id: name, function: { name, arguments: JSON.stringify(args) } }
+      ]
+    },
+    'tool_calls'
+  );
+const cases = [
+  ['offline fixture', true],
+  ['offline fixture', false],
+  ['online source picker', true],
+  ['online source picker', false],
+  ['online Owner PDF', true]
+];
+
+for (const [mode, publicationCommitted] of cases) {
+  const live = mode !== 'offline fixture';
+  const ownerPdf = mode === 'online Owner PDF';
   test(
-    `required-report GUI waits natively and proves or rejects the original first receipt (${publicationCommitted ? 'committed' : 'rolled back'})`,
+    `required-report GUI waits natively and proves or rejects the original first receipt (${mode}; ${publicationCommitted ? 'committed' : 'rolled back'})`,
     open,
     async (t) => {
       const root = resolve('test-output');
@@ -56,7 +80,60 @@ for (const publicationCommitted of [true, false]) {
         }
       });
       await blocker.connect();
-      server = await startLocalGui({ projectDir, processRole: 'web' });
+      const gateway = {
+        provider: ownerPdf ? OPENCODE_GO_OWNER_PROVIDER : 'fixture-compatible-adapter',
+        endpoint: ownerPdf
+          ? OPENCODE_GO_CURRENT_ENDPOINT
+          : 'https://api.invalid/v1/chat/completions',
+        model: ownerPdf ? 'glm-5.3-flash' : 'test-only',
+        apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+      };
+      let providerRequests = 0;
+      const answer = live ? 'Saved the synthetic report.' : '演练报告已保存。';
+      const launch = () =>
+        startLocalGui({
+          projectDir,
+          processRole: 'web',
+          ...(live
+            ? {
+                env: {
+                  ETF_GUI_PROVIDER_KEY: 'fixture-only',
+                  ...(ownerPdf ? { ETF_GUI_CONCURRENT_ADMISSION: '1' } : {})
+                },
+                liveConfig: { gateway, limits: { model: 4 } },
+                async fetchImpl(url, req) {
+                  assert.equal(String(url), gateway.endpoint);
+                  providerRequests++;
+                  const body = JSON.parse(req.body);
+                  const tools = body.tools.map((entry) => entry.function.name);
+                  const results = body.messages
+                    .filter((m) => m.role === 'tool')
+                    .map((m) => JSON.parse(m.content).value);
+                  assert.ok(tools.includes('save_report'));
+                  if (ownerPdf) {
+                    assert.ok(tools.includes('read_pdf_page'));
+                    assert.ok(!tools.includes('public_web_read'));
+                  }
+                  if (!results.length)
+                    return ownerPdf
+                      ? call('read_pdf_page', { page: 1 })
+                      : call('read_page', {
+                          documentId: 'text:' + createHash('sha256').update(source).digest('hex'),
+                          page: 1
+                        });
+                  if (results.length === 1)
+                    return call('save_report', {
+                      text:
+                        '# Synthetic source-backed report\n\n' + results[0].text.trim() + ' [1]',
+                      sourceIds: [results[0].sourceId]
+                    });
+                  return choice({ content: answer }, 'stop');
+                }
+              }
+            : {})
+        });
+      server = await launch();
+      assert.equal(server.mode, live ? 'live-research' : 'offline-demo');
       const send = async (path, status, body) => {
         const init =
           body === undefined
@@ -76,11 +153,32 @@ for (const publicationCommitted of [true, false]) {
       const workspace = await send('/api/workspace', 200);
       const create = async () =>
         '/api/conversations/' + (await send('/api/conversations', 201, {})).id;
-      const input = (messageId) => ({
-        messageId,
-        question: 'Read the synthetic fixture.',
-        sourceId: workspace.sources[0].id
-      });
+      const input = async (path, messageId) => {
+        const request = { messageId, question: 'Read the synthetic fixture.' };
+        if (ownerPdf) {
+          const attachment = await fetch(server.origin + path + '/pdf', {
+            method: 'POST',
+            headers: {
+              origin: server.origin,
+              'content-type': 'application/pdf',
+              'x-pdf-name': 'source.pdf'
+            },
+            body: Buffer.from(pdf.documents.text.base64, 'base64'),
+            signal: AbortSignal.timeout(8000)
+          });
+          assert.equal(attachment.status, 201);
+          return {
+            ...request,
+            attachmentId: (await attachment.json()).id,
+            researchDepth: 'standard'
+          };
+        }
+        return {
+          ...request,
+          sourceId: workspace.sources[0].id,
+          ...(live ? { approveLive: true } : {})
+        };
+      };
       const history = async (path) => (await send(path, 200)).messages[0];
       const settled = (path) =>
         waitFor(
@@ -89,7 +187,16 @@ for (const publicationCommitted of [true, false]) {
           'fixture run did not settle'
         );
       const independent = await create();
-      await send(independent + '/messages', 202, input('independent'));
+      const untouched = await input(independent, 'independent');
+      if (live && !ownerPdf) {
+        const { approveLive: _approval, ...unapproved } = untouched;
+        assert.equal(
+          (await send(independent + '/messages', 400, unapproved)).error,
+          'GUI_LIVE_APPROVAL_REQUIRED'
+        );
+        assert.equal(providerRequests, 0);
+      }
+      await send(independent + '/messages', 202, untouched);
       const independentReport = await settled(independent);
       assert.equal(independentReport.status, 'completed');
 
@@ -104,11 +211,10 @@ for (const publicationCommitted of [true, false]) {
       let terminalUpdates = 0;
       let lostAcks = 0,
         lostPublicationAcks = 0;
-      let guarded = false;
-      const wait = Atomics.wait;
-      const bridge = t.mock.method(Atomics, 'wait', (...args) => {
-        if (guarded) assert.fail('required-report publication/readback used the sync bridge');
-        return wait(...args);
+      const targetInput = await input(target, 'target');
+      // Observe the entire real HTTP submission/worker lifecycle, not just the final INSERT.
+      const bridge = t.mock.method(Atomics, 'wait', () => {
+        assert.fail('required-report publication/readback used the sync bridge');
       });
       const query = pg.Client.prototype.query;
       const finishing = new WeakSet(),
@@ -117,7 +223,6 @@ for (const publicationCommitted of [true, false]) {
         if (typeof sql === 'string' && sql.startsWith('INSERT INTO publication_versions(')) {
           publicationInserts++;
           publishing.add(this);
-          guarded = true;
           return query
             .call(this, POSTGRES_SCOPE_LOCK, [key])
             .then(() => query.call(this, sql, ...args));
@@ -144,7 +249,7 @@ for (const publicationCommitted of [true, false]) {
       });
       let submitted;
       try {
-        submitted = await send(target + '/messages', 202, input('target'));
+        submitted = await send(target + '/messages', 202, targetInput);
         const blocked = async () =>
           (
             await blocker.query(
@@ -183,8 +288,12 @@ for (const publicationCommitted of [true, false]) {
       assert.equal(finished.status, publicationCommitted ? 'completed' : 'failed');
       if (publicationCommitted) {
         assert.equal(finished.output.publicationStatus, 'published');
-        assert.equal(finished.output.answer, '演练报告已保存。');
-        assert.match(finished.output.report.text, /离线演练报告/);
+        assert.equal(finished.output.answer, answer);
+        assert.match(
+          finished.output.report.text,
+          live ? /Synthetic source-backed report/ : /离线演练报告/
+        );
+        if (ownerPdf) assert.equal(finished.output.sources[0].pdfPage, 1);
       } else {
         const { run } = await inspectResearchTask({ projectDir, runId: submitted.runId });
         assert.equal(run.snapshot.publication, undefined);
@@ -203,19 +312,47 @@ for (const publicationCommitted of [true, false]) {
       );
 
       await server.close();
-      server = await startLocalGui({ projectDir, processRole: 'web' });
+      server = await launch();
       assert.deepEqual(await history(target), finished);
+      if (publicationCommitted) {
+        const report = await fetch(server.origin + target + '/messages/target/report.md', {
+          signal: AbortSignal.timeout(3000)
+        });
+        assert.equal(report.status, 200);
+        const bytes = Buffer.from(await report.arrayBuffer());
+        assert.deepEqual(bytes, Buffer.from(finished.output.report.text));
+        assert.equal(
+          createHash('sha256').update(bytes).digest('hex'),
+          finished.output.report.sha256
+        );
+      }
+      const requestsAtRestart = providerRequests;
       const cold = await workResearchTask({
         projectDir,
         runId: submitted.runId,
-        checkpointAccess: 'postgres-async@1',
-        gateway: {
-          mode: 'fixture',
-          next() {
-            assert.fail('a completed report must not dispatch');
-          }
-        }
+        ...(live
+          ? {
+              apiKey: 'fixture-only',
+              ...(ownerPdf ? { ownerAdmission: true } : {}),
+              fetchImpl() {
+                assert.fail('a completed report must not dispatch');
+              }
+            }
+          : {
+              checkpointAccess: 'postgres-async@1',
+              gateway: {
+                mode: 'fixture',
+                next() {
+                  assert.fail('a completed report must not dispatch');
+                }
+              }
+            })
       });
+      if (live) {
+        assert.equal((await send(target + '/messages', 202, targetInput)).runId, submitted.runId);
+        assert.equal(providerRequests, requestsAtRestart);
+        assert.equal(providerRequests, 6);
+      }
       assert.equal(cold.workerStatus, 'settled');
       assert.equal(cold.publication?.revision ?? null, publicationCommitted ? 1 : null);
       assert.deepEqual(cold.run.rootUsage, { model: 3, tool: 2 });
@@ -225,6 +362,7 @@ for (const publicationCommitted of [true, false]) {
       );
       assert.equal(publicationInserts, 1);
       assert.equal(terminalUpdates, 1);
+      assert.equal(bridge.mock.callCount(), 0);
       probe.mock.restore();
       bridge.mock.restore();
     }
