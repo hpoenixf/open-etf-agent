@@ -1,7 +1,9 @@
-import { validateCompactionCheckpoint } from './runtime/compaction-checkpoint.mts';
-import { validateExecutionProfile } from './runtime/execution-profile.mts';
+import { canonical, validateRuntimeCheckpoint } from './runtime/checkpoint.mts';
+import { prepareRuntime, validateWorker, encodedPressure } from './runtime/prepare.mts';
+import { runtimeConfiguration } from './runtime/definition.mts';
+import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
 import { RESEARCH_CONTROL } from './runtime/product-contract.mts';
-import { isResearchToolMenu, projectResearchToolMenu } from './research-tool-menu.mjs';
+import { projectResearchToolMenu } from './research-tool-menu.mjs';
 import { finalizeFromOriginals } from './protected-final-originals.mjs';
 import { currentOwnerRequest } from './conversation-owner-context.mjs';
 import {
@@ -18,7 +20,6 @@ import {
 } from './research-intent.mjs';
 import { settleAsyncChildExecutions } from './child-execution.mjs';
 import { publicReportAssessment } from './report-assessment.mjs';
-import { INTERACTION_PROFILE, validateInteractionCheckpoint } from './human-interaction.mjs';
 import {
   decideRunControl,
   validateControlObservations,
@@ -27,18 +28,8 @@ import {
   matchesOriginalReadCorrection
 } from './run-control.mjs';
 import { projectReservationCancellation } from './runtime/run-control.mts';
-import {
-  validateSchedule,
-  scheduleRunId,
-  hasScheduleComposition,
-  validateScheduleCompositionScope
-} from './schedule.mjs';
-import {
-  RESPONSE_PROFILE,
-  validateResponseCheckpoint,
-  validateResponseCall
-} from './human-response.mjs';
-import { createTaskTime, validateTaskTime, projectTaskTime, taskTimeMessage } from './temporal.mjs';
+import { validateResponseCall } from './human-response.mjs';
+import { createTaskTime, projectTaskTime } from './temporal.mjs';
 import { mkdtemp, open } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -49,20 +40,13 @@ import {
   assertWorkingInputToolSelection
 } from './tools.mjs';
 import { createRootBudget } from './cooperation.mjs';
-import { normalizePdfSnapshot, pdfSnapshotBinding } from './pdf-input.mjs';
 import { compactWorkingView } from './runtime/compaction.mts';
 import { projectMemory } from './memory-projection.mjs';
 import { projectContext, projectControlProofs, assertContextCapacity } from './context.mjs';
 import { activateTrustedPlugins, inspectTrustedPlugins } from './plugins.mjs';
-import {
-  sha256,
-  DOCUMENT_REVOCATION_PROFILE,
-  normalizeDocumentCatalog,
-  documentCatalogBinding
-} from './source.mjs';
-import { PUBLICATION_BINDING, preparePublication } from './publication.mjs';
+import { sha256 } from './source.mjs';
+import { preparePublication } from './publication.mjs';
 import { validateProposal } from './runtime/proposal.mts';
-import { checkedRuntimeJournal, validateRuntimeJournal } from './runtime/checkpoint-journal.mts';
 import {
   assertSameRecoveredRun,
   createModelReservationAuthority,
@@ -74,7 +58,6 @@ import {
   isProviderIdleTransport,
   PROVIDER_IDLE_CODE
 } from './gateway.mjs';
-import { validateOpenAIReasoning } from './openai-responses-gateway.mjs';
 import {
   projectSettledModelRejection,
   isSettledEmptyFinalStop,
@@ -86,7 +69,7 @@ import {
   retainUnknownDispatch,
   validateGatewayOutcomeCheckpoint
 } from './runtime/checkpoint-effects.mts';
-export { cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint };
+export { cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint, validateRuntimeCheckpoint };
 
 const failure = (code) => Object.assign(new Error(code), { code });
 const modelReservations = createModelReservationAuthority();
@@ -95,84 +78,6 @@ const modelReservation = modelReservations.mint;
 export function projectModelReservation(receipt) {
   return modelReservations.project(receipt);
 }
-const canonical = (value) =>
-  JSON.stringify(value, (_, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(
-          Object.keys(v)
-            .sort()
-            .map((k) => [k, v[k]])
-        )
-      : v
-  );
-export function validateRuntimeCheckpoint(state, definition) {
-  if (definition.config?.ordinaryResponse === INTERACTION_PROFILE)
-    validateInteractionCheckpoint(state, definition.config.interaction.maxQuestions);
-  else validateResponseCheckpoint(state, definition.config?.ordinaryResponse === RESPONSE_PROFILE);
-  validateGatewayOutcomeCheckpoint(state);
-  validateControlObservations(state);
-  if (
-    definition.config?.reportDelivery === 'artifact-required@1' &&
-    state?.status === 'completed' &&
-    !state.host?.receipt
-  )
-    throw failure('INVALID_REPORT_DELIVERY_OUTCOME');
-  const journal = checkedRuntimeJournal(state, definition);
-  if (
-    [
-      'proposal-sealed',
-      'awaiting-response',
-      'tool-dispatched',
-      'result-committed',
-      'result-consumed'
-    ].includes(state.phase)
-  ) {
-    validateProposal(state.proposal);
-    if (state.proposal.kind === 'calls' && state.cursor > state.proposal.calls.length)
-      throw failure('INVALID_RUNTIME_CHECKPOINT');
-  }
-  if (
-    state.phase === 'result-committed' &&
-    state.result?.callId !== state.proposal.calls[state.cursor]?.id
-  )
-    throw failure('INVALID_RUNTIME_CHECKPOINT');
-  if (
-    state.filingCompositionRound !== undefined &&
-    (!Number.isSafeInteger(state.filingCompositionRound) ||
-      state.filingCompositionRound < 1 ||
-      state.filingCompositionRound > state.rounds ||
-      definition.config?.researchControl !== RESEARCH_CONTROL)
-  )
-    throw failure('INVALID_FILING_COMPOSITION');
-  if (
-    state.openAISelected !== undefined &&
-    (state.openAISelected !== true || definition.config?.directResponses !== true)
-  )
-    throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
-  for (const m of [...state.messages, ...(state.working?.messages ?? [])])
-    if (m.openAIReasoning !== undefined) {
-      if (
-        !state.openAISelected ||
-        m.role !== 'assistant' ||
-        !Array.isArray(m.calls) ||
-        !m.calls.length
-      )
-        throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
-      validateOpenAIReasoning(m.openAIReasoning);
-    }
-  validateCompactionCheckpoint(state, definition);
-  if (definition.config?.taskTime) {
-    validateTaskTime(definition.config.taskTime);
-    if (
-      state.working &&
-      JSON.stringify(state.working.messages[1]) !==
-        JSON.stringify(taskTimeMessage(definition.config.taskTime))
-    )
-      throw failure('INVALID_TASK_TIME_CHECKPOINT');
-  }
-  validateRuntimeJournal(journal, canonical);
-}
-
 export function run(options) {
   return drive(options, false);
 }
@@ -205,381 +110,53 @@ export function materializeScheduledRun(options, reference, observation = {}) {
     ? store.inspectScheduleAsync(reference).then(materialize)
     : materialize(store.inspectSchedule(reference));
 }
-async function drive(
-  {
+
+async function drive(options, submitting, scheduleOperation) {
+  const prepared = prepareRuntime(options, submitting, scheduleOperation);
+  const {
     question,
-    gateway,
-    outputRoot = 'runs',
-    requireReport = false,
+    outputRoot,
+    requireReport,
     reportDelivery,
     signal,
     hostSignal,
-    limits = {},
-    extensions = [],
-    hooks,
     plugins,
-    rootBudget,
     allowedTools,
     allowedDocuments,
-    taskId = null,
+    taskId,
     contextBytes,
     contextWorkingSetBytes,
     workingInput,
     durable,
-    publication = false,
+    publication,
     pdfInput,
     taskTime,
-    ordinaryResponse = false,
-    documentProtection = false,
+    ordinaryResponse,
     documentCatalog,
     interaction,
     hostProjection,
-    knowledgeQueryEffects,
     researchProfile,
     reasoningEffort,
     observeToolResult,
     chartPromptRevision,
     researchControl,
-    dailyBriefBudget,
-    directResponses,
-    toolMenu
-  },
-  submitting,
-  scheduleOperation
-) {
-  if (pdfInput?.snapshot !== undefined) {
-    if (Object.keys(pdfInput).length !== 1) throw failure('PDF_INVALID_INPUT');
-    pdfInput = Object.freeze({ snapshot: normalizePdfSnapshot(pdfInput.snapshot) });
-  }
-  documentCatalog =
-    documentCatalog === undefined ? undefined : normalizeDocumentCatalog(documentCatalog);
-  if (documentCatalog && documentProtection) throw failure('CUSTOM_PROTECTED_CATALOG_UNSUPPORTED');
-  if (scheduleOperation) {
-    const schedule = validateSchedule(scheduleOperation.schedule),
-      runId = scheduleRunId(schedule);
-    const expectedTime = { anchorInstant: schedule.scheduledInstant, timeZone: schedule.timeZone },
-      expectedDeadline = Date.parse(schedule.scheduledInstant) + (limits.timeoutMs ?? 120000);
-    if (
-      durable?.store?.schemaVersion !== 5 ||
-      (durable.runId !== undefined && durable.runId !== runId) ||
-      (durable.deadlineAt !== undefined && durable.deadlineAt !== expectedDeadline) ||
-      (taskTime !== undefined && canonical(taskTime) !== canonical(expectedTime))
-    )
-      throw failure('SCHEDULE_BINDING_MISMATCH');
-    durable = { ...durable, runId, deadlineAt: expectedDeadline };
-    taskTime = expectedTime;
-  }
-  if (toolMenu !== undefined) {
-    if (
-      !isResearchToolMenu(toolMenu) ||
-      !Array.isArray(allowedTools) ||
-      hooks ||
-      plugins?.length ||
-      documentProtection ||
-      scheduleOperation ||
-      durable?.parentRunId
-    )
-      throw failure('INVALID_RESEARCH_TOOL_MENU');
-    toolMenu = structuredClone(toolMenu);
-  }
-  if (
-    typeof question !== 'string' ||
-    !question.trim() ||
-    (hostProjection === undefined && Buffer.byteLength(question) > 16000) ||
-    typeof gateway?.next !== 'function'
-  )
-    throw failure('INVALID_INPUT');
-  if (
-    gateway.admission === 'shared-admission@1' &&
-    (!durable ||
-      (workingInput?.compaction && workingInput.compaction.mode !== 'gateway') ||
-      (durable.parentRunId && typeof gateway.bindRun !== 'function'))
-  )
-    throw failure('ADMISSION_EXECUTION_UNSUPPORTED');
-  if (
-    taskTime !== undefined &&
-    (!taskTime ||
-      typeof taskTime !== 'object' ||
-      Array.isArray(taskTime) ||
-      Object.keys(taskTime).some(
-        (key) => !['anchorInstant', 'timeZone', 'marketCalendar'].includes(key)
-      ))
-  )
-    throw failure('INVALID_TASK_TIME_INPUT');
-  const budget = { maxRounds: 24, maxTools: 64, timeoutMs: 120000, ...limits };
-  for (const [key, value] of Object.entries(budget))
-    if (
-      !['maxRounds', 'maxTools', 'timeoutMs'].includes(key) ||
-      !Number.isSafeInteger(value) ||
-      value < 1 ||
-      value > (key === 'timeoutMs' ? 3600000 : 1000)
-    )
-      throw failure('INVALID_LIMIT');
-  if (
-    reportDelivery !== undefined &&
-    (reportDelivery !== 'artifact-required@1' ||
-      !requireReport ||
-      !publication ||
-      !durable ||
-      durable.parentRunId ||
-      durable.store?.schemaVersion === 5 ||
-      documentProtection ||
-      scheduleOperation)
-  )
-    throw failure('INVALID_REPORT_DELIVERY');
-  if (
-    hostProjection !== undefined &&
-    !['host-results@1', 'host-results@2', 'host-results@3'].includes(hostProjection)
-  )
-    throw failure('INVALID_HOST_PROJECTION');
-  if (
-    contextWorkingSetBytes !== undefined &&
-    (!Number.isSafeInteger(contextWorkingSetBytes) ||
-      contextWorkingSetBytes < 1 ||
-      contextWorkingSetBytes > 1048576)
-  )
-    throw failure('INVALID_CONTEXT_WORKING_SET');
-  if (
-    contextBytes !== undefined &&
-    (!Number.isSafeInteger(contextBytes) || contextBytes < 1 || contextBytes > 1048576)
-  )
-    throw failure('INVALID_CONTEXT_LIMIT');
-  if (
-    workingInput !== undefined &&
-    (!workingInput ||
-      typeof workingInput !== 'object' ||
-      Object.keys(workingInput).some((key) => !['memoryLibrary', 'compaction'].includes(key)))
-  )
-    throw failure('INVALID_WORKING_INPUT');
-  if (
-    workingInput?.memoryLibrary &&
-    (typeof workingInput.memoryLibrary.libraryId !== 'string' ||
-      typeof workingInput.memoryLibrary.state !== 'function')
-  )
-    throw failure('INVALID_MEMORY_LIBRARY');
-  if (
-    workingInput?.compaction &&
-    (![undefined, 'gateway'].includes(workingInput.compaction.mode) ||
-      (workingInput.compaction.mode === 'gateway'
-        ? !durable || workingInput.compaction.summarize !== undefined
-        : typeof workingInput.compaction.summarize !== 'function') ||
-      !Number.isSafeInteger(workingInput.compaction.thresholdBytes) ||
-      workingInput.compaction.thresholdBytes < 1 ||
-      workingInput.compaction.thresholdBytes > 1048576)
-  )
-    throw failure('INVALID_COMPACTION');
-  if (
-    workingInput?.compaction?.maxSummaryRounds !== undefined &&
-    (workingInput.compaction.mode !== 'gateway' ||
-      !Number.isSafeInteger(workingInput.compaction.maxSummaryRounds) ||
-      workingInput.compaction.maxSummaryRounds < 1 ||
-      workingInput.compaction.maxSummaryRounds > 24)
-  )
-    throw failure('INVALID_COMPACTION');
-  if (knowledgeQueryEffects !== undefined || durable?.store.schemaVersion === 7) {
-    if (
-      !durable ||
-      durable.store.schemaVersion !== 7 ||
-      !knowledgeQueryEffects ||
-      durable.parentRunId ||
-      ordinaryResponse ||
-      documentProtection ||
-      scheduleOperation ||
-      hooks ||
-      plugins?.length ||
-      workingInput ||
-      pdfInput ||
-      extensions.length !== 1 ||
-      extensions[0].name !== 'knowledge_query' ||
-      extensions[0].recoveryVersion !== 'local-knowledge-query@1'
-    )
-      throw failure('KNOWLEDGE_QUERY_SCOPE');
-  }
-  if (
-    durable &&
-    (typeof durable.store?.create !== 'function' ||
-      rootBudget ||
-      !durable.bindings ||
-      durable.bindings.gateway.mode !== gateway.mode)
-  )
-    throw failure('INVALID_DURABLE_CONFIGURATION');
-  if (durable?.checkpointAccess !== undefined && durable.checkpointAccess !== 'postgres-async@1')
-    throw failure('INVALID_CHECKPOINT_ACCESS');
-  if (
-    pdfInput !== undefined &&
-    !pdfInput?.snapshot &&
-    (durable || submitting || hostSignal !== undefined)
-  )
-    throw failure('PDF_ACTIVE_RECOVERY_UNSUPPORTED');
-  if (durable?.store.schemaVersion === 5 && hasScheduleComposition(durable.bindings)) {
-    if (
-      durable.parentRunId ||
-      hooks ||
-      extensions.some(
-        (tool) => !['memory_search', 'memory_read', 'memory_list'].includes(tool.name)
-      )
-    )
-      throw failure('SCHEDULE_SCOPE_UNSUPPORTED');
-    validateScheduleCompositionScope(
-      {
-        requireReport,
-        publication: publication ? 'publication@1' : undefined,
-        ordinaryResponse,
-        documentProtection,
-        workingInput,
-        allowedTools,
-        allowedDocuments
-      },
-      durable.bindings
-    );
-  } else if (
-    durable?.store.schemaVersion === 5 &&
-    (documentCatalog !== undefined ||
-      durable.parentRunId ||
-      plugins ||
-      hooks ||
-      extensions.length ||
-      workingInput ||
-      pdfInput !== undefined ||
-      ordinaryResponse ||
-      documentProtection ||
-      !publication ||
-      !requireReport ||
-      canonical(allowedTools) !== canonical(['read_page', 'save_report']) ||
-      canonical(allowedDocuments) !== canonical(['atlas-a', 'atlas-b']))
-  )
-    throw failure('SCHEDULE_SCOPE_UNSUPPORTED');
-  const protectedMode = documentProtection === true;
-  if (
-    typeof documentProtection !== 'boolean' ||
-    (!protectedMode && durable?.store.schemaVersion === 4)
-  )
-    throw failure('DOCUMENT_PROFILE_REQUIRED');
-  let authority;
-  if (protectedMode) {
-    if (
-      !durable ||
-      durable.store.schemaVersion !== 4 ||
-      gateway.mode !== 'fixture' ||
-      plugins ||
-      hooks ||
-      extensions.length ||
-      workingInput ||
-      pdfInput !== undefined ||
-      ordinaryResponse ||
-      submitting ||
-      hostSignal !== undefined ||
-      durable.parentRunId ||
-      !requireReport ||
-      !publication
-    )
-      throw failure('PROTECTED_EXECUTION_UNSUPPORTED');
-    const adapters = durable.bindings.adapters;
-    if (
-      adapters.length !== 2 ||
-      !adapters.some(
-        (a) => a.id === 'document-revocation' && a.version === DOCUMENT_REVOCATION_PROFILE
-      ) ||
-      !adapters.some((a) => canonical(a) === canonical(PUBLICATION_BINDING))
-    )
-      throw failure('PROTECTED_BINDINGS_MISMATCH');
-    allowedTools ??= ['search_pages', 'read_page', 'read_result', 'create_csv', 'save_report'];
-    allowedDocuments ??= ['atlas-a', 'atlas-b'];
-    if (
-      canonical(allowedTools) !==
-      canonical(['search_pages', 'read_page', 'read_result', 'create_csv', 'save_report'])
-    )
-      throw failure('PROTECTED_TOOL_SCOPE');
-    authority = durable.store.documentAuthority();
-  }
-  function protectionFor(saved) {
-    if (!protectedMode) return undefined;
-    if (
-      saved.parentRunId !== null ||
-      saved.rootId !== saved.runId ||
-      canonical(saved.definition.config.documentProtection) !==
-        canonical({ authorityId: authority.authorityId, libraryId: authority.libraryId })
-    )
-      throw failure('PROTECTED_BINDINGS_MISMATCH');
-    return {
-      profile: DOCUMENT_REVOCATION_PROFILE,
-      authorityId: authority.authorityId,
-      libraryId: authority.libraryId,
-      rootId: saved.rootId,
-      runId: saved.runId
-    };
-  }
-  function protectedAccess(saved, claim) {
-    if (!protectedMode) return undefined;
-    const runId = saved.runId,
-      pending =
-        saved.snapshot.phase === 'tool-dispatched' &&
-        saved.snapshot.proposal?.calls?.[saved.snapshot.cursor]?.name === 'save_report';
-    return {
-      protection: protectionFor(saved),
-      pendingSave: pending,
-      consume: (source, ref) => durable.store.consumeProtectedSource(runId, source, ref),
-      dependencies: () => durable.store.protectedDependencies(runId),
-      output: () => durable.store.protectedOutput(runId),
-      verifyQuery: (call, value) => durable.store.verifyProtectedQueryResult(runId, call, value),
-      ...(claim
-        ? {
-            bind: (source, ref) => claim.bindProtectedSource(source, ref),
-            register: (proof) => claim.registerProtectedOutput(proof),
-            query: (callId, query, documents) => claim.queryProtectedPages(callId, query, documents)
-          }
-        : {})
-    };
-  }
-  const { ownerClarification, multiResponse, dailyBudget, meteredControl } =
-    validateExecutionProfile({
-      ordinaryResponse,
-      interaction,
-      publication,
-      documentProtection,
-      documentCatalog,
-      pdfInput,
-      gateway,
-      durable,
-      plugins,
-      hooks,
-      extensions,
-      workingInput,
-      submitting,
-      hostSignal,
-      allowedTools,
-      requireReport,
-      scheduleOperation,
-      budget,
-      researchControl,
-      dailyBriefBudget,
-      chartPromptRevision,
-      reasoningEffort,
-      researchProfile
-    });
+    toolMenu,
+    ownerClarification,
+    multiResponse,
+    dailyBudget,
+    meteredControl,
+    budget,
+    protectedMode,
+    protectionFor,
+    protectedAccess
+  } = prepared;
+  let { gateway, extensions, hooks, rootBudget } = prepared;
   // Product policy is selected by verified host configuration, never by prompt text.
   // Keep the generic execution and accounting path usable without the product modules.
   const researchPolicy = meteredControl ? await import('./research-control-policy.mjs') : null;
   const omitDebit = (active, proposed, effective = proposed) =>
     active && researchPolicy.omitsToolDebit(true, proposed, effective);
-  // Worker reuses the original durable Host/working-input lifecycle. Trusted plugin
-  // Nested Child ownership remains a separate contract; submit never activates plugins.
-  if ((submitting || hostSignal !== undefined) && (!durable || durable.parentRunId))
-    throw failure('UNSUPPORTED_WORKER_CONFIGURATION');
-  if (
-    hostSignal !== undefined &&
-    (typeof hostSignal?.aborted !== 'boolean' ||
-      typeof hostSignal.addEventListener !== 'function' ||
-      typeof hostSignal.removeEventListener !== 'function')
-  )
-    throw failure('INVALID_HOST_SIGNAL');
-  if (submitting && typeof durable.runId !== 'string') throw failure('SUBMISSION_ID_REQUIRED');
-  if (submitting && durable.rootId !== undefined && durable.rootId !== durable.runId)
-    throw failure('ROOT_SCOPE_MISMATCH');
-  // Refuse an unsupported persisted Host protocol before plugin activation or
-  // claiming execution. Session/Artifact reads remain separate from resumption.
-  if (durable && typeof durable.store.validateCheckpoint !== 'function')
-    throw failure('SESSION_CONTRACT_UNSUPPORTED');
+  validateWorker(prepared, submitting);
   const inspectPostgresRun = durable?.store.inspectAsync?.bind(durable.store);
   let terminalRead = false;
   if (durable?.runId) {
@@ -602,22 +179,7 @@ async function drive(
       contextBytes: hostProjection ? undefined : contextBytes,
       compaction: Boolean(workingInput?.compaction)
     });
-  const encodedCompaction = workingInput?.compaction?.pressureMode === 'encoded-request@1';
-  if (
-    workingInput?.compaction?.pressureMode !== undefined &&
-    (!encodedCompaction ||
-      workingInput.compaction.mode !== 'gateway' ||
-      !durable ||
-      durable.parentRunId)
-  )
-    throw failure('INVALID_COMPACTION_PRESSURE_PROFILE');
-  if (
-    encodedCompaction &&
-    workingInput.compaction.encodedMaxBytes !== undefined &&
-    gateway.inputBudget &&
-    workingInput.compaction.encodedMaxBytes !== gateway.inputBudget.maxBytes
-  )
-    throw failure('INVALID_COMPACTION_PRESSURE_MEASUREMENT');
+  const encodedCompaction = encodedPressure(prepared);
   let selected, outcome;
   try {
     if (plugins) {
@@ -663,75 +225,7 @@ async function drive(
       }
     }
     if (!temporal && taskTime !== undefined) temporal = createTaskTime(taskTime);
-    const config = {
-      requireReport,
-      ...(dailyBudget ? { dailyBriefBudget } : {}),
-      ...(toolMenu ? { toolMenu } : {}),
-      ...(researchControl ? { researchControl } : {}),
-      ...(directResponses === true ? { directResponses: true } : {}),
-      ...(chartPromptRevision ? { chartPromptRevision } : {}),
-      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-      ...(researchProfile ? { researchProfile } : {}),
-      ...(knowledgeQueryEffects ? { knowledgeQueryEffects } : {}),
-      ...(reportDelivery === undefined ? {} : { reportDelivery }),
-      ...(hostProjection ? { hostProjection } : {}),
-      ...(pdfInput?.snapshot ? { pdfSnapshot: pdfSnapshotBinding(pdfInput.snapshot) } : {}),
-      ...(documentCatalog ? { documentCatalog: documentCatalogBinding(documentCatalog) } : {}),
-      ...(protectedMode
-        ? {
-            documentProtection: {
-              authorityId: authority.authorityId,
-              libraryId: authority.libraryId
-            }
-          }
-        : {}),
-      ...(ordinaryResponse
-        ? {
-            ordinaryResponse: multiResponse ? INTERACTION_PROFILE : RESPONSE_PROFILE,
-            ...(multiResponse ? { interaction } : {})
-          }
-        : {}),
-      ...(temporal ? { taskTime: temporal } : {}),
-      ...(publication ? { publication: PUBLICATION_BINDING.version } : {}),
-      ...(allowedTools ? { allowedTools } : {}),
-      ...(allowedDocuments ? { allowedDocuments } : {}),
-      ...(contextBytes === undefined ? {} : { contextBytes }),
-      ...(contextWorkingSetBytes === undefined ? {} : { contextWorkingSetBytes }),
-      taskId,
-      ...(workingInput
-        ? {
-            workingInput: {
-              ...(workingInput.memoryLibrary
-                ? { memoryLibraryId: workingInput.memoryLibrary.libraryId }
-                : {}),
-              ...(workingInput.compaction
-                ? {
-                    compaction: {
-                      thresholdBytes: workingInput.compaction.thresholdBytes,
-                      summaryTimeoutMs: workingInput.compaction.summaryTimeoutMs ?? 2000,
-                      version: encodedCompaction
-                        ? 'gateway-history-compaction@3'
-                        : workingInput.compaction.mode === 'gateway'
-                          ? 'gateway-history-compaction@2'
-                          : 'history-compaction@1',
-                      ...(encodedCompaction
-                        ? {
-                            encodedMaxBytes:
-                              workingInput.compaction.encodedMaxBytes ??
-                              gateway.inputBudget?.maxBytes ??
-                              null
-                          }
-                        : {}),
-                      ...(workingInput.compaction.mode === 'gateway'
-                        ? { maxSummaryRounds: workingInput.compaction.maxSummaryRounds ?? 6 }
-                        : {})
-                    }
-                  }
-                : {})
-            }
-          }
-        : {})
-    };
+    const config = runtimeConfiguration(prepared, temporal, encodedCompaction);
     let stored,
       claim,
       directory,
