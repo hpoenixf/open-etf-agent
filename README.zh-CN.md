@@ -52,7 +52,7 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 | L5 结果发布与交付 | [Main → Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) |
 | L6 用户界面 | [Loopback Reader](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) |
 
-**当前地图: v1.1.15** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**当前地图: v1.1.16** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 文章关联是阅读导航，不等于实现全文能力或覆盖资格。图中是公开实现范围，不是全功能完成率。真实模型验证只覆盖[各版记录](docs/verification/README.md)中的指定路径；金融语义、生产与浏览器体验不因此获得认证。
 <!-- module-map:end -->
@@ -130,9 +130,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · 工作台渲染和图片导出 TypeScript 化。** Markdown、回答图片导出和品牌标识三个模块改用 TypeScript 编写，浏览器入口仍是 JavaScript，离线产物不变。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
+- **[v1.1.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.14) · 解包后可直接启动。** `npm run agent` 和 `npm run workspace` 都可直接运行，无需源码目录或模型密钥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.14/docs/handoffs/v1.1.14-deployment-entrypoints.md)
 - **[v1.1.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.13) · 默认 Owner 会话使用原生异步 PostgreSQL。** 支持范围内的发布、澄清、取消和回读走异步事务；其他兼容路径仍保留同步桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.13/docs/handoffs/v1.1.13-native-owner-postgres.md)
-- **[v1.1.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.12) · 运行时上下文与恢复 TypeScript 化。** 上下文投影、压缩检查点、工作笔记和恢复证据纳入严格类型检查。保留原有存储格式，不重放结果未知的模型调用。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.12/docs/handoffs/v1.1.12-runtime-typescript.md)
-- **[v1.1.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.11) · 运行恢复契约 TypeScript 化。** 检查点日志和取消结果纳入严格类型检查，保留已有检查点格式。恢复时不重放结果未知的模型调用，也不重复扣账。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.11/docs/handoffs/v1.1.11-recovery-contracts.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -140,6 +140,10 @@ npm run workspace
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.1.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.12) · 运行时上下文与恢复 TypeScript 化。** 上下文投影、压缩检查点、工作笔记和恢复证据纳入严格类型检查。保留原有存储格式，不重放结果未知的模型调用。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.12/docs/handoffs/v1.1.12-runtime-typescript.md)
+
+**[v1.1.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.11) · 运行恢复契约 TypeScript 化。** 检查点日志和取消结果纳入严格类型检查，保留已有检查点格式。恢复时不重放结果未知的模型调用，也不重复扣账。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.11/docs/handoffs/v1.1.11-recovery-contracts.md)
 
 **[v1.1.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.10) · 长对话分页。** 每次加载 50 条，向上翻页不丢阅读位置，旧链接可直达原消息。续问只读取当前会话内的有限历史。PostgreSQL 不额外创建本地 SQLite 索引，也无需迁移库表。本次只发布开源代码，不启用跨会话上下文，不升级托管环境。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.10/docs/handoffs/v1.1.10-conversation-paging.md)
 

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.15",
-  "reviewedSource": "aa0556514cf80de9a00f6b0e1aa401ea8027d965",
+  "reviewedVersion": "1.1.16",
+  "reviewedSource": "7869f2d1bcd4a365c0b401bdaba8af380809d94f",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.15-workspace-browser-typescript.md",
+  "evidence": "docs/handoffs/v1.1.16-typed-research-contracts.md",
   "layers": [
     {
       "id": "L1",
