@@ -14,7 +14,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
+  createConversation, verifyConversationTarget, inspectConversationMessage, readConversationTurn, readDailyConversationBaseline, readConversationMessage, readConversationDisplayPage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -39,6 +39,7 @@ import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs'
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
 const conversationPath = new RegExp('^/api/conversations/('+routeId+')$');
+const pagedConversationPath = new RegExp('^/api/conversations/('+routeId+')\\?turns=50(?:&(before|through)=('+routeId+'))?$');
 const pdfPath = new RegExp('^/api/conversations/('+routeId+')/pdf$');
 const pdfId = /^[a-f0-9]{64}$/;
 const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
@@ -296,10 +297,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       return ownerCaptureBinding(grant) ? grant : undefined;
     } catch { return undefined; }
   }
-  async function detail(conversationId, req) {
+  async function detail(conversationId, req, paging) {
     const messages = [];
     const isWorking=messageId=>working.has(workKey(conversationId,messageId));
-    for await (const m of readConversationDisplayTurns({projectDir,conversationId,isWorking})){
+    const options={projectDir,conversationId,isWorking};
+    const page=paging&&await readConversationDisplayPage({...options,...paging});
+    for await (const m of page?.turns??readConversationDisplayTurns(options)){
       const {input,run,chartViews,workerWasRunning}=m;
       let output=null,error=m.outputError;
       if(m.output){
@@ -326,7 +329,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         question: input.text, sourceId: input.sourceManifestSha256, ...(effort?{reasoningEffort:effort}:{}), ...(chartViews.length?{chartViews}:{}), ...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}), ...(effectiveResearchIntent?{effectiveResearchIntent}:{}), ...(deepProgress?{deepProgress}:{}), ...(['research','deep'].includes(effectiveResearchIntent)&&output?{evidenceAssessment:'unreviewed'}:{}), ...(freeform&&input.sourceManifestSha256?{attachment:await pdfAttachment(conversationId,input.sourceManifestSha256)}:{}), output, error,
       });
     }
-    return { id: conversationId, title: titleForConversationInput(messages[0]?.question), messages };
+    return { id: conversationId, title: titleForConversationInput(page?page.firstQuestion:messages[0]?.question), messages,
+      ...(page?{older:page.older}:{}) };
   }
   let uploading=false;
   const pdfDirectory=conversationId=>join(projectDir,'conversations',conversationId,'pdf-uploads');
@@ -558,6 +562,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         if (asset) return send(200, asset.bytes, asset.type+'; charset=utf-8');
         if (req.url === '/api/workspace') return send(200, {
           schemaVersion: 'local-gui@1', mode, reasoningEffort,
+          turnPagination:true,
           ...(live?.geminiFreeKey?{geminiFreePublicFallback:true}:{}),
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
@@ -572,12 +577,10 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         const progressMatch=progressPath.exec(req.url);
         if(progressMatch){
           const [,conversationId,messageId]=progressMatch;
-          const conversation=await inspectConversation({projectDir,conversationId});
-          const turn=conversation.messages.find(entry=>entry.messageId===messageId);
+          const turn=await readConversationTurn({projectDir,conversationId,messageId});
           if(!turn)reject(404,'NOT_FOUND');
-          const run=turn.status==='admission-pending'?null:(await inspectResearchTask({projectDir,runId:turn.runId})).run;
+          const {input}=turn,run=turn.task?.run??null;
           const timeline=await readGuiResearchProgress(projectDir,run);
-          const input=await readConversationInput({projectDir,conversationId,messageId});
           const researchIntent=observedResearchRoute(input,run);
           let deepProgress=readDeepResearchProgress(run?.definition?.config?.researchProfile,run?.snapshot);
           if(deepProgress?.phase==='delivery-unverified'){
@@ -620,6 +623,15 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
             'content-disposition': 'attachment; filename="etf-report-'+messageId+'.md"',
           });
         }
+        const pageMatch=pagedConversationPath.exec(req.url);
+        if(pageMatch){
+          try{return send(200,await detail(pageMatch[1],req,pageMatch[2]?{[pageMatch[2]]:pageMatch[3]}:{}));}
+          catch(error){
+            if(error.code==='CONVERSATION_CURSOR_NOT_FOUND')reject(404,'NOT_FOUND');
+            if(typeof error.code==='string'&&error.code.startsWith('CONVERSATION_INDEX_'))reject(503,'GUI_HISTORY_UNAVAILABLE');
+            throw error;
+          }
+        }
         const match = conversationPath.exec(req.url);
         if (match) return send(200, await detail(match[1],req));
         reject(404,'NOT_FOUND');
@@ -657,7 +669,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         uploading=true;
         try {
           const [,conversationId]=pdfMatch;
-          await inspectConversation({projectDir,conversationId});
+          await verifyConversationTarget({projectDir,conversationId});
           let name;try{name=decodeURIComponent(req.headers['x-pdf-name']??'');}catch{reject(400,'GUI_PDF_NAME_INVALID');}
           const directory=await ensureSafeDirectory(pdfDirectory(conversationId));
           const bytes=await readBody(req,PROJECT_SOURCE_LIMITS.originalBytes);
@@ -735,18 +747,17 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       const actionInput=await inputFor(req);
       if (needsConsent && action==='work' && actionInput?.approveLive!==true) reject(400,'GUI_LIVE_APPROVAL_REQUIRED');
       if (!exact(actionInput,needsConsent&&action==='work'?['approveLive']:[])) reject(400,'INVALID_ACTION');
-      const m = await inspectConversation({ projectDir, conversationId });
-      const found = m.messages.find(x => x.messageId === messageId);
-      if (!found || found.status === 'admission-pending') reject(404,'NOT_FOUND');
+      const turn=await readConversationTurn({projectDir,conversationId,messageId});
+      if(!turn?.task)reject(404,'NOT_FOUND');
+      const {run,definition}=turn.task;
       if (action === 'cancel') {
         const result = await cancelMessage(conversationId,messageId);
         return send(200, { status: result.status ?? 'cancel-requested' });
       }
-      if (found.status !== 'active') reject(409,'RUN_NOT_ACTIVE');
+      if (run.status !== 'active') reject(409,'RUN_NOT_ACTIVE');
       const retryKey=workKey(conversationId,messageId);
       reserve(retryKey);
       try {
-      const { definition } = await inspectResearchTask({ projectDir,runId:found.runId });
       if (!isDeepStrictEqual(definition.config,expectedConfig)) reject(409,wrongProject);
       if (freeform&&definition.sourceManifestSha256!==null&&!(await pdfAttachment(conversationId,definition.sourceManifestSha256))) reject(409,'GUI_LIVE_LEGACY_RETRY_DISABLED');
       let ownerMemoryCapture;

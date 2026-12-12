@@ -43,6 +43,12 @@ export function controlErrorCode(error: unknown, fallback = 'EXECUTION_FAILED'):
 
 type Proof<Kind extends string> = Readonly<{ kind: Kind; status?: string }> | null;
 
+type ReservationCancellationProof = Proof<'same-fence-persisted-cancellation'>;
+
+type ReservationCancellationDecision =
+  | { action: 'return-without-finish'; status: 'cancelled'; reason: 'CANCELLED' }
+  | { action: 'retain-reservation'; status: 'unconfirmed'; reason: 'CANCEL_COMMIT_UNCONFIRMED' };
+
 export type RunControlFact =
   | { kind: 'failure'; code?: string }
   | { kind: 'group-refusal'; proved?: boolean }
@@ -67,7 +73,7 @@ export type RunControlFact =
     }
   | {
       kind: 'operator-cancel-at-model-reservation';
-      proof?: Proof<'same-fence-persisted-cancellation'>;
+      proof?: ReservationCancellationProof;
     }
   | { kind: 'committed-notification' }
   | { kind: 'secondary-failure'; required?: boolean; code: string };
@@ -115,9 +121,45 @@ export type RunControlDecision =
       status: 'unconfirmed';
       reason: 'POST_PUBLICATION_CHECKPOINT_TIMEOUT';
     }
-  | { action: 'return-without-finish'; status: 'cancelled'; reason: 'CANCELLED' }
   | { action: 'legacy'; reason: 'POST_PUBLICATION_CHECKPOINT_UNPROVEN' }
-  | { action: 'retain-reservation'; status: 'unconfirmed'; reason: 'CANCEL_COMMIT_UNCONFIRMED' };
+  | ReservationCancellationDecision;
+
+function decideReservationCancellation(
+  proof?: ReservationCancellationProof
+): ReservationCancellationDecision {
+  return proof?.kind === 'same-fence-persisted-cancellation'
+    ? { action: 'return-without-finish', status: 'cancelled', reason: 'CANCELLED' }
+    : {
+        action: 'retain-reservation',
+        status: 'unconfirmed',
+        reason: 'CANCEL_COMMIT_UNCONFIRMED'
+      };
+}
+
+type ReservationCancellationOutcome = {
+  status: ReservationCancellationDecision['status'];
+  code: ReservationCancellationDecision['reason'];
+  gatewayOutcome: 'unknown';
+};
+
+// The earlier durable reservation prevents redispatch. This projection is not
+// a Session write, a claim release, or proof that the provider stopped.
+export function projectReservationCancellation<Outcome extends object>(
+  outcome: Outcome,
+  sameFencePersistedCancellation: boolean
+): Omit<Outcome, keyof ReservationCancellationOutcome> & ReservationCancellationOutcome {
+  const proof =
+    sameFencePersistedCancellation === true
+      ? ({ kind: 'same-fence-persisted-cancellation' } as const)
+      : undefined;
+  const decision = decideReservationCancellation(proof);
+  return {
+    ...outcome,
+    status: decision.status,
+    code: decision.reason,
+    gatewayOutcome: 'unknown'
+  };
+}
 
 function stop(reason: string): StopDecision {
   return { action: 'stop', reason };
@@ -193,13 +235,7 @@ export function decideRunControl(
           }
         : { action: 'legacy', reason: 'POST_PUBLICATION_CHECKPOINT_UNPROVEN' };
     case 'operator-cancel-at-model-reservation':
-      return fact.proof?.kind === 'same-fence-persisted-cancellation'
-        ? { action: 'return-without-finish', status: 'cancelled', reason: 'CANCELLED' }
-        : {
-            action: 'retain-reservation',
-            status: 'unconfirmed',
-            reason: 'CANCEL_COMMIT_UNCONFIRMED'
-          };
+      return decideReservationCancellation(fact.proof);
     case 'committed-notification':
       return { action: 'continue', reason: 'COMMIT_PRESERVED_NOTIFICATION_UNCONFIRMED' };
     case 'secondary-failure':

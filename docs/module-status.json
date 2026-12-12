@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.9",
-  "reviewedSource": "a0e1e04f2ec177403ed019b25a02af7a001e8cb3",
+  "reviewedVersion": "1.1.13",
+  "reviewedSource": "b2435e5e16e56495db55a4d87a38c2ab31b30bd0",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.9-run-finalization.md",
+  "evidence": "docs/handoffs/v1.1.13-native-owner-postgres.md",
   "layers": [
     {
       "id": "L1",
@@ -255,12 +255,12 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "zh": "异步模式终态回执回读",
-        "en": "Read native terminal receipt"
+        "en": "Native PG for default Owner turns",
+        "zh": "默认 Owner 对话使用原生 PostgreSQL"
       },
       "boundary": {
-        "zh": "仅已启用异步检查点；保留同步桥",
-        "en": "Opt-in only; legacy bridge remains"
+        "en": "Other profiles keep legacy storage",
+        "zh": "限定托管会话生命周期；其他模式保留兼容路径"
       },
       "status": "enhanced",
       "source": "src/session.mjs",
@@ -280,12 +280,12 @@
       "group": "task",
       "name": "Conversation",
       "summary": {
-        "zh": "同会话有限追问",
-        "en": "Bounded same-conversation follow-ups"
+        "zh": "同会话旧消息按页回读",
+        "en": "Page older turns in one conversation"
       },
       "boundary": {
-        "zh": "附资料即隔离，不重跑旧任务",
-        "en": "Attachment boundary; no old Run replay"
+        "zh": "续问沿用原上下文限制",
+        "en": "Same bounded context; no old Run replay"
       },
       "status": "bounded",
       "source": "src/conversation.mjs",
@@ -330,8 +330,8 @@
       "group": "loop",
       "name": "Context",
       "summary": {
-        "zh": "投影旧结果并回读原文",
-        "en": "Project older reads; reread originals"
+        "en": "Typed source-bound projection",
+        "zh": "原文绑定与上下文投影类型化"
       },
       "boundary": {
         "zh": "原文不随窗口改写",
@@ -355,15 +355,15 @@
       "group": "loop",
       "name": "Compaction",
       "summary": {
-        "zh": "按完整请求字节判断是否压缩",
-        "en": "Measure complete request pressure"
+        "en": "Typed context compaction",
+        "zh": "上下文压缩与断点类型化"
       },
       "boundary": {
         "zh": "显式开启；保留原文和最后调用",
         "en": "Opt in; keep originals and final slot"
       },
       "status": "bounded",
-      "source": "src/compaction.mjs",
+      "source": "src/runtime/compaction.mts",
       "kind": "module",
       "article": {
         "slug": "agent-main-run-context-compaction",
@@ -555,8 +555,8 @@
       "group": "loop",
       "name": "Runtime",
       "summary": {
-        "en": "Typed execution profile checks",
-        "zh": "执行准入策略校验已类型化"
+        "en": "Typed recovery and reservation",
+        "zh": "运行恢复与模型预留类型化"
       },
       "boundary": {
         "en": "Stable ESM entry and behavior",
@@ -605,14 +605,14 @@
       "group": "main",
       "name": "Run Control",
       "summary": {
-        "en": "Typed Run outcome decisions",
-        "zh": "运行终态决策契约类型化"
+        "en": "Typed cancellation proof and outcome",
+        "zh": "取消证明与结果类型化"
       },
       "boundary": {
         "en": "Original import and authority retained",
         "zh": "保留原有导入与权限边界"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime/run-control.mts",
       "kind": "module",
       "article": {
