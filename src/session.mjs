@@ -3384,11 +3384,11 @@ async function openSessionOwner(
   const claimHandles = {
     make(runId, owner, initial) {
       const { rootId, fence } = initial;
-      // This claim-local witness is minted only after its storage transaction
-      // successfully returns. It proves caller acknowledgement loss, not an
-      // ambiguous native COMMIT, a prior writer, or anything after process death.
+      // A witness binds the exact first INSERT attempt to the original claim.
+      // It is never a receipt on its own. The native path may retain it after
+      // a COMMIT with unknown outcome, then prove it in a fresh snapshot.
       let initialPublicationAck;
-      function publicationWitness(row, prepared, result, readView) {
+      function publicationWitness(row, prepared, result, readView, native = false) {
         if (
           !result.idempotent &&
           result.receipt.revision === 1 &&
@@ -3400,7 +3400,7 @@ async function openSessionOwner(
             (!ordinary ||
               (hasOwnerClarification(definition.bindings) &&
                 snapshot.responseQuestion === undefined)) &&
-            !definition.config.requireReport &&
+            (!definition.config.requireReport || (native && Boolean(snapshot.host?.receipt))) &&
             definition.config.reportDelivery === undefined &&
             !definition.bindings.adapters.some((binding) =>
               ['serial-child-execution', 'async-child-execution'].includes(binding.id)
@@ -4231,46 +4231,56 @@ async function openSessionOwner(
               async publishAsync(proposed) {
                 initialPublicationAck = undefined;
                 let candidate;
-                const committed = await withClaimedPostgresWriter(
-                  runId,
-                  owner,
-                  fence,
-                  true,
-                  async (tx, row) => {
-                    const state = await asyncView(tx, row);
-                    publicationScope(row, state);
-                    const prepared = validatePublication(proposed);
-                    if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
-                    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
-                      fail('PUBLICATION_SCOPE_MISMATCH');
-                    const versions = await publicationFactsAsync(tx, row, state);
-                    const {
-                      operations = [],
-                      receipt,
-                      idempotent
-                    } = planPublication(row, prepared, undefined, versions, null);
-                    for (const [sql, args, requireOne] of operations) {
-                      const changed = (await tx.query(sql, args)).rowCount;
-                      if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+                try {
+                  const committed = await withClaimedPostgresWriter(
+                    runId,
+                    owner,
+                    fence,
+                    true,
+                    async (tx, row) => {
+                      const state = await asyncView(tx, row);
+                      publicationScope(row, state);
+                      const prepared = validatePublication(proposed);
+                      if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
+                      if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
+                        fail('PUBLICATION_SCOPE_MISMATCH');
+                      const versions = await publicationFactsAsync(tx, row, state);
+                      const {
+                        operations = [],
+                        receipt,
+                        idempotent
+                      } = planPublication(row, prepared, undefined, versions, null);
+                      for (const [sql, args, requireOne] of operations) {
+                        const changed = (await tx.query(sql, args)).rowCount;
+                        if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+                      }
+                      const result = { receipt: structuredClone(receipt), idempotent };
+                      candidate = publicationWitness(row, proposed, result, () => state, true);
+                      return result;
                     }
-                    const result = { receipt: structuredClone(receipt), idempotent };
-                    candidate = publicationWitness(row, proposed, result, () => state);
-                    return result;
-                  }
-                );
-                if (candidate) initialPublicationAck = candidate;
-                return committed;
+                  );
+                  if (candidate) initialPublicationAck = candidate;
+                  return committed;
+                } catch (error) {
+                  // A statement error before the full write plan leaves no
+                  // witness. Never retry; only an exact committed row can
+                  // recover an unknown COMMIT.
+                  if (error?.code === 'POSTGRES_ACK_UNKNOWN' && candidate)
+                    initialPublicationAck = candidate;
+                  throw error;
+                }
               },
               async confirmInitialPublicationAsync(prepared) {
                 const witness = initialPublicationAck;
                 if (!witness || canonical(validatePublication(prepared)) !== witness.prepared)
                   return null;
-                return await withClaimedPostgresWriter(
+                return await withExistingPostgresRun(
                   runId,
-                  owner,
-                  fence,
-                  true,
                   async (tx, row) => {
+                    const [root] = (
+                      await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])
+                    ).rows;
+                    checkWriter(row, root, owner, fence);
                     if (row.snapshot !== witness.snapshot || row.definition !== witness.definition)
                       return null;
                     const state = await asyncView(tx, row);
@@ -4279,7 +4289,8 @@ async function openSessionOwner(
                       prepared,
                       await publicationFactsAsync(tx, row, state)
                     );
-                  }
+                  },
+                  true
                 );
               }
             }

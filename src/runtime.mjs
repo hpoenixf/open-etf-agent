@@ -1567,7 +1567,7 @@ async function drive(
           !protectedMode &&
           noResponsePublication() &&
           !scheduleOperation &&
-          !requireReport &&
+          (!requireReport || (asyncPublication && Boolean(host.receipt))) &&
           reportDelivery === undefined &&
           !state.partialEffects.length &&
           (asyncPublication || typeof claim.confirmInitialPublication === 'function')
