@@ -8,6 +8,7 @@ import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage-
 
 const PURPOSE = 'scheduled-research-email@1';
 const MAX_ATTEMPTS = 2;
+export const DAILY_BRIEF_COPY_OUTBOX = 'scheduled-brief-copy-email';
 const SUBJECT = 'Scheduled research report';
 export const WATCH_FULL_EMAIL_TEMPLATE = 'watch-full-report@1';
 function watchOrigin(origin) {
@@ -208,6 +209,24 @@ export async function inspectScheduledEmailDelivery({ directory, occurrenceId })
   return publicView(await journal(path, key));
 }
 
+function emailIntent(key, target, ref, template, fullReport) {
+  const bindingHash = hash(
+    JSON.stringify([
+      PURPOSE,
+      key,
+      target.address,
+      target.version,
+      ref,
+      template?.subject ?? SUBJECT,
+      ...(fullReport
+        ? [WATCH_FULL_EMAIL_TEMPLATE, fullReport.ownerOrigin, fullReport.scheduledAt]
+        : [])
+    ])
+  );
+  const idempotencyKey = hash(JSON.stringify([PURPOSE, key, bindingHash]));
+  return { schema: PURPOSE, occurrenceKey: key, bindingHash, idempotencyKey };
+}
+
 // The trusted caller resolves destination from the *confirmed schedule revision*
 // and supplies fresh owner verification. Never call with browser-controlled To.
 export async function deliverScheduledReportEmail({
@@ -229,21 +248,8 @@ export async function deliverScheduledReportEmail({
   // Existing per-watch receipts keep the exact legacy binding. On the native
   // full path the date, slot and template are trusted frozen inputs, not a new occurrence.
   const template = fullReport ? fullReportDetails(fullReport, ref) : null;
-  const bindingHash = hash(
-    JSON.stringify([
-      PURPOSE,
-      key,
-      target.address,
-      target.version,
-      ref,
-      template?.subject ?? SUBJECT,
-      ...(fullReport
-        ? [WATCH_FULL_EMAIL_TEMPLATE, fullReport.ownerOrigin, fullReport.scheduledAt]
-        : [])
-    ])
-  );
-  const idempotencyKey = hash(JSON.stringify([PURPOSE, key, bindingHash]));
-  const intent = { schema: PURPOSE, occurrenceKey: key, bindingHash, idempotencyKey };
+  const intent = emailIntent(key, target, ref, template, fullReport);
+  const { idempotencyKey } = intent;
   if (view.intent && !matches(view.intent, intent)) fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
   if (
     view.status !== 'not-started' &&
@@ -379,12 +385,14 @@ export function createScheduledReportEmailHook({
   resolveConfirmedDestination,
   transport,
   fullReportOrigin,
-  readPublishedParts
+  readPublishedParts,
+  dailyBriefCopyPrimary
 }) {
   if (
     typeof resolveConfirmedDestination !== 'function' ||
     typeof transport !== 'function' ||
-    (readPublishedParts !== undefined && typeof readPublishedParts !== 'function')
+    (readPublishedParts !== undefined && typeof readPublishedParts !== 'function') ||
+    (dailyBriefCopyPrimary !== undefined && typeof dailyBriefCopyPrimary !== 'function')
   )
     fail('EMAIL_TRANSPORT_NOT_CONFIGURED');
   return async ({
@@ -400,12 +408,17 @@ export function createScheduledReportEmailHook({
   }) => {
     if (!token(watchId, 128) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date))
       fail('EMAIL_OCCURRENCE_REQUIRED');
+    if (dailyBriefCopyPrimary && !['早报', '晚报'].includes(briefLabel))
+      return { status: 'not-configured', attempts: 0 };
     const selector = { projectDir, watchId, date };
     const destination = await resolveConfirmedDestination(selector);
     if (destination?.enabled !== true || destination.verified !== true || signal?.aborted)
       return { status: 'not-configured', attempts: 0 };
     const delivery = {
-      directory: join(projectDir, 'scheduled-email'),
+      directory: join(
+        projectDir,
+        dailyBriefCopyPrimary ? DAILY_BRIEF_COPY_OUTBOX : 'scheduled-email'
+      ),
       occurrenceId: watchId + ':' + date
     };
     const read = () =>
@@ -417,6 +430,28 @@ export function createScheduledReportEmailHook({
         readPublishedParts
       });
     const ref = await read();
+    const fullReport = fullReportOrigin
+      ? { ownerOrigin: fullReportOrigin, date, scheduledAt, briefLabel }
+      : undefined;
+    if (dailyBriefCopyPrimary) {
+      const original = await locate(
+        join(projectDir, 'scheduled-email'),
+        delivery.occurrenceId,
+        false
+      );
+      const previous = await journal(original.path, original.key);
+      if (!previous.intent || previous.attempts === 0)
+        return { status: 'not-started', attempts: 0 };
+      const primary = destinationBinding(await dailyBriefCopyPrimary(selector));
+      const template = fullReport ? fullReportDetails(fullReport, ref) : null;
+      if (
+        !matches(
+          previous.intent,
+          emailIntent(original.key, primary, reportBinding(ref), template, fullReport)
+        )
+      )
+        fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
+    }
     return deliverScheduledReportEmail({
       ...delivery,
       reportRef: ref,
@@ -424,9 +459,7 @@ export function createScheduledReportEmailHook({
       readCompletedReport: read,
       recheckDestination: () => (signal?.aborted ? null : resolveConfirmedDestination(selector)),
       transport,
-      ...(fullReportOrigin
-        ? { fullReport: { ownerOrigin: fullReportOrigin, date, scheduledAt, briefLabel } }
-        : {})
+      ...(fullReport ? { fullReport } : {})
     });
   };
 }

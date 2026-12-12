@@ -6,7 +6,11 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:tls';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareScheduledSmtp, createScheduledSmtpHook } from '../src/scheduled-smtp.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
+import {
+  DAILY_BRIEF_COPY_OUTBOX,
+  inspectScheduledEmailDelivery
+} from '../src/scheduled-report-email.mjs';
 
 const envFrom = (attrs) =>
   Object.fromEntries(Object.entries(attrs).map(([k, v]) => ['ETF_SCHEDULED_SMTP_' + k, v]));
@@ -224,9 +228,27 @@ test('daily SMTP requires fresh recipient consent and does not replay past mail 
 });
 
 test(
-  'two native Watch slots send full multipart once each; activation and restart cannot replay',
-  { timeout: 25000 },
+  'native Watch sends full reports and independently recovers the optional brief copy',
+  { timeout: 60000 },
   async (t) => {
+    // CI passes a newly provisioned unprivileged loopback database. The local
+    // run tests the same roles with SQLite. Daily Watch metadata in Open
+    // still uses SQLite here; this is not the hosted Watch overlay.
+    const pgFixture = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+    if (pgFixture) {
+      const prior = {
+        OPEN_ETF_AGENT_RUNTIME_STORE: process.env.OPEN_ETF_AGENT_RUNTIME_STORE,
+        OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL
+      };
+      process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+      process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = pgFixture;
+      t.after(() => {
+        for (const [name, value] of Object.entries(prior)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      });
+    }
     const base = await mkdtemp(resolve('.watch-full-smtp-'));
     const key = join(base, 'key.pem'),
       cert = join(base, 'cert.pem'),
@@ -257,6 +279,7 @@ test(
       prompts = [];
     let loseAck = false,
       gui,
+      worker,
       now = Date.parse('2026-11-23T08:55:00+08:00');
     const relay = createServer(
       { key: await readFile(key), cert: await readFile(cert) },
@@ -298,6 +321,7 @@ test(
     );
     await new Promise((ok, fail) => relay.listen(0, 'localhost', ok).once('error', fail));
     t.after(async () => {
+      await worker?.close();
       await gui?.close();
       await new Promise((ok) => relay.close(ok));
       await rm(base, { recursive: true, force: true });
@@ -499,5 +523,131 @@ test(
     );
     assert.equal(captured.length, 3);
     assert.equal(prompts.length, 5);
+    await gui.close();
+
+    // Bring the copy worker online after the original evening attempt, just
+    // as it would recover a crash between the two independent deliveries.
+    const copied = {
+      ...options,
+      env: {
+        ...env,
+        ETF_DAILY_BRIEF_COPY_VERIFIED_TO: 'brief-copy@example.invalid',
+        ETF_DAILY_BRIEF_COPY_VERIFIED_TO_VERSION: 'fixture-copy-1',
+        ETF_DAILY_BRIEF_COPY_AFTER: new Date('2026-11-24T19:55:00+08:00').toISOString()
+      }
+    };
+    gui = await startLocalGui(copied);
+    await Promise.all([gui.sweepDailyBriefCopies(), gui.sweepDailyBriefCopies()]);
+    assert.equal(captured.length, 4, 'only the evening copy was eligible');
+    const eveningCopy = readMIME(captured[3]);
+    assert.deepEqual([eveningCopy[0], ...eveningCopy.slice(3)], [evening[0], ...evening.slice(3)]);
+    assert.equal(eveningCopy[1], 'brief-copy@example.invalid');
+    assert.notEqual(eveningCopy[2], evening[2]);
+    const receipt = (id, date, directory = DAILY_BRIEF_COPY_OUTBOX) =>
+      inspectScheduledEmailDelivery({
+        directory: join(projectDir, directory),
+        occurrenceId: id + ':' + date
+      });
+    assert.equal((await receipt(amId, '2026-11-24')).status, 'not-started');
+    assert.equal((await receipt(pmId, '2026-11-24')).status, 'unknown');
+    assert.equal((await receipt(pmId, '2026-11-24', 'scheduled-email')).status, 'accepted');
+    await gui.close();
+    gui = await startLocalGui(copied);
+    loseAck = false;
+    await gui.sweepDailyBriefCopies();
+    assert.equal(captured.length, 4, 'unknown copy and accepted primary were not replayed');
+    assert.equal(prompts.length, 5, 'the copy did not call the model');
+    await gui.close();
+    const canary = {
+      ...copied,
+      env: {
+        ...copied.env,
+        ETF_DAILY_BRIEF_COPY_CANARY_OCCURRENCE: amId + ':2026-11-26'
+      }
+    };
+    gui = await startLocalGui({ ...canary, processRole: 'web' });
+    worker = await startLocalScheduledWorker(canary);
+    assert.equal(Object.hasOwn(worker, 'origin'), false);
+    if (pgFixture) {
+      await assert.rejects(
+        async () => {
+          const duplicate = await startLocalScheduledWorker(copied);
+          await duplicate.close();
+        },
+        { code: 'SCHEDULED_WORKER_ALREADY_RUNNING' }
+      );
+    }
+    now = Date.parse('2026-11-26T08:51:00+08:00');
+    assert.equal(
+      (
+        await post(
+          { ...am, emailEnabled: true, emailConsentToken: (await list()).emailConsentToken },
+          amId
+        )
+      ).status,
+      200
+    );
+    const customId = (
+      await (
+        await post({
+          question: 'Custom synthetic watch, not a daily brief',
+          localTime: '09:30',
+          enabled: true,
+          emailEnabled: true,
+          emailConsentToken: (await list()).emailConsentToken
+        })
+      ).json()
+    ).id;
+    now = Date.parse('2026-11-26T09:00:03+08:00');
+    await gui.sweepDaily();
+    await gui.sweepDailyBriefCopies();
+    assert.equal(captured.length, 4, 'Web must not consume either queue');
+    await gui.close();
+    await worker.sweepDaily();
+    await worker.sweepDailyBriefCopies();
+    assert.equal(prompts.length, 6, 'both deliveries use one original Run');
+    gui = await startLocalGui({ ...copied, processRole: 'web' });
+    const occurrence = (await list()).items.find((x) => x.id === amId).history[0];
+    assert.equal(occurrence.status, 'completed');
+    assert.ok(occurrence.conversationId && occurrence.messageId && occurrence.runId);
+    const persisted = await fetch(
+      gui.origin +
+        '/api/conversations/' +
+        occurrence.conversationId +
+        '/messages/' +
+        occurrence.messageId +
+        '/body'
+    );
+    assert.equal(persisted.status, 200);
+    assert.equal((await persisted.json()).body.text, body(6));
+    assert.equal((await receipt(amId, '2026-11-26')).status, 'accepted');
+    assert.equal((await receipt(amId, '2026-11-26', 'scheduled-email')).status, 'accepted');
+    const [freshOriginal, freshCopy] = captured.slice(4).map(readMIME);
+    assert.equal(freshOriginal[1], 'owner@example.invalid');
+    assert.equal(freshCopy[1], 'brief-copy@example.invalid');
+    assert.deepEqual(
+      [freshOriginal[0], ...freshOriginal.slice(3)],
+      [freshCopy[0], ...freshCopy.slice(3)]
+    );
+    assert.notEqual(freshOriginal[2], freshCopy[2]);
+    await worker.close();
+    worker = await startLocalScheduledWorker(canary);
+    await worker.sweepDaily();
+    await worker.sweepDailyBriefCopies();
+    assert.equal(captured.length, 6, 'neither accepted delivery repeats when the Worker restarts');
+    assert.equal(prompts.length, 6);
+    now = Date.parse('2026-11-26T09:30:03+08:00');
+    await worker.sweepDaily();
+    await worker.sweepDailyBriefCopies();
+    assert.equal((await receipt(customId, '2026-11-26')).status, 'not-started');
+    assert.equal((await receipt(customId, '2026-11-26', 'scheduled-email')).status, 'accepted');
+    assert.equal(prompts.length, 7);
+    assert.equal(captured.length, 7);
+    now = Date.parse('2026-11-26T20:00:03+08:00');
+    await worker.sweepDaily();
+    await worker.sweepDailyBriefCopies();
+    assert.equal((await receipt(pmId, '2026-11-26', 'scheduled-email')).status, 'accepted');
+    assert.equal((await receipt(pmId, '2026-11-26')).status, 'not-started');
+    assert.equal(captured.length, 8, 'another eligible brief must not copy in canary mode');
   }
 );

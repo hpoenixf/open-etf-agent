@@ -1,3 +1,4 @@
+import { dailyBriefLabel } from './conversation-daily-context.mjs';
 import { openDailyDigestSchedule } from './gui-daily-digest.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
@@ -328,17 +329,17 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
         "UPDATE occurrence SET status=?, run_id=COALESCE(run_id,?) WHERE watch_id=? AND day=? AND status IN ('claimed','submitted')"
       ).run(status, runId, id, date);
     },
-    emailConfirmed(id, date, version, { fullWatchEmail = false } = {}) {
+    emailConfirmed(id, date, version, { fullWatchEmail = false, copy = false } = {}) {
       const binding = db
         .prepare(
-          "SELECT o.email_version AS old,w.email_version AS current,w.enabled,w.email_confirmed_at_ms AS consentAt,o.instant FROM occurrence o JOIN watch w ON w.id=o.watch_id WHERE o.watch_id=? AND o.day=? AND o.status='completed' AND o.email_state='pending' AND w.email_enabled=1"
+          "SELECT o.email_version AS old,w.email_version AS current,w.enabled,w.email_confirmed_at_ms AS consentAt,o.instant FROM occurrence o JOIN watch w ON w.id=o.watch_id WHERE o.watch_id=? AND o.day=? AND o.status='completed' AND o.email_state IN ('pending','accepted','not-dispatched','unknown','unavailable') AND (? OR o.email_state='pending') AND w.email_enabled=1"
         )
-        .get(id, date);
+        .get(id, date, copy ? 1 : 0);
       return (
         version !== null &&
         binding?.old === version &&
         binding.current === version &&
-        (!fullWatchEmail ||
+        ((!fullWatchEmail && !copy) ||
           (binding.enabled === 1 &&
             binding.consentAt !== null &&
             binding.consentAt <= binding.instant))
@@ -358,6 +359,17 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
             ...(label ? { briefLabel: label[1] ?? label[2] } : {})
           };
         }),
+    completedBriefCopies(notBefore, notAfter) {
+      return db
+        .prepare(
+          "SELECT * FROM occurrence WHERE status='completed' AND instant>=? AND instant<=? AND email_version IS NOT NULL ORDER BY instant, watch_id"
+        )
+        .all(notBefore, notAfter)
+        .flatMap((row) => {
+          const briefLabel = dailyBriefLabel(row.question);
+          return briefLabel ? [{ ...occurrence(row), watchId: row.watch_id, briefLabel }] : [];
+        });
+    },
     emailSettlement({ watchId: id, date }, state) {
       if (!['accepted', 'not-dispatched', 'unknown', 'unavailable'].includes(state))
         reject(500, 'GUI_DAILY_EMAIL_SETTLEMENT_INVALID');
