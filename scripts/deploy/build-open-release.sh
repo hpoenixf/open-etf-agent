@@ -32,6 +32,8 @@ git -C "$repo" archive "$commit" | tar xf - -C "$out/source"
     --exclude=dist/src/live-evaluation-export.mjs
     --exclude=dist/fixtures/report-review-cases.json
   )
+  # Rewrite only the staged manifest: the deployed package has dist/ but no src/.
+  npm pkg set 'scripts.agent=node dist/src/agent/cli.mjs' 'scripts.workspace=node dist/src/gui-cli.mjs'
   # Ship only build outputs, runtime dependencies, and required package metadata.
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner "${evaluation_only[@]}" -cf - \
     dist node_modules package.json package-lock.json release.receipt | gzip -n > "$out/open-etf-agent.tar.gz"

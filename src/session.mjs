@@ -61,8 +61,10 @@ import {
   validateProtectedSourceBinding
 } from './source.mjs';
 import { validateRuntimeCheckpoint } from './runtime.mjs';
-import { cancelRuntimeCheckpoint } from './runtime/checkpoint-effects.mts';
-import { validateSessionCheckpoint } from './session/checkpoint-profile.mts';
+import {
+  createCancelledCheckpointEncoder,
+  validateSessionCheckpoint
+} from './session/checkpoint-profile.mts';
 import {
   RESPONSE_PROFILE,
   hasOwnerClarification,
@@ -121,11 +123,18 @@ import {
 // Only an original writable Session instance can hold the terminal proof lock.
 const terminalAdmissionOwners = new WeakMap(),
   activeAdmissionOwners = new WeakMap(),
-  dispatchOwners = new WeakMap();
+  dispatchOwners = new WeakMap(),
+  postgresAdmissionOwners = new WeakMap();
 export function withAdmissionDispatchOwner(session, admission, runId, operation) {
   const check = dispatchOwners.get(session);
   if (!check || typeof operation !== 'function') fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
   return check(admission, runId, operation);
+}
+export function withPostgresAdmissionSettlementOwner(session, admission, ticket, mode, operation) {
+  const check = postgresAdmissionOwners.get(session);
+  if (!check || typeof operation !== 'function' || !['terminal', 'expired'].includes(mode))
+    fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
+  return check(admission, ticket, mode, operation);
 }
 export function withTerminalAdmissionOwner(session, ticket, operation) {
   const check = terminalAdmissionOwners.get(session);
@@ -1511,8 +1520,11 @@ async function openSessionOwner(
     },
     correspondence: validateRunRoot
   };
-  const cancelledCheckpointBytes = (snapshot) =>
-    encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true);
+  const cancelledCheckpointBytes = createCancelledCheckpointEncoder({
+    parse: parsed,
+    encode: encodeCheckpoint,
+    maximumBytes: MAX_CHECKPOINT_JSON
+  });
   const asyncView = async (tx, row) => {
     if (protectedProfile)
       return await readProtectedSessionViewAsync(tx, row, {
@@ -1689,10 +1701,41 @@ async function openSessionOwner(
       fail('RESPONSE_ID_CONFLICT');
     return existing;
   }
-  function* receiveResponseEffects(row, state, input, existing) {
-    const facts = interaction
+  function* responseHistoryEffects(row, state) {
+    if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
+    return interaction
       ? validateStoredInteractions(yield ['rows', INTERACTION_ROWS_SQL, row.run_id], state, parsed)
-      : [validateStoredResponse(yield ['row', RESPONSE_ROW_SQL, row.run_id], state, parsed)];
+      : [validateStoredResponse(yield ['row', RESPONSE_ROW_SQL, row.run_id], state, parsed)].filter(
+          Boolean
+        );
+  }
+  function displayResponseHistory(facts, state) {
+    return facts.map((f) => ({
+      ...structuredClone(f),
+      state: f.adoption
+        ? 'adopted'
+        : state.status !== 'active' || state.rootStatus !== 'active'
+          ? 'unavailable'
+          : now() >= f.deadlineAt
+            ? 'expired'
+            : f.receipt
+              ? 'received-not-adopted'
+              : 'awaiting-response'
+    }));
+  }
+  function confirmResponseFact(facts, call, result) {
+    const fact = interaction ? facts.find((f) => f.call.id === call.id) : facts[0];
+    if (
+      !fact?.adoption ||
+      responseCanonical(call) !== responseCanonical(fact.call) ||
+      responseCanonical(result) !==
+        responseCanonical(interaction ? interactionResult(fact) : responseResult(fact))
+    )
+      fail('INVALID_ORDINARY_RESPONSE');
+    return true;
+  }
+  function* receiveResponseEffects(row, state, input, existing) {
+    const facts = yield* responseHistoryEffects(row, state);
     const fact = facts.find((value) => value?.questionId === input.questionId);
     if (!fact) {
       if (existing) fail('RESPONSE_ID_CONFLICT');
@@ -1731,8 +1774,7 @@ async function openSessionOwner(
     ];
     return structuredClone(fact.receipt);
   }
-  function originalResponseState(row, expected, phase) {
-    const state = view(row);
+  function originalResponseState(state, expected, phase) {
     if (
       state.snapshot.phase !== phase ||
       responseCanonical(state.snapshot) !== responseCanonical(expected)
@@ -2210,111 +2252,146 @@ async function openSessionOwner(
   function cancelRoot(rootId) {
     cancelSessionRootSync(db, rootId, cancelledCheckpointBytes);
   }
-  function controlRun(runId, options, kind) {
-    return transaction(() => {
-      fields(
-        options,
-        [
-          'controlId',
-          'expectedDefinitionHash',
-          'expectedCheckpointHash',
-          ...(kind === 'continuation-handoff' ? ['targetRunId'] : [])
-        ],
-        [],
-        'INVALID_CONTROL_REQUEST'
-      );
-      const { controlId, expectedDefinitionHash, expectedCheckpointHash } = options,
-        targetRunId = options.targetRunId ?? null;
+  function* controlRunEffects(runId, options, kind) {
+    fields(
+      options,
+      [
+        'controlId',
+        'expectedDefinitionHash',
+        'expectedCheckpointHash',
+        ...(kind === 'continuation-handoff' ? ['targetRunId'] : [])
+      ],
+      [],
+      'INVALID_CONTROL_REQUEST'
+    );
+    const { controlId, expectedDefinitionHash, expectedCheckpointHash } = options,
+      targetRunId = options.targetRunId ?? null;
+    if (
+      !identifier(controlId) ||
+      !hash(expectedDefinitionHash) ||
+      !hash(expectedCheckpointHash) ||
+      (kind === 'continuation-handoff' && (!identifier(targetRunId) || targetRunId === runId))
+    )
+      fail('INVALID_CONTROL_REQUEST');
+    if (scheduled || (kind === 'continuation-handoff' && protectedProfile))
+      fail('CONTROL_PROFILE_UNSUPPORTED');
+    const row = yield* getRunEffects(runId),
+      state = yield ['view', row];
+    if (row.parent_run_id !== null || row.root_id !== runId) fail('CONTROL_ROOT_REQUIRED');
+    const old = yield* controlFactFromEffects(db, runId);
+    if (old) {
       if (
-        !identifier(controlId) ||
-        !hash(expectedDefinitionHash) ||
-        !hash(expectedCheckpointHash) ||
-        (kind === 'continuation-handoff' && (!identifier(targetRunId) || targetRunId === runId))
-      )
-        fail('INVALID_CONTROL_REQUEST');
-      if (scheduled || (kind === 'continuation-handoff' && protectedProfile))
-        fail('CONTROL_PROFILE_UNSUPPORTED');
-      const row = getRun(runId),
-        state = view(row);
-      if (row.parent_run_id !== null || row.root_id !== runId) fail('CONTROL_ROOT_REQUIRED');
-      const old = controlFactFrom(db, runId);
-      if (old) {
-        if (
-          old.kind !== kind ||
-          old.controlId !== controlId ||
-          old.targetRunId !== targetRunId ||
-          old.definitionHash !== expectedDefinitionHash ||
-          old.sourceCheckpointHash !== expectedCheckpointHash
-        )
-          fail('CONTROL_CONFLICT');
-        return old;
-      }
-      if (kind === 'continuation-handoff') active(row);
-      if (
-        digest(canonical(state.definition)) !== expectedDefinitionHash ||
-        digest(canonical(state.snapshot)) !== expectedCheckpointHash
-      )
-        fail('CONTROL_STATE_CHANGED');
-      if (kind === 'continuation-handoff') {
-        const safe = (s) =>
-          ['ready', 'proposal-sealed', 'result-committed', 'result-consumed'].includes(s.phase) &&
-          s.gatewayOutcome !== 'unknown' &&
-          !s.inFlight &&
-          !s.unknownEffects?.length &&
-          !s.partialEffects?.length;
-        if (row.owner !== null && row.lease_until > now()) fail('CONTROL_LEASE_BUSY');
-        if (!safe(state.snapshot)) fail('CONTINUATION_UNSAFE');
-        for (const child of db.rows(
-          'SELECT * FROM runs WHERE root_id=$1 AND run_id<>$2',
-          runId,
-          runId
-        )) {
-          const c = view(child);
-          if (
-            c.status === 'active' ||
-            c.snapshot.gatewayOutcome === 'unknown' ||
-            c.snapshot.inFlight ||
-            c.snapshot.unknownEffects?.length ||
-            c.snapshot.partialEffects?.length
-          )
-            fail('CONTINUATION_CHILD_UNSAFE');
-        }
-        if (db.row('SELECT 1 FROM runs WHERE run_id=$1', targetRunId))
-          fail('CONTROL_TARGET_EXISTS');
-      }
-      if (!hasControlTable(db)) db.exec(controlSchema);
-      if (
-        db.row(
-          'SELECT 1 FROM session_control_facts WHERE control_id=$1 OR (target_run_id IS NOT NULL AND target_run_id=$2)',
-          controlId,
-          targetRunId
-        )
+        old.kind !== kind ||
+        old.controlId !== controlId ||
+        old.targetRunId !== targetRunId ||
+        old.definitionHash !== expectedDefinitionHash ||
+        old.sourceCheckpointHash !== expectedCheckpointHash
       )
         fail('CONTROL_CONFLICT');
-      cancelRoot(runId);
-      const terminal = view(getRun(runId)),
-        fact = {
-          schemaVersion: 'session-control-fact@1',
-          kind,
-          runId,
-          rootId: runId,
-          controlId,
-          targetRunId,
-          definitionHash: expectedDefinitionHash,
-          sourceCheckpointHash: expectedCheckpointHash,
-          terminalCheckpointHash: digest(canonical(terminal.snapshot)),
-          terminalStatus: terminal.status,
-          rootUsage: terminal.rootUsage,
-          createdAt: now()
-        };
-      db.change(
-        'INSERT INTO session_control_facts VALUES($1,$2,$3,$4)',
+      return old;
+    }
+    if (kind === 'continuation-handoff')
+      active(row, (yield ['row', 'SELECT * FROM roots WHERE root_id=$1', row.root_id]) ?? null);
+    if (
+      digest(canonical(state.definition)) !== expectedDefinitionHash ||
+      digest(canonical(state.snapshot)) !== expectedCheckpointHash
+    )
+      fail('CONTROL_STATE_CHANGED');
+    if (kind === 'continuation-handoff') {
+      const safe = (s) =>
+        ['ready', 'proposal-sealed', 'result-committed', 'result-consumed'].includes(s.phase) &&
+        s.gatewayOutcome !== 'unknown' &&
+        !s.inFlight &&
+        !s.unknownEffects?.length &&
+        !s.partialEffects?.length;
+      if (row.owner !== null && row.lease_until > now()) fail('CONTROL_LEASE_BUSY');
+      if (!safe(state.snapshot)) fail('CONTINUATION_UNSAFE');
+      for (const child of yield [
+        'rows',
+        'SELECT * FROM runs WHERE root_id=$1 AND run_id<>$2',
         runId,
+        runId
+      ]) {
+        const c = yield ['view', child];
+        if (
+          c.status === 'active' ||
+          c.snapshot.gatewayOutcome === 'unknown' ||
+          c.snapshot.inFlight ||
+          c.snapshot.unknownEffects?.length ||
+          c.snapshot.partialEffects?.length
+        )
+          fail('CONTINUATION_CHILD_UNSAFE');
+      }
+      if (yield ['row', 'SELECT 1 FROM runs WHERE run_id=$1', targetRunId])
+        fail('CONTROL_TARGET_EXISTS');
+    }
+    if (!hasControlTable(db)) yield ['initialize', controlSchema];
+    if (
+      yield [
+        'row',
+        'SELECT 1 FROM session_control_facts WHERE control_id=$1 OR (target_run_id IS NOT NULL AND target_run_id=$2)',
+        controlId,
+        targetRunId
+      ]
+    )
+      fail('CONTROL_CONFLICT');
+    yield* cancelSessionRootEffects(runId, cancelledCheckpointBytes);
+    const terminal = yield ['view', yield* getRunEffects(runId)],
+      fact = {
+        schemaVersion: 'session-control-fact@1',
+        kind,
+        runId,
+        rootId: runId,
         controlId,
         targetRunId,
-        json(fact, 8192)
-      );
-      return controlFactFrom(db, runId);
+        definitionHash: expectedDefinitionHash,
+        sourceCheckpointHash: expectedCheckpointHash,
+        terminalCheckpointHash: digest(canonical(terminal.snapshot)),
+        terminalStatus: terminal.status,
+        rootUsage: terminal.rootUsage,
+        createdAt: now()
+      };
+    yield [
+      'change',
+      'INSERT INTO session_control_facts VALUES($1,$2,$3,$4)',
+      runId,
+      controlId,
+      targetRunId,
+      json(fact, 8192)
+    ];
+    return yield* controlFactFromEffects(db, runId);
+  }
+  function controlRun(runId, options, kind) {
+    return transaction(() => {
+      const steps = controlRunEffects(runId, options, kind);
+      let response;
+      for (let step = steps.next(); ; step = steps.next(response)) {
+        if (step.done) return step.value;
+        const [effect, value, ...params] = step.value;
+        response =
+          effect === 'view'
+            ? view(value)
+            : effect === 'initialize'
+              ? db.exec(value)
+              : db[effect](value, ...params);
+      }
+    });
+  }
+  function controlRunAsync(runId, options, kind) {
+    return withPostgresSessionOperation(false, async (tx) => {
+      const steps = controlRunEffects(runId, options, kind);
+      let response;
+      for (let step = steps.next(); ; step = steps.next(response)) {
+        if (step.done) return step.value;
+        const [effect, value, ...params] = step.value;
+        if (effect === 'initialize') fail('POSTGRES_SCHEMA_INCOMPATIBLE');
+        if (effect === 'view') response = await asyncView(tx, value);
+        else {
+          const result = await tx.query(value, params);
+          response =
+            effect === 'row' ? result.rows[0] : effect === 'change' ? result.rowCount : result.rows;
+        }
+      }
     });
   }
   function insertRun(input) {
@@ -2942,23 +3019,40 @@ async function openSessionOwner(
       return transaction(() => {
         const row = getRun(runId),
           state = view(row);
-        const facts = interaction
-          ? interactionFacts(row, state)
-          : [responseFacts(row, state)].filter(Boolean);
-        return facts.map((f) => ({
-          ...structuredClone(f),
-          state: f.adoption
-            ? 'adopted'
-            : state.status !== 'active' || state.rootStatus !== 'active'
-              ? 'unavailable'
-              : now() >= f.deadlineAt
-                ? 'expired'
-                : f.receipt
-                  ? 'received-not-adopted'
-                  : 'awaiting-response'
-        }));
+        return displayResponseHistory(
+          runSessionEffectsSync(db, responseHistoryEffects(row, state)),
+          state
+        );
       });
     },
+    ...(postgres && ordinary
+      ? {
+          responseHistoryAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => {
+                const state = await asyncView(tx, row);
+                return displayResponseHistory(
+                  await runSessionEffectsAsync(tx, responseHistoryEffects(row, state)),
+                  state
+                );
+              },
+              true
+            );
+          },
+          confirmResponseAsync(runId, call, result) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => {
+                const state = await asyncView(tx, row);
+                const facts = await runSessionEffectsAsync(tx, responseHistoryEffects(row, state));
+                return confirmResponseFact(facts, call, result);
+              },
+              true
+            );
+          }
+        }
+      : {}),
     responseStatus(runId) {
       return transaction(() => {
         const row = getRun(runId),
@@ -3004,18 +3098,12 @@ async function openSessionOwner(
     },
     confirmResponse(runId, call, result) {
       return transaction(() => {
-        const row = getRun(runId),
-          fact = interaction
-            ? interactionFacts(row).find((f) => f.call.id === call.id)
-            : responseFacts(row);
-        if (
-          !fact?.adoption ||
-          responseCanonical(call) !== responseCanonical(fact.call) ||
-          responseCanonical(result) !==
-            responseCanonical(interaction ? interactionResult(fact) : responseResult(fact))
-        )
-          fail('INVALID_ORDINARY_RESPONSE');
-        return true;
+        const row = getRun(runId);
+        return confirmResponseFact(
+          runSessionEffectsSync(db, responseHistoryEffects(row, view(row))),
+          call,
+          result
+        );
       });
     },
     publication(runId, revision) {
@@ -3182,6 +3270,24 @@ async function openSessionOwner(
         return controlFactFrom(db, runId);
       });
     },
+    ...(postgres
+      ? {
+          controlFactAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              (tx) => runSessionEffectsAsync(tx, controlFactFromEffects(db, runId)),
+              true
+            );
+          },
+          ...(!readOnly
+            ? {
+                revokeAsync: (runId, options) => controlRunAsync(runId, options, 'revoke'),
+                prepareContinuationAsync: (runId, options) =>
+                  controlRunAsync(runId, options, 'continuation-handoff')
+              }
+            : {})
+        }
+      : {}),
     revoke(runId, options) {
       return controlRun(runId, options, 'revoke');
     },
@@ -3205,10 +3311,10 @@ async function openSessionOwner(
         view(child);
         if (child.status !== 'active') return view(child);
         active(parent);
-        const snapshot = cancelRuntimeCheckpoint(parsed(child.snapshot, MAX_CHECKPOINT_JSON));
+        const snapshot = cancelledCheckpointBytes(child.snapshot);
         db.change(
           "UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2",
-          encodeCheckpoint(snapshot, true),
+          snapshot,
           childRunId
         );
         return view(getRun(childRunId));
@@ -3219,6 +3325,18 @@ async function openSessionOwner(
         view(cancelSessionRunSync(db, runId, cancelledCheckpointBytes, identifier))
       );
     },
+    ...(postgres && !scheduled && !readOnly
+      ? {
+          cancelAsync(runId) {
+            return withPostgresSessionOperation(false, async (tx) =>
+              asyncView(
+                tx,
+                await cancelSessionRunAsync(tx, runId, cancelledCheckpointBytes, identifier)
+              )
+            );
+          }
+        }
+      : {}),
     claim(runId, owner) {
       if (!identifier(owner)) fail('INVALID_OWNER');
       const initial = transaction(() => {
@@ -3271,11 +3389,11 @@ async function openSessionOwner(
   const claimHandles = {
     make(runId, owner, initial) {
       const { rootId, fence } = initial;
-      // This claim-local witness is minted only after its storage transaction
-      // successfully returns. It proves caller acknowledgement loss, not an
-      // ambiguous native COMMIT, a prior writer, or anything after process death.
+      // A witness binds the exact first INSERT attempt to the original claim.
+      // It is never a receipt on its own. The native path may retain it after
+      // a COMMIT with unknown outcome, then prove it in a fresh snapshot.
       let initialPublicationAck;
-      function publicationWitness(row, prepared, result, readView) {
+      function publicationWitness(row, prepared, result, readView, native = false) {
         if (
           !result.idempotent &&
           result.receipt.revision === 1 &&
@@ -3287,7 +3405,7 @@ async function openSessionOwner(
             (!ordinary ||
               (hasOwnerClarification(definition.bindings) &&
                 snapshot.responseQuestion === undefined)) &&
-            !definition.config.requireReport &&
+            (!definition.config.requireReport || (native && Boolean(snapshot.host?.receipt))) &&
             definition.config.reportDelivery === undefined &&
             !definition.bindings.adapters.some((binding) =>
               ['serial-child-execution', 'async-child-execution'].includes(binding.id)
@@ -3464,6 +3582,203 @@ async function openSessionOwner(
           return view(getRun(runId));
         });
       };
+      function validateProposalGroupRejection(row, snapshot) {
+        const prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
+          calls = prior.proposal?.calls,
+          sha = (v) => createHash('sha256').update(canonical(v)).digest('hex');
+        if (
+          prior.phase !== 'proposal-sealed' ||
+          prior.cursor !== 0 ||
+          !Array.isArray(calls) ||
+          calls.length < 2 ||
+          prior.inFlight ||
+          prior.unknownEffects.length ||
+          prior.partialEffects.length ||
+          prior.gatewayOutcome !== 'settled' ||
+          snapshot.phase !== 'result-consumed' ||
+          snapshot.cursor !== calls.length ||
+          snapshot.result !== null ||
+          snapshot.inFlight !== null ||
+          canonical(snapshot.proposal) !== canonical(prior.proposal) ||
+          canonical(snapshot.host) !== canonical(prior.host) ||
+          snapshot.toolsDispatched !== prior.toolsDispatched ||
+          snapshot.rounds !== prior.rounds ||
+          snapshot.corrections !== 1 ||
+          snapshot.failureCode !== ((prior.corrections ?? 0) >= 1 ? 'CORRECTION_LIMIT' : null)
+        )
+          fail('GROUP_REFUSAL_TRANSITION');
+        if (
+          canonical(snapshot.messages.slice(0, prior.messages.length)) !==
+            canonical(prior.messages) ||
+          snapshot.messages.length !== prior.messages.length + calls.length ||
+          canonical(snapshot.usedIds) !==
+            canonical([...prior.usedIds, ...calls.map((c) => c.id)]) ||
+          new Set(snapshot.usedIds).size !== snapshot.usedIds.length
+        )
+          fail('GROUP_REFUSAL_PAIRING');
+        const expected = {
+          ...prior,
+          phase: 'result-consumed',
+          cursor: calls.length,
+          result: null,
+          inFlight: null,
+          corrections: 1,
+          failureCode: (prior.corrections ?? 0) >= 1 ? 'CORRECTION_LIMIT' : null,
+          usedIds: [...prior.usedIds, ...calls.map((c) => c.id)],
+          messages: snapshot.messages
+        };
+        if (canonical(expected) !== canonical(snapshot)) fail('GROUP_REFUSAL_STATE_CHANGED');
+        const definition = parsed(row.definition, 65536);
+        let shared;
+        for (let i = 0; i < calls.length; i++) {
+          const call = calls[i],
+            m = snapshot.messages[prior.messages.length + i],
+            r = m?.result,
+            v = r?.validation;
+          if (
+            m?.role !== 'tool' ||
+            m.callId !== call.id ||
+            r.callId !== call.id ||
+            r.status !== 'rejected' ||
+            r.dispatched !== false ||
+            r.durationMs !== 0 ||
+            v?.schemaVersion !== 'specialist-group-refusal@1' ||
+            v.runId !== runId ||
+            v.groupHash !== sha(calls) ||
+            v.requestHash !== sha(call) ||
+            canonical(v.callIds) !== canonical(calls.map((c) => c.id)) ||
+            v.repairable !== true ||
+            r.error !== v.code ||
+            v.code !==
+              (call.id === v.ownerCallId
+                ? 'SPECIALIST_SINGLE_CALL_REQUIRED'
+                : 'GROUP_NOT_DISPATCHED')
+          )
+            fail('GROUP_REFUSAL_IDENTITY');
+          fields(m, ['role', 'callId', 'result']);
+          fields(r, ['callId', 'status', 'dispatched', 'error', 'validation', 'durationMs']);
+          fields(v, [
+            'schemaVersion',
+            'runId',
+            'ownerBinding',
+            'groupHash',
+            'callIds',
+            'ownerCallId',
+            'code',
+            'repairable',
+            'requestHash'
+          ]);
+          if (
+            calls.filter((c) => c.id === v.ownerCallId).length !== 1 ||
+            !definition.bindings.adapters.some((b) => canonical(b) === canonical(v.ownerBinding))
+          )
+            fail('GROUP_REFUSAL_OWNER_BINDING');
+          const identity = canonical({
+            ownerBinding: v.ownerBinding,
+            ownerCallId: v.ownerCallId
+          });
+          if (shared && shared !== identity) fail('GROUP_REFUSAL_IDENTITY');
+          shared = identity;
+        }
+      }
+      function* askResponseEffects(row, initial, expected) {
+        const state = originalResponseState(initial, expected, 'proposal-sealed');
+        const history = yield* responseHistoryEffects(row, state);
+        const previous = history.at(-1);
+        if (
+          interaction
+            ? history.length >= state.definition.config.interaction.maxQuestions ||
+              (previous && !previous.adoption)
+            : previous
+        )
+          fail('QUESTION_LIMIT');
+        const snapshot = state.snapshot,
+          proposal = snapshot.proposal;
+        if (proposal?.kind !== 'calls' || proposal.calls.length !== 1 || snapshot.cursor !== 0)
+          fail('INVALID_ORDINARY_RESPONSE');
+        const call = validateResponseCall(proposal.calls[0]);
+        if (
+          snapshot.usedIds.includes(call.id) ||
+          snapshot.toolsDispatched >= state.definition.limits.maxTools
+        )
+          fail('INVALID_ORDINARY_RESPONSE');
+        const root = yield ['row', 'SELECT * FROM roots WHERE root_id=$1', rootId];
+        if (!root) fail('CORRUPT_ROOT');
+        if (root.tool_used >= root.tool_limit) fail('ROOT_BUDGET_EXHAUSTED');
+        const fact = {
+          schemaVersion: interaction ? INTERACTION_PROFILE : RESPONSE_PROFILE,
+          ...(interaction ? { ordinal: history.length + 1 } : {}),
+          runId,
+          rootId,
+          questionId: 'question-' + randomUUID(),
+          call: structuredClone(call),
+          questionHash: responseHash(call.arguments.question),
+          createdAt: now(),
+          deadlineAt: state.definition.deadlineAt,
+          receipt: null,
+          adoption: null
+        };
+        snapshot.phase = 'awaiting-response';
+        snapshot.usedIds.push(call.id);
+        snapshot.toolsDispatched++;
+        snapshot.responseQuestion = fact.questionId;
+        if (interaction) validateInteractionFacts([...history, fact], { ...state, snapshot });
+        else validateResponseFact(fact, { ...state, snapshot });
+        yield interaction
+          ? [
+              'change',
+              'INSERT INTO human_interactions(run_id,ordinal,question_id,response_id,fact) VALUES($1,$2,$3,NULL,$4)',
+              runId,
+              fact.ordinal,
+              fact.questionId,
+              json(fact)
+            ]
+          : [
+              'change',
+              'INSERT INTO ordinary_responses(run_id,question_id,response_id,fact) VALUES($1,$2,NULL,$3)',
+              runId,
+              fact.questionId,
+              json(fact)
+            ];
+        yield ['change', 'UPDATE roots SET tool_used=tool_used+1 WHERE root_id=$1', rootId];
+        yield [
+          'change',
+          'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
+          encodeCheckpoint(snapshot),
+          runId
+        ];
+        return yield* getRunEffects(runId);
+      }
+      function* adoptResponseEffects(row, initial, expected) {
+        const state = originalResponseState(initial, expected, 'awaiting-response');
+        const history = yield* responseHistoryEffects(row, state);
+        const fact = history.at(-1);
+        if (!fact?.receipt) return null;
+        if (fact.adoption) fail('INVALID_ORDINARY_RESPONSE');
+        const snapshot = state.snapshot;
+        snapshot.phase = 'result-committed';
+        snapshot.result = interaction ? interactionResult(fact) : responseResult(fact);
+        fact.adoption = {
+          adoptedAt: now(),
+          checkpointHash: interaction ? interactionAdoptionHash(fact) : adoptionHash(fact)
+        };
+        if (interaction) validateInteractionFacts(history, { ...state, snapshot });
+        else validateResponseFact(fact, { ...state, snapshot });
+        yield [
+          'change',
+          `UPDATE ${responseTable()} SET fact=$1 WHERE run_id=$2 AND question_id=$3`,
+          json(fact),
+          runId,
+          fact.questionId
+        ];
+        yield [
+          'change',
+          'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
+          encodeCheckpoint(snapshot),
+          runId
+        ];
+        return yield* getRunEffects(runId);
+      }
       return Object.freeze({
         dispatchKnowledgeQuery: (callId, stage) =>
           knowledgeQueries.dispatch({ runId, owner, fence }, callId, stage),
@@ -3624,106 +3939,8 @@ async function openSessionOwner(
         rejectProposalGroup(snapshot) {
           const encoded = encodeCheckpoint(snapshot);
           return transaction(() => {
-            const row = writer(runId, owner, fence),
-              prior = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
-              calls = prior.proposal?.calls,
-              sha = (v) => createHash('sha256').update(canonical(v)).digest('hex');
-            if (
-              prior.phase !== 'proposal-sealed' ||
-              prior.cursor !== 0 ||
-              !Array.isArray(calls) ||
-              calls.length < 2 ||
-              prior.inFlight ||
-              prior.unknownEffects.length ||
-              prior.partialEffects.length ||
-              prior.gatewayOutcome !== 'settled' ||
-              snapshot.phase !== 'result-consumed' ||
-              snapshot.cursor !== calls.length ||
-              snapshot.result !== null ||
-              snapshot.inFlight !== null ||
-              canonical(snapshot.proposal) !== canonical(prior.proposal) ||
-              canonical(snapshot.host) !== canonical(prior.host) ||
-              snapshot.toolsDispatched !== prior.toolsDispatched ||
-              snapshot.rounds !== prior.rounds ||
-              snapshot.corrections !== 1 ||
-              snapshot.failureCode !== ((prior.corrections ?? 0) >= 1 ? 'CORRECTION_LIMIT' : null)
-            )
-              fail('GROUP_REFUSAL_TRANSITION');
-            if (
-              canonical(snapshot.messages.slice(0, prior.messages.length)) !==
-                canonical(prior.messages) ||
-              snapshot.messages.length !== prior.messages.length + calls.length ||
-              canonical(snapshot.usedIds) !==
-                canonical([...prior.usedIds, ...calls.map((c) => c.id)]) ||
-              new Set(snapshot.usedIds).size !== snapshot.usedIds.length
-            )
-              fail('GROUP_REFUSAL_PAIRING');
-            const expected = {
-              ...prior,
-              phase: 'result-consumed',
-              cursor: calls.length,
-              result: null,
-              inFlight: null,
-              corrections: 1,
-              failureCode: (prior.corrections ?? 0) >= 1 ? 'CORRECTION_LIMIT' : null,
-              usedIds: [...prior.usedIds, ...calls.map((c) => c.id)],
-              messages: snapshot.messages
-            };
-            if (canonical(expected) !== canonical(snapshot)) fail('GROUP_REFUSAL_STATE_CHANGED');
-            const definition = parsed(row.definition, 65536);
-            let shared;
-            for (let i = 0; i < calls.length; i++) {
-              const call = calls[i],
-                m = snapshot.messages[prior.messages.length + i],
-                r = m?.result,
-                v = r?.validation;
-              if (
-                m?.role !== 'tool' ||
-                m.callId !== call.id ||
-                r.callId !== call.id ||
-                r.status !== 'rejected' ||
-                r.dispatched !== false ||
-                r.durationMs !== 0 ||
-                v?.schemaVersion !== 'specialist-group-refusal@1' ||
-                v.runId !== runId ||
-                v.groupHash !== sha(calls) ||
-                v.requestHash !== sha(call) ||
-                canonical(v.callIds) !== canonical(calls.map((c) => c.id)) ||
-                v.repairable !== true ||
-                r.error !== v.code ||
-                v.code !==
-                  (call.id === v.ownerCallId
-                    ? 'SPECIALIST_SINGLE_CALL_REQUIRED'
-                    : 'GROUP_NOT_DISPATCHED')
-              )
-                fail('GROUP_REFUSAL_IDENTITY');
-              fields(m, ['role', 'callId', 'result']);
-              fields(r, ['callId', 'status', 'dispatched', 'error', 'validation', 'durationMs']);
-              fields(v, [
-                'schemaVersion',
-                'runId',
-                'ownerBinding',
-                'groupHash',
-                'callIds',
-                'ownerCallId',
-                'code',
-                'repairable',
-                'requestHash'
-              ]);
-              if (
-                calls.filter((c) => c.id === v.ownerCallId).length !== 1 ||
-                !definition.bindings.adapters.some(
-                  (b) => canonical(b) === canonical(v.ownerBinding)
-                )
-              )
-                fail('GROUP_REFUSAL_OWNER_BINDING');
-              const identity = canonical({
-                ownerBinding: v.ownerBinding,
-                ownerCallId: v.ownerCallId
-              });
-              if (shared && shared !== identity) fail('GROUP_REFUSAL_IDENTITY');
-              shared = identity;
-            }
+            const row = writer(runId, owner, fence);
+            validateProposalGroupRejection(row, snapshot);
             db.change('UPDATE runs SET snapshot=$1 WHERE run_id=$2', encoded, runId);
             return view(getRun(runId));
           });
@@ -3732,7 +3949,7 @@ async function openSessionOwner(
           ? {
               // These operations share the synchronous writer's owner, fence,
               // lease and deadline rules. Runtime wiring is still opt-in.
-              ...(db.profileVersion === SCHEMA_VERSION
+              ...(!scheduled && !protectedProfile && !dynamicKnowledge
                 ? {
                     async dispatchUnmeteredToolAsync(snapshot) {
                       const encoded = encodeCheckpoint(snapshot);
@@ -3784,6 +4001,55 @@ async function openSessionOwner(
                     }
                   }
                 : {}),
+              ...(ordinary
+                ? {
+                    askResponseAsync(expected) {
+                      return withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row) => {
+                          const state = await asyncView(tx, row);
+                          const saved = await runSessionEffectsAsync(
+                            tx,
+                            askResponseEffects(row, state, expected)
+                          );
+                          return asyncView(tx, saved);
+                        }
+                      );
+                    },
+                    adoptResponseAsync(expected) {
+                      return withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row) => {
+                          const state = await asyncView(tx, row);
+                          const saved = await runSessionEffectsAsync(
+                            tx,
+                            adoptResponseEffects(row, state, expected)
+                          );
+                          return saved ? asyncView(tx, saved) : null;
+                        }
+                      );
+                    }
+                  }
+                : {}),
+              rejectProposalGroupAsync(snapshot) {
+                const encoded = encodeCheckpoint(snapshot);
+                return withClaimedPostgresWriter(runId, owner, fence, true, async (tx, row) => {
+                  validateProposalGroupRejection(row, snapshot);
+                  const [saved] = (
+                    await tx.query('UPDATE runs SET snapshot=$1 WHERE run_id=$2 RETURNING *', [
+                      encoded,
+                      runId
+                    ])
+                  ).rows;
+                  return asyncView(tx, saved);
+                });
+              },
               async readAsync() {
                 return await withClaimedPostgresWriter(runId, owner, fence, false, asyncView);
               },
@@ -3881,105 +4147,16 @@ async function openSessionOwner(
         askResponse(expected) {
           return transaction(() => {
             if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
-            const row = writer(runId, owner, fence),
-              state = originalResponseState(row, expected, 'proposal-sealed');
-            const previous = responseFacts(row, state),
-              history = interaction ? interactionFacts(row, state) : [];
-            if (
-              interaction
-                ? history.length >= state.definition.config.interaction.maxQuestions ||
-                  (previous && !previous.adoption)
-                : previous
-            )
-              fail('QUESTION_LIMIT');
-            const snapshot = state.snapshot,
-              proposal = snapshot.proposal;
-            if (proposal?.kind !== 'calls' || proposal.calls.length !== 1 || snapshot.cursor !== 0)
-              fail('INVALID_ORDINARY_RESPONSE');
-            const call = validateResponseCall(proposal.calls[0]);
-            if (
-              snapshot.usedIds.includes(call.id) ||
-              snapshot.toolsDispatched >= state.definition.limits.maxTools
-            )
-              fail('INVALID_ORDINARY_RESPONSE');
-            const root = getRoot(rootId);
-            if (root.tool_used >= root.tool_limit) fail('ROOT_BUDGET_EXHAUSTED');
-            const fact = {
-              schemaVersion: interaction ? INTERACTION_PROFILE : RESPONSE_PROFILE,
-              ...(interaction ? { ordinal: history.length + 1 } : {}),
-              runId,
-              rootId,
-              questionId: 'question-' + randomUUID(),
-              call: structuredClone(call),
-              questionHash: responseHash(call.arguments.question),
-              createdAt: now(),
-              deadlineAt: state.definition.deadlineAt,
-              receipt: null,
-              adoption: null
-            };
-            snapshot.phase = 'awaiting-response';
-            snapshot.usedIds.push(call.id);
-            snapshot.toolsDispatched++;
-            snapshot.responseQuestion = fact.questionId;
-            if (interaction) validateInteractionFacts([...history, fact], { ...state, snapshot });
-            else validateResponseFact(fact, { ...state, snapshot });
-            if (interaction)
-              db.change(
-                'INSERT INTO human_interactions(run_id,ordinal,question_id,response_id,fact) VALUES($1,$2,$3,NULL,$4)',
-                runId,
-                fact.ordinal,
-                fact.questionId,
-                json(fact)
-              );
-            else
-              db.change(
-                'INSERT INTO ordinary_responses(run_id,question_id,response_id,fact) VALUES($1,$2,NULL,$3)',
-                runId,
-                fact.questionId,
-                json(fact)
-              );
-            db.change('UPDATE roots SET tool_used=tool_used+1 WHERE root_id=$1', rootId);
-            db.change(
-              'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
-              encodeCheckpoint(snapshot),
-              runId
-            );
-            return view(getRun(runId));
+            const row = writer(runId, owner, fence);
+            const saved = runSessionEffectsSync(db, askResponseEffects(row, view(row), expected));
+            return view(saved);
           });
         },
         adoptResponse(expected) {
           return transaction(() => {
-            const row = writer(runId, owner, fence),
-              state = originalResponseState(row, expected, 'awaiting-response'),
-              fact = responseFacts(row, state);
-            if (!fact?.receipt) return null;
-            if (fact.adoption) fail('INVALID_ORDINARY_RESPONSE');
-            const history = interaction ? interactionFacts(row, state) : [];
-            const snapshot = state.snapshot;
-            snapshot.phase = 'result-committed';
-            snapshot.result = interaction ? interactionResult(fact) : responseResult(fact);
-            fact.adoption = {
-              adoptedAt: now(),
-              checkpointHash: interaction ? interactionAdoptionHash(fact) : adoptionHash(fact)
-            };
-            if (interaction)
-              validateInteractionFacts(
-                history.map((f) => (f.questionId === fact.questionId ? fact : f)),
-                { ...state, snapshot }
-              );
-            else validateResponseFact(fact, { ...state, snapshot });
-            db.change(
-              `UPDATE ${interaction ? 'human_interactions' : 'ordinary_responses'} SET fact=$1 WHERE run_id=$2 AND question_id=$3`,
-              json(fact),
-              runId,
-              fact.questionId
-            );
-            db.change(
-              'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
-              encodeCheckpoint(snapshot),
-              runId
-            );
-            return view(getRun(runId));
+            const row = writer(runId, owner, fence);
+            const saved = runSessionEffectsSync(db, adoptResponseEffects(row, view(row), expected));
+            return saved ? view(saved) : null;
           });
         },
         bindProtectedSource(source, resultRef) {
@@ -4059,46 +4236,56 @@ async function openSessionOwner(
               async publishAsync(proposed) {
                 initialPublicationAck = undefined;
                 let candidate;
-                const committed = await withClaimedPostgresWriter(
-                  runId,
-                  owner,
-                  fence,
-                  true,
-                  async (tx, row) => {
-                    const state = await asyncView(tx, row);
-                    publicationScope(row, state);
-                    const prepared = validatePublication(proposed);
-                    if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
-                    if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
-                      fail('PUBLICATION_SCOPE_MISMATCH');
-                    const versions = await publicationFactsAsync(tx, row, state);
-                    const {
-                      operations = [],
-                      receipt,
-                      idempotent
-                    } = planPublication(row, prepared, undefined, versions, null);
-                    for (const [sql, args, requireOne] of operations) {
-                      const changed = (await tx.query(sql, args)).rowCount;
-                      if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+                try {
+                  const committed = await withClaimedPostgresWriter(
+                    runId,
+                    owner,
+                    fence,
+                    true,
+                    async (tx, row) => {
+                      const state = await asyncView(tx, row);
+                      publicationScope(row, state);
+                      const prepared = validatePublication(proposed);
+                      if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
+                      if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
+                        fail('PUBLICATION_SCOPE_MISMATCH');
+                      const versions = await publicationFactsAsync(tx, row, state);
+                      const {
+                        operations = [],
+                        receipt,
+                        idempotent
+                      } = planPublication(row, prepared, undefined, versions, null);
+                      for (const [sql, args, requireOne] of operations) {
+                        const changed = (await tx.query(sql, args)).rowCount;
+                        if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+                      }
+                      const result = { receipt: structuredClone(receipt), idempotent };
+                      candidate = publicationWitness(row, proposed, result, () => state, true);
+                      return result;
                     }
-                    const result = { receipt: structuredClone(receipt), idempotent };
-                    candidate = publicationWitness(row, proposed, result, () => state);
-                    return result;
-                  }
-                );
-                if (candidate) initialPublicationAck = candidate;
-                return committed;
+                  );
+                  if (candidate) initialPublicationAck = candidate;
+                  return committed;
+                } catch (error) {
+                  // A statement error before the full write plan leaves no
+                  // witness. Never retry; only an exact committed row can
+                  // recover an unknown COMMIT.
+                  if (error?.code === 'POSTGRES_ACK_UNKNOWN' && candidate)
+                    initialPublicationAck = candidate;
+                  throw error;
+                }
               },
               async confirmInitialPublicationAsync(prepared) {
                 const witness = initialPublicationAck;
                 if (!witness || canonical(validatePublication(prepared)) !== witness.prepared)
                   return null;
-                return await withClaimedPostgresWriter(
+                return await withExistingPostgresRun(
                   runId,
-                  owner,
-                  fence,
-                  true,
                   async (tx, row) => {
+                    const [root] = (
+                      await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])
+                    ).rows;
+                    checkWriter(row, root, owner, fence);
                     if (row.snapshot !== witness.snapshot || row.definition !== witness.definition)
                       return null;
                     const state = await asyncView(tx, row);
@@ -4107,7 +4294,8 @@ async function openSessionOwner(
                       prepared,
                       await publicationFactsAsync(tx, row, state)
                     );
-                  }
+                  },
+                  true
                 );
               }
             }
@@ -4211,6 +4399,7 @@ async function openSessionOwner(
         knowledgeQueryBudget: store.knowledgeQueryBudget,
         childOperation: store.childOperation,
         controlFact: store.controlFact,
+        ...(store.controlFactAsync ? { controlFactAsync: store.controlFactAsync } : {}),
         publication: store.publication,
         publicationRevisions: store.publicationRevisions,
         publicationEvent: store.publicationEvent,
@@ -4229,7 +4418,10 @@ async function openSessionOwner(
           ? {
               response: store.response,
               responseStatus: store.responseStatus,
-              responseHistory: store.responseHistory
+              responseHistory: store.responseHistory,
+              ...(store.responseHistoryAsync
+                ? { responseHistoryAsync: store.responseHistoryAsync }
+                : {})
             }
           : {}),
         ...(scheduled
@@ -4278,45 +4470,94 @@ async function openSessionOwner(
         (tx, { state, tables }) => op(tx, state, tables)
       );
     });
+  const activeChildrenSql =
+    "SELECT 1 FROM runs WHERE root_id=$1 AND run_id<>$2 AND (status='active' OR owner IS NOT NULL OR lease_until<>0)";
+  const unsettledRootSql =
+    "SELECT 1 FROM runs WHERE root_id=$1 AND (status='active' OR owner IS NOT NULL OR lease_until<>0)";
+  function checkActiveAdmissionProof(ticket, current, expired, hasUnsettledChildren) {
+    if (
+      ticket.runId !== ticket.rootId ||
+      current.parentRunId !== null ||
+      current.snapshot.purpose !== undefined
+    )
+      fail('ADMISSION_RELEASE_SCOPE_UNSUPPORTED');
+    if (
+      current.rootId !== ticket.rootId ||
+      current.status !== 'active' ||
+      current.rootStatus !== 'active' ||
+      current.snapshot.phase !== 'model-reserved' ||
+      current.owner !== ticket.owner ||
+      current.fence !== ticket.fence ||
+      (expired ? current.leaseUntil > now() : current.leaseUntil <= now())
+    )
+      fail('ADMISSION_ACTIVE_OWNER_MISMATCH');
+    if (hasUnsettledChildren) fail('ADMISSION_ACTIVE_CHILD_BLOCKED');
+    const input = current.snapshot.working;
+    if (
+      current.snapshot.gatewayOutcome !== 'unknown' ||
+      current.snapshot.rounds !== ticket.round ||
+      current.rootUsage.model !== ticket.modelOrdinal ||
+      input?.hash !== ticket.inputHash ||
+      !Array.isArray(input.messages) ||
+      digest(JSON.stringify(input.messages)) !== ticket.inputHash
+    )
+      fail('ADMISSION_TERMINAL_RESERVATION_MISMATCH');
+  }
+  function checkTerminalAdmissionProof(ticket, current, root, hasUnsettledChildren) {
+    if (
+      ticket.runId !== ticket.rootId ||
+      current.parentRunId !== null ||
+      current.snapshot.purpose !== undefined
+    )
+      fail('ADMISSION_RELEASE_SCOPE_UNSUPPORTED');
+    if (
+      current.rootId !== ticket.rootId ||
+      root.parentRunId !== null ||
+      current.status === 'active' ||
+      current.rootStatus === 'active' ||
+      root.status === 'active' ||
+      current.snapshot.phase !== 'terminal' ||
+      current.owner !== null ||
+      current.leaseUntil !== 0 ||
+      current.fence !== ticket.fence
+    )
+      fail('ADMISSION_RUN_NOT_TERMINAL');
+    if (hasUnsettledChildren) fail('ADMISSION_RUN_NOT_TERMINAL');
+    const input =
+      current.snapshot.purpose === 'compaction'
+        ? current.snapshot.summaryRequest
+        : current.snapshot.working;
+    if (
+      current.snapshot.gatewayOutcome !== 'unknown' ||
+      current.snapshot.rounds !== ticket.round ||
+      current.rootUsage.model !== ticket.modelOrdinal ||
+      input?.hash !== ticket.inputHash ||
+      !Array.isArray(input.messages) ||
+      digest(JSON.stringify(input.messages)) !== ticket.inputHash
+    )
+      fail('ADMISSION_TERMINAL_RESERVATION_MISMATCH');
+    return Object.freeze({
+      runId: current.runId,
+      rootId: current.rootId,
+      fence: current.fence,
+      modelOrdinal: current.rootUsage.model,
+      snapshotSha256: digest(canonical(current.snapshot)),
+      status: current.status,
+      rootStatus: current.rootStatus,
+      leaseUntil: 0,
+      gatewayOutcome: 'unknown'
+    });
+  }
   activeAdmissionOwners.set(store, (ticket, persistStop, expired = false) =>
     transaction(() => {
       const current = view(getRun(ticket.runId));
-      if (
-        ticket.runId !== ticket.rootId ||
-        current.parentRunId !== null ||
-        current.snapshot.purpose !== undefined
-      )
-        fail('ADMISSION_RELEASE_SCOPE_UNSUPPORTED');
-      if (
-        current.rootId !== ticket.rootId ||
-        current.status !== 'active' ||
-        current.rootStatus !== 'active' ||
-        current.snapshot.phase !== 'model-reserved' ||
-        current.owner !== ticket.owner ||
-        current.fence !== ticket.fence ||
-        (expired ? current.leaseUntil > now() : current.leaseUntil <= now())
-      )
-        fail('ADMISSION_ACTIVE_OWNER_MISMATCH');
-      if (
-        db.row(
-          "SELECT 1 FROM runs WHERE root_id=$1 AND run_id<>$2 AND (status='active' OR owner IS NOT NULL OR lease_until<>0)",
-          ticket.rootId,
-          ticket.runId
-        )
-      )
-        fail('ADMISSION_ACTIVE_CHILD_BLOCKED');
-      const input = current.snapshot.working;
-      if (
-        current.snapshot.gatewayOutcome !== 'unknown' ||
-        current.snapshot.rounds !== ticket.round ||
-        current.rootUsage.model !== ticket.modelOrdinal ||
-        input?.hash !== ticket.inputHash ||
-        !Array.isArray(input.messages) ||
-        digest(JSON.stringify(input.messages)) !== ticket.inputHash
-      )
-        fail('ADMISSION_TERMINAL_RESERVATION_MISMATCH');
-      // Admission checks the ticket while Session holds the writer fence. PostgreSQL
-      // commits both owners together; a local file gate can survive a failed Session commit.
+      checkActiveAdmissionProof(
+        ticket,
+        current,
+        expired,
+        Boolean(db.row(activeChildrenSql, ticket.rootId, ticket.runId))
+      );
+      // The SQLite owner and legacy PostgreSQL bridge retain the existing lock order.
       const event = persistStop();
       cancelRoot(ticket.rootId);
       return event;
@@ -4326,58 +4567,56 @@ async function openSessionOwner(
     transaction(() => {
       const current = view(getRun(ticket.runId)),
         root = view(getRun(ticket.rootId));
-      if (
-        ticket.runId !== ticket.rootId ||
-        current.parentRunId !== null ||
-        current.snapshot.purpose !== undefined
-      )
-        fail('ADMISSION_RELEASE_SCOPE_UNSUPPORTED');
-      if (
-        current.rootId !== ticket.rootId ||
-        root.parentRunId !== null ||
-        current.status === 'active' ||
-        current.rootStatus === 'active' ||
-        root.status === 'active' ||
-        current.snapshot.phase !== 'terminal' ||
-        current.owner !== null ||
-        current.leaseUntil !== 0 ||
-        current.fence !== ticket.fence
-      )
-        fail('ADMISSION_RUN_NOT_TERMINAL');
-      if (
-        db.row(
-          "SELECT 1 FROM runs WHERE root_id=$1 AND (status='active' OR owner IS NOT NULL OR lease_until<>0)",
-          ticket.rootId
-        )
-      )
-        fail('ADMISSION_RUN_NOT_TERMINAL');
-      const input =
-        current.snapshot.purpose === 'compaction'
-          ? current.snapshot.summaryRequest
-          : current.snapshot.working;
-      if (
-        current.snapshot.gatewayOutcome !== 'unknown' ||
-        current.snapshot.rounds !== ticket.round ||
-        current.rootUsage.model !== ticket.modelOrdinal ||
-        input?.hash !== ticket.inputHash ||
-        !Array.isArray(input.messages) ||
-        digest(JSON.stringify(input.messages)) !== ticket.inputHash
-      )
-        fail('ADMISSION_TERMINAL_RESERVATION_MISMATCH');
       return operation(
-        Object.freeze({
-          runId: current.runId,
-          rootId: current.rootId,
-          fence: current.fence,
-          modelOrdinal: current.rootUsage.model,
-          snapshotSha256: digest(canonical(current.snapshot)),
-          status: current.status,
-          rootStatus: current.rootStatus,
-          leaseUntil: 0,
-          gatewayOutcome: 'unknown'
-        })
+        checkTerminalAdmissionProof(
+          ticket,
+          current,
+          root,
+          Boolean(db.row(unsettledRootSql, ticket.rootId))
+        )
       );
     })
   );
+  if (postgres !== undefined)
+    postgresAdmissionOwners.set(store, (admission, ticket, mode, operation) => {
+      if (closed || readOnly) fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
+      return withPostgresDispatchProof(
+        postgres,
+        admission,
+        async (tx, tables) => {
+          const owners = (await tx.query('SELECT kind, profile_version FROM owner_bindings')).rows;
+          if (
+            owners.length !== 1 ||
+            owners[0].kind !== 'session' ||
+            owners[0].profile_version !== db.profileVersion
+          )
+            fail('POSTGRES_PROFILE_MISMATCH');
+          const row = await runSessionEffectsAsync(tx, getRunEffects(ticket.runId));
+          const current = await asyncView(tx, row);
+          if (mode === 'expired') {
+            const children = (await tx.query(activeChildrenSql, [ticket.rootId, ticket.runId]))
+              .rows;
+            checkActiveAdmissionProof(ticket, current, true, children.length > 0);
+            // Session and Admission commit together after the ticket read/stop
+            // check. A failed write rolls back the cancellation as well.
+            await runSessionEffectsAsync(
+              tx,
+              cancelSessionRootEffects(ticket.rootId, cancelledCheckpointBytes)
+            );
+            return { proof: null, tables };
+          }
+          const root =
+            ticket.rootId === ticket.runId
+              ? current
+              : await asyncView(tx, await runSessionEffectsAsync(tx, getRunEffects(ticket.rootId)));
+          const unsettled = (await tx.query(unsettledRootSql, [ticket.rootId])).rows;
+          return {
+            proof: checkTerminalAdmissionProof(ticket, current, root, unsettled.length > 0),
+            tables
+          };
+        },
+        (tx, { proof, tables }) => operation(tx, proof, tables)
+      );
+    });
   return bindPostgresSession(Object.freeze(store), postgres);
 }

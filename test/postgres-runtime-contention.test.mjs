@@ -178,62 +178,64 @@ test(
   }
 );
 
-test(
-  'expired owner recovery retains one debit, one stop and one local release across processes',
-  realDatabase,
-  async (t) => {
-    const f = await fixture(t);
-    const owner = await createSharedAdmission({
-      directory: f.directory,
-      routeId: 'fixture-route',
-      capacity: 1,
-      postgres: f.postgres('fixture-route')
-    });
-    t.after(() => owner.close());
-    const original = f.launch('capacity', 'abandoned');
-    assert.equal(await original.next(), 'dispatched');
-    const [ticket] = owner.snapshot().requests;
-    const recoveries = ['a', 'b'].map((label) => f.launch('recovery', label));
-    assert.deepEqual(await Promise.all(recoveries.map((p) => p.next())), ['ready', 'ready']);
-    for (const actor of recoveries) actor.proceed(ticket);
-    const outcomes = await Promise.all(recoveries.map((p) => p.next()));
-    const winner = outcomes.find((r) => r.operationId);
-    assert.ok(winner, JSON.stringify(outcomes));
-    for (const result of outcomes) {
-      if (result.operationId) assert.deepEqual(result, winner);
-      else
-        assert.ok(
-          ['ADMISSION_STOP_CAS', 'ADMISSION_ACTIVE_OWNER_MISMATCH'].includes(result.code),
-          JSON.stringify(outcomes)
-        );
+for (const recoveryMode of ['recovery', 'native-recovery']) {
+  test(
+    `expired owner recovery retains one debit, one stop and one local release across processes (${recoveryMode})`,
+    realDatabase,
+    async (t) => {
+      const f = await fixture(t);
+      const owner = await createSharedAdmission({
+        directory: f.directory,
+        routeId: 'fixture-route',
+        capacity: 1,
+        postgres: f.postgres('fixture-route')
+      });
+      t.after(() => owner.close());
+      const original = f.launch('capacity', 'abandoned');
+      assert.equal(await original.next(), 'dispatched');
+      const [ticket] = owner.snapshot().requests;
+      const recoveries = ['a', 'b'].map((label) => f.launch(recoveryMode, label));
+      assert.deepEqual(await Promise.all(recoveries.map((p) => p.next())), ['ready', 'ready']);
+      for (const actor of recoveries) actor.proceed(ticket);
+      const outcomes = await Promise.all(recoveries.map((p) => p.next()));
+      const winner = outcomes.find((r) => r.operationId);
+      assert.ok(winner, JSON.stringify(outcomes));
+      for (const result of outcomes) {
+        if (result.operationId) assert.deepEqual(result, winner);
+        else
+          assert.ok(
+            ['ADMISSION_STOP_CAS', 'ADMISSION_ACTIVE_OWNER_MISMATCH'].includes(result.code),
+            JSON.stringify(outcomes)
+          );
+      }
+      assert.deepEqual([winner.remote, winner.billing], ['unknown', 'unknown']);
+      const after = owner.inspect(ticket.ticketId);
+      assert.equal(after.state, 'unknown');
+      assert.deepEqual(owner.snapshot().requests, [after]);
+      assert.equal(after.localRelease.operationId, winner.operationId);
+      assert.equal(after.localRelease.refund, false);
+      assert.equal(after.localRelease.replay, false);
+      assert.equal(after.expiryStop.originalTicketSha256, ticket.ticketSha256);
+      assert.equal(owner.snapshot().occupied, 0);
+      original.proceed(); // Deliver the original response late; there is no second request.
+      await original.next();
+      const cold = await openSession({
+        directory: f.directory,
+        postgres: f.postgres('runs'),
+        readOnly: true
+      });
+      try {
+        const run = cold.inspect('abandoned');
+        assert.equal(run.status, 'cancelled');
+        assert.equal(run.rootUsage.model, 1);
+        assert.equal(owner.snapshot().requests.length, 1);
+        assert.deepEqual(owner.inspect(ticket.ticketId), after);
+      } finally {
+        cold.close();
+      }
     }
-    assert.deepEqual([winner.remote, winner.billing], ['unknown', 'unknown']);
-    const after = owner.inspect(ticket.ticketId);
-    assert.equal(after.state, 'unknown');
-    assert.deepEqual(owner.snapshot().requests, [after]);
-    assert.equal(after.localRelease.operationId, winner.operationId);
-    assert.equal(after.localRelease.refund, false);
-    assert.equal(after.localRelease.replay, false);
-    assert.equal(after.expiryStop.originalTicketSha256, ticket.ticketSha256);
-    assert.equal(owner.snapshot().occupied, 0);
-    original.proceed(); // Deliver the original response late; there is no second request.
-    await original.next();
-    const cold = await openSession({
-      directory: f.directory,
-      postgres: f.postgres('runs'),
-      readOnly: true
-    });
-    try {
-      const run = cold.inspect('abandoned');
-      assert.equal(run.status, 'cancelled');
-      assert.equal(run.rootUsage.model, 1);
-      assert.equal(owner.snapshot().requests.length, 1);
-      assert.deepEqual(owner.inspect(ticket.ticketId), after);
-    } finally {
-      cold.close();
-    }
-  }
-);
+  );
+}
 
 test(
   'a fresh owner can read after its PostgreSQL connection dies while old handles remain open',
@@ -273,88 +275,90 @@ test(
   }
 );
 
-test(
-  'a failed owner stop rolls back atomically and a failed local release stays occupied until recovery',
-  {
-    ...realDatabase,
-    skip:
-      realDatabase.skip ||
-      (!process.env.OPEN_ETF_TEST_POSTGRES_FAULTS && 'requires isolated fault triggers')
-  },
-  async (t) => {
-    const { Client } = await import('pg');
-    const f = await fixture(t);
-    const owner = await createSharedAdmission({
-      directory: f.directory,
-      routeId: 'fixture-route',
-      capacity: 1,
-      postgres: f.postgres('fixture-route')
-    });
-    const session = await openSession({ directory: f.directory, postgres: f.postgres('runs') });
-    const control = new Client({ connectionString });
-    await control.connect();
-    t.after(async () => {
-      session.close();
-      owner.close();
-      await control.end();
-    });
-    const scopeOf = async (binding, kind) => {
-      const rows = await openPostgresRows(binding, { kind, existingOnly: true, readOnly: true });
-      try {
-        return rows.row('SELECT open_etf_runtime.scope_key() AS scope').scope;
-      } finally {
-        rows.close();
-      }
-    };
-    const sessionScope = await scopeOf(f.postgres('runs'), 'session');
-    const routeScope = await scopeOf(f.postgres('fixture-route'), 'admission');
-    const stop = f.launch('capacity', 'fault-injection');
-    assert.equal(await stop.next(), 'dispatched');
-    const [ticket] = owner.snapshot().requests;
-    const recover = async () => {
-      const worker = f.launch('recovery', 'recover');
-      assert.equal(await worker.next(), 'ready');
-      worker.proceed(ticket);
-      return worker.next();
-    };
+for (const recoveryMode of ['recovery', 'native-recovery']) {
+  test(
+    `a failed owner stop rolls back atomically and a failed local release stays occupied until recovery (${recoveryMode})`,
+    {
+      ...realDatabase,
+      skip:
+        realDatabase.skip ||
+        (!process.env.OPEN_ETF_TEST_POSTGRES_FAULTS && 'requires isolated fault triggers')
+    },
+    async (t) => {
+      const { Client } = await import('pg');
+      const f = await fixture(t);
+      const owner = await createSharedAdmission({
+        directory: f.directory,
+        routeId: 'fixture-route',
+        capacity: 1,
+        postgres: f.postgres('fixture-route')
+      });
+      const session = await openSession({ directory: f.directory, postgres: f.postgres('runs') });
+      const control = new Client({ connectionString });
+      await control.connect();
+      t.after(async () => {
+        session.close();
+        owner.close();
+        await control.end();
+      });
+      const scopeOf = async (binding, kind) => {
+        const rows = await openPostgresRows(binding, { kind, existingOnly: true, readOnly: true });
+        try {
+          return rows.row('SELECT open_etf_runtime.scope_key() AS scope').scope;
+        } finally {
+          rows.close();
+        }
+      };
+      const sessionScope = await scopeOf(f.postgres('runs'), 'session');
+      const routeScope = await scopeOf(f.postgres('fixture-route'), 'admission');
+      const stop = f.launch('capacity', 'fault-injection');
+      assert.equal(await stop.next(), 'dispatched');
+      const [ticket] = owner.snapshot().requests;
+      const recover = async () => {
+        const worker = f.launch(recoveryMode, 'recover');
+        assert.equal(await worker.next(), 'ready');
+        worker.proceed(ticket);
+        return worker.next();
+      };
 
-    await control.query('INSERT INTO fixture_probe.faults(scope, phase) VALUES ($1,$2)', [
-      sessionScope,
-      'cancel'
-    ]);
-    assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
-    assert.equal(session.inspect('fault-injection').status, 'active');
-    const unchanged = owner.inspect(ticket.ticketId);
-    assert.equal(unchanged.state, 'dispatched');
-    assert.equal(unchanged.expiryStop, undefined);
-    assert.equal(unchanged.localRelease, undefined);
-    assert.equal(owner.snapshot().occupied, 1);
+      await control.query('INSERT INTO fixture_probe.faults(scope, phase) VALUES ($1,$2)', [
+        sessionScope,
+        'cancel'
+      ]);
+      assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
+      assert.equal(session.inspect('fault-injection').status, 'active');
+      const unchanged = owner.inspect(ticket.ticketId);
+      assert.equal(unchanged.state, 'dispatched');
+      assert.equal(unchanged.expiryStop, undefined);
+      assert.equal(unchanged.localRelease, undefined);
+      assert.equal(owner.snapshot().occupied, 1);
 
-    await control.query('DELETE FROM fixture_probe.faults WHERE scope=$1', [sessionScope]);
-    await control.query('INSERT INTO fixture_probe.faults(scope, phase) VALUES ($1,$2)', [
-      routeScope,
-      'release'
-    ]);
-    assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
-    assert.equal(session.inspect('fault-injection').status, 'cancelled');
-    const held = owner.inspect(ticket.ticketId);
-    assert.equal(held.state, 'unknown');
-    assert.equal(held.expiryStop.originalTicketSha256, ticket.ticketSha256);
-    assert.equal(held.localRelease, undefined);
-    assert.equal(owner.snapshot().occupied, 1);
+      await control.query('DELETE FROM fixture_probe.faults WHERE scope=$1', [sessionScope]);
+      await control.query('INSERT INTO fixture_probe.faults(scope, phase) VALUES ($1,$2)', [
+        routeScope,
+        'release'
+      ]);
+      assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
+      assert.equal(session.inspect('fault-injection').status, 'cancelled');
+      const held = owner.inspect(ticket.ticketId);
+      assert.equal(held.state, 'unknown');
+      assert.equal(held.expiryStop.originalTicketSha256, ticket.ticketSha256);
+      assert.equal(held.localRelease, undefined);
+      assert.equal(owner.snapshot().occupied, 1);
 
-    await control.query('DELETE FROM fixture_probe.faults WHERE scope=$1', [routeScope]);
-    const receipt = await recover();
-    assert.deepEqual([receipt.remote, receipt.billing], ['unknown', 'unknown']);
-    assert.deepEqual(await recover(), receipt);
-    assert.equal(owner.inspect(ticket.ticketId).localRelease.operationId, receipt.operationId);
-    assert.equal(owner.snapshot().occupied, 0);
-    assert.equal(owner.snapshot().requests.length, 1);
-    assert.equal(session.inspect('fault-injection').rootUsage.model, 1);
-    stop.proceed();
-    await stop.next();
-  }
-);
+      await control.query('DELETE FROM fixture_probe.faults WHERE scope=$1', [routeScope]);
+      const receipt = await recover();
+      assert.deepEqual([receipt.remote, receipt.billing], ['unknown', 'unknown']);
+      assert.deepEqual(await recover(), receipt);
+      assert.equal(owner.inspect(ticket.ticketId).localRelease.operationId, receipt.operationId);
+      assert.equal(owner.snapshot().occupied, 0);
+      assert.equal(owner.snapshot().requests.length, 1);
+      assert.equal(session.inspect('fault-injection').rootUsage.model, 1);
+      stop.proceed();
+      await stop.next();
+    }
+  );
+}
 
 test(
   'the final PostgreSQL dispatch transition holds the Session fence through the ticket update',

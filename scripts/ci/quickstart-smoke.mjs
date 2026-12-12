@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const artifact = process.argv[2];
@@ -22,9 +24,7 @@ try {
   }
   const options = ['--case', 'document-compare', '--output', join(home, 'runs')];
   const start = performance.now();
-  const raw = artifact
-    ? run(process.execPath, [join(sources, 'agent/cli.mjs'), ...options])
-    : run('npm', ['run', '--silent', 'agent', '--', ...options]);
+  const raw = run('npm', ['run', '--silent', 'agent', '--', ...options]);
   const demoMs = Math.round(performance.now() - start);
   const demo = JSON.parse(raw);
   assert.equal(demo.mode, 'fixture');
@@ -51,16 +51,36 @@ try {
   await assert.rejects(loadLiveConfig(), { code: 'LIVE_BLOCKED' });
   const { ownerToolCatalog } = await load('gui-tool-catalog.mjs');
   assert.ok(ownerToolCatalog({ connectivity: {} }).tools.length > 0);
-  const { startLocalGui } = await load('gui-server.mjs');
-  const gui = await startLocalGui({ projectDir: join(home, 'gui'), env });
+  const workspace = spawn(
+    'npm',
+    ['run', '--silent', 'workspace', '--', '--project', join(home, 'gui')],
+    { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'inherit'] }
+  );
+  const closed = once(workspace, 'close');
+  const output = createInterface({ input: workspace.stdout });
   try {
-    const response = await fetch(gui.origin + '/api/workspace', {
+    const [first] = await Promise.race([
+      once(output, 'line', { signal: AbortSignal.timeout(15_000) }),
+      closed.then(() => {
+        throw new Error('npm run workspace exited before readiness');
+      })
+    ]);
+    const boot = JSON.parse(first);
+    assert.equal(boot.mode, 'offline-demo');
+    assert.equal(boot.providerCalls, 0);
+    assert.equal(new URL(boot.origin).hostname, '127.0.0.1');
+    const response = await fetch(boot.origin + '/api/workspace', {
       signal: AbortSignal.timeout(5000)
     });
     assert.equal(response.status, 200);
     assert.ok((await response.json()).sources.length > 0);
   } finally {
-    await gui.close();
+    output.close();
+    // On the Linux and macOS runners stop the whole group, not just the npm wrapper.
+    if (workspace.pid && workspace.exitCode === null && workspace.signalCode === null) {
+      process.kill(-workspace.pid, 'SIGTERM');
+    }
+    await closed;
   }
   console.log(
     JSON.stringify({

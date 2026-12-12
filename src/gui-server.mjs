@@ -136,9 +136,11 @@ async function guiProject(projectDir, expectedConfig, live, freeform) {
   return { projectDir, sources, projectId: project.projectId, persistence: project.persistence };
 }
 
+const loopbackListener = Symbol('loopback-gui-listener');
+
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, resolveOwnerMemoryCapture, scheduleManagement, processRole = 'combined' } = {}) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, resolveOwnerMemoryCapture, scheduleManagement, processRole = 'combined' } = {}, listenerScope) {
   if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
   const consumesDaily=processRole!=='web';
   if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
@@ -160,6 +162,10 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const expectedConfig=live?.config??validatedConfig;
   const wrongProject=live?'GUI_LIVE_PROJECT_REQUIRED':'GUI_DEMO_PROJECT_REQUIRED';
   const freeform=supportsOwnerFreeform(expectedConfig);
+  const localPdfEvidence=live?.localPdfEvidence===true;
+  if(localPdfEvidence&&(listenerScope!==loopbackListener||processRole!=='combined'||ownerMemoryManagement||resolveOwnerMemoryCapture||scheduleManagement))
+    reject(400,'GUI_PDF_EVIDENCE_LOCAL_ONLY');
+  const supportsPdfAttachment=freeform||localPdfEvidence;
   const admissionMode=env.ETF_GUI_CONCURRENT_ADMISSION;
   if(admissionMode!==undefined&&!['0','1'].includes(admissionMode))reject(500,'GUI_ADMISSION_MODE_INVALID');
   if(admissionMode==='1'&&!freeform)reject(500,'GUI_ADMISSION_MODE_UNSUPPORTED');
@@ -323,7 +329,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         // Durable output may already be readable while the worker still owns
         // this conversation's submission slot. Keep the composer waiting for that slot.
         code: run?.snapshot?.code ?? null, working: isWorking(m.messageId) || (status === 'active' && workerWasRunning),
-        question: input.text, sourceId: input.sourceManifestSha256, ...(effort?{reasoningEffort:effort}:{}), ...(chartViews.length?{chartViews}:{}), ...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}), ...(effectiveResearchIntent?{effectiveResearchIntent}:{}), ...(deepProgress?{deepProgress}:{}), ...(['research','deep'].includes(effectiveResearchIntent)&&output?{evidenceAssessment:'unreviewed'}:{}), ...(freeform&&input.sourceManifestSha256?{attachment:await pdfAttachment(conversationId,input.sourceManifestSha256)}:{}), output, error,
+        question: input.text, sourceId: input.sourceManifestSha256, ...(effort?{reasoningEffort:effort}:{}), ...(chartViews.length?{chartViews}:{}), ...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}), ...(effectiveResearchIntent?{effectiveResearchIntent}:{}), ...(deepProgress?{deepProgress}:{}), ...(['research','deep'].includes(effectiveResearchIntent)&&output?{evidenceAssessment:'unreviewed'}:{}), ...(supportsPdfAttachment&&input.sourceManifestSha256?{attachment:await pdfAttachment(conversationId,input.sourceManifestSha256)}:{}), output, error,
       });
     }
     return { id: conversationId, title: titleForConversationInput(messages[0]?.question), messages };
@@ -338,12 +344,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       return {id,name,pages};
     } catch(e) { if(e.code==='ENOENT')return null; throw e; }
   }
-  function begin(conversationId, messageId, sourceId, ownerMemoryCapture) {
+  function begin(conversationId, messageId, sourceId, ownerMemoryCapture, attachedPdf = false) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
     if (hostSignal.signal.aborted||cancelling.has(conversationId)||working.size>=workerCapacity||[...working.keys()].some(other=>other.split('/')[0]===conversationId))reject(409,'GUI_WORKER_BUSY');
     const source = sourceFor(sourceId);
-    if (!freeform&&!source) reject(409, 'GUI_SOURCE_UNKNOWN');
+    if (!freeform&&!source&&!(localPdfEvidence&&attachedPdf)) reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace=telemetry?.start();
     const perform = () =>
       workConversationMessage({ projectDir, conversationId, messageId, ownerMemoryCapture,
@@ -562,7 +568,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
           capabilities: ['conversations','progress','reports','sources','read-web-sources',
-            ...(await memoryAvailable(req) ? ['owner-memory'] : []),...(await scheduleManagementAvailable(req) ? ['schedule-management'] : []),...(freeform?['pdf-attachment','daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
+            ...(await memoryAvailable(req) ? ['owner-memory'] : []),...(await scheduleManagementAvailable(req) ? ['schedule-management'] : []),...(supportsPdfAttachment?['pdf-attachment']:[]),...(freeform?['daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
           projectId: demo.projectId, conversations: await list({titles:true}), sources: publicSources,
         });
         if(req.url==='/api/daily-watch'&&daily)return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,
@@ -650,7 +656,9 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       }
       const pdfMatch=pdfPath.exec(req.url);
       if(pdfMatch) {
-        if(!freeform)reject(404,'NOT_FOUND');
+        if(!supportsPdfAttachment)reject(404,'NOT_FOUND');
+        if(localPdfEvidence&&!isDeepStrictEqual((await inspectResearchProject({projectDir})).config,expectedConfig))
+          reject(409,wrongProject);
         if(req.headers['content-type']!=='application/pdf'||req.headers['content-encoding']!==undefined)reject(415,'GUI_PDF_CONTENT_TYPE');
         if(Number(req.headers['content-length'])>PROJECT_SOURCE_LIMITS.originalBytes)reject(413,'INPUT_TOO_LARGE');
         if(uploading)reject(409,'GUI_PDF_UPLOAD_BUSY');
@@ -685,9 +693,11 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       if (!action) {
         const input = await inputFor(req);
         if (needsConsent && input?.approveLive!==true) reject(400,'GUI_LIVE_APPROVAL_REQUIRED');
-        if (!exact(input, freeform?['messageId','question',...(Object.hasOwn(input??{},'approveGeminiPublic')?['approveGeminiPublic']:[]),...(Object.hasOwn(input??{},'attachmentId')?['attachmentId']:Object.hasOwn(input??{},'chartSkill')?['chartSkill']:[]),...(Object.hasOwn(input??{},'researchDepth')?['researchDepth']:[]),...(Object.hasOwn(input??{},'reasoningEffort')?['reasoningEffort']:[]),...(Object.hasOwn(input??{},'skillId')?['skillId']:[])]:needsConsent?['messageId','question','sourceId','approveLive']:['messageId','question','sourceId']) || typeof input.messageId !== 'string'
+        const hasAttachment=Object.hasOwn(input??{},'attachmentId');
+        const sourceFields=[localPdfEvidence&&hasAttachment?'attachmentId':'sourceId',...(needsConsent?['approveLive']:[])];
+        if (!exact(input, freeform?['messageId','question',...(Object.hasOwn(input??{},'approveGeminiPublic')?['approveGeminiPublic']:[]),...(hasAttachment?['attachmentId']:Object.hasOwn(input??{},'chartSkill')?['chartSkill']:[]),...(Object.hasOwn(input??{},'researchDepth')?['researchDepth']:[]),...(Object.hasOwn(input??{},'reasoningEffort')?['reasoningEffort']:[]),...(Object.hasOwn(input??{},'skillId')?['skillId']:[])]:['messageId','question',...sourceFields]) || typeof input.messageId !== 'string'
           || !idPattern.test(input.messageId) || typeof input.question !== 'string' || !input.question.trim()
-          || (Object.hasOwn(input,'researchDepth')&&!['auto','standard','deep'].includes(input.researchDepth)) || Buffer.byteLength(input.question)>12000 || !freeform&&!sourceFor(input.sourceId)) reject(400,'INVALID_MESSAGE');
+          || (Object.hasOwn(input,'researchDepth')&&!['auto','standard','deep'].includes(input.researchDepth)) || Buffer.byteLength(input.question)>12000 || (!freeform&&!(localPdfEvidence&&hasAttachment)&&!sourceFor(input.sourceId))) reject(400,'INVALID_MESSAGE');
         if (Object.hasOwn(input,'reasoningEffort')&&!reasoningEffort.options.includes(input.reasoningEffort))reject(400,'GUI_REASONING_EFFORT_UNSUPPORTED');
         if (Object.hasOwn(input,'chartSkill')&&(!chartAvailable||input.chartSkill!==OWNER_CHART_SKILL))reject(400,'GUI_CHART_SKILL_UNAVAILABLE');
         if (Object.hasOwn(input,'skillId')&&(!freeform||!isResearchSkillChoice(input.skillId)))reject(400,'GUI_RESEARCH_SKILL_UNAVAILABLE');
@@ -703,9 +713,9 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
             try { priorInput=await readConversationInput({projectDir,conversationId,messageId:input.messageId}); retry=true; }
             catch (error) { if (error.code!=='ENOENT') throw error; }
           }
-          const attachment=freeform&&Object.hasOwn(input,'attachmentId')?await pdfAttachment(conversationId,input.attachmentId):null;
-          if(freeform&&Object.hasOwn(input,'attachmentId')&&!attachment) reject(400,'GUI_PDF_ATTACHMENT_UNKNOWN');
-          const sourceId=freeform?(attachment?.id??null):input.sourceId;
+          const attachment=supportsPdfAttachment&&hasAttachment?await pdfAttachment(conversationId,input.attachmentId):null;
+          if(hasAttachment&&!attachment) reject(400,'GUI_PDF_ATTACHMENT_UNKNOWN');
+          const sourceId=attachment?.id??(freeform?null:input.sourceId);
           // Auto follows the launch policy only at initial admission. An exact
           // old replay cannot retroactively acquire the changed auto policy.
           const supplied=!attachment&&freeform&&hasSuppliedChartData(input.question);
@@ -728,7 +738,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
             text: input.question, sourceManifestSha256: sourceId, skillId:input.skillId,approveGeminiPublic:input.approveGeminiPublic,
             ownerLinkedPdfRevision:retry?priorInput?.ownerLinkedPdfRevision:live&&freeform&&!attachment&&!input.approveGeminiPublic&&connectivity.linkedPdf===true?(linkedChartComputeMode(chartSkill)?OWNER_LINKED_PDF_INDEXED_CELLS:agentChartChoice(chartSkill)?OWNER_LINKED_PDF_LOCAL_MISS:OWNER_LINKED_PDF_REVISION):undefined,...(chartSkill?{chartSkill}:{}),...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}),...(input.reasoningEffort===undefined?{}:{reasoningEffort:input.reasoningEffort}),
             ...(live?{authorization:{providerApproved:true,dataApproved:true,costApproved:true,...(goHealth&&!attachment?{openAIApproved:true}:{})}}:{}) });
-          if (m.status === 'active' && !retry) begin(conversationId,input.messageId,sourceId,ownerMemoryCapture);
+          if (m.status === 'active' && !retry) begin(conversationId,input.messageId,sourceId,ownerMemoryCapture,Boolean(attachment));
           return send(202,{ id:m.messageId,runId:m.runId,status:m.status });
         } finally { submitting.delete(inputKey); }
       }
@@ -748,7 +758,9 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       try {
       const { definition } = await inspectResearchTask({ projectDir,runId:found.runId });
       if (!isDeepStrictEqual(definition.config,expectedConfig)) reject(409,wrongProject);
-      if (freeform&&definition.sourceManifestSha256!==null&&!(await pdfAttachment(conversationId,definition.sourceManifestSha256))) reject(409,'GUI_LIVE_LEGACY_RETRY_DISABLED');
+      const sourceId=definition.sourceManifestSha256;
+      const attachedPdf=supportsPdfAttachment&&sourceId!==null&&Boolean(await pdfAttachment(conversationId,sourceId));
+      if (freeform&&sourceId!==null&&!attachedPdf) reject(409,'GUI_LIVE_LEGACY_RETRY_DISABLED');
       let ownerMemoryCapture;
       if(definition.ownerMemoryCaptureBinding){
         const input=await readConversationInput({projectDir,conversationId,messageId});
@@ -756,7 +768,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         if(ownerCaptureBinding(ownerMemoryCapture)!==definition.ownerMemoryCaptureBinding)
           reject(409,'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
       }
-      begin(conversationId,messageId,definition.sourceManifestSha256,ownerMemoryCapture);
+      begin(conversationId,messageId,sourceId,ownerMemoryCapture,attachedPdf);
       return send(202, { id: messageId });
       } finally { submitting.delete(retryKey); }
     } catch (e) {
@@ -791,7 +803,7 @@ export async function startLocalGui(options = {}) {
   if(options.processRole==='scheduled-worker')reject(400,'INVALID_GUI_PROCESS_ROLE');
   const {port = 0} = options;
   if (!Number.isInteger(port) || port < 0 || port > 65535) reject(400, 'INVALID_GUI_PORT');
-  const workspace=await createLocalGuiWorkspace({...options,origin:undefined});
+  const workspace=await createLocalGuiWorkspace({...options,origin:undefined},loopbackListener);
   const server=createServer({maxHeaderSize:8192},workspace.handle);
   server.requestTimeout=10000;
   server.headersTimeout=8000;
