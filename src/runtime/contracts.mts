@@ -132,9 +132,12 @@ export type Saved = {
 };
 type Published = { receipt: object; idempotent: boolean };
 type PublishedProof = { kind: 'same-fence-initial-publication-committed'; receipt: object } | null;
-export type FinishedProof = { kind: 'same-fence-finish-committed'; status: string } | null;
+type FinishedProof = { kind: 'same-fence-finish-committed'; status: string } | null;
 type ReservedRun = Saved & Reserved;
 type CheckpointWriter = {
+  bindProtectedSource(source: unknown, ref: unknown): unknown;
+  registerProtectedOutput(proof: unknown): unknown;
+  queryProtectedPages(callId: string, query: string, documents: readonly string[]): unknown;
   read(): Saved;
   renew(): unknown;
   release(): boolean;
@@ -149,7 +152,7 @@ type CheckpointWriter = {
   confirmInitialPublication(prepared: unknown): PublishedProof;
   confirmTerminalFinish(state: State): FinishedProof;
 };
-type NativePort<Methods> = {
+export type NativePort<Methods> = {
   [Name in keyof Methods & string as `${Name}Async`]: Methods[Name] extends (
     ...args: infer Args
   ) => infer R
@@ -162,10 +165,6 @@ export type Claim = CheckpointWriter &
     readonly rootId: string;
     readonly owner: string;
     readonly fence: number;
-    renewAfterDispatch?(): Promise<unknown>;
-    bindProtectedSource(source: unknown, ref: unknown): unknown;
-    registerProtectedOutput(proof: unknown): unknown;
-    queryProtectedPages(callId: string, query: string, documents: readonly string[]): unknown;
   };
 export type PriorSchedule = { runId: string | null; envelope: { schedule: unknown } };
 type ScheduledInput = {
@@ -194,6 +193,9 @@ type StoreMethods = {
 export type SessionPort = StoreMethods &
   NativePort<StoreMethods> & {
     readonly leaseMs: number;
+    readonly checkpointAccess?: string;
+    claimFreshScheduleAsync?(runId: string, owner: string): Promise<Claim>;
+    claimScheduledWorkAsync?(runId: string, owner: string): Promise<Claim>;
     inspectWorkerCompletionAsync?(
       runId: string,
       readPublication: boolean
@@ -242,7 +244,18 @@ export type Gateway = {
 };
 export type Hooks = { observe(phase: string, context: EventData): Promise<unknown[]> };
 export type ProcessLog = FileHandle;
-export type Host = Parameters<typeof verifyRecoveredCorrectionHistory>[1] & {
+export type CorrectionAuthority = Parameters<typeof verifyRecoveredCorrectionHistory>[1];
+type AsyncGroupCheck = (
+  ...args: Parameters<CorrectionAuthority['verifyGroupRejections']>
+) => Promise<boolean>;
+type GroupRefusal = (Result & { validation: { ownerCallId: string } })[] | null;
+export type Host = Pick<CorrectionAuthority, 'verifyGroupRejections'> & {
+  readonly nativeSerialChildProofs?: boolean;
+  verifyGroupRejectionsAsync?: AsyncGroupCheck;
+  rejectProposalGroupAsync?(calls: readonly Call[]): Promise<GroupRefusal>;
+  correctionEligible(
+    ...args: Parameters<CorrectionAuthority['correctionEligible']>
+  ): boolean | Promise<boolean>;
   definitions: Tool[];
   receipt: object | null;
   snapshot(): NonNullable<State['host']>;
@@ -253,9 +266,7 @@ export type Host = Parameters<typeof verifyRecoveredCorrectionHistory>[1] & {
     call: Call | undefined,
     result: Result
   ): Promise<{ text: string; assessment: unknown } | null>;
-  rejectProposalGroup(
-    calls: readonly Call[]
-  ): (Result & { validation: { ownerCallId: string } })[] | null;
+  rejectProposalGroup(calls: readonly Call[]): GroupRefusal;
   execute(
     call: Call,
     options: {

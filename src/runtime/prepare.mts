@@ -2,6 +2,8 @@ import type {
   Gateway,
   Hooks,
   SessionPort,
+  NativePort,
+  Claim,
   DurableEvents,
   Budget,
   MemoryLookup
@@ -35,21 +37,19 @@ type ProtectedRun = Readonly<{
     cursor: number;
   };
 }>;
-type ProtectedClaim = {
-  bindProtectedSource(source: unknown, ref: unknown): unknown;
-  registerProtectedOutput(proof: unknown): unknown;
-  queryProtectedPages(callId: string, query: string, documents: readonly string[]): unknown;
-};
-type Store = SessionPort & {
-  readonly schemaVersion: number;
-
-  validateCheckpoint(value: unknown): unknown;
+type ProtectedStore = {
   documentAuthority(): Authority;
   consumeProtectedSource(runId: string, source: unknown, ref: unknown): unknown;
   protectedDependencies(runId: string): unknown;
   protectedOutput(runId: string): unknown;
   verifyProtectedQueryResult(runId: string, call: unknown, value: unknown): unknown;
 };
+type Store = SessionPort &
+  ProtectedStore &
+  NativePort<ProtectedStore> & {
+    readonly schemaVersion: number;
+    validateCheckpoint(value: unknown): unknown;
+  };
 type Durable = DurableEvents &
   Readonly<{
     store: Store;
@@ -130,7 +130,7 @@ export type Input = Readonly<{
 
 // Admission and execution deliberately share a single normalized view.
 // Preparing options does not inspect a run, claim a lease or activate plugins.
-export function prepareRuntime(
+export async function prepareRuntime(
   {
     question,
     gateway,
@@ -375,6 +375,9 @@ export function prepareRuntime(
   )
     throw failure('SCHEDULE_SCOPE_UNSUPPORTED');
   const protectedMode = documentProtection === true;
+  const asyncCheckpoint =
+    (durable?.checkpointAccess ?? durable?.store?.checkpointAccess) === 'postgres-async@1';
+  const protectedAsync = protectedMode && asyncCheckpoint;
   if (
     typeof documentProtection !== 'boolean' ||
     (!protectedMode && durable?.store.schemaVersion === 4)
@@ -415,7 +418,24 @@ export function prepareRuntime(
       canonical(['search_pages', 'read_page', 'read_result', 'create_csv', 'save_report'])
     )
       throw failure('PROTECTED_TOOL_SCOPE');
-    protection = { authority: durable.store.documentAuthority(), store: durable.store };
+    const store = durable.store;
+    if (
+      protectedAsync &&
+      !(
+        [
+          'documentAuthorityAsync',
+          'consumeProtectedSourceAsync',
+          'protectedDependenciesAsync',
+          'protectedOutputAsync',
+          'verifyProtectedQueryResultAsync'
+        ] as const
+      ).every((name) => typeof store[name] === 'function')
+    )
+      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+    protection = {
+      authority: protectedAsync ? await store.documentAuthorityAsync() : store.documentAuthority(),
+      store
+    };
   }
   function protectionFor(saved: ProtectedRun) {
     if (!protection) return undefined;
@@ -435,7 +455,7 @@ export function prepareRuntime(
       runId: saved.runId
     };
   }
-  function protectedAccess(saved: ProtectedRun, claim?: ProtectedClaim) {
+  function protectedAccess(saved: ProtectedRun, claim?: Claim) {
     if (!protection) return undefined;
     const { store } = protection;
     const runId = saved.runId,
@@ -445,17 +465,34 @@ export function prepareRuntime(
     return {
       protection: protectionFor(saved),
       pendingSave: pending,
-      consume: (source: unknown, ref: unknown) => store.consumeProtectedSource(runId, source, ref),
-      dependencies: () => store.protectedDependencies(runId),
-      output: () => store.protectedOutput(runId),
+      consume: (source: unknown, ref: unknown) =>
+        protectedAsync
+          ? store.consumeProtectedSourceAsync(runId, source, ref)
+          : store.consumeProtectedSource(runId, source, ref),
+      dependencies: () =>
+        protectedAsync
+          ? store.protectedDependenciesAsync(runId)
+          : store.protectedDependencies(runId),
+      output: () =>
+        protectedAsync ? store.protectedOutputAsync(runId) : store.protectedOutput(runId),
       verifyQuery: (call: unknown, value: unknown) =>
-        store.verifyProtectedQueryResult(runId, call, value),
+        protectedAsync
+          ? store.verifyProtectedQueryResultAsync(runId, call, value)
+          : store.verifyProtectedQueryResult(runId, call, value),
       ...(claim
         ? {
-            bind: (source: unknown, ref: unknown) => claim.bindProtectedSource(source, ref),
-            register: (proof: unknown) => claim.registerProtectedOutput(proof),
+            bind: (source: unknown, ref: unknown) =>
+              protectedAsync
+                ? claim.bindProtectedSourceAsync(source, ref)
+                : claim.bindProtectedSource(source, ref),
+            register: (proof: unknown) =>
+              protectedAsync
+                ? claim.registerProtectedOutputAsync(proof)
+                : claim.registerProtectedOutput(proof),
             query: (callId: string, query: string, documents: readonly string[]) =>
-              claim.queryProtectedPages(callId, query, documents)
+              protectedAsync
+                ? claim.queryProtectedPagesAsync(callId, query, documents)
+                : claim.queryProtectedPages(callId, query, documents)
           }
         : {})
     };
@@ -527,13 +564,14 @@ export function prepareRuntime(
     meteredControl,
     budget,
     protectedMode,
+    asyncCheckpoint,
     authority: protection?.authority,
     protectionFor,
     protectedAccess
   };
 }
 
-export type Prepared = ReturnType<typeof prepareRuntime>;
+export type Prepared = Awaited<ReturnType<typeof prepareRuntime>>;
 
 export function validateWorker({ durable, hostSignal }: Prepared, submitting: boolean): void {
   // Worker reuses the original durable Host/working-input lifecycle. Trusted plugin

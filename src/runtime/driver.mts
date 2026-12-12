@@ -5,8 +5,7 @@ import type {
   Host,
   HostFactory,
   Usage,
-  Call,
-  Result,
+  CorrectionAuthority,
   PriorSchedule,
   Reservation,
   Saved,
@@ -17,8 +16,7 @@ import type {
   History,
   MemoryRef,
   Proposal,
-  Gateway,
-  Message
+  Gateway
 } from './contracts.mts';
 import type { CompactionOptions } from './compaction.mts';
 import { canonical, validateRuntimeCheckpoint } from './checkpoint.mts';
@@ -142,7 +140,7 @@ export function materializeScheduledRun(
 }
 
 async function drive(options: Input, submitting: boolean, scheduleOperation?: ScheduleOperation) {
-  const prepared = prepareRuntime(options, submitting, scheduleOperation);
+  const prepared = await prepareRuntime(options, submitting, scheduleOperation);
   const {
     question,
     outputRoot,
@@ -177,6 +175,8 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
     meteredControl,
     budget,
     protectedMode,
+    asyncCheckpoint,
+    knowledgeQueryEffects,
     protectionFor,
     protectedAccess
   } = prepared;
@@ -293,7 +293,43 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
     const noResponsePublication = () =>
       !ordinaryResponse || (ownerClarification && state.responseQuestion === undefined);
     function verifyCorrectionHistory(host: Host) {
-      verifyRecoveredCorrectionHistory(state, host);
+      // Only known synchronous observations qualify here. Native Child proofs
+      // are collected separately before the same deterministic checker runs.
+      verifyRecoveredCorrectionHistory(state, {
+        verifyGroupRejections: (calls, results) => host.verifyGroupRejections(calls, results),
+        correctionEligible: (call, result) => host.correctionEligible(call, result) === true
+      });
+    }
+    async function verifyNativeCorrectionHistory(host: Host) {
+      // Preserve identity, not just equal JSON: these facts belong to this
+      // checkpoint's exact observed groups, not another Run or a later replay.
+      const verified = new Set<Parameters<CorrectionAuthority['verifyGroupRejections']>[0]>();
+      const corrected = new Set<Parameters<CorrectionAuthority['correctionEligible']>[1]>();
+      for (let i = 1; i < state.messages.length; i++) {
+        const group = state.messages[i];
+        if (group.role !== 'assistant') continue;
+        const calls = group.calls;
+        if (!calls) throw failure('INVALID_RUNTIME_CHECKPOINT');
+        const paired = calls.map((_call, j) => state.messages[i + 1 + j]?.result);
+        if (paired.some((r) => r?.validation?.schemaVersion === 'specialist-group-refusal@1')) {
+          if ((await host.verifyGroupRejectionsAsync?.(calls, paired)) === true)
+            verified.add(calls);
+        } else if (
+          host.nativeSerialChildProofs &&
+          calls.length === 1 &&
+          paired[0]?.validation?.schemaVersion === 'child-execution-input-validation@1' &&
+          (await host.correctionEligible(calls[0], paired[0])) === true
+        )
+          corrected.add(paired[0]);
+      }
+      verifyRecoveredCorrectionHistory(state, {
+        verifyGroupRejections: (calls) => verified.has(calls),
+        correctionEligible: (call, result) =>
+          host.nativeSerialChildProofs &&
+          result?.validation?.schemaVersion === 'child-execution-input-validation@1'
+            ? corrected.has(result)
+            : host.correctionEligible(call, result) === true
+      });
     }
     function boundToOriginal(saved: Saved) {
       if (!submitting && saved.snapshot.host != null)
@@ -312,9 +348,14 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         canonical
       );
     }
-    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
-    if (asyncCheckpoint && typeof durable.store.claimAsync !== 'function')
-      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+    const nativeStore = asyncCheckpoint ? session().store : undefined;
+    const nativeClaim = nativeStore
+      ? (nativeStore.schemaVersion === 5
+          ? (nativeStore.claimScheduledWorkAsync ?? nativeStore.claimFreshScheduleAsync)
+          : nativeStore.claimAsync
+        )?.bind(nativeStore)
+      : undefined;
+    if (asyncCheckpoint && !nativeClaim) throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
 
     if (submitting) {
       const durable = session();
@@ -508,7 +549,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                 ? {
                     confirm: (call, result) =>
                       asyncCheckpoint
-                        ? durable.store.confirmResponseAsync(runId, call, result)
+                        ? session().store.confirmResponseAsync(runId, call, result)
                         : durable.store.confirmResponse(runId, call, result)
                   }
                 : undefined,
@@ -532,7 +573,8 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
           const call = state.proposal?.calls?.[state.cursor];
           if (call) await restored!.verifyResult(call, state.result);
         }
-        if (restored) verifyCorrectionHistory(restored);
+        if (restored?.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(restored);
+        else if (restored) verifyCorrectionHistory(restored);
         if (stored.status !== 'cancelled') {
           if (
             state.outcome?.runId !== runId ||
@@ -567,7 +609,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         };
       }
       claim = asyncCheckpoint
-        ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+        ? await nativeClaim!(runId, durable.owner ?? randomUUID())
         : durable.store.claim(runId, durable.owner ?? randomUUID());
     } else {
       const root = await ensureSafeDirectory(outputRoot);
@@ -596,7 +638,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
           : durable.store.create(input);
         deadlineAt = created.definition.deadlineAt;
         claim = asyncCheckpoint
-          ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+          ? await nativeClaim!(runId, durable.owner ?? randomUUID())
           : durable.store.claim(runId, durable.owner ?? randomUUID());
       }
     }
@@ -609,12 +651,18 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
             typeof claim.renewAsync !== 'function' ||
             typeof claim.finishAsync !== 'function' ||
             typeof claim.releaseAsync !== 'function' ||
+            (knowledgeQueryEffects && typeof claim.reserveAsync !== 'function') ||
+            (protectedMode &&
+              (typeof claim.reserveAsync !== 'function' ||
+                typeof claim.bindProtectedSourceAsync !== 'function' ||
+                typeof claim.queryProtectedPagesAsync !== 'function' ||
+                typeof claim.registerProtectedOutputAsync !== 'function')) ||
             (ordinaryResponse &&
               (typeof claim.askResponseAsync !== 'function' ||
                 typeof claim.adoptResponseAsync !== 'function' ||
-                typeof durable.store.responseHistoryAsync !== 'function' ||
-                typeof durable.store.confirmResponseAsync !== 'function' ||
-                typeof durable.store.cancelAsync !== 'function')))
+                typeof session().store.responseHistoryAsync !== 'function' ||
+                typeof session().store.confirmResponseAsync !== 'function' ||
+                typeof session().store.cancelAsync !== 'function')))
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
         const current = asyncCheckpoint ? await claim.readAsync() : claim.read();
@@ -719,7 +767,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         claim &&
         !boundChild &&
         asyncCheckpoint &&
-        typeof durable.store.cancelAsync === 'function'
+        typeof session().store.cancelAsync === 'function'
       ) {
         controller.abort(failure('CANCELLED'));
         pendingCancellation ??= (async () => {
@@ -730,7 +778,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
               /* A failed read cannot establish cancellation proof. */
             }
           }
-          await durable.store.cancelAsync(runId);
+          await session().store.cancelAsync(runId);
         })().catch(() => {});
         return;
       }
@@ -780,10 +828,11 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
     if (claim)
       heartbeat = setInterval(
         () => {
-          if (asyncCheckpoint || typeof claim.renewAfterDispatch === 'function') {
+          if (asyncCheckpoint) {
             // Never queue another lease writer while the previous one waits.
             if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = (asyncCheckpoint ? claim.renewAsync() : claim.renewAfterDispatch!())
+              pendingRenewal = claim
+                .renewAsync()
                 .catch(reportRenewalFailure)
                 .finally(() => {
                   pendingRenewal = undefined;
@@ -922,15 +971,9 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         return reservedView;
       }
     }
-    // A required source report and the final answer publication are separate.
-    // The existing native Session transaction can publish an eligible final
-    // answer without changing whether the Host must provide a report receipt.
-    const usesAsyncInitialPublication = () =>
-      asyncCheckpoint &&
-      !boundChild &&
-      !protectedMode &&
-      !scheduleOperation &&
-      reportDelivery === undefined;
+    // Native publication and artifact requirements are independent. Runs
+    // requiring an artifact may not adopt an unconfirmed commit.
+    const usesAsyncInitialPublication = () => asyncCheckpoint && !boundChild && !scheduleOperation;
 
     async function confirmCurrentPublicationAsync(receipt: object) {
       await activeClaim().readAsync();
@@ -954,7 +997,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
-      const asyncPublication = !assessment && usesAsyncInitialPublication();
+      const asyncPublication = usesAsyncInitialPublication();
       if (
         asyncPublication &&
         (typeof claim.publishAsync !== 'function' ||
@@ -970,6 +1013,8 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         let proof;
         if (
           !assessment &&
+          // Daily delivery requires an acknowledged first publication.
+          !(dailyBudget && asyncPublication) &&
           !boundChild &&
           !protectedMode &&
           noResponsePublication() &&
@@ -1127,7 +1172,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
               ? {
                   confirm: (call, result) =>
                     asyncCheckpoint
-                      ? durable.store.confirmResponseAsync(runId, call, result)
+                      ? session().store.confirmResponseAsync(runId, call, result)
                       : session().store.confirmResponse(runId, call, result)
                 }
               : undefined,
@@ -1138,9 +1183,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
             enableNotes: !!workingInput?.compaction,
             restore: state.host ?? undefined,
             pdfInput,
-            ...(protectedMode
-              ? { documentAccess: protectedAccess(activeClaim().read(), claim) }
-              : {})
+            ...(protectedMode ? { documentAccess: protectedAccess(hostClaim!, claim) } : {})
           }))
         );
         if (durable?.runId)
@@ -1151,7 +1194,8 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                 .find((c) => c.id === message.callId);
               await host.verifyResult(call, message.result);
             }
-        verifyCorrectionHistory(host);
+        if (host.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(host);
+        else verifyCorrectionHistory(host);
         if (state.working) await host.verifyWorkingInput(state.working, state.messages);
         record.sequence = state.logSequence ?? 0;
         try {
@@ -2206,7 +2250,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                 const questionLimit = multiResponse ? interaction!.maxQuestions : 1;
                 if (
                   asyncCheckpoint
-                    ? (await durable.store.responseHistoryAsync(runId)).length >= questionLimit
+                    ? (await session().store.responseHistoryAsync(runId)).length >= questionLimit
                     : multiResponse
                       ? session().store.responseHistory(runId).length >= questionLimit
                       : session().store.responseStatus(runId)
@@ -2325,7 +2369,9 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
             !state.unknownEffects.length &&
             state.gatewayOutcome === 'settled'
           ) {
-            const refused = host.rejectProposalGroup(currentCalls());
+            const refused = host.rejectProposalGroupAsync
+              ? await host.rejectProposalGroupAsync(currentCalls())
+              : host.rejectProposalGroup(currentCalls());
             if (refused) {
               const decision = decideRunControl(
                 { kind: 'group-refusal', proved: true },
@@ -2719,7 +2765,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
           }
         }
       }
-      if (asyncCheckpoint || typeof claim?.renewAfterDispatch === 'function') {
+      if (asyncCheckpoint) {
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);
