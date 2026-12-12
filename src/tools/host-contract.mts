@@ -78,9 +78,9 @@ export type Method = Record<'id' | 'name' | 'version' | 'text' | 'sha256', strin
 export type SourceAccess = {
   protection: unknown;
   pendingSave?: boolean;
-  consume(value: Source, ref: string): Source;
-  dependencies(): readonly { resultRef: string }[];
-  output(): { reportReceipt: unknown } | null | undefined;
+  consume(value: Source, ref: string): MaybePromise<Source>;
+  dependencies(): MaybePromise<readonly { resultRef: string }[]>;
+  output(): MaybePromise<{ reportReceipt: unknown } | null | undefined>;
   verifyQuery(call: RuntimeToolCall, value: unknown): unknown;
   bind?(value: Source, ref: string): unknown;
   query?(callId: string, query: string, documents: readonly CatalogItem[]): unknown;

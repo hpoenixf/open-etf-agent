@@ -4,11 +4,16 @@ import { validateOwnerWebPageInput } from '../web-policy.mjs';
 import { webOriginalArtifactId, webOriginalBytes, webProvenanceSha256 } from '../web-source.mjs';
 import { prepareReportAssessment, assessmentHash } from '../report-assessment.mjs';
 import { verifyKnowledgeResult } from '../knowledge.mjs';
-import { specialistGroupRefusal, specialistHistoricalGroup } from '../specialist-child.mjs';
+import {
+  isNativeSpecialistProofOwner,
+  specialistGroupRefusal,
+  specialistHistoricalGroup
+} from '../specialist-child.mjs';
 import {
   childExecutionGroupRefusal,
   childExecutionHistoricalGroup,
-  childExecutionInputRefusal
+  childExecutionInputRefusal,
+  isNativeSerialChildProofOwner
 } from '../child-execution.mjs';
 import { RESPONSE_TOOL, RESPONSE_PROFILE, validateResponseCall } from '../human-response.mjs';
 import { openPdfInput, normalizePdfSnapshot } from '../pdf-input.mjs';
@@ -73,6 +78,7 @@ import type {
 import type { RuntimeToolCall as Call } from '../runtime/proposal.mts';
 import type {
   CatalogItem,
+  Correction,
   ExecutionOptions,
   Fields,
   HostSnapshot,
@@ -540,10 +546,10 @@ export async function createToolHost({
           }
         ]
       }),
-      validate(args) {
+      async validate(args) {
         if (protection) {
           fields(args, ['rows']);
-          if (!documentAccess!.dependencies().length) fail('PROTECTED_DEPENDENCY_REQUIRED');
+          if (!(await documentAccess!.dependencies()).length) fail('PROTECTED_DEPENDENCY_REQUIRED');
         }
         if (Object.hasOwn(args || {}, 'calculationRef')) {
           fields(args, ['calculationRef']);
@@ -714,7 +720,7 @@ export async function createToolHost({
           ...(protection
             ? {
                 protectedOutput: {
-                  dependencies: documentAccess!.dependencies(),
+                  dependencies: await documentAccess!.dependencies(),
                   register: (proof) => documentAccess!.register!(proof)
                 }
               }
@@ -1048,7 +1054,7 @@ export async function createToolHost({
     : null;
   async function validateReceipt(value: Receipt) {
     if (protection) {
-      const output = documentAccess!.output();
+      const output = await documentAccess!.output();
       if (!output || !isDeepStrictEqual(output.reportReceipt, value))
         recoveryFail('Protected report registration mismatch');
     }
@@ -1105,7 +1111,7 @@ export async function createToolHost({
       recoveryFail('Recovered history compaction policy mismatch');
     await results.verifySnapshot(restore.results);
     if (protection) {
-      const deps = documentAccess!.dependencies();
+      const deps = await documentAccess!.dependencies();
       if (
         deps.length !== restore.results.length ||
         deps.some((d) => !restore.results.some((r) => r.resultRef === d.resultRef))
@@ -1155,9 +1161,9 @@ export async function createToolHost({
       await verifyPdf(current);
       try {
         const ref = await results.add(current, { signal });
-        if (protection) documentAccess!.bind!(current, ref.resultRef);
+        if (protection) await documentAccess!.bind!(current, ref.resultRef);
         return {
-          ...(protection ? documentAccess!.consume(current, ref.resultRef) : current),
+          ...(protection ? await documentAccess!.consume(current, ref.resultRef) : current),
           resultRef: ref.resultRef
         };
       } catch (caught) {
@@ -1489,6 +1495,15 @@ export async function createToolHost({
     }
     recoveryFail('CSV correction validator mismatch');
   }
+  type ChildProof = Correction & { runId: string; grantId: string };
+  type GroupProof = {
+    schemaVersion: 'specialist-group-refusal@1';
+    runId: string;
+    ownerBinding: unknown;
+    groupHash: string;
+    callIds: readonly string[];
+    ownerCallId: string;
+  };
   function childInputProof(
     call: Call,
     context: { historical: true; result: ReplayResult } | { error: unknown }
@@ -1507,9 +1522,13 @@ export async function createToolHost({
         allowedTools,
         allowedDocuments
       });
-    if (!proof || proof.runId !== runIdentity.runId || proof.grantId !== runIdentity.grantId)
-      return null;
-    return { ...proof, hostDefinitionsHash: definitionsHash };
+    const verify = (value: ChildProof | null) =>
+      !value || value.runId !== runIdentity.runId || value.grantId !== runIdentity.grantId
+        ? null
+        : { ...value, hostDefinitionsHash: definitionsHash };
+    return isNativeSerialChildProofOwner(owner)
+      ? Promise.resolve(proof).then(verify)
+      : verify(proof);
   }
   function verifyChildInputRejection(call: Call, result: ReplayResult) {
     try {
@@ -1517,19 +1536,24 @@ export async function createToolHost({
     } catch {
       recoveryFail('Child input rejection shape mismatch');
     }
+    const checked = (expected: ChildProof | null) => {
+      if (
+        !expected ||
+        canonical(expected) !== canonical(result.validation) ||
+        result.callId !== call.id ||
+        result.status !== 'rejected' ||
+        result.dispatched !== false ||
+        result.error !== expected.code ||
+        !finite(result.durationMs) ||
+        result.durationMs < 0
+      )
+        recoveryFail('Child input rejection owner mismatch');
+      return true;
+    };
     const expected = childInputProof(call, { historical: true, result });
-    if (
-      !expected ||
-      canonical(expected) !== canonical(result.validation) ||
-      result.callId !== call.id ||
-      result.status !== 'rejected' ||
-      result.dispatched !== false ||
-      result.error !== expected.code ||
-      !finite(result.durationMs) ||
-      result.durationMs < 0
-    )
-      recoveryFail('Child input rejection owner mismatch');
-    return true;
+    return hasNativeSerialChild || expected instanceof Promise
+      ? Promise.resolve(expected).then(checked)
+      : checked(expected);
   }
   const verifyLocalRejection = (call: Call, result: ReplayResult) =>
     result.validation?.schemaVersion === ORIGINAL_READ_CORRECTION
@@ -1543,28 +1567,46 @@ export async function createToolHost({
             : result.validation?.schemaVersion === 'builtin-report-input-validation@1'
               ? verifyReportRejection(call, result)
               : verifyCalculationRejection(call, result);
-  function groupRefusals(calls: readonly Call[], historical = false) {
-    if (
-      hooks ||
-      protection ||
-      !runIdentity ||
-      !Array.isArray(calls) ||
-      calls.length < 2 ||
-      calls.some(
-        (c) =>
-          !Object.hasOwn(bindings, c.name) || c.name === 'ask_response' || !checkpointJsonStable(c)
+  const hasNativeSerialChild = [...originalGroupOwners.values()].some(
+    isNativeSerialChildProofOwner
+  );
+  const hasNativeGroupProof =
+    hasNativeSerialChild || [...originalGroupOwners.values()].some(isNativeSpecialistProofOwner);
+  function canProveGroup(calls: readonly Call[]) {
+    return (
+      !hooks &&
+      !protection &&
+      runIdentity &&
+      Array.isArray(calls) &&
+      calls.length >= 2 &&
+      calls.every(
+        (call) =>
+          Object.hasOwn(bindings, call.name) &&
+          call.name !== 'ask_response' &&
+          checkpointJsonStable(call)
       )
-    )
-      return null;
-    const facts = [...originalGroupOwners.values()]
-      .flatMap((b) => [
-        specialistGroupRefusal(b, calls, historical),
-        childExecutionGroupRefusal(b, calls, historical)
-      ])
-      .filter(Boolean);
+    );
+  }
+  function groupFacts(calls: readonly Call[], historical: boolean) {
+    return [...originalGroupOwners.values()].flatMap((b) => [
+      specialistGroupRefusal(b, calls, historical),
+      childExecutionGroupRefusal(b, calls, historical)
+    ]);
+  }
+  function groupRefusals(calls: readonly Call[], historical = false) {
+    if (!canProveGroup(calls)) return null;
+    if (hasNativeGroupProof) recoveryFail('Asynchronous group proof required');
+    return projectGroupRefusals(calls, groupFacts(calls, historical).filter(Boolean));
+  }
+  async function groupRefusalsAsync(calls: readonly Call[], historical = false) {
+    if (!canProveGroup(calls)) return null;
+    const facts = (await Promise.all(groupFacts(calls, historical))).filter(Boolean);
+    return projectGroupRefusals(calls, facts);
+  }
+  function projectGroupRefusals(calls: readonly Call[], facts: readonly GroupProof[]) {
     if (facts.length !== 1) return null;
     const fact = facts[0];
-    if (fact.runId !== runIdentity.runId) recoveryFail('Group owner Run mismatch');
+    if (fact.runId !== runIdentity!.runId) recoveryFail('Group owner Run mismatch');
     return calls.map((call) => ({
       callId: call.id,
       status: 'rejected',
@@ -1589,6 +1631,18 @@ export async function createToolHost({
         recoveryFail('Group refusal proof mismatch');
       return true;
     },
+    ...(hasNativeSerialChild ? { nativeSerialChildProofs: true } : {}),
+    ...(hasNativeGroupProof
+      ? {
+          rejectProposalGroupAsync: (calls: readonly Call[]) => groupRefusalsAsync(calls, false),
+          async verifyGroupRejectionsAsync(calls: readonly Call[], rejections: readonly unknown[]) {
+            const expected = await groupRefusalsAsync(calls, true);
+            if (!expected || canonical(expected) !== canonical(rejections))
+              recoveryFail('Group refusal proof mismatch');
+            return true;
+          }
+        }
+      : {}),
     async answerCandidate(call: Call, result: ReplayResult) {
       if (!result?.deliveryAssessment) return null;
       if (
@@ -1956,14 +2010,16 @@ export async function createToolHost({
         return;
       }
       if (result?.validation?.schemaVersion === 'specialist-group-refusal@1') {
-        const groups = [...originalGroupOwners.values()]
-          .flatMap((b) => [
-            specialistHistoricalGroup(b, call.id),
-            childExecutionHistoricalGroup(b, call.id)
-          ])
-          .filter(Boolean);
+        const raw = [...originalGroupOwners.values()].flatMap((b) => [
+          specialistHistoricalGroup(b, call.id),
+          childExecutionHistoricalGroup(b, call.id)
+        ]);
+        const groups = (hasNativeGroupProof ? await Promise.all(raw) : raw).filter(Boolean);
         if (groups.length !== 1) recoveryFail('Group history owner missing');
-        const expected = groupRefusals(groups[0], true)?.find((r) => r.callId === call.id);
+        const proved = hasNativeGroupProof
+          ? await groupRefusalsAsync(groups[0], true)
+          : groupRefusals(groups[0], true);
+        const expected = proved?.find((r) => r.callId === call.id);
         if (
           !expected ||
           canonical(expected) !== canonical(result) ||
@@ -1973,7 +2029,12 @@ export async function createToolHost({
         return;
       }
       if (result?.validation !== undefined) {
-        verifyLocalRejection(call, result);
+        if (
+          hasNativeSerialChild &&
+          result.validation.schemaVersion === 'child-execution-input-validation@1'
+        )
+          await verifyLocalRejection(call, result);
+        else verifyLocalRejection(call, result);
         if (result.validation.schemaVersion === 'builtin-report-reference-validation@1')
           await results.verifyReferenceBasis(result.validation.basis);
         if (result.validation.schemaVersion === ORIGINAL_READ_CORRECTION)
@@ -2263,7 +2324,9 @@ export async function createToolHost({
             : null;
         const validation =
           originalReadProof ??
-          childInputProof(call, { error }) ??
+          (hasNativeSerialChild
+            ? await childInputProof(call, { error })
+            : (childInputProof(call, { error }) as ChildProof | null)) ??
           (!hooks &&
           !protection &&
           call?.name === 'create_csv' &&
@@ -2285,7 +2348,7 @@ export async function createToolHost({
                 error?.[reportReferenceBrand] === true
               ? {
                   schemaVersion: 'builtin-report-reference-validation@1',
-                  code: error.validationCode,
+                  code: error.validationCode!,
                   repairable: true,
                   requestHash: sha256(canonical(call)),
                   ...runIdentity!,
@@ -2298,7 +2361,7 @@ export async function createToolHost({
               : !hooks && call?.name === 'calculate_change' && error?.[validationBrand] === true
                 ? {
                     schemaVersion: 'builtin-calculation-validation@2',
-                    code: error.validationCode,
+                    code: error.validationCode!,
                     repairable: correctionCodes.has(error.validationCode!),
                     requestHash: sha256(canonical(call))
                   }
@@ -2311,7 +2374,7 @@ export async function createToolHost({
                     error?.[reportValidationBrand] === true
                   ? {
                       schemaVersion: 'builtin-report-input-validation@1',
-                      code: error.validationCode,
+                      code: error.validationCode!,
                       repairable: true,
                       requestHash: sha256(canonical(call))
                     }
