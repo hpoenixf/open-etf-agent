@@ -132,9 +132,9 @@ The existing `npm run demo` and `npm run gui` commands still work.
 
 **Three recent GitHub releases**
 
+- **[v1.1.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.13) · Native PostgreSQL for the default Owner run.** Supported Owner runs use asynchronous PostgreSQL for publication, clarification, cancellation and readback. The compatibility bridge remains for other paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.13/docs/handoffs/v1.1.13-native-owner-postgres.md)
 - **[v1.1.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.12) · Typed Runtime context and recovery.** Context projection, compaction checkpoints, working notes, and recovery evidence move to strict TypeScript. Stored formats remain compatible; unknown model calls are not replayed. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.12/docs/handoffs/v1.1.12-runtime-typescript.md)
 - **[v1.1.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.11) · Typed runtime recovery contracts.** The checkpoint journal and cancellation projections move to strict TypeScript without changing existing checkpoint formats. Recovery does not replay or charge again for a model call with an unknown outcome. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.11/docs/handoffs/v1.1.11-recovery-contracts.md)
-- **[v1.1.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.10) · Long conversation history.** Load 50 turns at a time, keep your place when paging back, and reopen old message links. Follow-ups use bounded history from the same conversation. PostgreSQL needs no local SQLite index or schema migration. This source release does not activate cross-conversation context or upgrade hosted deployments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.10/docs/handoffs/v1.1.10-conversation-paging.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -142,6 +142,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.1.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.10) · Long conversation history.** Load 50 turns at a time, keep your place when paging back, and reopen old message links. Follow-ups use bounded history from the same conversation. PostgreSQL needs no local SQLite index or schema migration. This source release does not activate cross-conversation context or upgrade hosted deployments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.10/docs/handoffs/v1.1.10-conversation-paging.md)
 
 **[v1.1.9](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.9) · Durable run finalization and typed run control.** When a native PostgreSQL finish acknowledgement is lost, the runner checks the committed result without repeating the write. Run Control moves to strict TypeScript; the default synchronous PostgreSQL bridge remains. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.9/docs/handoffs/v1.1.9-run-finalization.md)
 
