@@ -158,11 +158,15 @@ function readWindEvidence(run, receiptId) {
   }
   return null;
 }
+function inspectChartRun(readRun, inspect) {
+  const read = readRun();
+  return read && typeof read.then === 'function' ? read.then(inspect) : inspect(read);
+}
 export function openOwnerChartSkill({ runId, readRun }) {
-  const readCommittedEvidence = ({ runId: id, receiptId }) => {
-    const run = readRun();
-    return run?.runId === id ? readWindEvidence(run, receiptId) : null;
-  };
+  const readCommittedEvidence = ({ runId: id, receiptId }) =>
+    inspectChartRun(readRun, (run) =>
+      run?.runId === id ? readWindEvidence(run, receiptId) : null
+    );
   const chart = createFinancialChartSkill({ runId, readCommittedEvidence });
   return {
     ...chart,
@@ -180,9 +184,11 @@ export function openOwnerChartSkill({ runId, readRun }) {
       chart.validate(selection);
       if (selection.kind !== 'exchange-close-line' || selection.receiptIds.length !== 1)
         fail('CHART_UNSUPPORTED_EVIDENCE');
-      if (!readCommittedEvidence({ runId, receiptId: selection.receiptIds[0] }))
-        fail('CHART_UNVERIFIED_SOURCE');
-      if (committed(readRun(), CHART_TOOL_NAME).length) fail('CHART_ALREADY_BUILT');
+      return inspectChartRun(readRun, (run) => {
+        if (run?.runId !== runId || !readWindEvidence(run, selection.receiptIds[0]))
+          fail('CHART_UNVERIFIED_SOURCE');
+        if (committed(run, CHART_TOOL_NAME).length) fail('CHART_ALREADY_BUILT');
+      });
     },
     async verifyResult(value, { call }) {
       const exact = await chart.execute(call.arguments);
@@ -200,7 +206,7 @@ export function openSuppliedChartTools({ runId, readRun, operatorText }) {
   const selections = suppliedSelections(datasets),
     readerResult = suppliedResult(selections);
   const receipts = datasets.flatMap((d) => d.receipts);
-  const readCommittedEvidence = ({ runId: id, receiptId }, run = readRun()) => {
+  const readCommittedEvidence = ({ runId: id, receiptId }, run) => {
     if (
       id !== runId ||
       run?.runId !== runId ||
@@ -211,7 +217,11 @@ export function openSuppliedChartTools({ runId, readRun, operatorText }) {
       return null;
     return receipts.find((x) => x.receiptId === receiptId) ?? null;
   };
-  const chart = createFinancialChartSkill({ runId, readCommittedEvidence });
+  const chart = createFinancialChartSkill({
+    runId,
+    readCommittedEvidence: (input) =>
+      inspectChartRun(readRun, (run) => readCommittedEvidence(input, run))
+  });
   return [
     {
       name: 'read_supplied_chart_data',
@@ -243,13 +253,15 @@ export function openSuppliedChartTools({ runId, readRun, operatorText }) {
       validate(selection) {
         chart.validate(selection);
         const selected = digest(selection);
-        if (
-          !selections.some((s) => digest(s) === selected) ||
-          !readCommittedEvidence({ runId, receiptId: selection.receiptIds[0] })
-        )
-          fail('CHART_UNVERIFIED_SOURCE');
-        if (committed(readRun(), CHART_TOOL_NAME).some((c) => digest(c.arguments) === selected))
-          fail('CHART_ALREADY_BUILT');
+        return inspectChartRun(readRun, (run) => {
+          if (
+            !selections.some((s) => digest(s) === selected) ||
+            !readCommittedEvidence({ runId, receiptId: selection.receiptIds[0] }, run)
+          )
+            fail('CHART_UNVERIFIED_SOURCE');
+          if (committed(run, CHART_TOOL_NAME).some((c) => digest(c.arguments) === selected))
+            fail('CHART_ALREADY_BUILT');
+        });
       },
       async verifyResult(value, { call }) {
         if (digest(value) !== digest(await chart.execute(call.arguments)))

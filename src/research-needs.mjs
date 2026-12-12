@@ -16,8 +16,8 @@ const fallback = () => ({
 });
 
 export function researchNeedsTool(profile, readSnapshot) {
-  function expected(args, call) {
-    const messages = readSnapshot()?.messages ?? [];
+  async function expected(args, call) {
+    const messages = (await readSnapshot())?.messages ?? [];
     if (!isDeepResearchNeedsActive(profile, messages)) return rejected('inactive');
     const submitted = messages
       .flatMap((message) =>
@@ -70,7 +70,7 @@ export function researchNeedsTool(profile, readSnapshot) {
       return result(args, callId);
     },
     async verifyResult(value, { call }) {
-      if (!isDeepStrictEqual(value, expected(call.arguments, call)))
+      if (!isDeepStrictEqual(value, await expected(call.arguments, call)))
         throw Object.assign(new Error('RESEARCH_NEEDS_RECEIPT_CHANGED'), {
           code: 'RESEARCH_NEEDS_RECEIPT_CHANGED'
         });

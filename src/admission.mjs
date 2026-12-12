@@ -2,7 +2,8 @@ import {
   withTerminalAdmissionOwner,
   revokeActiveAdmissionOwner,
   fenceExpiredAdmissionOwner,
-  withAdmissionDispatchOwner
+  withAdmissionDispatchOwner,
+  withPostgresAdmissionSettlementOwner
 } from './session.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readAdmissionReservation } from './admission-reservation.mjs';
@@ -782,7 +783,7 @@ async function openAdmissionOwner(
         readerClosed = true;
       }
     });
-  const appendRelease = ({
+  const prepareRelease = ({
     session,
     operationId,
     identity,
@@ -806,7 +807,27 @@ async function openAdmissionOwner(
         canonical({ preserveUnknown: true, noReplay: true, noRefund: true })
     )
       fail('ADMISSION_RELEASE_CONFIRMATION_REQUIRED');
-    const ticket = row(identity?.ticketId);
+    return {
+      session,
+      operationId,
+      identity,
+      expectedTicketSha256,
+      reason,
+      acknowledgements,
+      policy,
+      expiry
+    };
+  };
+  function releaseIntent(input, ticket) {
+    const {
+      operationId,
+      identity,
+      expectedTicketSha256,
+      reason,
+      acknowledgements,
+      policy,
+      expiry
+    } = input;
     if (!ticket) fail('ADMISSION_TICKET_MISSING');
     const expectedIdentity = identityFor(ticket);
     if (
@@ -815,7 +836,7 @@ async function openAdmissionOwner(
       digest({ routeId, ...ticket }) !== expectedTicketSha256
     )
       fail('ADMISSION_RELEASE_CAS');
-    const intent = {
+    return {
       operationId,
       identity: expectedIdentity,
       expectedTicketSha256,
@@ -823,51 +844,76 @@ async function openAdmissionOwner(
       acknowledgements,
       ...(policy === 'two-hour-local-release@1' ? { policy, expiry } : {})
     };
-    return withTerminalAdmissionOwner(session, ticket, (proof) =>
+  }
+  const releaseRowSql = 'SELECT * FROM local_releases WHERE ticket_id=$1 OR operation_id=$2';
+  function* releaseEffects(ticket, proof, intent, policy, expiry) {
+    const { ticketId } = ticket;
+    const current = (yield* ticketAndStopSteps(ticketId)).current;
+    if (canonical(current) !== canonical(ticket)) fail('ADMISSION_RELEASE_CAS');
+    const prior = yield ['row', releaseRowSql, ticketId, intent.operationId];
+    if (prior) {
+      const original = (yield* ticketAndStopSteps(prior.ticket_id)).current;
+      const event = validateRelease(original, prior);
+      const replayIntent =
+        policy === 'two-hour-local-release@1' && event.policy === policy
+          ? { ...intent, expiry: { ...expiry, observedAt: event.expiry.observedAt } }
+          : intent;
+      if (prior.intent_hash !== digest(replayIntent)) fail('ADMISSION_RELEASE_CONFLICT');
+      return event;
+    }
+    const event = {
+      schemaVersion: 'admission-local-release@1',
+      policy,
+      ...intent,
+      terminalProof: proof,
+      releasedAt: expiry?.observedAt ?? Date.now(),
+      remoteOutcome: 'unknown',
+      businessOutcome: 'unknown',
+      billingOutcome: 'unknown',
+      refund: false,
+      replay: false
+    };
+    yield [
+      'change',
+      'INSERT INTO local_releases VALUES ($1,$2,$3,$4)',
+      ticketId,
+      intent.operationId,
+      digest(intent),
+      canonical(event)
+    ];
+    return event;
+  }
+  function appendRelease(raw) {
+    const input = prepareRelease(raw);
+    const ticket = row(input.identity?.ticketId);
+    const intent = releaseIntent(input, ticket);
+    return withTerminalAdmissionOwner(input.session, ticket, (proof) =>
       transaction(() => {
-        const current = row(ticket.ticketId);
-        if (canonical(current) !== canonical(ticket)) fail('ADMISSION_RELEASE_CAS');
         if (!hasReleaseTable())
           db.exec(
             'CREATE TABLE local_releases (ticket_id TEXT PRIMARY KEY REFERENCES requests(request_id),operation_id TEXT NOT NULL UNIQUE,intent_hash TEXT NOT NULL,event TEXT NOT NULL) STRICT'
           );
-        const prior = db.row(
-          'SELECT * FROM local_releases WHERE ticket_id=$1 OR operation_id=$2',
-          ticket.ticketId,
-          operationId
-        );
-        if (prior) {
-          const event = validateRelease(row(prior.ticket_id), prior);
-          const replayIntent =
-            policy === 'two-hour-local-release@1' && event.policy === policy
-              ? { ...intent, expiry: { ...expiry, observedAt: event.expiry.observedAt } }
-              : intent;
-          if (prior.intent_hash !== digest(replayIntent)) fail('ADMISSION_RELEASE_CONFLICT');
-          return event;
-        }
-        const event = {
-          schemaVersion: 'admission-local-release@1',
-          policy,
-          ...intent,
-          terminalProof: proof,
-          releasedAt: expiry?.observedAt ?? Date.now(),
-          remoteOutcome: 'unknown',
-          businessOutcome: 'unknown',
-          billingOutcome: 'unknown',
-          refund: false,
-          replay: false
-        };
-        db.change(
-          'INSERT INTO local_releases VALUES ($1,$2,$3,$4)',
-          ticket.ticketId,
-          operationId,
-          digest(intent),
-          canonical(event)
-        );
-        return event;
+        return runSyncSteps(releaseEffects(ticket, proof, intent, input.policy, input.expiry));
       })
     );
-  };
+  }
+  async function appendPostgresRelease(raw) {
+    const input = prepareRelease(raw);
+    const ticket = (await readPostgresTicketAndStop(input.identity?.ticketId)).current;
+    const intent = releaseIntent(input, ticket);
+    return withPostgresAdmissionSettlementOwner(
+      input.session,
+      postgres,
+      ticket,
+      'terminal',
+      (tx, proof, tables) =>
+        runNativeSteps(
+          releaseEffects(ticket, proof, intent, input.policy, input.expiry),
+          tx,
+          tables
+        )
+    );
+  }
   // Explicit operator recovery. A durable stop is NOT a release. Lock order
   // is Session -> Admission; a failed Session commit leaves unknown held.
   const recoverExpiredOwner = ({ session, ticketId, expectedTicketSha256 } = {}) => {
@@ -954,6 +1000,113 @@ async function openAdmissionOwner(
       canonical({ stop, release, ...(alreadyReleased ? { alreadyReleased: true } : {}) })
     );
   };
+  async function recoverExpiredPostgresOwner({ session, ticketId, expectedTicketSha256 }) {
+    assertAdmissionWorkspace(session, postgres);
+    if (readOnly) fail('ADMISSION_READ_ONLY');
+    const { current, prior } = await readPostgresTicketAndStop(ticketId);
+    const original = prior?.ticket ?? current;
+    const observedAt = Date.now();
+    if (
+      original.state !== 'dispatched' ||
+      digest({ routeId, ...original }) !== expectedTicketSha256
+    )
+      fail('ADMISSION_STOP_CAS');
+    if (!Number.isSafeInteger(observedAt) || observedAt <= original.createdAt + 7200000)
+      fail('ADMISSION_STOP_NOT_DUE');
+    const terminal = prior && (await session.inspectAsync(original.runId)).status !== 'active';
+    const stop = await withPostgresAdmissionSettlementOwner(
+      session,
+      postgres,
+      original,
+      terminal ? 'terminal' : 'expired',
+      (tx, _proof, tables) =>
+        runNativeSteps(
+          (function* () {
+            const retained = yield* ticketAndStopSteps(ticketId);
+            if (
+              canonical(retained.current) !== canonical(current) ||
+              canonical(retained.prior) !== canonical(prior)
+            )
+              fail('ADMISSION_STOP_CAS');
+            if (prior) return prior;
+            const event = {
+              schemaVersion: 'admission-expiry-stop@1',
+              policy: 'two-hour-local-revocation@1',
+              ticket: original,
+              originalTicketSha256: expectedTicketSha256,
+              createdAt: original.createdAt,
+              dueAt: original.createdAt + 7200000,
+              observedAt,
+              localEffect: 'logical-adoption-revocation',
+              remoteOutcome: 'unknown'
+            };
+            yield [
+              'change',
+              'INSERT INTO expiry_stops VALUES ($1,$2,$3)',
+              ticketId,
+              digest(event),
+              canonical(event)
+            ];
+            yield [
+              'change',
+              "UPDATE requests SET state='unknown',updated_at=$1 WHERE request_id=$2 AND state='dispatched'",
+              observedAt,
+              ticketId
+            ];
+            return event;
+          })(),
+          tx,
+          tables
+        )
+    );
+    const ticket = (await readPostgresTicketAndStop(ticketId)).current;
+    let release,
+      alreadyReleased = false;
+    try {
+      release = await appendPostgresRelease({
+        session,
+        operationId: 'lost-owner-' + digest({ routeId, ticketId }),
+        identity: identityFor(ticket),
+        expectedTicketSha256: digest({ routeId, ...ticket }),
+        reason:
+          'Explicit expired-owner fence; local capacity only; remote result and billing remain unknown.',
+        acknowledgements: { preserveUnknown: true, noReplay: true, noRefund: true }
+      });
+    } catch (error) {
+      if (error.code !== 'ADMISSION_RELEASE_CONFLICT') throw error;
+      release = await withPostgresAdmissionSettlementOwner(
+        session,
+        postgres,
+        ticket,
+        'terminal',
+        (tx, _proof, tables) =>
+          runNativeSteps(
+            (function* () {
+              const { current: actual, prior: actualStop } = yield* ticketAndStopSteps(ticketId);
+              if (
+                canonical(actual) !== canonical(ticket) ||
+                canonical(actualStop) !== canonical(stop)
+              )
+                throw error;
+              const record = yield [
+                'row',
+                'SELECT * FROM local_releases WHERE ticket_id=$1',
+                ticketId
+              ];
+              const event = validateRelease(actual, record ?? null);
+              if (!event || event.policy !== 'two-hour-local-release@1') throw error;
+              return event;
+            })(),
+            tx,
+            tables
+          )
+      );
+      alreadyReleased = true;
+    }
+    return JSON.parse(
+      canonical({ stop, release, ...(alreadyReleased ? { alreadyReleased: true } : {}) })
+    );
+  }
   function maintainUnknown({ session, rootId, shortUnknown = false } = {}, native = false) {
     assertAdmissionWorkspace(session, postgres);
     if (readOnly) fail('ADMISSION_READ_ONLY');
@@ -963,8 +1116,8 @@ async function openAdmissionOwner(
     if (!Number.isSafeInteger(observedAt) || observedAt < 1) fail('ADMISSION_POLICY_CLOCK_INVALID');
     const sql =
       "SELECT request_id FROM requests WHERE root_id=$1 AND state IN ('unknown','dispatched') ORDER BY sequence";
-    // Native maintenance reads tickets without holding the main thread. The
-    // paired proof for due releases/fencing still owns the compatibility write.
+    // Keep read/proof/write on native PostgreSQL for GUI maintenance; SQLite
+    // and explicit compatibility callers still use the same original policy.
     if (native)
       return nativeAdmission(async (tx) => (await tx.query(sql, [rootId])).rows, true).then(
         async (records) => {
@@ -991,7 +1144,11 @@ async function openAdmissionOwner(
                               : null,
                           true
                         )
-                      : syncOperation(kind, input);
+                      : kind === 'recover'
+                        ? await recoverExpiredPostgresOwner(input)
+                        : kind === 'append'
+                          ? await appendPostgresRelease(input)
+                          : fail('ADMISSION_MAINTENANCE_EFFECT');
               next = operation.next(value);
             } catch (error) {
               next = operation.throw(error);
@@ -1194,7 +1351,17 @@ async function openAdmissionOwner(
     },
     maintainUnknown: (options) => maintainUnknown(options),
     ...(postgres
-      ? { maintainUnknownWithPostgresScan: (options) => maintainUnknown(options, true) }
+      ? {
+          maintainUnknownWithPostgresScan: (options) => maintainUnknown(options, true),
+          releaseUnknownAsync: appendPostgresRelease,
+          recoverExpiredOwnerAsync: recoverExpiredPostgresOwner,
+          attemptLimitReachedAsync: async () =>
+            maxAttempts !== undefined &&
+            (await nativeAdmission(
+              async (tx) => (await tx.query('SELECT count(*) AS n FROM requests')).rows[0].n,
+              true
+            )) >= maxAttempts
+        }
       : {}),
     attemptLimitReached() {
       return (

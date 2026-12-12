@@ -1134,6 +1134,17 @@ export function supportsOwnerFreeform(config) {
     config.allowedTools === undefined
   );
 }
+// Only the ordinary source-less Owner project selects the new default. Keep
+// scheduled/brief, attachment, specialty Session profiles and SQLite unchanged.
+function nativeOwnerCheckpoint(definition) {
+  return (
+    supportsOwnerFreeform(definition.config) &&
+    definition.sourceManifestSha256 === null &&
+    !definition.schedule &&
+    definition.reportDelivery === undefined &&
+    definition.dailyBriefBudget === undefined
+  );
+}
 function taskKnowledgeVersion(definition) {
   const version = Object.hasOwn(definition, 'knowledgeVersion')
     ? definition.knowledgeVersion
@@ -1498,17 +1509,19 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
-  if (
-    checkpointAccess !== undefined &&
-    (checkpointAccess !== 'postgres-async@1' ||
-      !dispatch ||
-      !binding ||
-      definition.schedule ||
-      definition.sourceManifestSha256 === null ||
-      definition.reportDelivery !== undefined ||
-      definition.config.gateway.mode !== 'fixture')
-  )
-    fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
+  const nativeOwner = dispatch && binding && nativeOwnerCheckpoint(definition);
+  if (checkpointAccess !== undefined) {
+    const nativeFixture =
+      dispatch &&
+      binding &&
+      !definition.schedule &&
+      definition.sourceManifestSha256 !== null &&
+      definition.reportDelivery === undefined &&
+      definition.config.gateway.mode === 'fixture';
+    if (checkpointAccess !== 'postgres-async@1' || !(nativeOwner || nativeFixture))
+      fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
+  }
+  if (nativeOwner) checkpointAccess = 'postgres-async@1';
   const config = definition.config,
     caps = config.capabilities,
     p = paths(projectDir, definition.runId);
@@ -1653,6 +1666,10 @@ async function assemble(
       binding
     );
     const runId = definition.schedule ? scheduleRunId(definition.schedule) : definition.runId;
+    // Tools read the same persisted Run, never a derived in-flight snapshot.
+    const readToolRun = () =>
+      store.inspectAsync ? store.inspectAsync(runId) : store.inspect(runId);
+    const readToolSnapshot = async () => (await readToolRun()).snapshot;
     const memoryUseDirectory = join(projectDir, 'memory-uses', definition.runId);
     const memoryGate = async (input, ticket) => {
       const entries = memoryEntryIdentities(input.messages);
@@ -1791,10 +1808,12 @@ async function assemble(
       const gemini = owner.wrap(localProjection, { session: store, runId });
       const selectGeminiBeforeDispatch = async (signal) => {
         if (
-          !owner.attemptLimitReached() &&
+          !(await (owner.attemptLimitReachedAsync ?? owner.attemptLimitReached).call(owner)) &&
           (await goHealth.outage(signal)) &&
           (!terraOwner ||
-            terraOwner.attemptLimitReached() ||
+            (await (terraOwner.attemptLimitReachedAsync ?? terraOwner.attemptLimitReached).call(
+              terraOwner
+            )) ||
             (await terraRouteUnavailable({ apiKey: openAIKey, signal, fetchImpl })))
         ) {
           signal?.throwIfAborted();
@@ -2020,7 +2039,7 @@ async function assemble(
         searchSettings: dispatch ? ownerSearchSettings : undefined,
         excerptRevision: definition.ownerWebExcerptRevision,
         evidenceReadRevision: definition.ownerEvidenceReadRevision,
-        readRun: () => store.inspect(runId)
+        readRun: readToolRun
       });
       if (definition.ownerEvidenceReadRevision === ORIGINAL_READ_OUTCOME)
         adapters.push({ id: 'owner-public-web-outcomes', version: '1' });
@@ -2067,7 +2086,7 @@ async function assemble(
         if (definition.chartSkill && !inputChartChoice(definition.chartSkill)) {
           extensions.push(
             ...wind.extensions.map((tool) => windChartExtension(tool, runId)),
-            openOwnerChartSkill({ runId, readRun: () => store.inspect(runId) })
+            openOwnerChartSkill({ runId, readRun: readToolRun })
           );
           adapters.push(
             { id: 'owner-wind', version: '1' },
@@ -2085,7 +2104,7 @@ async function assemble(
       const dateSafe = linkedCells || definition.chartSkill === CHART_COMPUTE_DATE_MODE;
       extensions.push(
         openAgentChart({
-          readRun: () => store.inspect(runId),
+          readRun: readToolRun,
           dateSafe,
           linkedCells,
           operatorText: currentOwnerRequest(definition.question)
@@ -2110,7 +2129,7 @@ async function assemble(
       extensions.push(
         ...openSuppliedChartTools({
           runId,
-          readRun: () => store.inspect(runId),
+          readRun: readToolRun,
           operatorText: currentOwnerRequest(definition.question)
         })
       );
@@ -2122,15 +2141,15 @@ async function assemble(
     ) {
       const midrun = midrunIntentEnabled(definition);
       const tool = researchIntentTool(
-        () => store.inspect(runId).snapshot,
-        midrun ? { readRun: () => store.inspect(runId) } : undefined
+        readToolSnapshot,
+        midrun ? { readRun: readToolRun } : undefined
       );
       extensions.push(tool);
       adapters.push({ id: 'research-intent', version: tool.recoveryVersion });
     }
     const researchProfile = effectiveProfile(definition);
     if (usesResearchNeeds(researchProfile)) {
-      extensions.push(researchNeedsTool(researchProfile, () => store.inspect(runId).snapshot));
+      extensions.push(researchNeedsTool(researchProfile, readToolSnapshot));
       adapters.push({ id: 'research-needs', version: RESEARCH_NEEDS_RECEIPT });
     }
     if (method) {
@@ -2931,7 +2950,7 @@ export async function cancelResearchTask({ projectDir, runId, preferAsyncSession
   const owner = { ...binding, namespace: runId };
   return cancelWithPostgresSessionOwner(
     owner,
-    preferAsyncSession,
+    preferAsyncSession || nativeOwnerCheckpoint(d),
     async () =>
       cancelExistingPostgresSession({
         directory: paths(projectDir, runId).session,
@@ -2968,7 +2987,7 @@ export async function respondResearchTask({ projectDir, runId, questionId, respo
   const postgres = { ...binding, namespace: runId };
   return withPostgresSessionOwnerWrite(
     postgres,
-    {},
+    { preferNative: nativeOwnerCheckpoint(d) },
     () =>
       receiveExistingPostgresResponse({
         directory: paths(projectDir, runId).session,
@@ -3602,13 +3621,18 @@ export async function releaseResearchUnknownCapacity({ projectDir, runId, ...int
   );
   let admission;
   try {
-    const root = session.inspect(actual);
+    const root = session.inspectAsync
+      ? await session.inspectAsync(actual)
+      : session.inspect(actual);
     if (root.parentRunId !== null || root.rootId !== actual) fail('PROJECT_REQUEST_ROOT');
     admission = backup
       ? await openExistingBackupAdmission(projectDir, requested, false, binding)
       : await openProjectAdmission(projectDir, group.groupId, { existingOnly: true }, binding);
     if (!admission) fail('PROJECT_REQUEST_ROOT');
-    return admission.releaseUnknown({ ...intent, session });
+    return await (admission.releaseUnknownAsync ?? admission.releaseUnknown).call(admission, {
+      ...intent,
+      session
+    });
   } finally {
     admission?.close();
     session.close();
@@ -3813,7 +3837,7 @@ export async function inspectResearchControl({ projectDir, runId }) {
       readOnly: true
     });
   try {
-    return store.controlFact(runId);
+    return store.controlFactAsync ? await store.controlFactAsync(runId) : store.controlFact(runId);
   } finally {
     store.close();
   }
@@ -3823,17 +3847,24 @@ export async function controlResearchTask({ projectDir, runId, kind, controlId, 
   if (d.schedule) fail('PROJECT_CONTROL_SCHEDULE_UNSUPPORTED');
   const store = await openProjectSession(projectDir, runId, { profile: taskProfile(d) });
   try {
-    const prior = store.controlFact(runId),
-      state = store.inspect(runId);
+    const prior = store.controlFactAsync
+      ? await store.controlFactAsync(runId)
+      : store.controlFact(runId);
+    const state = store.inspectAsync ? await store.inspectAsync(runId) : store.inspect(runId);
     const options = {
       controlId,
       expectedDefinitionHash: hash(state.definition),
       expectedCheckpointHash:
         prior?.controlId === controlId ? prior.sourceCheckpointHash : hash(state.snapshot)
     };
-    if (kind === 'revoke') return store.revoke(runId, options);
+    if (kind === 'revoke')
+      return await (store.revokeAsync ?? store.revoke).call(store, runId, options);
     if (kind === 'continuation-handoff')
-      return store.prepareContinuation(runId, { ...options, targetRunId });
+      return await (store.prepareContinuationAsync ?? store.prepareContinuation).call(
+        store,
+        runId,
+        { ...options, targetRunId }
+      );
     fail('PROJECT_CONTROL_KIND');
   } finally {
     store.close();

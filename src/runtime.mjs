@@ -1287,16 +1287,7 @@ async function drive(
         stop();
         return;
       }
-      // On the native ordinary-response path, stop new effects before queuing
-      // cancellation, then drain that same Session write before finalization.
-      if (claim && !boundChild && asyncCheckpoint && ordinaryResponse) {
-        controller.abort(failure('CANCELLED'));
-        pendingCancellation ??= Promise.resolve()
-          .then(() => durable.store.cancelAsync(runId))
-          .catch(() => {});
-        return;
-      }
-      if (
+      const qualifiesForProof =
         claim &&
         !boundChild &&
         !protectedMode &&
@@ -1307,24 +1298,47 @@ async function drive(
         reportDelivery === undefined &&
         !durable.bindings.adapters.some((binding) =>
           ['serial-child-execution', 'async-child-execution'].includes(binding.id)
+        );
+      const retainReservation = (prior) => {
+        boundToOriginal(prior);
+        if (
+          prior.runId === runId &&
+          prior.rootId === runId &&
+          prior.fence === claim.fence &&
+          prior.owner === claim.owner &&
+          prior.status === 'active' &&
+          prior.rootStatus === 'active' &&
+          prior.snapshot.phase === 'model-reserved' &&
+          prior.snapshot.gatewayOutcome === 'unknown'
         )
+          cancellationReservation = prior;
+      };
+      // Close the local dispatch gate immediately. The original fenced write
+      // and its outcome are drained before any finalization/lease release.
+      if (
+        claim &&
+        !boundChild &&
+        asyncCheckpoint &&
+        typeof durable.store.cancelAsync === 'function'
       ) {
+        controller.abort(failure('CANCELLED'));
+        pendingCancellation ??= (async () => {
+          if (qualifiesForProof) {
+            try {
+              retainReservation(await claim.readAsync());
+            } catch {
+              /* A failed read cannot establish cancellation proof. */
+            }
+          }
+          await durable.store.cancelAsync(runId);
+        })().catch(() => {});
+        return;
+      }
+      if (qualifiesForProof) {
         try {
-          const prior = claim.read();
-          boundToOriginal(prior);
-          if (
-            prior.runId === runId &&
-            prior.rootId === runId &&
-            prior.fence === claim.fence &&
-            prior.owner === claim.owner &&
-            prior.status === 'active' &&
-            prior.rootStatus === 'active' &&
-            prior.snapshot.phase === 'model-reserved' &&
-            prior.snapshot.gatewayOutcome === 'unknown'
-          )
-            cancellationReservation = prior;
+          retainReservation(claim.read());
         } catch {
-          /* Do not extend this path to unproved or replayable checkpoints. */
+          /* A failed read cannot establish cancellation proof. */
         }
       }
       if (claim && !boundChild) {
@@ -2908,7 +2922,10 @@ async function drive(
                 next.usedIds.push(result.callId);
                 next.messages.push({ role: 'tool', callId: result.callId, result });
               }
-              state = structuredClone(claim.rejectProposalGroup(next).snapshot);
+              const rejection = asyncCheckpoint
+                ? await claim.rejectProposalGroupAsync(next)
+                : claim.rejectProposalGroup(next);
+              state = structuredClone(rejection.snapshot);
               if (durable.onCheckpoint)
                 await bounded(
                   Promise.resolve().then(() =>
