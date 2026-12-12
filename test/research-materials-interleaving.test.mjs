@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs/promises';
+import nativeFs, * as fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { constants } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { safeDirectory, publishImmutable } from '../src/storage-files.mjs';
-import { resolveStorageDirectory } from '../src/storage-path.mts';
 import { importProjectSources, loadProjectSources } from '../src/project-sources.mjs';
 import { sha256 } from '../src/source.mjs';
 // Execute the unchanged production function body with controlled native I/O
@@ -126,20 +126,19 @@ test('actual process SIGKILL after native seal link recovers the committed versi
     await fs.writeFile(file, 'old');
     await store.import({ id: 'm', file });
     await fs.writeFile(file, 'new committed bytes');
-    const storageSource = await fs.readFile(
-      new URL('../src/storage-files.mjs', import.meta.url),
-      'utf8'
-    );
-    const storageBody = storageSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
-    const materialBody = source
-      .replace(/^import .*;\n/gm, '')
-      .replace('export async function', 'async function');
     const target = join(root, '.materials-registration', '00000003.json');
-    const script = `import * as fs from 'node:fs/promises';import {constants} from 'node:fs';import * as path from 'node:path';import {randomUUID} from 'node:crypto';import {resolveStorageDirectory} from ${JSON.stringify(new URL('../src/storage-path.mts', import.meta.url).href)};import {sha256} from ${JSON.stringify(new URL('../src/source.mjs', import.meta.url).href)};import {importProjectSources,loadProjectSources} from ${JSON.stringify(new URL('../src/project-sources.mjs', import.meta.url).href)};
- const deps={lstat:fs.lstat,realpath:fs.realpath,open:fs.open,link:async(a,b)=>{await fs.link(a,b);if(b===${JSON.stringify(target)})process.kill(process.pid,'SIGKILL');},unlink:fs.unlink,mkdir:fs.mkdir,resolveStorageDirectory,join:path.join,dirname:path.dirname,randomUUID};
- const storage=new Function(...Object.keys(deps),${JSON.stringify(storageBody + ';return {safeDirectory,publishImmutable};')})(...Object.values(deps));
- const materialDeps={open:fs.open,constants,mkdir:fs.mkdir,lstat:fs.lstat,readdir:fs.readdir,unlink:fs.unlink,join:path.join,resolve:path.resolve,dirname:path.dirname,basename:path.basename,...storage,importProjectSources,loadProjectSources,sha256};
- const openStore=new Function(...Object.keys(materialDeps),${JSON.stringify(materialBody + ';return openResearchMaterials;')})(...Object.values(materialDeps));const store=await openStore(${JSON.stringify({ projectDir: root, projectId: 'synthetic' })});await store.import(${JSON.stringify({ id: 'm', file, expectedRevision: 1 })});`;
+    // Exercise the shipped module, not a copy obtained by parsing its source.
+    const script = `import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+import {openResearchMaterials} from ${JSON.stringify(new URL('../src/research-materials.mjs', import.meta.url).href)};
+const link=fs.link;
+fs.link=async(a,b)=>{
+  await link(a,b);
+  if(b===${JSON.stringify(target)})process.kill(process.pid,'SIGKILL');
+};
+syncBuiltinESMExports();
+const store=await openResearchMaterials(${JSON.stringify({ projectDir: root, projectId: 'synthetic' })});
+await store.import(${JSON.stringify({ id: 'm', file, expectedRevision: 1 })});`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
       encoding: 'utf8',
       timeout: 10000
@@ -161,40 +160,31 @@ test('actual process SIGKILL after native seal link recovers the committed versi
 
 test('cancellation during the final directory check is observed before native link dispatch', () =>
   fixture(async (root) => {
-    const { randomUUID } = await import('node:crypto');
-    const storageSource = await fs.readFile(
-      new URL('../src/storage-files.mjs', import.meta.url),
-      'utf8'
-    );
-    const storageBody = storageSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
     let checks = 0,
       links = 0;
     const c = new AbortController();
-    const deps = {
-      lstat: fs.lstat,
-      realpath: async (path) => {
-        const result = await fs.realpath(path);
-        if (++checks === 2) c.abort();
-        return result;
-      },
-      open: fs.open,
-      link: async (...args) => {
-        links++;
-        return fs.link(...args);
-      },
-      unlink: fs.unlink,
-      mkdir: fs.mkdir,
-      resolveStorageDirectory,
-      join,
-      dirname,
-      randomUUID
+    const { realpath, link } = nativeFs;
+    nativeFs.realpath = async (path) => {
+      const result = await realpath(path);
+      if (++checks === 2) c.abort();
+      return result;
     };
-    const publish = new Function(...Object.keys(deps), storageBody + ';return publishImmutable;')(
-      ...Object.values(deps)
-    );
-    await assert.rejects(publish(root, 'synthetic-seal.json', Buffer.from('{}'), c.signal), {
-      name: 'AbortError'
-    });
+    nativeFs.link = async (...args) => {
+      links++;
+      return link(...args);
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(
+        publishImmutable(root, 'synthetic-seal.json', Buffer.from('{}'), c.signal),
+        { name: 'AbortError' }
+      );
+    } finally {
+      nativeFs.realpath = realpath;
+      nativeFs.link = link;
+      syncBuiltinESMExports();
+    }
+    assert.equal(checks, 2);
     assert.equal(links, 0);
     await assert.rejects(fs.lstat(join(root, 'synthetic-seal.json')), { code: 'ENOENT' });
   }));
