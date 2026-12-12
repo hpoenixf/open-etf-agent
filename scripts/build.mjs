@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { stripTypeScriptTypes } from 'node:module';
 import { safeDirectory } from '../src/tools.mjs';
+import { browserTypeSources, verifyBrowserAssets } from './browser-assets.mjs';
+await verifyBrowserAssets();
 
 async function copyTree(folder, targetDirectory) {
   await mkdir(targetDirectory, { recursive: true }); await safeDirectory(targetDirectory);
@@ -16,6 +18,8 @@ async function copyTree(folder, targetDirectory) {
     try { if ((await lstat(target)).isSymbolicLink()) throw new Error('Refuse symlink build target'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (stat.isDirectory()) { await copyTree(source, target); continue; }
     if (!stat.isFile()) throw new Error('Build accepts ordinary files only');
+    // Ship the checked generated .mjs, not its browser-only authoring source.
+    if (browserTypeSources.has(resolve(source))) continue;
     if (filename.endsWith('.mjs') || filename.endsWith('.mts')) {
       const typed = filename.endsWith('.mts');
       // Check the same stripped ESM syntax that the native loader will execute.

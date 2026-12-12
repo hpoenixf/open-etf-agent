@@ -1,4 +1,3 @@
-import { webProvenanceSha256 } from './web-source.mjs';
 import { open, constants, lstat, rename, unlink, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -7,68 +6,26 @@ import { safeDirectory, ensureSafeDirectory, publishImmutable } from './storage-
 import { validateSource, sha256 } from './source.mjs';
 import { validateNote, noteRef } from './working-note.mjs';
 import { validateCalculation } from './calculation.mjs';
-const identityKeys = ['sourceId', 'documentId', 'name', 'version', 'page', 'sha256', 'mediaType'];
-const identity = (source) => ({
-  ...Object.fromEntries(identityKeys.map((key) => [key, source[key]])),
-  ...(source.web ? { webSha256: webProvenanceSha256(source.web) } : {}),
-  ...(source.pdf?.cell || source.pdf?.tables
-    ? { pdfEvidenceSha256: sha256(JSON.stringify(source.pdf)) }
-    : {})
-});
-const refPattern = /^(?:result|calculation|note|derived):sha256:[a-f0-9]{64}$/;
-const exact = (value, keys) =>
-  value &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  Object.keys(value).sort().join(',') === keys.slice().sort().join(',');
-const validSelection = (value) =>
-  exact(value, ['offset', 'limit']) &&
-  Number.isSafeInteger(value.offset) &&
-  value.offset >= 0 &&
-  value.offset < 32 &&
-  Number.isSafeInteger(value.limit) &&
-  value.limit >= 1 &&
-  value.limit <= 32;
-function comparisonRows(text) {
-  const value = JSON.parse(text);
-  if (
-    !exact(value, ['schemaVersion', 'synthetic', 'rows']) ||
-    value.schemaVersion !== 'comparison-table@1' ||
-    value.synthetic !== true ||
-    !Array.isArray(value.rows) ||
-    value.rows.length < 1 ||
-    value.rows.length > 32
-  )
-    throw new Error('Unsupported comparison table');
-  const ids = new Set();
-  for (const row of value.rows) {
-    if (
-      !exact(row, ['id', 'value', 'unit', 'currency', 'dataAsOf']) ||
-      typeof row.id !== 'string' ||
-      !/^[A-Za-z0-9_-]{1,64}$/.test(row.id) ||
-      ids.has(row.id) ||
-      !(row.value === null || Number.isFinite(row.value)) ||
-      !(
-        row.unit === null ||
-        (typeof row.unit === 'string' && /^[A-Za-z][A-Za-z0-9 /%_-]{0,39}$/.test(row.unit))
-      ) ||
-      !(
-        row.currency === null ||
-        (typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency))
-      ) ||
-      !(
-        row.dataAsOf === null ||
-        (typeof row.dataAsOf === 'string' &&
-          /^\d{4}-\d{2}-\d{2}$/.test(row.dataAsOf) &&
-          Number.isFinite(Date.parse(row.dataAsOf)) &&
-          new Date(row.dataAsOf).toISOString().slice(0, 10) === row.dataAsOf)
-      )
-    )
-      throw new Error('Invalid comparison row');
-    ids.add(row.id);
-  }
-  return value.rows;
-}
+import {
+  comparisonRows,
+  derivedDescriptor,
+  exact,
+  identityKeys,
+  recordPath,
+  refPattern,
+  sourceDescriptor,
+  validateDerived,
+  validateSourceDescriptor,
+  validSelection
+} from './artifacts/result-contract.mts';
+
+export {
+  derivedDescriptor,
+  reportReferenceIssue,
+  validateDerived,
+  validateSourceDescriptor
+} from './artifacts/result-contract.mts';
+
 const unavailable = (code, facts = {}) => ({
   available: false,
   kind: 'comparison-unavailable',
@@ -76,127 +33,15 @@ const unavailable = (code, facts = {}) => ({
   ...facts
 });
 
-export function validateDerived(value) {
-  if (
-    !exact(value, ['runId', 'rootId', 'call', 'value']) ||
-    typeof value.runId !== 'string' ||
-    typeof value.rootId !== 'string' ||
-    !value.runId ||
-    !value.rootId ||
-    !exact(value.call, ['id', 'name', 'arguments']) ||
-    !['delegate_child', 'inspect_child'].includes(value.call.name) ||
-    typeof value.call.id !== 'string' ||
-    !value.call.arguments ||
-    typeof value.call.arguments !== 'object' ||
-    Array.isArray(value.call.arguments) ||
-    !value.value ||
-    !Array.isArray(value.value.sources) ||
-    value.value.child?.schemaVersion !== 'child-execution-handoff@1' ||
-    value.value.child.derived !== true ||
-    typeof value.value.child.runId !== 'string' ||
-    !value.value.child.runId ||
-    typeof value.value.child.methodDescriptor?.id !== 'string' ||
-    typeof value.value.child.methodDescriptor?.version !== 'string' ||
-    typeof value.value.child.summary !== 'string' ||
-    value.value.child.parentRunId !== value.runId ||
-    value.value.child.rootId !== value.rootId ||
-    (value.call.name === 'delegate_child'
-      ? value.value.child.callId !== value.call.id
-      : value.call.arguments.childRunId !== value.value.child.runId ||
-        value.value.childControl?.action !== 'inspect' ||
-        value.value.childControl.childRunId !== value.value.child.runId ||
-        value.value.childControl.spawnCallId !== value.value.child.callId)
-  )
-    throw new Error('Invalid derived result identity');
-  return structuredClone(value);
-}
-export function derivedDescriptor(value) {
-  validateDerived(value);
-  return {
-    kind: 'derived',
-    resultRef:
-      'derived:sha256:' +
-      sha256(
-        JSON.stringify(value, (_, v) =>
-          v && typeof v === 'object' && !Array.isArray(v)
-            ? Object.fromEntries(
-                Object.keys(v)
-                  .sort()
-                  .map((k) => [k, v[k]])
-              )
-            : v
-        )
-      )
-  };
-}
 function baseDescriptor(kind, value) {
   if (kind === 'derived') return derivedDescriptor(value);
-  if (kind === 'source') {
-    const fields = identity(value);
-    return { kind, ...fields, resultRef: 'result:sha256:' + sha256(JSON.stringify(fields)) };
-  }
+  if (kind === 'source') return sourceDescriptor(value);
   if (kind === 'note') return { kind: 'note', resultRef: noteRef(value) };
   return {
     kind: 'calculation',
     calculation: value.calculation,
     resultRef: 'calculation:sha256:' + sha256(JSON.stringify({ kind: 'calculation', value }))
   };
-}
-export function validateSourceDescriptor(item) {
-  const keys = [
-    ...identityKeys,
-    'kind',
-    'resultRef',
-    'recordPath',
-    'recordSha256',
-    ...(item?.webSha256 !== undefined ? ['webSha256'] : []),
-    ...(item?.pdfEvidenceSha256 !== undefined ? ['pdfEvidenceSha256'] : [])
-  ];
-  if (
-    item?.webSha256 !== undefined &&
-    (typeof item.webSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.webSha256))
-  )
-    throw new Error('Corrupt Web source identity');
-  if (
-    item?.pdfEvidenceSha256 !== undefined &&
-    (typeof item.pdfEvidenceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.pdfEvidenceSha256))
-  )
-    throw new Error('Corrupt PDF source identity');
-  if (
-    !exact(item, keys) ||
-    item.kind !== 'source' ||
-    ['resultRef', 'recordSha256', 'sha256'].some((k) => typeof item[k] !== 'string') ||
-    !/^result:sha256:[a-f0-9]{64}$/.test(item.resultRef) ||
-    item.recordPath !== recordPath(item.resultRef) ||
-    !/^[a-f0-9]{64}$/.test(item.recordSha256) ||
-    !/^[a-f0-9]{64}$/.test(item.sha256) ||
-    !Number.isSafeInteger(item.page) ||
-    item.page < 1 ||
-    ['sourceId', 'documentId', 'name', 'version', 'mediaType'].some(
-      (k) =>
-        typeof item[k] !== 'string' ||
-        !item[k] ||
-        item[k].length > 200 ||
-        /[\u0000-\u001f]/.test(item[k])
-    ) ||
-    item.mediaType !== 'text/plain; charset=utf-8' ||
-    'result:sha256:' +
-      sha256(
-        JSON.stringify({
-          ...identity(item),
-          ...(item.webSha256 !== undefined ? { webSha256: item.webSha256 } : {}),
-          ...(item.pdfEvidenceSha256 !== undefined
-            ? { pdfEvidenceSha256: item.pdfEvidenceSha256 }
-            : {})
-        })
-      ) !==
-      item.resultRef
-  )
-    throw new Error('Corrupt source index identity');
-  return structuredClone(item);
-}
-function recordPath(ref) {
-  return 'results/' + ref.split(':').at(-1) + '.json';
 }
 async function boundedBytes(path, maximum) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -240,19 +85,6 @@ async function writeIndex(directory, entries) {
     await file?.close().catch(() => {});
     await unlink(temp).catch(() => {});
   }
-}
-// Pure interpretation of a Result-owner basis, never a lookup in a later index.
-export function reportReferenceIssue(args, basis) {
-  const sources = new Set(basis.filter((x) => x.kind === 'source').map((x) => x.sourceId));
-  const refs = new Set(basis.map((x) => x.resultRef));
-  for (const id of args.sourceIds)
-    if (!sources.has(id)) return refs.has(id) ? 'REPORT_TYPED_REFERENCE_NOT_SOURCE' : null;
-  const count = basis.filter((x) => x.kind === 'calculation').length;
-  for (const m of args.text.matchAll(/\[(C?)([0-9]+)\]/g)) {
-    const n = Number(m[2]);
-    if (n < 1 || n > (m[1] ? count : args.sourceIds.length)) return 'REPORT_CITATION_OUT_OF_RANGE';
-  }
-  return null;
 }
 export async function createResultStore({
   directory,
