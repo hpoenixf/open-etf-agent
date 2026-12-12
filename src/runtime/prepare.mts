@@ -1,3 +1,11 @@
+import type {
+  Gateway,
+  Hooks,
+  SessionPort,
+  DurableEvents,
+  Budget,
+  MemoryLookup
+} from './contracts.mts';
 import { validateExecutionProfile } from './execution-profile.mts';
 import { canonical } from './checkpoint.mts';
 import { DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog } from '../source.mjs';
@@ -32,9 +40,9 @@ type ProtectedClaim = {
   registerProtectedOutput(proof: unknown): unknown;
   queryProtectedPages(callId: string, query: string, documents: readonly string[]): unknown;
 };
-type Store = {
+type Store = SessionPort & {
   readonly schemaVersion: number;
-  create(value: unknown): unknown;
+
   validateCheckpoint(value: unknown): unknown;
   documentAuthority(): Authority;
   consumeProtectedSource(runId: string, source: unknown, ref: unknown): unknown;
@@ -42,25 +50,23 @@ type Store = {
   protectedOutput(runId: string): unknown;
   verifyProtectedQueryResult(runId: string, call: unknown, value: unknown): unknown;
 };
-type Durable = Readonly<{
-  store: Store;
-  bindings: { readonly adapters: readonly Binding[]; readonly gateway: { readonly mode: string } };
-  runId?: string;
-  parentRunId?: string | null;
-  rootId?: string;
-  deadlineAt?: number;
-  rootLimits?: { readonly tool: number; readonly model: number };
-  checkpointAccess?: string;
-}>;
-type Gateway = {
-  readonly mode: string;
-  readonly admission?: string;
-  readonly inputBudget?: { readonly maxBytes: number };
-  next(request: unknown): unknown;
-  bindRun?(owner: unknown): unknown;
-};
+type Durable = DurableEvents &
+  Readonly<{
+    store: Store;
+    bindings: {
+      readonly plugins: readonly unknown[];
+      readonly adapters: readonly Binding[];
+      readonly gateway: { readonly mode: string };
+    };
+    runId?: string;
+    parentRunId?: string | null;
+    rootId?: string;
+    deadlineAt?: number;
+    rootLimits?: { readonly tool: number; readonly model: number };
+    checkpointAccess?: string;
+  }>;
 type WorkingInput = Readonly<{
-  memoryLibrary?: { readonly libraryId: string; state(id: string): unknown };
+  memoryLibrary?: { readonly libraryId: string; state(id: unknown): ReturnType<MemoryLookup> };
   compaction?: Readonly<{
     mode?: 'gateway';
     summarize?: (input: unknown) => unknown;
@@ -71,7 +77,7 @@ type WorkingInput = Readonly<{
     summaryTimeoutMs?: number;
   }>;
 }>;
-type ScheduleOperation =
+export type ScheduleOperation =
   | { readonly kind: 'confirm'; readonly schedule: unknown }
   | {
       readonly kind: 'materialize';
@@ -79,7 +85,7 @@ type ScheduleOperation =
       readonly reference: unknown;
       readonly reportFresh: boolean;
     };
-type Input = Readonly<{
+export type Input = Readonly<{
   question: string;
   gateway: Gateway;
   outputRoot?: string;
@@ -89,9 +95,9 @@ type Input = Readonly<{
   hostSignal?: AbortSignal;
   limits?: Partial<Limits>;
   extensions?: readonly { readonly name: string; readonly recoveryVersion?: string }[];
-  hooks?: unknown;
+  hooks?: Hooks;
   plugins?: readonly unknown[];
-  rootBudget?: unknown;
+  rootBudget?: Budget;
   allowedTools?: readonly string[];
   allowedDocuments?: readonly string[];
   taskId?: string | null;
@@ -119,7 +125,7 @@ type Input = Readonly<{
   researchControl?: string;
   dailyBriefBudget?: string;
   directResponses?: boolean;
-  toolMenu?: unknown;
+  toolMenu?: import('../tools/research-tool-menu.mts').ResearchToolMenu;
 }>;
 
 // Admission and execution deliberately share a single normalized view.
