@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.9",
-  "reviewedSource": "a0e1e04f2ec177403ed019b25a02af7a001e8cb3",
+  "reviewedVersion": "1.2.0",
+  "reviewedSource": "7089f242af91bf7356b81e700e331c8e5e37797e",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.9-run-finalization.md",
+  "evidence": "docs/handoffs/v1.2.0-governance-candidate.md",
   "layers": [
     {
       "id": "L1",
@@ -130,15 +130,15 @@
       "group": "task",
       "name": "CLI",
       "summary": {
-        "zh": "接收任务",
-        "en": "Task entry"
+        "en": "Agent entry in source and archive",
+        "zh": "源码与发布包均可启动 Agent"
       },
       "boundary": {
-        "zh": "离线演示 / 显式提交",
-        "en": "Offline demo / explicit submit"
+        "en": "Offline CLI; Workspace is separate",
+        "zh": "CLI 离线运行；工作台单独启动"
       },
-      "status": "bounded",
-      "source": "src/cli.mjs",
+      "status": "enhanced",
+      "source": "src/agent/cli.mjs",
       "kind": "module",
       "article": {
         "slug": "agent-in-15-minutes",
@@ -255,12 +255,12 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "zh": "异步模式终态回执回读",
-        "en": "Read native terminal receipt"
+        "en": "Default online PG lifecycle",
+        "zh": "普通在线任务使用 PG 异步事务"
       },
       "boundary": {
-        "zh": "仅已启用异步检查点；保留同步桥",
-        "en": "Opt-in only; legacy bridge remains"
+        "en": "Scoped defaults; legacy bridge kept",
+        "zh": "仅指定默认路径；保留兼容同步桥"
       },
       "status": "enhanced",
       "source": "src/session.mjs",
@@ -605,12 +605,12 @@
       "group": "main",
       "name": "Run Control",
       "summary": {
-        "en": "Typed Run outcome decisions",
-        "zh": "运行终态决策契约类型化"
+        "en": "Typed cancellation projection",
+        "zh": "取消结果与检查点类型化"
       },
       "boundary": {
-        "en": "Original import and authority retained",
-        "zh": "保留原有导入与权限边界"
+        "en": "Authority and fencing unchanged",
+        "zh": "保留原权限与租约隔离语义"
       },
       "status": "enhanced",
       "source": "src/runtime/run-control.mts",
@@ -1105,14 +1105,14 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "PDF cells, chart events, dual axes",
-        "zh": "PDF 引用、图表事件与双轴"
+        "en": "Own-provider PDF citations",
+        "zh": "自配模型读取与引用文本 PDF"
       },
       "boundary": {
-        "en": "Same owner and turn; not citations",
-        "zh": "仅同一项目、本轮；不等于引用"
+        "en": "Local opt-in; no OCR or hosted use",
+        "zh": "本地显式开启；不含 OCR 或托管开放"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/gui/gui.mjs",
       "kind": "call-site",
       "article": {
