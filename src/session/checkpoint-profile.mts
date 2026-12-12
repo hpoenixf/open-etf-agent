@@ -1,7 +1,11 @@
 import { validateInteractionCheckpoint } from '../human-interaction.mjs';
 import { validateResponseCheckpoint } from '../human-response.mjs';
 import { validateControlObservations } from '../run-control.mjs';
-import { validateGatewayOutcomeCheckpoint } from '../runtime/checkpoint-effects.mts';
+import {
+  cancelRuntimeCheckpoint,
+  validateGatewayOutcomeCheckpoint
+} from '../runtime/checkpoint-effects.mts';
+import type { CancelledRuntimeCheckpoint } from '../runtime/checkpoint-effects.mts';
 
 const phases = new Set<unknown>([
   'ready',
@@ -61,4 +65,20 @@ export function validateSessionCheckpoint(
       : value.phase === 'terminal')
   )
     fail('INVALID_CHECKPOINT');
+}
+
+type CancellationCodec = {
+  readonly parse: (bytes: string, maximum: number) => unknown;
+  readonly encode: (checkpoint: CancelledRuntimeCheckpoint, terminal: true) => string;
+  readonly maximumBytes: number;
+};
+
+// Root (sync and async) and Child use the same bounded parse, transition and
+// encode. The existing Session encoder still validates the profile and bytes.
+export function createCancelledCheckpointEncoder({
+  parse,
+  encode,
+  maximumBytes
+}: CancellationCodec): (snapshot: string) => string {
+  return (snapshot) => encode(cancelRuntimeCheckpoint(parse(snapshot, maximumBytes)), true);
 }

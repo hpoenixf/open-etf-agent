@@ -12,13 +12,23 @@ type ToolCall = {
   readonly arguments?: unknown;
 };
 
+export type RuntimeToolCall = {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: object;
+};
+
+type RuntimeProposal =
+  | { readonly kind: 'final'; readonly text: string }
+  | { readonly kind: 'calls'; readonly calls: readonly RuntimeToolCall[] };
+
 function refuse(code: 'INVALID_PROPOSAL' | 'INVALID_CALL'): never {
   throw Object.assign(new Error(code), { code });
 }
 
 // Provider output and persisted checkpoints both enter here. Validate the
 // existing fields without normalizing or replacing the supplied proposal.
-export function validateProposal(value: unknown): void {
+export function validateProposal(value: unknown): asserts value is RuntimeProposal {
   const p = value as Proposal | null | undefined;
   if (
     p?.kind === 'final' &&

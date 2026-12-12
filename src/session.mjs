@@ -61,8 +61,10 @@ import {
   validateProtectedSourceBinding
 } from './source.mjs';
 import { validateRuntimeCheckpoint } from './runtime.mjs';
-import { cancelRuntimeCheckpoint } from './runtime/checkpoint-effects.mts';
-import { validateSessionCheckpoint } from './session/checkpoint-profile.mts';
+import {
+  createCancelledCheckpointEncoder,
+  validateSessionCheckpoint
+} from './session/checkpoint-profile.mts';
 import {
   RESPONSE_PROFILE,
   hasOwnerClarification,
@@ -1511,8 +1513,11 @@ async function openSessionOwner(
     },
     correspondence: validateRunRoot
   };
-  const cancelledCheckpointBytes = (snapshot) =>
-    encodeCheckpoint(cancelRuntimeCheckpoint(parsed(snapshot, MAX_CHECKPOINT_JSON)), true);
+  const cancelledCheckpointBytes = createCancelledCheckpointEncoder({
+    parse: parsed,
+    encode: encodeCheckpoint,
+    maximumBytes: MAX_CHECKPOINT_JSON
+  });
   const asyncView = async (tx, row) => {
     if (protectedProfile)
       return await readProtectedSessionViewAsync(tx, row, {
@@ -3205,10 +3210,10 @@ async function openSessionOwner(
         view(child);
         if (child.status !== 'active') return view(child);
         active(parent);
-        const snapshot = cancelRuntimeCheckpoint(parsed(child.snapshot, MAX_CHECKPOINT_JSON));
+        const snapshot = cancelledCheckpointBytes(child.snapshot);
         db.change(
           "UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2",
-          encodeCheckpoint(snapshot, true),
+          snapshot,
           childRunId
         );
         return view(getRun(childRunId));
