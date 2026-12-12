@@ -1,0 +1,27 @@
+import {
+  createKnowledgeIndex,
+  createKnowledgeTool,
+  queryKnowledge,
+  type KnowledgeIndex,
+  type KnowledgeQuery
+} from '../../src/knowledge.mjs';
+import { queryImportedKnowledge } from '../../src/local-knowledge.mjs';
+declare const index: KnowledgeIndex;
+declare const query: KnowledgeQuery;
+const status: 'no-evidence' | 'partial' | 'complete' = queryKnowledge(index, query).status;
+const text: string = createKnowledgeTool(index).execute(query).sources[0].text;
+const count: number = createKnowledgeIndex({
+  allowedDocuments: ['a'],
+  config: { algorithm: 'bm25' }
+}).pages;
+const imported: Promise<{ sources: { page: number }[] }> = queryImportedKnowledge({
+  projectDir: 'local',
+  manifestSha256: 'synthetic',
+  query: 'test'
+});
+// @ts-expect-error document selection must be explicit, never unscoped
+queryKnowledge(index, { query: 'test', documentMode: 'all' });
+// @ts-expect-error index identity cannot be changed by a tool
+index.indexSha256 = 'new';
+// @ts-expect-error limit is a count, not a CLI string
+createKnowledgeTool(index).execute({ query: 'test', limit: '1' });
