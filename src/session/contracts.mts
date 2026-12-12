@@ -68,7 +68,10 @@ export interface Tx extends AsyncTransaction {
   query(sql: 'SELECT * FROM document_authority'): QueryResult<AuthorityRow>;
   query(sql: 'SELECT * FROM roots WHERE root_id=$1', params: [string]): QueryResult<RunRoot>;
   query(
-    sql: 'SELECT * FROM runs WHERE run_id=$1' | `UPDATE runs SET ${string} RETURNING *`,
+    sql:
+      | 'SELECT * FROM runs WHERE run_id=$1'
+      | 'SELECT * FROM runs WHERE parent_run_id=$1 ORDER BY created_at,run_id LIMIT 65'
+      | `UPDATE runs SET ${string} RETURNING *`,
     params: unknown[]
   ): QueryResult<RunRow>;
   query(
@@ -101,7 +104,7 @@ export type TerminalProof = {
 };
 export type Dispatch<T> = (tx: Tx, state: State, tables: string[]) => T;
 export type Settlement<T> = (tx: Tx, proof: TerminalProof | null, tables: string[]) => T;
-export type SettlementMode = 'terminal' | 'expired';
+export type SettlementMode = 'terminal' | 'expired' | 'active';
 export type ControlKind = 'revoke' | 'continuation-handoff';
 export type ControlOptions = {
   controlId: string;
@@ -189,7 +192,7 @@ export type Request = SessionOptions & {
   includeParts?: boolean;
 };
 export type Operation =
-  | { kind: 'inspect' | 'cancel'; runId: string; reference?: ScheduleReference }
+  | { kind: 'inspect' | 'cancel' | 'control'; runId: string; reference?: ScheduleReference }
   | { kind: 'publication'; runId: string; includeParts: boolean; reference?: undefined }
   | { kind: 'response'; input: ResponseInput; reference?: undefined };
 export type ResponseInput = { runId: string; questionId: string; responseId: string; text: string };
@@ -367,3 +370,20 @@ export type PageSearch = (options: {
   allowedDocuments: string[];
   limit: number;
 }) => { documentId: string; score: number; page: number }[];
+
+export type Authority = { schemaVersion: string; authorityId: string; libraryId: string };
+
+export type Revocation = {
+  documentId: string;
+  status: string;
+  authRevision: number;
+  idempotent: boolean;
+};
+export type KnowledgeBudget = {
+  maxQueries: number;
+  reservedQueries: number;
+  reservedPhysicalOperations: number;
+  dispatchedPhysicalOperations: number;
+  completedQueries: number;
+  unsettledQueries: number;
+};

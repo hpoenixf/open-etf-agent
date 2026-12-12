@@ -113,10 +113,12 @@ import {
   cancelExistingPostgresSession,
   inspectExistingPostgresSession,
   readExistingPostgresPublication,
+  readExistingPostgresControl,
   receiveExistingPostgresResponse,
+  openNativePostgresSession,
   openSession
 } from './session.mjs';
-import { cancelWithPostgresSessionOwner, withPostgresSessionOwnerWrite } from './postgres-rows.mjs';
+import { withPostgresDispatchSessionTurn } from './postgres-async-transaction.mjs';
 import { newProjectPersistence, projectPostgres } from './project-persistence.mjs';
 import { submitRun, confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
 import { workRun } from './worker.mjs';
@@ -135,6 +137,7 @@ import {
 import {
   createSharedAdmission,
   openPostgresAdmissionReader,
+  openPostgresAdmissionWriter,
   readPostgresAdmissionGroup
 } from './admission.mjs';
 import { terraRouteUnavailable } from './terra-route-health.mjs';
@@ -221,7 +224,11 @@ async function postgresBinding(projectDir) {
 
 async function openProjectAdmission(projectDir, routeId, options = {}, binding) {
   const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
-  const open = postgres && options.readOnly ? openPostgresAdmissionReader : createSharedAdmission;
+  const open = !postgres
+    ? createSharedAdmission
+    : options.readOnly
+      ? openPostgresAdmissionReader
+      : openPostgresAdmissionWriter;
   return open({
     directory: join(projectDir, 'admission', routeId),
     routeId,
@@ -243,7 +250,8 @@ async function openProjectSession(
     const stat = await lstat(join(directory, 'session.sqlite'));
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail('PROJECT_UNSAFE_FILE');
   }
-  return openSession({
+  const open = postgres ? openNativePostgresSession : openSession;
+  return open({
     directory,
     ...options,
     ...(postgres ? { postgres: { ...postgres, namespace: runId }, existingOnly: !allowCreate } : {})
@@ -1134,25 +1142,8 @@ export function supportsOwnerFreeform(config) {
     config.allowedTools === undefined
   );
 }
-// Storage selection follows the ordinary live report profile, not the presence
-// of a source. Existing consent, source authority and tool selection are unchanged.
-function usesDefaultNativeCheckpoint(definition) {
-  const { config } = definition;
-  if (
-    definition.schedule ||
-    definition.reportDelivery !== undefined ||
-    definition.dailyBriefBudget !== undefined
-  )
-    return false;
-  if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
-  return (
-    config.gateway.mode === 'live' &&
-    config.capabilities.length === 1 &&
-    config.capabilities[0] === 'report' &&
-    config.allowedTools === undefined &&
-    config.researchDelivery === undefined
-  );
-}
+// The database binding selects storage, not the tool catalog. The original
+// frozen definition continues to authorize each tool and its source scope.
 function taskKnowledgeVersion(definition) {
   const version = Object.hasOwn(definition, 'knowledgeVersion')
     ? definition.knowledgeVersion
@@ -1517,18 +1508,9 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
-  const nativeDefault = dispatch && binding && usesDefaultNativeCheckpoint(definition);
-  if (checkpointAccess !== undefined) {
-    const nativeFixture =
-      dispatch &&
-      binding &&
-      !definition.schedule &&
-      definition.sourceManifestSha256 !== null &&
-      definition.reportDelivery === undefined &&
-      definition.config.gateway.mode === 'fixture';
-    if (checkpointAccess !== 'postgres-async@1' || !(nativeDefault || nativeFixture))
-      fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
-  }
+  const nativeDefault = Boolean(dispatch && binding);
+  if (checkpointAccess !== undefined && (checkpointAccess !== 'postgres-async@1' || !nativeDefault))
+    fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
   if (nativeDefault) checkpointAccess = 'postgres-async@1';
   const config = definition.config,
     caps = config.capabilities,
@@ -1564,7 +1546,10 @@ async function assemble(
     projectDir,
     definition.runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}), leaseMs: 30000 },
-    { allowCreate: allowSessionCreation, binding }
+    {
+      allowCreate: allowSessionCreation,
+      binding
+    }
   );
   let admission;
   const closers = [];
@@ -1877,7 +1862,13 @@ async function assemble(
     const plugins = await loadProjectPlugins({ projectDir, config });
     if (config.researchDelivery === RESEARCH_DELIVERY) {
       extensions.push(
-        createResearchDeliveryTool({ store, runId, getClaim: () => claim, onDelivery })
+        createResearchDeliveryTool({
+          store,
+          runId,
+          getClaim: () => claim,
+          onDelivery,
+          nativeSession: nativeDefault
+        })
       );
       adapters.push(RESEARCH_DELIVERY_BINDING);
     }
@@ -1901,6 +1892,7 @@ async function assemble(
           store,
           runId: definition.runId,
           getClaim: () => claim,
+          nativeSession: nativeDefault,
           backendFactory: async () => {
             if (embeddingBackend !== undefined) return embeddingBackend;
             const backend = await createProjectLocalEmbedding({
@@ -2026,12 +2018,23 @@ async function assemble(
         ...(config.childExecution ? { onCheckpoint } : {})
       };
       if (config.childExecution?.schemaVersion === 'child-execution@2')
-        extensions.push(...createAsyncChildExecutionBindings(childOptions));
+        extensions.push(
+          ...createAsyncChildExecutionBindings({
+            ...childOptions,
+            ...(nativeDefault ? { checkpointAccess } : {})
+          })
+        );
       else
         extensions.push(
-          (config.childExecution ? createChildExecutionBinding : createSpecialistChildBinding)(
-            childOptions
-          )
+          config.childExecution
+            ? createChildExecutionBinding({
+                ...childOptions,
+                ...(nativeDefault ? { checkpointAccess } : {})
+              })
+            : createSpecialistChildBinding({
+                ...childOptions,
+                ...(nativeDefault ? { checkpointAccess } : {})
+              })
         );
     }
     const connectivity = freeform ? config.ownerConnectivity : null;
@@ -2820,6 +2823,14 @@ export async function workResearchTask({
       });
       if (!occurrence.runId || (requireFreshSchedule && occurrence.materializedNow !== true))
         return occurrence;
+      if (opened.store.inspectScheduleAsync) {
+        // A sweep still requires its own materialization acknowledgement.
+        // An explicit work request binds the existing occurrence independently;
+        // Runtime recovery still never dispatches an unknown saved reservation.
+        if (!requireFreshSchedule)
+          await opened.store.selectManualScheduledWorkAsync(occurrence.runId, reference);
+        opened.options.durable.checkpointAccess = 'postgres-async@1';
+      }
     }
     return await workRun(opened.options);
   } finally {
@@ -2934,7 +2945,7 @@ export async function inspectResearchMemory({ projectDir, runId }) {
     useScope: 'selected-typed-input-with-matching-completed-admission-ticket'
   };
 }
-export async function cancelResearchTask({ projectDir, runId, preferAsyncSession = false }) {
+export async function cancelResearchTask({ projectDir, runId }) {
   const d = await readTask(projectDir, runId);
   const binding = await postgresBinding(projectDir);
   const cancel = async () => {
@@ -2956,20 +2967,16 @@ export async function cancelResearchTask({ projectDir, runId, preferAsyncSession
   };
   if (!binding) return cancel();
   const owner = { ...binding, namespace: runId };
-  return cancelWithPostgresSessionOwner(
-    owner,
-    preferAsyncSession || usesDefaultNativeCheckpoint(d),
-    async () =>
-      cancelExistingPostgresSession({
-        directory: paths(projectDir, runId).session,
-        postgres: owner,
-        profile: taskProfile(d),
-        runId: d.schedule ? scheduleRunId(d.schedule) : runId,
-        reference: d.schedule
-          ? await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
-          : undefined
-      }),
-    cancel
+  return withPostgresDispatchSessionTurn(owner, async () =>
+    cancelExistingPostgresSession({
+      directory: paths(projectDir, runId).session,
+      postgres: owner,
+      profile: taskProfile(d),
+      runId: d.schedule ? scheduleRunId(d.schedule) : runId,
+      reference: d.schedule
+        ? await readProjectJson(join(projectDir, 'tasks', runId + '.schedule.json'))
+        : undefined
+    })
   );
 }
 export async function respondResearchTask({ projectDir, runId, questionId, responseId, text }) {
@@ -2978,7 +2985,7 @@ export async function respondResearchTask({ projectDir, runId, questionId, respo
   const binding = await postgresBinding(projectDir);
   const profile = taskProfile(d);
   const input = { runId, questionId, responseId, text };
-  const legacyReceive = async () => {
+  const localReceive = async () => {
     const store = await openProjectSession(
       projectDir,
       runId,
@@ -2991,19 +2998,15 @@ export async function respondResearchTask({ projectDir, runId, questionId, respo
       store.close();
     }
   };
-  if (!binding) return legacyReceive();
+  if (!binding) return localReceive();
   const postgres = { ...binding, namespace: runId };
-  return withPostgresSessionOwnerWrite(
-    postgres,
-    { preferNative: usesDefaultNativeCheckpoint(d) },
-    () =>
-      receiveExistingPostgresResponse({
-        directory: paths(projectDir, runId).session,
-        profile,
-        postgres,
-        input
-      }),
-    legacyReceive
+  return withPostgresDispatchSessionTurn(postgres, () =>
+    receiveExistingPostgresResponse({
+      directory: paths(projectDir, runId).session,
+      profile,
+      postgres,
+      input
+    })
   );
 }
 export async function readResearchReport({ projectDir, runId }) {
@@ -3367,6 +3370,7 @@ export async function inspectResearchChildren({ projectDir, runId }) {
       documents: sources.catalog.documents.map((doc) => doc.id),
       documentCatalog: sources.catalog,
       execution: d.config.childExecution,
+      ...(store.inspectAsync ? { checkpointAccess: 'postgres-async@1' } : {}),
       ...(d.childInputProjection === undefined ? {} : { projection: d.childInputProjection })
     });
   } finally {
@@ -3378,9 +3382,12 @@ export async function inspectResearchChildren({ projectDir, runId }) {
 export async function cancelResearchChild({ projectDir, runId, childRunId }) {
   const d = await readTask(projectDir, runId);
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
-  const store = await openProjectSession(projectDir, runId);
+  const store = await openProjectSession(projectDir, runId, {});
   try {
-    store.cancelChild(runId, childRunId);
+    if (store.inspectAsync) {
+      if (!store.cancelChildAsync) fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+      await store.cancelChildAsync(runId, childRunId);
+    } else store.cancelChild(runId, childRunId);
   } finally {
     store.close();
   }
@@ -3415,14 +3422,16 @@ export async function inspectResearchKnowledge({ projectDir, runId }) {
       readOnly: true
     });
     try {
-      const admitted = store.inspect(runId);
-      output.binding = admitted.definition.bindings.adapters.find(
+      const { run, budget } = store.inspectKnowledgeQueriesAsync
+        ? await store.inspectKnowledgeQueriesAsync(runId)
+        : { run: store.inspect(runId), budget: store.knowledgeQueryBudget(runId) };
+      output.binding = run.definition.bindings.adapters.find(
         (b) => b.id === 'knowledge-query-effect'
       );
       output.dynamicQueries = {
         profile: d.config.knowledgeQuery.schemaVersion,
         baseIndexOnly: true,
-        budget: store.knowledgeQueryBudget(runId)
+        budget
       };
     } finally {
       store.close();
@@ -3625,7 +3634,10 @@ export async function releaseResearchUnknownCapacity({ projectDir, runId, ...int
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding }
+    {
+      checkLocalFile: true,
+      binding
+    }
   );
   let admission;
   try {
@@ -3660,7 +3672,10 @@ export async function maintainResearchUnknownCapacity({ projectDir, runId, short
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding }
+    {
+      checkLocalFile: true,
+      binding
+    }
   );
   let admission, directAdmission, geminiAdmission;
   try {
@@ -3840,12 +3855,23 @@ export async function resumeResearchTaskAdmission({
 
 export async function inspectResearchControl({ projectDir, runId }) {
   const d = await readTask(projectDir, runId),
-    store = await openProjectSession(projectDir, runId, {
-      profile: taskProfile(d),
-      readOnly: true
+    binding = await postgresBinding(projectDir),
+    profile = taskProfile(d);
+  if (binding)
+    return readExistingPostgresControl({
+      directory: paths(projectDir, runId).session,
+      profile,
+      postgres: { ...binding, namespace: runId },
+      runId
     });
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile, readOnly: true },
+    { binding: null }
+  );
   try {
-    return store.controlFactAsync ? await store.controlFactAsync(runId) : store.controlFact(runId);
+    return store.controlFact(runId);
   } finally {
     store.close();
   }
@@ -3853,6 +3879,8 @@ export async function inspectResearchControl({ projectDir, runId }) {
 export async function controlResearchTask({ projectDir, runId, kind, controlId, targetRunId }) {
   const d = await readTask(projectDir, runId);
   if (d.schedule) fail('PROJECT_CONTROL_SCHEDULE_UNSUPPORTED');
+  // The native owner still delegates to the existing fenced control methods.
+  // Do not select a new Runtime/Admission dispatch path as a side effect.
   const store = await openProjectSession(projectDir, runId, { profile: taskProfile(d) });
   try {
     const prior = store.controlFactAsync

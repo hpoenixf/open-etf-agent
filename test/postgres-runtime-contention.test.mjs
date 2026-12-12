@@ -8,7 +8,11 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openSession } from '../src/session.mjs';
 import { createSharedAdmission } from '../src/admission.mjs';
-import { openPostgresRows } from '../src/postgres-rows.mjs';
+import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
+import {
+  preparePostgresOwner,
+  withExistingPostgresSession
+} from '../src/postgres-async-transaction.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = {
@@ -93,14 +97,14 @@ test('distinct PostgreSQL processes compete for the final root debit', realDatab
   });
   t.after(() => store.close());
   const rootDefinition = definition();
-  store.create({
+  await store.createAsync({
     runId: 'root',
     directory: f.directory,
     definition: rootDefinition,
     snapshot: ready
   });
-  const parent = store.claim('root', 'setup');
-  store.create({
+  const parent = await store.claimAsync('root', 'setup');
+  await store.createAsync({
     runId: 'child',
     parentRunId: 'root',
     parentClaim: { owner: parent.owner, fence: parent.fence },
@@ -108,13 +112,13 @@ test('distinct PostgreSQL processes compete for the final root debit', realDatab
     definition: { ...rootDefinition, config: { taskId: 'child' } },
     snapshot: ready
   });
-  parent.release();
+  await parent.releaseAsync();
   const contenders = ['root', 'child'].map((id) => f.launch('budget', id));
   assert.deepEqual(await Promise.all(contenders.map((p) => p.next())), ['ready', 'ready']);
   for (const p of contenders) p.proceed();
   const decisions = await Promise.all(contenders.map((p) => p.next()));
   assert.deepEqual(decisions.sort(), ['ROOT_BUDGET_EXHAUSTED', 'reserved']);
-  assert.deepEqual(store.inspect('root').rootUsage, { model: 1, tool: 0 });
+  assert.deepEqual((await store.inspectAsync('root')).rootUsage, { model: 1, tool: 0 });
 });
 
 test(
@@ -135,7 +139,7 @@ test(
     const until = Date.now() + 15000;
     let pending;
     do {
-      pending = owner.snapshot();
+      pending = await owner.snapshot();
       if (pending.requests.length === 2) break;
       await delay(20);
     } while (Date.now() < until);
@@ -156,7 +160,7 @@ test(
       postgres: f.postgres('fixture-route')
     });
     try {
-      const result = cold.snapshot();
+      const result = await cold.snapshot();
       assert.equal(result.occupied, 0);
       assert.equal(result.requests.length, 2);
       assert.deepEqual(
@@ -167,7 +171,10 @@ test(
         ]
       );
       for (const ticket of result.requests)
-        assert.deepEqual(cold.inspectReservation(ticket), cold.inspect(ticket.ticketId));
+        assert.deepEqual(
+          await cold.inspectReservation(ticket),
+          await cold.inspect(ticket.ticketId)
+        );
     } finally {
       cold.close();
     }
@@ -193,7 +200,7 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
       t.after(() => owner.close());
       const original = f.launch('capacity', 'abandoned');
       assert.equal(await original.next(), 'dispatched');
-      const [ticket] = owner.snapshot().requests;
+      const [ticket] = (await owner.snapshot()).requests;
       const recoveries = ['a', 'b'].map((label) => f.launch(recoveryMode, label));
       assert.deepEqual(await Promise.all(recoveries.map((p) => p.next())), ['ready', 'ready']);
       for (const actor of recoveries) actor.proceed(ticket);
@@ -209,14 +216,14 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
           );
       }
       assert.deepEqual([winner.remote, winner.billing], ['unknown', 'unknown']);
-      const after = owner.inspect(ticket.ticketId);
+      const after = await owner.inspect(ticket.ticketId);
       assert.equal(after.state, 'unknown');
-      assert.deepEqual(owner.snapshot().requests, [after]);
+      assert.deepEqual((await owner.snapshot()).requests, [after]);
       assert.equal(after.localRelease.operationId, winner.operationId);
       assert.equal(after.localRelease.refund, false);
       assert.equal(after.localRelease.replay, false);
       assert.equal(after.expiryStop.originalTicketSha256, ticket.ticketSha256);
-      assert.equal(owner.snapshot().occupied, 0);
+      assert.equal((await owner.snapshot()).occupied, 0);
       original.proceed(); // Deliver the original response late; there is no second request.
       await original.next();
       const cold = await openSession({
@@ -225,11 +232,11 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         readOnly: true
       });
       try {
-        const run = cold.inspect('abandoned');
+        const run = await cold.inspectAsync('abandoned');
         assert.equal(run.status, 'cancelled');
         assert.equal(run.rootUsage.model, 1);
-        assert.equal(owner.snapshot().requests.length, 1);
-        assert.deepEqual(owner.inspect(ticket.ticketId), after);
+        assert.equal((await owner.snapshot()).requests.length, 1);
+        assert.deepEqual(await owner.inspect(ticket.ticketId), after);
       } finally {
         cold.close();
       }
@@ -238,40 +245,37 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
 }
 
 test(
-  'a fresh owner can read after its PostgreSQL connection dies while old handles remain open',
+  'a fresh transaction can read after its PostgreSQL connection dies',
   realDatabase,
   async (t) => {
     const { Client } = await import('pg');
     const f = await fixture(t);
     const binding = f.postgres('reader-reopen');
-    const old = await openPostgresRows(binding, { kind: 'session', profileVersion: 2 });
-    t.after(() => old.close());
-    const pid = old.row('SELECT pg_backend_pid() AS pid').pid;
-    const other = new Client({ connectionString });
-    await other.connect();
-    try {
-      // Terminate only this fixture's own backend, using the same low-privilege role.
-      assert.equal(
-        (await other.query('SELECT pg_terminate_backend($1, 3000) AS stopped', [pid])).rows[0]
-          .stopped,
-        true
-      );
-    } finally {
-      await other.end();
-    }
-    assert.throws(
-      () => old.row('SELECT 1'),
+    await preparePostgresOwner(binding, { kind: 'session', profileVersion: 2 });
+    let pid;
+    await assert.rejects(
+      withExistingPostgresSession(binding, { profileVersion: 2 }, async (tx) => {
+        pid = (await tx.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+        const other = new Client({ connectionString });
+        await other.connect();
+        try {
+          // Terminate only this fixture's own backend, using the same low-privilege role.
+          assert.equal(
+            (await other.query('SELECT pg_terminate_backend($1, 3000) AS stopped', [pid])).rows[0]
+              .stopped,
+            true
+          );
+        } finally {
+          await other.end();
+        }
+        await tx.query('SELECT 1');
+      }),
       (err) => ['POSTGRES_UNAVAILABLE', 'POSTGRES_ACK_UNKNOWN'].includes(err.code)
     );
-    const fresh = await openPostgresRows(binding, { kind: 'session', readOnly: true });
-    try {
-      assert.notEqual(fresh.row('SELECT pg_backend_pid() AS pid').pid, pid);
-      assert.equal(fresh.row('SELECT count(*) AS n FROM owner_bindings').n, 1);
-      old.close();
-      assert.equal(fresh.row('SELECT count(*) AS n FROM owner_bindings').n, 1);
-    } finally {
-      fresh.close();
-    }
+    await withExistingPostgresSession(binding, { profileVersion: 2 }, async (tx) => {
+      assert.notEqual((await tx.query('SELECT pg_backend_pid() AS pid')).rows[0].pid, pid);
+      assert.equal((await tx.query('SELECT count(*) AS n FROM owner_bindings')).rows[0].n, 1);
+    });
   }
 );
 
@@ -301,19 +305,11 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         owner.close();
         await control.end();
       });
-      const scopeOf = async (binding, kind) => {
-        const rows = await openPostgresRows(binding, { kind, existingOnly: true, readOnly: true });
-        try {
-          return rows.row('SELECT open_etf_runtime.scope_key() AS scope').scope;
-        } finally {
-          rows.close();
-        }
-      };
-      const sessionScope = await scopeOf(f.postgres('runs'), 'session');
-      const routeScope = await scopeOf(f.postgres('fixture-route'), 'admission');
+      const sessionScope = postgresOwnerScope(f.postgres('runs'), 'session');
+      const routeScope = postgresOwnerScope(f.postgres('fixture-route'), 'admission');
       const stop = f.launch('capacity', 'fault-injection');
       assert.equal(await stop.next(), 'dispatched');
-      const [ticket] = owner.snapshot().requests;
+      const [ticket] = (await owner.snapshot()).requests;
       const recover = async () => {
         const worker = f.launch(recoveryMode, 'recover');
         assert.equal(await worker.next(), 'ready');
@@ -326,12 +322,12 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         'cancel'
       ]);
       assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
-      assert.equal(session.inspect('fault-injection').status, 'active');
-      const unchanged = owner.inspect(ticket.ticketId);
+      assert.equal((await session.inspectAsync('fault-injection')).status, 'active');
+      const unchanged = await owner.inspect(ticket.ticketId);
       assert.equal(unchanged.state, 'dispatched');
       assert.equal(unchanged.expiryStop, undefined);
       assert.equal(unchanged.localRelease, undefined);
-      assert.equal(owner.snapshot().occupied, 1);
+      assert.equal((await owner.snapshot()).occupied, 1);
 
       await control.query('DELETE FROM fixture_probe.faults WHERE scope=$1', [sessionScope]);
       await control.query('INSERT INTO fixture_probe.faults(scope, phase) VALUES ($1,$2)', [
@@ -339,21 +335,24 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         'release'
       ]);
       assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
-      assert.equal(session.inspect('fault-injection').status, 'cancelled');
-      const held = owner.inspect(ticket.ticketId);
+      assert.equal((await session.inspectAsync('fault-injection')).status, 'cancelled');
+      const held = await owner.inspect(ticket.ticketId);
       assert.equal(held.state, 'unknown');
       assert.equal(held.expiryStop.originalTicketSha256, ticket.ticketSha256);
       assert.equal(held.localRelease, undefined);
-      assert.equal(owner.snapshot().occupied, 1);
+      assert.equal((await owner.snapshot()).occupied, 1);
 
       await control.query('DELETE FROM fixture_probe.faults WHERE scope=$1', [routeScope]);
       const receipt = await recover();
       assert.deepEqual([receipt.remote, receipt.billing], ['unknown', 'unknown']);
       assert.deepEqual(await recover(), receipt);
-      assert.equal(owner.inspect(ticket.ticketId).localRelease.operationId, receipt.operationId);
-      assert.equal(owner.snapshot().occupied, 0);
-      assert.equal(owner.snapshot().requests.length, 1);
-      assert.equal(session.inspect('fault-injection').rootUsage.model, 1);
+      assert.equal(
+        (await owner.inspect(ticket.ticketId)).localRelease.operationId,
+        receipt.operationId
+      );
+      assert.equal((await owner.snapshot()).occupied, 0);
+      assert.equal((await owner.snapshot()).requests.length, 1);
+      assert.equal((await session.inspectAsync('fault-injection')).rootUsage.model, 1);
       stop.proceed();
       await stop.next();
     }
@@ -376,19 +375,11 @@ test(
       owner.close();
       store.close();
     });
-    const scopeOf = async (namespace, kind) => {
-      const metadata = await openPostgresRows(f.postgres(namespace), { kind, readOnly: true });
-      try {
-        return metadata.row('SELECT open_etf_runtime.scope_key() AS scope').scope;
-      } finally {
-        metadata.close();
-      }
-    };
-    const routeScope = await scopeOf('fixture-route', 'admission');
-    const sessionScope = await scopeOf('runs', 'session');
+    const routeScope = postgresOwnerScope(f.postgres('fixture-route'), 'admission');
+    const sessionScope = postgresOwnerScope(f.postgres('runs'), 'session');
     const actor = f.launch('gate', 'dispatch-fence');
     assert.equal(await actor.next(), 'before-dispatch');
-    const [ticket] = owner.snapshot().requests;
+    const [ticket] = (await owner.snapshot()).requests;
     assert.equal(ticket.state, 'admitted');
 
     const observer = new Client({ connectionString });
@@ -452,15 +443,72 @@ test(
 
     const cancelled = f.launch('gate', 'cancel-before-dispatch');
     assert.equal(await cancelled.next(), 'before-dispatch');
-    assert.equal(store.cancel('cancel-before-dispatch').status, 'cancelled');
+    assert.equal((await store.cancelAsync('cancel-before-dispatch')).status, 'cancelled');
     cancelled.proceed();
     const outcome = await cancelled.next();
     assert.notEqual(outcome, 'dispatched');
     assert.notEqual(outcome, 'worker exited');
-    const cancelledTicket = owner
-      .snapshot()
-      .requests.find((r) => r.runId === 'cancel-before-dispatch');
+    const cancelledTicket = (await owner.snapshot()).requests.find(
+      (r) => r.runId === 'cancel-before-dispatch'
+    );
     assert.equal(cancelledTicket.state, 'cancelled');
-    assert.equal(owner.snapshot().occupied, 0);
+    assert.equal((await owner.snapshot()).occupied, 0);
+  }
+);
+
+test(
+  'direct PostgreSQL Admission opens and cold reads without allocating a bridge Worker',
+  realDatabase,
+  async (t) => {
+    const f = await fixture(t);
+    const { default: threads } = await import('node:worker_threads');
+    const { syncBuiltinESMExports } = await import('node:module');
+    const OriginalWorker = threads.Worker;
+    let allocated = 0;
+    threads.Worker = class extends OriginalWorker {
+      constructor(source, ...args) {
+        if (String(source).endsWith('/postgres-client-worker.mjs')) {
+          allocated++;
+          assert.fail('direct PostgreSQL Admission allocated a bridge Worker');
+        }
+        super(source, ...args);
+      }
+    };
+    syncBuiltinESMExports();
+    t.after(() => {
+      threads.Worker = OriginalWorker;
+      syncBuiltinESMExports();
+      assert.equal(allocated, 0);
+    });
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('direct PostgreSQL Admission used a blocking wait')
+    );
+    const options = {
+      directory: f.directory,
+      routeId: 'fixture-route',
+      postgres: f.postgres('fixture-route'),
+      capacity: 5,
+      maxAttempts: 1
+    };
+    const writer = await createSharedAdmission(options);
+    const original = await writer.snapshot();
+    assert.deepEqual(original, {
+      routeId: 'fixture-route',
+      capacity: 5,
+      maxQueue: 8,
+      occupied: 0,
+      requests: []
+    });
+    assert.equal(await writer.attemptLimitReached(), false);
+    writer.close();
+    assert.throws(() => writer.snapshot(), { code: 'POSTGRES_OWNER_CLOSED' });
+    const reader = await createSharedAdmission({ ...options, readOnly: true });
+    try {
+      assert.deepEqual(await reader.snapshot(), original);
+      assert.equal(reader.releaseUnknown, undefined);
+    } finally {
+      reader.close();
+    }
+    assert.equal(bridge.mock.callCount(), 0);
   }
 );

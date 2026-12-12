@@ -542,3 +542,42 @@ test(
     );
   }
 );
+
+test(
+  'the real PostgreSQL Project initializes Admission without constructing a legacy driver',
+  { skip: !fixtureUrl && 'requires a disposable PostgreSQL role' },
+  async (t) => {
+    const root = await directory(t);
+    const project = join(root, 'project');
+    const definition = await writeInput(root, 'config.json', config);
+    // This command creates Admission but no Session, so no PostgreSQL driver
+    // Worker may exist. Retain real warnings and require successful cold inspect.
+    const guard =
+      'data:text/javascript,' +
+      encodeURIComponent(`
+        import threads from 'node:worker_threads';
+        import { syncBuiltinESMExports } from 'node:module';
+        const ActualWorker = threads.Worker;
+        threads.Worker = class extends ActualWorker {
+          constructor(source, ...rest) {
+            if (String(source).endsWith('/postgres-client-worker.mjs')) process.exit(91);
+            super(source, ...rest);
+          }
+        };
+        syncBuiltinESMExports();
+        Atomics.wait = () => { process.exit(92) };`);
+    const env = {
+      ...localEnvironment(),
+      [storeKey]: 'postgres',
+      [databaseKey]: fixtureUrl,
+      NODE_OPTIONS: '--import=' + guard
+    };
+    const initial = await runCli(project, env, ['project', 'init', '--config', definition]);
+    assert.equal(initial.persistence, 'postgres@1');
+    const reopened = await runCli(project, env, ['project', 'inspect']);
+    assert.deepEqual(reopened, initial);
+    assert.ok(
+      (await readdir(project, { recursive: true })).every((path) => !path.endsWith('.sqlite'))
+    );
+  }
+);

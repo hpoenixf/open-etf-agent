@@ -84,8 +84,8 @@ test(
     }
     const sixth = launch('five', 'queued-sixth');
     const until = Date.now() + 12000;
-    while (owner.snapshot().requests.length < 6 && Date.now() < until) await delay(20);
-    const occupied = owner.snapshot();
+    while ((await owner.snapshot()).requests.length < 6 && Date.now() < until) await delay(20);
+    const occupied = await owner.snapshot();
     assert.equal(occupied.occupied, 5);
     assert.deepEqual(
       occupied.requests.map((r) => r.state),
@@ -111,7 +111,7 @@ test(
     assert.equal(released.billing, 'unknown');
     assert.equal(released.remote, 'unknown');
     assert.equal(await sixth.first, 'dispatched');
-    assert.equal(owner.snapshot().occupied, 5);
+    assert.equal((await owner.snapshot()).occupied, 5);
     await Promise.all(
       [...workers.slice(1), sixth].map(async (worker) => {
         assert.equal(await worker.request('complete'), 'completed');

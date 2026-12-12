@@ -5,7 +5,8 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import pg from 'pg';
-import { openPostgresRows } from '../src/postgres-rows.mjs';
+import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
+import { withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
 
 const dsn = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const fault = process.env.OPEN_ETF_TEST_POSTGRES_FAULTS === '1';
@@ -17,11 +18,10 @@ test(
     timeout: 10000
   },
   async (t) => {
-    const store = await openPostgresRows(
+    const scope = postgresOwnerScope(
       { connectionString: dsn, workspace: randomUUID(), namespace: 'heartbeat' },
-      { kind: 'session', profileVersion: 2 }
+      'session'
     );
-    t.after(() => store.close());
     const control = new pg.Client({ connectionString: dsn });
     await control.connect();
     t.after(() => control.end());
@@ -34,7 +34,9 @@ test(
       try {
         client.postMessage('query-start');
         if (req.url === '/storage')
-          store.consistentRead(() => store.row('SELECT 1 AS ok FROM pg_sleep($1)', 0.3));
+          await withPostgresRuntimeScope(dsn, { scope, readOnly: true }, (tx) =>
+            tx.query('SELECT 1 AS ok FROM pg_sleep($1)', [0.3])
+          );
         else await control.query('SELECT 1 AS ok FROM pg_sleep($1)', [0.3]);
         res.end('slow');
       } catch {
@@ -62,13 +64,13 @@ test(
       }
       const started=new Promise(resolve=>parentPort.once('message',resolve));
       (async()=>{
-        const slow=request(workerData.path);
+        let finished=false; const slow=request(workerData.path).then(code=>{finished=true;return code;});
         await started;
         await new Promise(resolve=>setTimeout(resolve,30));
         const start=performance.now();
         const fast=await request('/fast');
         const fastMs=Math.round(performance.now()-start);
-        parentPort.postMessage({slow:await slow,fast,fastMs});
+        parentPort.postMessage({finished, slow:await slow,fast,fastMs});
       })().catch(error=>{throw error;});
     `,
         { eval: true, execArgv: [], workerData: { origin, path } }
@@ -76,6 +78,7 @@ test(
       try {
         const [result] = await once(side, 'message');
         assert.equal(result.slow, 200);
+        assert.equal(result.finished, false, 'independent HTTP must finish before database delay');
         assert.equal(result.fast, 200);
         assert.ok(Number.isSafeInteger(result.fastMs) && result.fastMs >= 0);
         return result.fastMs;
@@ -85,8 +88,6 @@ test(
     }
     const asyncControlMs = await measure('/async-control');
     const runtimeStorageMs = await measure('/storage');
-    // Non-gating characterization on the old implementation. Tighten when the
-    // owning hosted call site actually uses the async transaction contract.
     t.diagnostic(
       'open_etf_event_loop ' +
         JSON.stringify({

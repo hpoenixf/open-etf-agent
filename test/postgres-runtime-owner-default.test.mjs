@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import workers from 'node:worker_threads';
+import { syncBuiltinESMExports } from 'node:module';
 import pg from 'pg';
 import { startLocalGui } from '../src/gui-server.mjs';
 import { inspectResearchCapacity, inspectResearchTask } from '../src/research-project.mjs';
@@ -85,6 +87,23 @@ test(
     };
     const blocker = new pg.Client({ connectionString });
     const wait = Atomics.wait;
+    const OriginalWorker = workers.Worker;
+    let legacyWorkers = 0;
+    workers.Worker = class extends OriginalWorker {
+      constructor(source, ...args) {
+        if (String(source).endsWith('/postgres-client-worker.mjs')) {
+          legacyWorkers++;
+          assert.fail('default Session or Admission tried to construct a legacy PostgreSQL Worker');
+        }
+        super(source, ...args);
+      }
+    };
+    syncBuiltinESMExports();
+    t.after(() => {
+      workers.Worker = OriginalWorker;
+      syncBuiltinESMExports();
+      assert.equal(legacyWorkers, 0);
+    });
     let server;
     t.after(async () => {
       continueModel.resolve();

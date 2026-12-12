@@ -20,7 +20,8 @@ export async function initialize(store) {
   const docs = JSON.parse(
     await readFile(new URL('../fixtures/documents.json', import.meta.url))
   ).documents;
-  return store.initializeDocumentLibrary(
+  return (store.initializeDocumentLibraryAsync ?? store.initializeDocumentLibrary).call(
+    store,
     docs.map((d) => ({
       schemaVersion: 'protected-document@1',
       documentId: d.id,

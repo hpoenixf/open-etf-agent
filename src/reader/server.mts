@@ -49,6 +49,38 @@ export interface ProtectedStore {
   listProtectedOutputs(id: string): RevisionRef[];
   readProtectedOutput<T extends Request>(id: string, request: T, proof: unknown): ResponseFor<T>;
 }
+interface AsyncProtectedStore {
+  inspectAsync(id: string): Promise<ReturnType<ProtectedStore['inspect']>>;
+  protectedOutputAsync(id: string): Promise<ReturnType<ProtectedStore['protectedOutput']>>;
+  listProtectedOutputsAsync(id: string): Promise<RevisionRef[]>;
+  readProtectedOutputAsync<T extends Request>(
+    id: string,
+    request: T,
+    proof: unknown
+  ): Promise<ResponseFor<T>>;
+}
+
+function protectedMethods(store: ProtectedStore & Partial<AsyncProtectedStore>, runId: string) {
+  // Use one complete method family for the lifetime of the reader. No sync
+  // retry after an async error, and no mixing contexts between requests.
+  const methods = [
+    'inspectAsync',
+    'protectedOutputAsync',
+    'readProtectedOutputAsync',
+    'listProtectedOutputsAsync'
+  ] as const;
+  const native = methods.every((name) => typeof store[name] === 'function');
+  return {
+    inspect: () => (native ? store.inspectAsync!(runId) : store.inspect(runId)),
+    output: () => (native ? store.protectedOutputAsync!(runId) : store.protectedOutput(runId)),
+    revisions: () =>
+      native ? store.listProtectedOutputsAsync!(runId) : store.listProtectedOutputs(runId),
+    read: <T extends Request>(request: T, proof: unknown) =>
+      native
+        ? store.readProtectedOutputAsync!(runId, request, proof)
+        : store.readProtectedOutput(runId, request, proof)
+  };
+}
 type Marker = { marker: string; status: string; reason?: string };
 type BaseView = { directory: string; status: string; code?: string; deliveryWarning?: string };
 type AnswerView = BaseView & {
@@ -71,7 +103,7 @@ type ReportView = BaseView & {
 };
 type ReaderOptions = { directory: string; port?: number } & (
   | {
-      protectedContext?: { runId: string; store: ProtectedStore };
+      protectedContext?: { runId: string; store: ProtectedStore & Partial<AsyncProtectedStore> };
       readAnswer?: never;
       readOutput?: never;
     }
@@ -111,7 +143,8 @@ export async function startReader({
     throw new Error('Invalid answer Reader context');
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535)
     throw new Error('Invalid reader port');
-  let protection: Protection | undefined;
+  let protection: Protection | undefined,
+    protectedRead: ReturnType<typeof protectedMethods> | undefined;
   if (protectedContext !== undefined) {
     if (
       !protectedContext ||
@@ -121,7 +154,8 @@ export async function startReader({
       typeof protectedContext.store.listProtectedOutputs !== 'function'
     )
       throw new Error('Protected Reader context required');
-    const state = protectedContext.store.inspect(protectedContext.runId);
+    protectedRead = protectedMethods(protectedContext.store, protectedContext.runId);
+    const state = await protectedRead.inspect();
     if (state.directory !== directory || state.rootId !== state.runId || state.parentRunId !== null)
       throw new Error('Protected Reader root mismatch');
     protection = {
@@ -137,12 +171,12 @@ export async function startReader({
       : await openArtifactStore({ directory, readOnly: true, protection });
   let origin: string;
   async function current<T extends Request>(request: T): Promise<ResponseFor<T>> {
-    if (!protectedContext || !store) throw new Error('Protected output unavailable');
-    const output = protectedContext.store.protectedOutput(protectedContext.runId);
+    if (!protectedRead || !store) throw new Error('Protected output unavailable');
+    const output = await protectedRead.output();
     if (!output) throw new Error('Protected output unavailable');
     const proof = await store.protectedOutputProof(output.reportReceipt);
     await store.verifyProtection();
-    return protectedContext.store.readProtectedOutput(protectedContext.runId, request, proof);
+    return protectedRead.read(request, proof);
   }
   const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     const headers = {
@@ -283,7 +317,7 @@ export async function startReader({
       store ??= await openArtifactStore({ directory, readOnly: true, protection });
       if (req.url === '/') {
         const revisions = protection
-          ? protectedContext!.store.listProtectedOutputs(protectedContext!.runId)
+          ? await protectedRead!.revisions()
           : await store.listRevisions();
         const html =
           '<!doctype html><html><head><title>Local report reader</title></head><body><h1>Immutable report artifacts</h1><p>Downloads only. Refresh does not run a model.</p><ul>' +
