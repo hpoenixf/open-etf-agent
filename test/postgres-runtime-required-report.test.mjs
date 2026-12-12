@@ -11,7 +11,7 @@ import {
   inspectResearchTask,
   workResearchTask
 } from '../src/research-project.mjs';
-import { POSTGRES_SCOPE_LOCK } from '../src/postgres-owner-scope.mjs';
+import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;

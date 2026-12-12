@@ -112,14 +112,14 @@ if (process.argv[2] === '--publish-with-lost-driver-ack') {
 
       const cold = await open(join(root, 'new-session'), workspace, tick + 6_000);
       try {
-        const saved = cold.publication(runId);
+        const saved = await cold.publicationAsync(runId);
         assert.equal(saved.receipt.revision, 1);
         assert.equal(saved.content.text, answer);
         const digest = createHash('sha256')
           .update(JSON.stringify({ type: 'text', text: answer }))
           .digest('hex');
         assert.equal(saved.receipt.payloadHash, digest);
-        assert.deepEqual(cold.inspect(runId).rootUsage, { model: 1, tool: 0 });
+        assert.deepEqual((await cold.inspectAsync(runId)).rootUsage, { model: 1, tool: 0 });
         let calls = 0;
         const recovered = await run(
           options(cold, join(root, 'cold-outputs'), async () => {
@@ -132,10 +132,10 @@ if (process.argv[2] === '--publish-with-lost-driver-ack') {
         assert.equal(recovered.answer, answer);
         assert.deepEqual(recovered.publication, saved.receipt);
         assert.deepEqual(
-          cold.publicationRevisions(runId).map((record) => record.receipt),
+          (await cold.publicationRevisionsAsync(runId)).map((record) => record.receipt),
           [saved.receipt]
         );
-        assert.deepEqual(cold.inspect(runId).rootUsage, { model: 1, tool: 0 });
+        assert.deepEqual((await cold.inspectAsync(runId)).rootUsage, { model: 1, tool: 0 });
       } finally {
         await cold.close();
       }

@@ -28,7 +28,17 @@ export type ProjectConfig = {
   contextWorkingSetBytes?: number;
   allowedTools?: string[];
   childExecution?: Fields;
-  childMethod?: string;
+  childMethod?: {
+    schemaVersion: 'child-method@1' | 'child-method@2';
+    id: string;
+    version: string;
+    text: string;
+    contentSha256: string;
+    allowedTools: string[];
+    limits: Pick<Limits, 'maxRounds' | 'maxTools' | 'timeoutMs'>;
+    input: Fields;
+    output: Fields;
+  };
   compaction?: {
     thresholdBytes: number;
     summaryTimeoutMs?: number;
@@ -75,6 +85,7 @@ export type ProjectRecord = {
 };
 export type Group = { policy: string; groupId: string };
 export type Approval = {
+  syntheticDataApproved?: boolean;
   providerApproved?: boolean;
   dataApproved?: boolean;
   costApproved?: boolean;

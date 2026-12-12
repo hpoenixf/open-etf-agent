@@ -20,14 +20,13 @@ import {
 import { importProjectSources } from '../src/project-sources.mjs';
 import { createNativeScheduledGenerator } from '../src/schedule-delivery/native.mjs';
 import { occurrenceIdentity } from '../src/schedule-delivery/model.mjs';
-import { withPostgresDispatchProof } from '../src/postgres-async-transaction.mjs';
-import { cancelWithPostgresSessionOwner } from '../src/postgres-rows.mjs';
+import { withPostgresDispatchProof } from '../src/postgres/async-transaction.mts';
 import { cancelExistingPostgresSession, openSession } from '../src/session.mjs';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = {
@@ -229,28 +228,27 @@ test(
     const waits = t.mock.method(Atomics, 'wait', () => {
       throw new Error('synchronous wait during default cancellation');
     });
-    let opener, writer, reader, cancelling;
+    let waiting, writer, reader, cancelling;
     try {
       cancelling = cancelResearchTask({ projectDir, runId });
       cancelling.catch(() => {});
       await lock.waitForBlockedWriter();
-      let opened = false;
-      opener = openSession({
+      writer = await openSession({
         ...options,
         postgres: alternateLocalConnection(options.postgres)
-      }).then((store) => {
-        opened = true;
-        return store;
       });
-      opener.catch(() => {});
+      let settled = false;
+      waiting = writer.claimAsync(runId, 'late-worker').finally(() => {
+        settled = true;
+      });
+      waiting.catch(() => {});
       reader = await openSession({ ...options, readOnly: true });
       assert.equal((await reader.inspectAsync(runId)).status, 'active');
       assert.equal((await inspectResearchTask({ projectDir, runId: other })).run.status, 'active');
-      assert.equal(opened, false);
+      assert.equal(settled, false);
       await lock.unlock();
       const final = await cancelling;
-      writer = await opener;
-      await assert.rejects(writer.claimAsync(runId, 'late-worker'), { code: 'RUN_CANCELLED' });
+      await assert.rejects(waiting, { code: 'RUN_CANCELLED' });
       assert.deepEqual(await writer.inspectAsync(runId), final);
       assert.equal(final.fence, 0);
       assert.deepEqual(final.rootUsage, { model: 0, tool: 0 });
@@ -258,7 +256,8 @@ test(
     } finally {
       await lock.unlock();
       await cancelling?.catch(() => {});
-      (writer ?? (await opener?.catch(() => undefined)))?.close();
+      await waiting?.catch(() => {});
+      writer?.close();
       reader?.close();
       waits.mock.restore();
     }
@@ -428,11 +427,10 @@ test(
     const item = nativeItem(project.projectId, 'mixed-writer', Date.now() + 60000);
     const generator = createNativeScheduledGenerator({ resolveProject: async () => request });
     assert.equal((await generator.prepare(item)).status, 'prepared');
-    const { schedule } = await inspectResearchScheduledTask({ projectDir, runId: item.runId });
     const options = sessionOptions(projectDir, project.projectId, item.runId, {
       profile: SCHEDULE_PROFILE
     });
-    const owner = await openSession(options);
+    const alias = alternateLocalConnection(options.postgres);
     const entered = Promise.withResolvers(),
       finish = Promise.withResolvers();
     let proof,
@@ -441,8 +439,8 @@ test(
       allowWrite = false;
     try {
       proof = withPostgresDispatchProof(
-        options.postgres,
-        { ...options.postgres, namespace: 'synthetic-admission' },
+        alias,
+        { ...alias, namespace: 'synthetic-admission' },
         async (tx) => (await tx.query('SELECT kind FROM owner_bindings')).rows[0].kind,
         async (tx, kind) => {
           assert.equal(kind, 'session');
@@ -452,20 +450,15 @@ test(
         }
       );
       await Promise.race([entered.promise, proof]);
-      cancelling = cancelWithPostgresSessionOwner(
-        alternateLocalConnection(options.postgres),
-        false,
-        () => assert.fail('the open legacy writer owns this scope'),
-        () => {
-          assert.equal(
-            allowWrite,
-            true,
-            'the native dispatch transaction must finish before the local write'
-          );
-          wrote = true;
-          return owner.cancelSchedule(schedule.reference);
-        }
-      );
+      cancelling = cancelResearchTask({ projectDir, runId: item.runId }).then((result) => {
+        assert.equal(
+          allowWrite,
+          true,
+          'the native dispatch transaction must finish before the local write'
+        );
+        wrote = true;
+        return result;
+      });
       cancelling.catch(() => {});
       assert.equal(
         (await inspectResearchScheduledTask({ projectDir, runId: item.runId })).schedule.state,
@@ -484,7 +477,6 @@ test(
       finish.resolve();
       await proof?.catch(() => {});
       await cancelling?.catch(() => {});
-      owner.close();
     }
   }
 );

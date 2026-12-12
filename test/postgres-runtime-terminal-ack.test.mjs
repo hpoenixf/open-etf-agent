@@ -9,7 +9,7 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 import { PUBLICATION_BINDING } from '../src/publication.mjs';
 import { run } from '../src/runtime.mjs';
 import { openSession } from '../src/session.mjs';
@@ -242,7 +242,7 @@ for (const fault of ['none', 'lost-commit', 'rolled-back']) {
         assert.equal(saved.owner, null);
         assert.equal(saved.leaseUntil, 0);
         assert.deepEqual(saved.snapshot, snapshot);
-        assert.deepEqual(saved, own.inspect(targetRunId));
+        assert.throws(() => own.inspect(targetRunId), { code: 'POSTGRES_SYNC_SESSION_DISABLED' });
         own.close();
         reopened = await openSession({ ...options, existingOnly: true });
         assert.deepEqual(await reopened.inspectAsync(targetRunId), saved);
@@ -256,7 +256,7 @@ for (const fault of ['none', 'lost-commit', 'rolled-back']) {
         assert.equal(calls, 2);
         assert.equal(publications, 2);
         assert.equal(terminalUpdates, 1);
-        assert.equal(reopened.publicationRevisions(targetRunId).length, 1);
+        assert.equal((await reopened.publicationRevisionsAsync(targetRunId)).length, 1);
       }
     }
   );

@@ -450,6 +450,9 @@ async function drive(
   )
     throw failure('SCHEDULE_SCOPE_UNSUPPORTED');
   const protectedMode = documentProtection === true;
+  const asyncCheckpoint =
+    (durable?.checkpointAccess ?? durable?.store?.checkpointAccess) === 'postgres-async@1';
+  const protectedAsync = protectedMode && asyncCheckpoint;
   if (
     typeof documentProtection !== 'boolean' ||
     (!protectedMode && durable?.store.schemaVersion === 4)
@@ -490,7 +493,20 @@ async function drive(
       canonical(['search_pages', 'read_page', 'read_result', 'create_csv', 'save_report'])
     )
       throw failure('PROTECTED_TOOL_SCOPE');
-    authority = durable.store.documentAuthority();
+    if (
+      protectedAsync &&
+      ![
+        'documentAuthorityAsync',
+        'consumeProtectedSourceAsync',
+        'protectedDependenciesAsync',
+        'protectedOutputAsync',
+        'verifyProtectedQueryResultAsync'
+      ].every((name) => typeof durable.store[name] === 'function')
+    )
+      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+    authority = protectedAsync
+      ? await durable.store.documentAuthorityAsync()
+      : durable.store.documentAuthority();
   }
   function protectionFor(saved) {
     if (!protectedMode) return undefined;
@@ -518,15 +534,36 @@ async function drive(
     return {
       protection: protectionFor(saved),
       pendingSave: pending,
-      consume: (source, ref) => durable.store.consumeProtectedSource(runId, source, ref),
-      dependencies: () => durable.store.protectedDependencies(runId),
-      output: () => durable.store.protectedOutput(runId),
-      verifyQuery: (call, value) => durable.store.verifyProtectedQueryResult(runId, call, value),
+      consume: (source, ref) =>
+        protectedAsync
+          ? durable.store.consumeProtectedSourceAsync(runId, source, ref)
+          : durable.store.consumeProtectedSource(runId, source, ref),
+      dependencies: () =>
+        protectedAsync
+          ? durable.store.protectedDependenciesAsync(runId)
+          : durable.store.protectedDependencies(runId),
+      output: () =>
+        protectedAsync
+          ? durable.store.protectedOutputAsync(runId)
+          : durable.store.protectedOutput(runId),
+      verifyQuery: (call, value) =>
+        protectedAsync
+          ? durable.store.verifyProtectedQueryResultAsync(runId, call, value)
+          : durable.store.verifyProtectedQueryResult(runId, call, value),
       ...(claim
         ? {
-            bind: (source, ref) => claim.bindProtectedSource(source, ref),
-            register: (proof) => claim.registerProtectedOutput(proof),
-            query: (callId, query, documents) => claim.queryProtectedPages(callId, query, documents)
+            bind: (source, ref) =>
+              protectedAsync
+                ? claim.bindProtectedSourceAsync(source, ref)
+                : claim.bindProtectedSource(source, ref),
+            register: (proof) =>
+              protectedAsync
+                ? claim.registerProtectedOutputAsync(proof)
+                : claim.registerProtectedOutput(proof),
+            query: (callId, query, documents) =>
+              protectedAsync
+                ? claim.queryProtectedPagesAsync(callId, query, documents)
+                : claim.queryProtectedPages(callId, query, documents)
           }
         : {})
     };
@@ -765,6 +802,33 @@ async function drive(
     function verifyCorrectionHistory(host) {
       verifyRecoveredCorrectionHistory(state, host);
     }
+    async function verifyNativeCorrectionHistory(host) {
+      // Obtain scoped facts asynchronously; the decision itself remains
+      // synchronous and cannot accidentally accept a Promise as proof.
+      const verified = new Map(),
+        corrected = new Map();
+      for (let i = 1; i < state.messages.length; i++) {
+        const group = state.messages[i];
+        if (group.role !== 'assistant') continue;
+        const paired = group.calls.map((_call, j) => state.messages[i + 1 + j]?.result);
+        if (paired.some((r) => r?.validation?.schemaVersion === 'specialist-group-refusal@1'))
+          verified.set(group.calls, await host.verifyGroupRejectionsAsync(group.calls, paired));
+        else if (
+          host.nativeSerialChildProofs &&
+          group.calls.length === 1 &&
+          paired[0]?.validation?.schemaVersion === 'child-execution-input-validation@1'
+        )
+          corrected.set(paired[0], await host.correctionEligible(group.calls[0], paired[0]));
+      }
+      return verifyCorrectionHistory({
+        verifyGroupRejections: (calls) => verified.get(calls) === true,
+        correctionEligible: (call, result) =>
+          host.nativeSerialChildProofs &&
+          result?.validation?.schemaVersion === 'child-execution-input-validation@1'
+            ? corrected.get(result) === true
+            : host.correctionEligible(call, result)
+      });
+    }
     function boundToOriginal(saved) {
       if (!submitting && saved.snapshot.host != null)
         assertHostSnapshotVersion(saved.snapshot.host, protectionFor(saved));
@@ -776,9 +840,13 @@ async function drive(
         canonical
       );
     }
-    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
-    if (asyncCheckpoint && typeof durable.store.claimAsync !== 'function')
-      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+    const nativeClaim = asyncCheckpoint
+      ? (durable.store.schemaVersion === 5
+          ? (durable.store.claimScheduledWorkAsync ?? durable.store.claimFreshScheduleAsync)
+          : durable.store.claimAsync
+        )?.bind(durable.store)
+      : undefined;
+    if (asyncCheckpoint && !nativeClaim) throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
 
     if (submitting) {
       const original = (saved) => {
@@ -993,7 +1061,8 @@ async function drive(
           const call = state.proposal?.calls?.[state.cursor];
           if (call) await restored.verifyResult(call, state.result);
         }
-        if (restored) verifyCorrectionHistory(restored);
+        if (restored?.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(restored);
+        else if (restored) verifyCorrectionHistory(restored);
         if (stored.status !== 'cancelled') {
           if (
             state.outcome?.runId !== runId ||
@@ -1028,7 +1097,7 @@ async function drive(
         };
       }
       claim = asyncCheckpoint
-        ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+        ? await nativeClaim(runId, durable.owner ?? randomUUID())
         : durable.store.claim(runId, durable.owner ?? randomUUID());
     } else {
       const root = await ensureSafeDirectory(outputRoot);
@@ -1057,7 +1126,7 @@ async function drive(
           : durable.store.create(input);
         deadlineAt = created.definition.deadlineAt;
         claim = asyncCheckpoint
-          ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+          ? await nativeClaim(runId, durable.owner ?? randomUUID())
           : durable.store.claim(runId, durable.owner ?? randomUUID());
       }
     }
@@ -1070,6 +1139,14 @@ async function drive(
             typeof claim.renewAsync !== 'function' ||
             typeof claim.finishAsync !== 'function' ||
             typeof claim.releaseAsync !== 'function' ||
+            (knowledgeQueryEffects && typeof claim.reserveAsync !== 'function') ||
+            (protectedMode &&
+              ![
+                'reserveAsync',
+                'bindProtectedSourceAsync',
+                'queryProtectedPagesAsync',
+                'registerProtectedOutputAsync'
+              ].every((name) => typeof claim[name] === 'function')) ||
             (ordinaryResponse &&
               (typeof claim.askResponseAsync !== 'function' ||
                 typeof claim.adoptResponseAsync !== 'function' ||
@@ -1228,10 +1305,11 @@ async function drive(
     if (claim)
       heartbeat = setInterval(
         () => {
-          if (asyncCheckpoint || typeof claim.renewAfterDispatch === 'function') {
+          if (asyncCheckpoint) {
             // Never queue another lease writer while the previous one waits.
             if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = (asyncCheckpoint ? claim.renewAsync() : claim.renewAfterDispatch())
+              pendingRenewal = claim
+                .renewAsync()
                 .catch(reportRenewalFailure)
                 .finally(() => {
                   pendingRenewal = undefined;
@@ -1370,15 +1448,10 @@ async function drive(
         return reservedView;
       }
     }
-    // A required source report and the final answer publication are separate.
-    // The existing native Session transaction can publish an eligible final
-    // answer without changing whether the Host must provide a report receipt.
-    const usesAsyncInitialPublication = () =>
-      asyncCheckpoint &&
-      !boundChild &&
-      !protectedMode &&
-      !scheduleOperation &&
-      reportDelivery === undefined;
+    // Choosing native storage for publication is independent of whether a
+    // report artifact is required for completion. Artifact-required Runs
+    // still cannot adopt an unknown first-publication or terminal COMMIT.
+    const usesAsyncInitialPublication = () => asyncCheckpoint && !boundChild && !scheduleOperation;
 
     async function confirmCurrentPublicationAsync(receipt) {
       await claim.readAsync();
@@ -1400,7 +1473,9 @@ async function drive(
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
-      const asyncPublication = !assessment && usesAsyncInitialPublication();
+      // Both ordinary output and proved citation-degraded prose use the same
+      // native Session commit; only ordinary output can recover an unknown ACK.
+      const asyncPublication = usesAsyncInitialPublication();
       if (
         asyncPublication &&
         (typeof claim.publishAsync !== 'function' ||
@@ -1416,6 +1491,9 @@ async function drive(
         let proof;
         if (
           !assessment &&
+          // The Daily Worker only notifies for an acknowledged first
+          // publication; do not turn an unknown write into send eligibility.
+          !(dailyBudget && asyncPublication) &&
           !boundChild &&
           !protectedMode &&
           noResponsePublication() &&
@@ -1584,7 +1662,7 @@ async function drive(
             enableNotes: !!workingInput?.compaction,
             restore: state.host ?? undefined,
             pdfInput,
-            ...(protectedMode ? { documentAccess: protectedAccess(claim.read(), claim) } : {})
+            ...(protectedMode ? { documentAccess: protectedAccess(hostClaim, claim) } : {})
           }))
         );
         if (durable?.runId)
@@ -1595,7 +1673,8 @@ async function drive(
                 .find((c) => c.id === message.callId);
               await host.verifyResult(call, message.result);
             }
-        verifyCorrectionHistory(host);
+        if (host.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(host);
+        else verifyCorrectionHistory(host);
         if (state.working) await host.verifyWorkingInput(state.working, state.messages);
         record.sequence = state.logSequence ?? 0;
         try {
@@ -2755,7 +2834,9 @@ async function drive(
             !state.unknownEffects.length &&
             state.gatewayOutcome === 'settled'
           ) {
-            const refused = host.rejectProposalGroup(state.proposal.calls);
+            const refused = host.rejectProposalGroupAsync
+              ? await host.rejectProposalGroupAsync(state.proposal.calls)
+              : host.rejectProposalGroup(state.proposal.calls);
             if (refused) {
               const decision = decideRunControl(
                 { kind: 'group-refusal', proved: true },
@@ -3149,7 +3230,7 @@ async function drive(
           }
         }
       }
-      if (asyncCheckpoint || typeof claim?.renewAfterDispatch === 'function') {
+      if (asyncCheckpoint) {
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);

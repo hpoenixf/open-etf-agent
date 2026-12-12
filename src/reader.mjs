@@ -29,7 +29,7 @@ export async function startReader({
     throw new Error('Invalid answer Reader context');
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535)
     throw new Error('Invalid reader port');
-  let protection;
+  let protection, protectedRead;
   if (protectedContext !== undefined) {
     if (
       !protectedContext ||
@@ -39,7 +39,11 @@ export async function startReader({
       typeof protectedContext.store.listProtectedOutputs !== 'function'
     )
       throw new Error('Protected Reader context required');
-    const state = protectedContext.store.inspect(protectedContext.runId);
+    const { store, runId } = protectedContext;
+    const methods = ['inspect', 'protectedOutput', 'readProtectedOutput', 'listProtectedOutputs'];
+    const native = methods.every((name) => typeof store[name + 'Async'] === 'function');
+    protectedRead = (name, ...args) => store[native ? name + 'Async' : name](runId, ...args);
+    const state = await protectedRead('inspect');
     if (state.directory !== directory || state.rootId !== state.runId || state.parentRunId !== null)
       throw new Error('Protected Reader root mismatch');
     protection = {
@@ -55,11 +59,11 @@ export async function startReader({
       : await openArtifactStore({ directory, readOnly: true, protection });
   let origin;
   async function current(request) {
-    const output = protectedContext.store.protectedOutput(protectedContext.runId);
+    const output = await protectedRead('protectedOutput');
     if (!output) throw new Error('Protected output unavailable');
     const proof = await store.protectedOutputProof(output.reportReceipt);
     await store.verifyProtection();
-    return protectedContext.store.readProtectedOutput(protectedContext.runId, request, proof);
+    return protectedRead('readProtectedOutput', request, proof);
   }
   const server = createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     const headers = {
@@ -196,7 +200,7 @@ export async function startReader({
       store ??= await openArtifactStore({ directory, readOnly: true, protection });
       if (req.url === '/') {
         const revisions = protection
-          ? protectedContext.store.listProtectedOutputs(protectedContext.runId)
+          ? await protectedRead('listProtectedOutputs')
           : await store.listRevisions();
         const html =
           '<!doctype html><html><head><title>Local report reader</title></head><body><h1>Immutable report artifacts</h1><p>Downloads only. Refresh does not run a model.</p><ul>' +

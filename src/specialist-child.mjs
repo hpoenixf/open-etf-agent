@@ -13,7 +13,9 @@ import { createToolHost } from './tools.mjs';
 import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from './source.mjs';
 import { PUBLICATION_BINDING } from './publication.mjs';
 const TASK = 'source-check-v1';
-const groupOwners = new WeakMap();
+const groupOwners = new WeakMap(),
+  nativeOwners = new WeakSet();
+export const isNativeSpecialistProofOwner = (binding) => nativeOwners.has(binding);
 export function specialistGroupRefusal(binding, calls, historical = false) {
   return groupOwners.get(binding)?.(calls, historical) ?? null;
 }
@@ -133,6 +135,12 @@ function originalCall(parent, callId, method) {
   args(calls[0].arguments, method);
   return calls[0];
 }
+function knownChild(store, saved, task, children) {
+  if (!children) return store.findChild(saved.runId, task);
+  const matches = children.filter((child) => child.definition.config.taskId === task);
+  if (matches.length > 1) fail('CORRUPT_CHILD_RELATION');
+  return matches[0] ?? null;
+}
 export async function readSpecialistHandoff({
   store,
   parentRunId,
@@ -140,13 +148,23 @@ export async function readSpecialistHandoff({
   documents,
   callId,
   documentCatalog,
-  method
+  method,
+  checkpointAccess
 }) {
-  const selected = scope(question, documents, documentCatalog, method),
-    parent = store.inspect(parentRunId);
+  const selected = scope(question, documents, documentCatalog, method);
+  if (
+    checkpointAccess !== undefined &&
+    (checkpointAccess !== 'postgres-async@1' ||
+      typeof store.readChildParentContextAsync !== 'function')
+  )
+    fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+  const context = checkpointAccess
+    ? await store.readChildParentContextAsync(parentRunId)
+    : { parent: store.inspect(parentRunId) };
+  const { parent, children } = context;
   authority(parent, selected);
   const selectedProfile = profile(selected);
-  const child = store.findChild(parentRunId, selectedProfile.task);
+  const child = knownChild(store, parent, selectedProfile.task, children);
   if (!child) fail('SPECIALIST_NOT_FOUND');
   const binding = sourceCheckBinding(selected);
   if (
@@ -270,34 +288,49 @@ export function createSpecialistChildBinding({
   question,
   documents,
   documentCatalog,
-  method
+  method,
+  checkpointAccess
 }) {
   const selected = scope(question, documents, documentCatalog, method),
     selectedProfile = profile(selected);
+  const native = checkpointAccess === 'postgres-async@1';
+  if (
+    (checkpointAccess !== undefined && !native) ||
+    (native &&
+      (typeof store.readChildParentContextAsync !== 'function' ||
+        typeof store.readChildParentClaimAsync !== 'function'))
+  )
+    fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
   if (typeof parentClaim !== 'function' || typeof gatewayFactory !== 'function')
     fail('INVALID_SPECIALIST_ADAPTER');
+  const using = (value, operation) => (native ? value.then(operation) : operation(value));
   function parent() {
     const token = parentClaim();
     const id = token?.runId ?? parentRunId;
     if (!id) fail('SPECIALIST_PARENT_REQUIRED');
-    const saved = store.inspect(id);
-    authority(saved, selected);
-    return { token, saved };
+    const readable = ({ parent: saved, children }) => {
+      authority(saved, selected);
+      return { token, saved, children };
+    };
+    return native
+      ? store.readChildParentContextAsync(id).then(readable)
+      : readable({ parent: store.inspect(id) });
   }
   function currentCall(value, callId) {
-    const { token, saved } = parent();
-    const p = saved.snapshot.proposal;
-    if (
-      !p ||
-      p.kind !== 'calls' ||
-      p.calls.length !== 1 ||
-      saved.snapshot.cursor !== 0 ||
-      p.calls[0].name !== 'source_check' ||
-      (callId !== undefined && p.calls[0].id !== callId) ||
-      canonical(p.calls[0].arguments) !== canonical(value)
-    )
-      fail('SPECIALIST_SINGLE_CALL_REQUIRED');
-    return { token, saved, call: p.calls[0] };
+    return using(parent(), ({ token, saved, children }) => {
+      const p = saved.snapshot.proposal;
+      if (
+        !p ||
+        p.kind !== 'calls' ||
+        p.calls.length !== 1 ||
+        saved.snapshot.cursor !== 0 ||
+        p.calls[0].name !== 'source_check' ||
+        (callId !== undefined && p.calls[0].id !== callId) ||
+        canonical(p.calls[0].arguments) !== canonical(value)
+      )
+        fail('SPECIALIST_SINGLE_CALL_REQUIRED');
+      return { token, saved, children, call: p.calls[0] };
+    });
   }
   const binding = {
     name: 'source_check',
@@ -322,16 +355,24 @@ export function createSpecialistChildBinding({
     recoveryVersion: 'specialist-handoff@1',
     validate(value) {
       args(value, selected.method);
-      const { saved } = currentCall(value);
-      if (store.findChild(saved.runId, selectedProfile.task)) fail('SPECIALIST_ALREADY_DELEGATED');
+      return using(currentCall(value), ({ saved, children }) => {
+        if (knownChild(store, saved, selectedProfile.task, children))
+          fail('SPECIALIST_ALREADY_DELEGATED');
+      });
     },
     async execute(value, { callId, signal }) {
       args(value, selected.method);
-      const { token, saved } = currentCall(value, callId);
+      const { token, saved, children } = await currentCall(value, callId);
       signal?.throwIfAborted();
       if (!token || token.owner !== saved.owner || token.fence !== saved.fence)
         fail('STALE_SPECIALIST_PARENT');
-      if (store.findChild(saved.runId, selectedProfile.task)) fail('SPECIALIST_ALREADY_DELEGATED');
+      if (native) {
+        const acknowledged = await store.readChildParentClaimAsync(token);
+        if (canonical(acknowledged.snapshot.proposal) !== canonical(saved.snapshot.proposal))
+          fail('STALE_SPECIALIST_PARENT');
+      }
+      if (knownChild(store, saved, selectedProfile.task, children))
+        fail('SPECIALIST_ALREADY_DELEGATED');
       const gateway = gatewayFactory();
       if (
         gateway?.mode !== saved.definition.bindings.gateway.mode ||
@@ -348,6 +389,7 @@ export function createSpecialistChildBinding({
         signal,
         durable: {
           store,
+          ...(native ? { checkpointAccess } : {}),
           parentRunId: saved.runId,
           parentClaim: token,
           rootId: saved.rootId,
@@ -360,22 +402,35 @@ export function createSpecialistChildBinding({
           )
         }
       });
-      return readSpecialistHandoff({ store, parentRunId: saved.runId, ...selected, callId });
+      return readSpecialistHandoff({
+        store,
+        parentRunId: saved.runId,
+        ...selected,
+        callId,
+        checkpointAccess
+      });
     },
     async reconcile(value, { callId }) {
       args(value, selected.method);
-      const { saved } = currentCall(value, callId);
-      const child = store.findChild(saved.runId, selectedProfile.task);
+      const { saved, children } = await currentCall(value, callId);
+      const child = knownChild(store, saved, selectedProfile.task, children);
       if (!child || child.status === 'active') return null;
-      return readSpecialistHandoff({ store, parentRunId: saved.runId, ...selected, callId });
+      return readSpecialistHandoff({
+        store,
+        parentRunId: saved.runId,
+        ...selected,
+        callId,
+        checkpointAccess
+      });
     },
     async verifyResult(value) {
-      const { saved } = parent();
+      const { saved } = await parent();
       const expected = await readSpecialistHandoff({
         store,
         parentRunId: saved.runId,
         ...selected,
-        callId: value?.child?.callId
+        callId: value?.child?.callId,
+        checkpointAccess
       });
       if (
         canonical(value.child) !== canonical(expected.child) ||
@@ -384,13 +439,15 @@ export function createSpecialistChildBinding({
         fail('SPECIALIST_HANDOFF_CHANGED');
     }
   };
-  groupHistoryOwners.set(binding, (callId) => {
-    const { saved } = parent();
-    const groups = saved.snapshot.messages.filter(
-      (m) => m.role === 'assistant' && m.calls?.some((c) => c.id === callId)
-    );
-    return groups.length === 1 ? groups[0].calls : null;
-  });
+  if (native) nativeOwners.add(binding);
+  groupHistoryOwners.set(binding, (callId) =>
+    using(parent(), ({ saved }) => {
+      const groups = saved.snapshot.messages.filter(
+        (m) => m.role === 'assistant' && m.calls?.some((c) => c.id === callId)
+      );
+      return groups.length === 1 ? groups[0].calls : null;
+    })
+  );
   groupOwners.set(binding, (calls, historical) => {
     if (
       !Array.isArray(calls) ||
@@ -398,28 +455,30 @@ export function createSpecialistChildBinding({
       calls.filter((c) => c.name === binding.name).length !== 1
     )
       return null;
-    const child = calls.find((c) => c.name === binding.name); // Group shape is refused without executing argument validators.
-    const { token, saved } = parent();
-    if (!historical) {
-      if (
-        !token ||
-        token.owner !== saved.owner ||
-        token.fence !== saved.fence ||
-        saved.snapshot.phase !== 'proposal-sealed' ||
-        saved.snapshot.cursor !== 0 ||
-        canonical(saved.snapshot.proposal?.calls) !== canonical(calls)
-      )
-        fail('STALE_SPECIALIST_PARENT');
-      if (store.findChild(saved.runId, selectedProfile.task)) fail('SPECIALIST_ALREADY_DELEGATED');
-    }
-    return {
-      schemaVersion: 'specialist-group-refusal@1',
-      runId: saved.runId,
-      ownerBinding: sourceCheckBinding(selected),
-      groupHash: sha256(canonical(calls)),
-      callIds: calls.map((c) => c.id),
-      ownerCallId: child.id
-    };
+    const child = calls.find((c) => c.name === binding.name);
+    return using(parent(), ({ token, saved, children }) => {
+      if (!historical) {
+        if (
+          !token ||
+          token.owner !== saved.owner ||
+          token.fence !== saved.fence ||
+          saved.snapshot.phase !== 'proposal-sealed' ||
+          saved.snapshot.cursor !== 0 ||
+          canonical(saved.snapshot.proposal?.calls) !== canonical(calls)
+        )
+          fail('STALE_SPECIALIST_PARENT');
+        if (knownChild(store, saved, selectedProfile.task, children))
+          fail('SPECIALIST_ALREADY_DELEGATED');
+      }
+      return {
+        schemaVersion: 'specialist-group-refusal@1',
+        runId: saved.runId,
+        ownerBinding: sourceCheckBinding(selected),
+        groupHash: sha256(canonical(calls)),
+        callIds: calls.map((c) => c.id),
+        ownerCallId: child.id
+      };
+    });
   });
   return binding;
 }

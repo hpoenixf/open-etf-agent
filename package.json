@@ -43,6 +43,7 @@
   },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "@types/pg": "8.23.1",
     "@typescript-eslint/parser": "8.75.0",
     "eslint": "10.16.0",
     "prettier": "3.10.2",

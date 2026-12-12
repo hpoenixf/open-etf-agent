@@ -30,7 +30,7 @@ async function exercise() {
   });
   try {
     if (phase === 'other-workspace') {
-      assert.throws(() => store.inspect(existingRunId), { code: 'UNKNOWN_RUN' });
+      await assert.rejects(store.inspectAsync(existingRunId), { code: 'UNKNOWN_RUN' });
       return { isolated: true };
     }
     let modelCalls = 0;
@@ -40,9 +40,8 @@ async function exercise() {
     let writtenReceipt;
     const caller = {
       ...store,
-      confirmPublication(...args) {
-        assert.notEqual(phase, 'publish', 'active Runtime must confirm through native PostgreSQL');
-        return store.confirmPublication(...args);
+      confirmPublication() {
+        assert.fail('Runtime used synchronous publication confirmation');
       },
       claim() {
         assert.fail('Runtime used the synchronous lease acquisition bridge');
@@ -100,15 +99,17 @@ async function exercise() {
     });
     assert.equal(result.status, 'completed');
     assert.equal(result.answer, body);
-    const saved = store.confirmPublication(result.publication);
+    const saved = await store.confirmPublicationAsync(result.publication);
     assert.deepEqual(saved.receipt, result.publication);
     if (phase === 'publish') assert.deepEqual(writtenReceipt, saved.receipt);
     assert.equal(saved.content.text, body);
     return {
       runId: result.runId,
       receipt: saved.receipt,
-      revisions: store.publicationRevisions(result.runId).map((record) => record.receipt),
-      rootUsage: store.inspect(result.runId).rootUsage,
+      revisions: (await store.publicationRevisionsAsync(result.runId)).map(
+        (record) => record.receipt
+      ),
+      rootUsage: (await store.inspectAsync(result.runId)).rootUsage,
       modelCalls,
       writes,
       confirmations,

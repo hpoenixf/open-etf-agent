@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres-owner-scope.mjs';
+import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres/owner-scope.mts';
 
 const exec = promisify(execFile);
 const serverCli = fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url));

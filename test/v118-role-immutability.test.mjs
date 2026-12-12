@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openSession } from '../src/session.mjs';
-import { openPostgresRows } from '../src/postgres-rows.mjs';
+import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
 import { PUBLICATION_BINDING } from '../src/publication.mjs';
 import { run } from '../src/runtime.mjs';
 
@@ -50,11 +50,11 @@ test(
       }
     });
     assert.equal(result.status, 'completed');
-    const scoped = await openPostgresRows(binding, { kind: 'session', readOnly: true });
+
     const direct = new Client({ connectionString });
     try {
       await direct.connect();
-      const { scope } = scoped.row('SELECT open_etf_runtime.scope_key() AS scope');
+      const scope = postgresOwnerScope(binding, 'session');
       await direct.query("SELECT set_config('open_etf_runtime.scope',$1,false)", [scope]);
       const rows = await direct.query(
         'SELECT payload_hash FROM open_etf_runtime.publication_versions WHERE run_id=$1',
@@ -80,9 +80,11 @@ test(
         grants.rows.map((r) => r.relname),
         ['expiry_stops', 'local_releases', 'publication_versions']
       );
-      assert.deepEqual(session.confirmPublication(result.publication).receipt, result.publication);
+      assert.deepEqual(
+        (await session.confirmPublicationAsync(result.publication)).receipt,
+        result.publication
+      );
     } finally {
-      scoped.close();
       await direct.end();
     }
   }
