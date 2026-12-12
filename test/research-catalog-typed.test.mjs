@@ -105,3 +105,74 @@ test('a first intent receipt rereads by the original paired call and cannot be r
   );
   assert.equal(JSON.stringify(messages), before);
 });
+
+test('native promises and old readers use identical intent bytes; lost mid-run proof never replays', async (t) => {
+  const now = 1_800_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const text = 'A synthetic original source receipt.';
+  const source = { id: 'source', name: 'read_page', arguments: {} };
+  const choice = {
+    id: 'promote',
+    name: publicIntent.RESEARCH_INTENT_TOOL,
+    arguments: { intent: 'deep' }
+  };
+  const frame = {
+    role: 'tool',
+    callId: source.id,
+    result: {
+      callId: source.id,
+      status: 'succeeded',
+      dispatched: true,
+      value: {
+        sourceId: 'document:p1',
+        documentId: 'document',
+        page: 1,
+        sha256: sha256(text),
+        text
+      }
+    }
+  };
+  const snapshot = {
+    messages: [
+      { role: 'user', content: 'Compare the accepted original.' },
+      { role: 'assistant', calls: [source] },
+      frame,
+      { role: 'assistant', calls: [choice] }
+    ]
+  };
+  const run = {
+    snapshot,
+    definition: { rootLimits: { model: 12 }, deadlineAt: now + 9000, limits: { timeoutMs: 10000 } },
+    rootUsage: { model: 3 }
+  };
+  let readProof = 0;
+  let stored = run;
+  const asyncReader = publicIntent.researchIntentTool(async () => snapshot, {
+    readRun: async () => {
+      readProof++;
+      return stored;
+    }
+  });
+  const legacyReader = publicIntent.researchIntentTool(() => snapshot, { readRun: () => run });
+  const context = { callId: choice.id };
+  const receipt = await asyncReader.execute(choice.arguments, context);
+  assert.equal(
+    JSON.stringify(receipt),
+    JSON.stringify(await legacyReader.execute(choice.arguments, context))
+  );
+  assert.deepEqual(receipt, {
+    kind: 'auto-midrun-intent@1',
+    intent: 'deep',
+    observedAt: now,
+    modelUsed: 3
+  });
+  await asyncReader.verifyResult(receipt, { call: choice });
+  assert.equal(readProof, 2);
+  stored = undefined;
+  assert.equal(await asyncReader.reconcile(choice.arguments, context), null);
+  assert.equal(readProof, 2, 'reconciliation does not dispatch or open a new stored Run');
+  await assert.rejects(asyncReader.verifyResult(receipt, { call: choice }), {
+    code: 'RESEARCH_INTENT_RECEIPT_CHANGED'
+  });
+  assert.equal(readProof, 3);
+});

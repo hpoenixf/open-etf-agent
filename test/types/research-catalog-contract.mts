@@ -53,3 +53,18 @@ if (isResearchToolMenu(recovered)) {
   void projectResearchToolMenu(eligible, recovered, [], { rounds: 1, controlled: false });
 }
 void readResearchIntent([]);
+
+const asyncOwner = researchIntentTool(async () => ({ messages: [] }), {
+  readRun: async () => ({
+    snapshot: { messages: [] },
+    definition: { rootLimits: { model: 12 }, deadlineAt: 30000, limits: { timeoutMs: 10000 } },
+    rootUsage: { model: 3 }
+  })
+});
+void asyncOwner.execute({ intent: 'deep' }, { callId: 'intent' });
+const legacyReader = researchIntentTool(() => ({ messages: [] }), { readRun: () => undefined });
+void legacyReader;
+// @ts-expect-error an asynchronous reader must resolve to a stored snapshot, not bare messages
+researchIntentTool(async () => []);
+// @ts-expect-error a Run reader must return stored definition and budgets, not only its snapshot
+researchIntentTool(() => null, { readRun: async () => ({ snapshot: { messages: [] } }) });

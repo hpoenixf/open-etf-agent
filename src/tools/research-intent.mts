@@ -215,18 +215,23 @@ export function canOfferMidrunIntent(
     return false;
   return (readDeepResearchProgress(DEEP_ANALYSIS_PROFILE, { messages })?.originalsRead ?? 0) > 0;
 }
+// The frozen Host chooses an asynchronous native PostgreSQL reader or a
+// synchronous source reader. Never inspect a Promise as if it were a persisted Run.
+export type ResearchIntentReader<T> = () =>
+  T | null | undefined | PromiseLike<T | null | undefined>;
+
 export function researchIntentTool(
-  readSnapshot: () => ResearchSnapshot | null | undefined,
-  { readRun }: { readRun?: () => PersistedResearchRun | null | undefined } = {}
+  readSnapshot: ResearchIntentReader<ResearchSnapshot>,
+  { readRun }: { readRun?: ResearchIntentReader<PersistedResearchRun> } = {}
 ) {
-  function midrun(
+  async function midrun(
     input: unknown,
     callId: string,
     time: unknown,
     submittedModels?: unknown
-  ): ResearchIntentReceipt | null {
+  ): Promise<ResearchIntentReceipt | null> {
     const args = fields(input);
-    const run = readRun?.(),
+    const run = await readRun?.(),
       messages = run?.snapshot?.messages ?? [];
     if (!run || args?.intent !== 'deep' || Object.keys(args).length !== 1 || !safeInteger(time))
       return null;
@@ -267,15 +272,15 @@ export function researchIntentTool(
       return null;
     return { kind: MIDRUN, intent: 'deep', observedAt: time, modelUsed };
   }
-  function result(args: unknown, callId: string): ResearchIntentReceipt {
-    const snapshot = readSnapshot();
+  async function result(args: unknown, callId: string): Promise<ResearchIntentReceipt> {
+    const snapshot = await readSnapshot();
     const first = firstCalls(snapshot?.messages ?? []);
-    return midrun(args, callId, Date.now()) ?? firstResult(args, callId, first);
+    return (await midrun(args, callId, Date.now())) ?? firstResult(args, callId, first);
   }
   function firstResult(
     input: unknown,
     callId: string,
-    first = firstCalls(readSnapshot()?.messages ?? [])
+    first: ReturnType<typeof firstCalls>
   ): ResearchIntentReceipt {
     const args = fields(input);
     if (
@@ -313,10 +318,14 @@ export function researchIntentTool(
       const history = observation(value);
       const expected =
         history?.kind === MIDRUN
-          ? midrun(call.arguments, call.id, history.observedAt, history.modelUsed)
+          ? await midrun(call.arguments, call.id, history.observedAt, history.modelUsed)
           : readRun
-            ? firstResult(call.arguments, call.id)
-            : result(call.arguments, call.id);
+            ? firstResult(
+                call.arguments,
+                call.id,
+                firstCalls((await readSnapshot())?.messages ?? [])
+              )
+            : await result(call.arguments, call.id);
       if (JSON.stringify(value) !== JSON.stringify(expected))
         throw Object.assign(new Error('RESEARCH_INTENT_RECEIPT_CHANGED'), {
           code: 'RESEARCH_INTENT_RECEIPT_CHANGED'
