@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.11",
-  "reviewedSource": "3b74e57e417d4d921ccb16268898875f04dbe5b0",
+  "reviewedVersion": "1.1.12",
+  "reviewedSource": "4204aac5a2857d20913c9124b5c80d9dc5f9064f",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.11-recovery-contracts.md",
+  "evidence": "docs/handoffs/v1.1.12-runtime-typescript.md",
   "layers": [
     {
       "id": "L1",
@@ -262,7 +262,7 @@
         "en": "Stored bytes and ownership unchanged",
         "zh": "持久化字节与归属不变"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/session.mjs",
       "kind": "module",
       "article": {
@@ -330,14 +330,14 @@
       "group": "loop",
       "name": "Context",
       "summary": {
-        "zh": "投影旧结果并回读原文",
-        "en": "Project older reads; reread originals"
+        "en": "Typed source-bound projection",
+        "zh": "原文绑定与上下文投影类型化"
       },
       "boundary": {
         "zh": "原文不随窗口改写",
         "en": "Do not rewrite originals"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/context.mjs",
       "kind": "module",
       "article": {
@@ -355,15 +355,15 @@
       "group": "loop",
       "name": "Compaction",
       "summary": {
-        "zh": "按完整请求字节判断是否压缩",
-        "en": "Measure complete request pressure"
+        "en": "Typed context compaction",
+        "zh": "上下文压缩与断点类型化"
       },
       "boundary": {
         "zh": "显式开启；保留原文和最后调用",
         "en": "Opt in; keep originals and final slot"
       },
-      "status": "bounded",
-      "source": "src/compaction.mjs",
+      "status": "enhanced",
+      "source": "src/runtime/compaction.mts",
       "kind": "module",
       "article": {
         "slug": "agent-main-run-context-compaction",
@@ -555,8 +555,8 @@
       "group": "loop",
       "name": "Runtime",
       "summary": {
-        "en": "Typed Runtime checkpoint journal",
-        "zh": "运行检查点日志类型化"
+        "en": "Typed recovery and reservation",
+        "zh": "运行恢复与模型预留类型化"
       },
       "boundary": {
         "en": "Stable ESM entry and behavior",
@@ -612,7 +612,7 @@
         "en": "Original import and authority retained",
         "zh": "保留原有导入与权限边界"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime/run-control.mts",
       "kind": "module",
       "article": {
