@@ -1022,9 +1022,6 @@ async function openSessionOwner(
   function* authorityFromEffects() {
     return validateDocumentAuthorityRows(yield ['rows', DOCUMENT_AUTHORITY_ROWS_SQL], parsed);
   }
-  function grantFrom(connection, documentId) {
-    return runSessionEffectsSync(connection, grantFromEffects(connection, documentId));
-  }
   function* grantFromEffects(connection, documentId) {
     const row = yield ['row', 'SELECT * FROM document_grants WHERE document_id=$1', documentId];
     if (!row) fail('DOCUMENT_GRANT_UNAVAILABLE');
@@ -1052,9 +1049,6 @@ async function openSessionOwner(
       })),
       acquired: false
     };
-  }
-  function queryFactFrom(connection, item, current = false) {
-    return runSessionEffectsSync(connection, queryFactFromEffects(connection, item, current));
   }
   function* queryFactFromEffects(connection, item, current = false) {
     const fact = parsed(item.fact, 4096);
@@ -1648,7 +1642,8 @@ async function openSessionOwner(
             : [2, 3, 6, 7].includes(version))
       )
         fail('UNSUPPORTED_SESSION_SCHEMA');
-      if (nativeOnly && ![2, 3, 6].includes(version)) fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
+      if (nativeOnly && !protectedProfile && ![2, 3, 6].includes(version))
+        fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
       metadata = await validatePostgresContents(tx, tables, version);
     };
     if (nativeOnly) {
@@ -1997,9 +1992,6 @@ async function openSessionOwner(
     if (canonical(bound) !== canonical(PUBLICATION_BINDING)) fail('PUBLICATION_BINDING_MISMATCH');
     return state;
   }
-  function protectedScope(row) {
-    return runSessionEffectsSync(db, protectedScopeEffects(row));
-  }
   function* protectedScopeEffects(row) {
     if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
     const authority = yield* authorityFromEffects(),
@@ -2042,13 +2034,247 @@ async function openSessionOwner(
     }
     return facts;
   }
-  function outputProtection(row) {
-    const { authority } = protectedScope(row);
+  function* initializeDocumentLibraryEffects(connection, manifests) {
+    if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+    if (!Array.isArray(manifests) || manifests.length !== 2) fail('INVALID_DOCUMENT_LIBRARY');
+    const values = manifests
+      .map(validateDocumentManifest)
+      .sort((a, b) => a.documentId.localeCompare(b.documentId));
+    if (values.map((x) => x.documentId).join(',') !== 'atlas-a,atlas-b')
+      fail('INVALID_DOCUMENT_LIBRARY');
+    if (yield ['row', 'SELECT 1 FROM document_authority']) {
+      const authority = yield* authorityFromEffects();
+      for (const m of values)
+        if (
+          (yield* grantFromEffects(connection, m.documentId)).manifest_hash !==
+          documentManifestHash(m)
+        )
+          fail('DOCUMENT_LIBRARY_ALREADY_INITIALIZED');
+      return authority;
+    }
+    if (yield ['row', 'SELECT 1 FROM runs UNION ALL SELECT 1 FROM document_grants'])
+      fail('CORRUPT_DOCUMENT_GRANT');
+    const authority = {
+      schemaVersion: 'document-authority@1',
+      authorityId: 'authority-' + randomUUID(),
+      libraryId: 'library-' + randomUUID()
+    };
+    yield ['change', 'INSERT INTO document_authority VALUES(1,$1)', json(authority, 4096)];
+    for (const m of values)
+      yield [
+        'change',
+        "INSERT INTO document_grants VALUES($1,$2,$3,1,'allowed')",
+        m.documentId,
+        json(m, 4096),
+        documentManifestHash(m)
+      ];
+    return authority;
+  }
+  function* verifyProtectedQueryResultEffects(connection, row, call, value) {
+    if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+    const runId = row.run_id;
+    yield* currentDependenciesEffects(connection, row);
+    fields(call, ['id', 'name', 'arguments'], [], 'INVALID_PROTECTED_QUERY');
+    fields(call.arguments, ['query'], [], 'INVALID_PROTECTED_QUERY');
+    if (call.name !== 'search_pages' || !identifier(call.id)) fail('INVALID_PROTECTED_QUERY');
+    const item = yield [
+      'row',
+      'SELECT * FROM protected_query_facts WHERE run_id=$1 AND call_id=$2',
+      runId,
+      call.id
+    ];
+    if (!item) fail('PROTECTED_QUERY_UNBOUND');
+    const fact = yield* queryFactFromEffects(connection, item, true);
+    json(value, 4096);
+    if (
+      fact.querySha256 !== queryHash(call.arguments.query) ||
+      canonical(value) !== canonical(queryValue(fact))
+    )
+      fail('PROTECTED_QUERY_MISMATCH');
+    return queryValue(fact);
+  }
+  function* readProtectedOutputEffects(connection, row, request, proof) {
+    if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+    const output = yield* registeredOutputEffects(connection, row);
+    if (!output) fail('PROTECTED_OUTPUT_UNREGISTERED');
+    fields(request, ['kind'], ['artifactId', 'revisionId', 'index'], 'INVALID_PROTECTED_READ');
+    const keys = {
+      report: ['kind', 'artifactId'],
+      attachment: ['kind', 'artifactId'],
+      metadata: ['kind', 'artifactId'],
+      revision: ['kind', 'revisionId'],
+      source: ['kind', 'revisionId', 'index']
+    }[request.kind];
+    if (!keys) fail('INVALID_PROTECTED_READ');
+    fields(request, keys, [], 'INVALID_PROTECTED_READ');
+    const attachmentIndex = output.attachmentDescriptors.findIndex(
+        (item) => item.artifactId === request.artifactId
+      ),
+      descriptor =
+        request.artifactId === output.reportDescriptor.artifactId
+          ? output.reportDescriptor
+          : output.attachmentDescriptors[attachmentIndex];
+    if (
+      (request.artifactId !== undefined &&
+        (!descriptor ||
+          (request.kind === 'report' && descriptor !== output.reportDescriptor) ||
+          (request.kind === 'attachment' && attachmentIndex < 0))) ||
+      (request.revisionId !== undefined && request.revisionId !== output.revisionId)
+    )
+      fail('PROTECTED_SCOPE_MISMATCH');
+    if (
+      !proof ||
+      canonical(proof.output) !== canonical(output) ||
+      !Buffer.isBuffer(proof.revisionBytes) ||
+      proof.revisionBytes.length > 5242880
+    )
+      fail('INVALID_PROTECTED_READ');
+    let record;
+    try {
+      record = JSON.parse(proof.revisionBytes);
+    } catch {
+      fail('INVALID_PROTECTED_READ');
+    }
+    if (!Array.isArray(record.dependencies) || record.dependencies.length > 4)
+      fail('INVALID_PROTECTED_READ');
+    const current = yield* currentDependenciesEffects(connection, row);
+    for (const dep of record.dependencies)
+      if (!current.some((item) => canonical(item) === canonical(dep)))
+        fail('PROTECTED_SOURCE_UNBOUND');
+    validateProtectedOutputProof(proof, yield* outputProtectionEffects(row), record.dependencies);
+    if (request.kind === 'report') return Buffer.from(proof.reportBytes);
+    if (request.kind === 'attachment') return Buffer.from(proof.attachmentBytes[attachmentIndex]);
+    if (request.kind === 'metadata') return structuredClone(descriptor);
+    if (request.kind === 'revision') return structuredClone(record);
+    if (
+      !Number.isSafeInteger(request.index) ||
+      request.index < 0 ||
+      request.index >= record.sources.length
+    )
+      fail('INVALID_PROTECTED_READ');
+    return validateProtectedSourcePayload(record.sources[request.index]);
+  }
+  function* consumeProtectedSourceEffects(connection, row, source, resultRef) {
+    if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+    const sourceCopy = validateProtectedSourcePayload(source),
+      dependencies = yield* currentDependenciesEffects(connection, row),
+      dep = dependencies.find((d) => d.resultRef === resultRef);
+    if (!dep) fail('PROTECTED_SOURCE_UNBOUND');
+    const { authority } = yield* protectedScopeEffects(row),
+      grant = yield* grantFromEffects(connection, dep.documentId);
+    const actual = bindProtectedSource({
+      authority,
+      manifest: grant.manifest,
+      source: sourceCopy,
+      resultRef
+    });
+    if (canonical(actual) !== canonical(dep)) fail('PROTECTED_SCOPE_MISMATCH');
+    return sourceCopy;
+  }
+  function* revokeDocumentEffects(connection, input) {
+    if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+    fields(input, ['authorityId', 'libraryId', 'documentId', 'expectedRevision']);
+    const authority = yield* authorityFromEffects();
+    if (
+      input.authorityId !== authority.authorityId ||
+      input.libraryId !== authority.libraryId ||
+      !Number.isSafeInteger(input.expectedRevision) ||
+      input.expectedRevision < 1
+    )
+      fail('PROTECTED_SCOPE_MISMATCH');
+    const grant = yield* grantFromEffects(connection, input.documentId);
+    if (grant.status === 'revoked')
+      return {
+        documentId: grant.document_id,
+        status: 'revoked',
+        authRevision: grant.auth_revision,
+        idempotent: true
+      };
+    if (input.expectedRevision !== grant.auth_revision) fail('DOCUMENT_REVISION_MISMATCH');
+    yield [
+      'change',
+      "UPDATE document_grants SET status='revoked',auth_revision=2 WHERE document_id=$1",
+      grant.document_id
+    ];
+    return {
+      documentId: grant.document_id,
+      status: 'revoked',
+      authRevision: 2,
+      idempotent: false
+    };
+  }
+  function protectedOutputList(output) {
+    return output
+      ? [
+          {
+            revisionId: output.revisionId,
+            reportId: output.reportDescriptor.artifactId,
+            attachmentIds: [...output.reportReceipt.attachmentIds]
+          }
+        ]
+      : [];
+  }
+  // These are the same authority, proof and revocation effects on the same
+  // scoped Session owner. Fresh PostgreSQL reads own a repeatable snapshot.
+  const protectedAsyncReads =
+    postgres !== undefined && protectedProfile
+      ? {
+          protectedDependenciesAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              (tx, row) => runSessionEffectsAsync(tx, currentDependenciesEffects(db, row)),
+              true
+            );
+          },
+          verifyProtectedQueryResultAsync(runId, call, value) {
+            return withExistingPostgresRun(
+              runId,
+              (tx, row) =>
+                runSessionEffectsAsync(tx, verifyProtectedQueryResultEffects(db, row, call, value)),
+              true
+            );
+          },
+          consumeProtectedSourceAsync(runId, source, resultRef) {
+            return withExistingPostgresRun(
+              runId,
+              (tx, row) =>
+                runSessionEffectsAsync(
+                  tx,
+                  consumeProtectedSourceEffects(db, row, source, resultRef)
+                ),
+              true
+            );
+          },
+          protectedOutputAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              (tx, row) => runSessionEffectsAsync(tx, registeredOutputEffects(db, row)),
+              true
+            );
+          },
+          listProtectedOutputsAsync(runId) {
+            return this.protectedOutputAsync(runId).then(protectedOutputList);
+          },
+          readProtectedOutputAsync(runId, request, proof) {
+            return withExistingPostgresRun(
+              runId,
+              (tx, row) =>
+                runSessionEffectsAsync(tx, readProtectedOutputEffects(db, row, request, proof)),
+              true
+            );
+          }
+        }
+      : {};
+  function* outputProtectionEffects(row) {
+    const { authority } = yield* protectedScopeEffects(row);
     return protectedSessionArtifactScope(row, authority);
   }
   function registeredOutput(row) {
-    currentDependencies(row);
-    return runSessionEffectsSync(db, storedOutputEffects(row));
+    return runSessionEffectsSync(db, registeredOutputEffects(db, row));
+  }
+  function* registeredOutputEffects(connection, row) {
+    yield* currentDependenciesEffects(connection, row);
+    return yield* storedOutputEffects(row);
   }
   function* storedOutputEffects(row) {
     const item = yield ['row', 'SELECT fact FROM protected_outputs WHERE run_id=$1', row.run_id];
@@ -2059,8 +2285,8 @@ async function openSessionOwner(
       protectedSessionArtifactScope(row, authority)
     );
   }
-  function requiredReport(row) {
-    const output = registeredOutput(row);
+  function* requiredReportEffects(connection, row) {
+    const output = yield* registeredOutputEffects(connection, row);
     if (!output) fail('PROTECTED_REPORT_REQUIRED');
     const state = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
       receipt = output.reportReceipt;
@@ -2236,7 +2462,9 @@ async function openSessionOwner(
   function commitPublication(row, proposed, expectedRevision) {
     publicationScope(row);
     if (protectedProfile && !currentDependencies(row).length) fail('PROTECTED_DEPENDENCY_REQUIRED');
-    const protectedOutput = protectedProfile ? requiredReport(row) : null;
+    const protectedOutput = protectedProfile
+      ? runSessionEffectsSync(db, requiredReportEffects(db, row))
+      : null;
     const prepared = validatePublication(proposed);
     if (prepared.content.assessment) verifyReportDeliveryState(view(row), prepared);
     if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
@@ -2876,38 +3104,9 @@ async function openSessionOwner(
     },
 
     initializeDocumentLibrary(manifests) {
-      return transaction(() => {
-        if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-        if (!Array.isArray(manifests) || manifests.length !== 2) fail('INVALID_DOCUMENT_LIBRARY');
-        const values = manifests
-          .map(validateDocumentManifest)
-          .sort((a, b) => a.documentId.localeCompare(b.documentId));
-        if (values.map((x) => x.documentId).join(',') !== 'atlas-a,atlas-b')
-          fail('INVALID_DOCUMENT_LIBRARY');
-        if (db.row('SELECT 1 FROM document_authority')) {
-          const authority = authorityFrom(db);
-          for (const m of values)
-            if (grantFrom(db, m.documentId).manifest_hash !== documentManifestHash(m))
-              fail('DOCUMENT_LIBRARY_ALREADY_INITIALIZED');
-          return authority;
-        }
-        if (db.row('SELECT 1 FROM runs UNION ALL SELECT 1 FROM document_grants'))
-          fail('CORRUPT_DOCUMENT_GRANT');
-        const authority = {
-          schemaVersion: 'document-authority@1',
-          authorityId: 'authority-' + randomUUID(),
-          libraryId: 'library-' + randomUUID()
-        };
-        db.change('INSERT INTO document_authority VALUES(1,$1)', json(authority, 4096));
-        for (const m of values)
-          db.change(
-            "INSERT INTO document_grants VALUES($1,$2,$3,1,'allowed')",
-            m.documentId,
-            json(m, 4096),
-            documentManifestHash(m)
-          );
-        return authority;
-      });
+      return transaction(() =>
+        runSessionEffectsSync(db, initializeDocumentLibraryEffects(db, manifests))
+      );
     },
     protectedDependencies(runId) {
       return transaction(() => {
@@ -2916,107 +3115,21 @@ async function openSessionOwner(
       });
     },
     verifyProtectedQueryResult(runId, call, value) {
-      return transaction(() => {
-        if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-        const row = getRun(runId);
-        currentDependencies(row);
-        fields(call, ['id', 'name', 'arguments'], [], 'INVALID_PROTECTED_QUERY');
-        fields(call.arguments, ['query'], [], 'INVALID_PROTECTED_QUERY');
-        if (call.name !== 'search_pages' || !identifier(call.id)) fail('INVALID_PROTECTED_QUERY');
-        const item = db.row(
-          'SELECT * FROM protected_query_facts WHERE run_id=$1 AND call_id=$2',
-          runId,
-          call.id
-        );
-        if (!item) fail('PROTECTED_QUERY_UNBOUND');
-        const fact = queryFactFrom(db, item, true);
-        json(value, 4096);
-        if (
-          fact.querySha256 !== queryHash(call.arguments.query) ||
-          canonical(value) !== canonical(queryValue(fact))
-        )
-          fail('PROTECTED_QUERY_MISMATCH');
-        return queryValue(fact);
-      });
+      if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+      return transaction(() =>
+        runSessionEffectsSync(db, verifyProtectedQueryResultEffects(db, getRun(runId), call, value))
+      );
     },
     readProtectedOutput(runId, request, proof) {
-      return transaction(() => {
-        if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-        const row = getRun(runId),
-          output = registeredOutput(row);
-        if (!output) fail('PROTECTED_OUTPUT_UNREGISTERED');
-        fields(request, ['kind'], ['artifactId', 'revisionId', 'index'], 'INVALID_PROTECTED_READ');
-        const keys = {
-          report: ['kind', 'artifactId'],
-          attachment: ['kind', 'artifactId'],
-          metadata: ['kind', 'artifactId'],
-          revision: ['kind', 'revisionId'],
-          source: ['kind', 'revisionId', 'index']
-        }[request.kind];
-        if (!keys) fail('INVALID_PROTECTED_READ');
-        fields(request, keys, [], 'INVALID_PROTECTED_READ');
-        const attachmentIndex = output.attachmentDescriptors.findIndex(
-            (item) => item.artifactId === request.artifactId
-          ),
-          descriptor =
-            request.artifactId === output.reportDescriptor.artifactId
-              ? output.reportDescriptor
-              : output.attachmentDescriptors[attachmentIndex];
-        if (
-          (request.artifactId !== undefined &&
-            (!descriptor ||
-              (request.kind === 'report' && descriptor !== output.reportDescriptor) ||
-              (request.kind === 'attachment' && attachmentIndex < 0))) ||
-          (request.revisionId !== undefined && request.revisionId !== output.revisionId)
-        )
-          fail('PROTECTED_SCOPE_MISMATCH');
-        if (
-          !proof ||
-          canonical(proof.output) !== canonical(output) ||
-          !Buffer.isBuffer(proof.revisionBytes) ||
-          proof.revisionBytes.length > 5242880
-        )
-          fail('INVALID_PROTECTED_READ');
-        let record;
-        try {
-          record = JSON.parse(proof.revisionBytes);
-        } catch {
-          fail('INVALID_PROTECTED_READ');
-        }
-        if (!Array.isArray(record.dependencies) || record.dependencies.length > 4)
-          fail('INVALID_PROTECTED_READ');
-        const current = currentDependencies(row);
-        for (const dep of record.dependencies)
-          if (!current.some((item) => canonical(item) === canonical(dep)))
-            fail('PROTECTED_SOURCE_UNBOUND');
-        validateProtectedOutputProof(proof, outputProtection(row), record.dependencies);
-        if (request.kind === 'report') return Buffer.from(proof.reportBytes);
-        if (request.kind === 'attachment')
-          return Buffer.from(proof.attachmentBytes[attachmentIndex]);
-        if (request.kind === 'metadata') return structuredClone(descriptor);
-        if (request.kind === 'revision') return structuredClone(record);
-        if (
-          !Number.isSafeInteger(request.index) ||
-          request.index < 0 ||
-          request.index >= record.sources.length
-        )
-          fail('INVALID_PROTECTED_READ');
-        return validateProtectedSourcePayload(record.sources[request.index]);
-      });
+      if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+      return transaction(() =>
+        runSessionEffectsSync(db, readProtectedOutputEffects(db, getRun(runId), request, proof))
+      );
     },
     listProtectedOutputs(runId) {
       return transaction(() => {
         if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-        const output = registeredOutput(getRun(runId));
-        return output
-          ? [
-              {
-                revisionId: output.revisionId,
-                reportId: output.reportDescriptor.artifactId,
-                attachmentIds: [...output.reportReceipt.attachmentIds]
-              }
-            ]
-          : [];
+        return protectedOutputList(registeredOutput(getRun(runId)));
       });
     },
     protectedOutput(runId) {
@@ -3026,24 +3139,13 @@ async function openSessionOwner(
       });
     },
     consumeProtectedSource(runId, source, resultRef) {
-      return transaction(() => {
-        if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-        const row = getRun(runId),
-          sourceCopy = validateProtectedSourcePayload(source),
-          dependencies = currentDependencies(row),
-          dep = dependencies.find((d) => d.resultRef === resultRef);
-        if (!dep) fail('PROTECTED_SOURCE_UNBOUND');
-        const { authority } = protectedScope(row),
-          grant = grantFrom(db, dep.documentId);
-        const actual = bindProtectedSource({
-          authority,
-          manifest: grant.manifest,
-          source: sourceCopy,
-          resultRef
-        });
-        if (canonical(actual) !== canonical(dep)) fail('PROTECTED_SCOPE_MISMATCH');
-        return sourceCopy;
-      });
+      if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+      return transaction(() =>
+        runSessionEffectsSync(
+          db,
+          consumeProtectedSourceEffects(db, getRun(runId), source, resultRef)
+        )
+      );
     },
     documentAuthority() {
       return transaction(() => {
@@ -3052,39 +3154,29 @@ async function openSessionOwner(
       });
     },
     revokeDocument(input) {
-      return transaction(() => {
-        if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-        fields(input, ['authorityId', 'libraryId', 'documentId', 'expectedRevision']);
-        const authority = authorityFrom(db);
-        if (
-          input.authorityId !== authority.authorityId ||
-          input.libraryId !== authority.libraryId ||
-          !Number.isSafeInteger(input.expectedRevision) ||
-          input.expectedRevision < 1
-        )
-          fail('PROTECTED_SCOPE_MISMATCH');
-        const grant = grantFrom(db, input.documentId);
-        if (grant.status === 'revoked')
-          return {
-            documentId: grant.document_id,
-            status: 'revoked',
-            authRevision: grant.auth_revision,
-            idempotent: true
-          };
-        if (input.expectedRevision !== grant.auth_revision) fail('DOCUMENT_REVISION_MISMATCH');
-        db.change(
-          "UPDATE document_grants SET status='revoked',auth_revision=2 WHERE document_id=$1",
-          grant.document_id
-        );
-        return {
-          documentId: grant.document_id,
-          status: 'revoked',
-          authRevision: 2,
-          idempotent: false
-        };
-      });
+      return transaction(() => runSessionEffectsSync(db, revokeDocumentEffects(db, input)));
     },
 
+    ...protectedAsyncReads,
+    ...(postgres !== undefined && protectedProfile && !readOnly
+      ? {
+          documentAuthorityAsync() {
+            return withPostgresSessionOperation(true, (tx) =>
+              runSessionEffectsAsync(tx, authorityFromEffects())
+            );
+          },
+          initializeDocumentLibraryAsync(manifests) {
+            return withPostgresSessionOperation(false, (tx) =>
+              runSessionEffectsAsync(tx, initializeDocumentLibraryEffects(db, manifests))
+            );
+          },
+          revokeDocumentAsync(input) {
+            return withPostgresSessionOperation(false, (tx) =>
+              runSessionEffectsAsync(tx, revokeDocumentEffects(db, input))
+            );
+          }
+        }
+      : {}),
     directory,
     leaseMs,
     schemaVersion: scheduled
@@ -3330,9 +3422,7 @@ async function openSessionOwner(
         matchPublication(identity, publicationFacts(getRun(identity.runId)))
       );
     },
-    ...(postgres !== undefined && !protectedProfile && (!scheduled || !readOnly)
-      ? { confirmPublicationAsync }
-      : {}),
+    ...(postgres !== undefined && (!scheduled || !readOnly) ? { confirmPublicationAsync } : {}),
     listChildren(parentRunId) {
       return transaction(() => {
         getRun(parentRunId);
@@ -3759,49 +3849,52 @@ async function openSessionOwner(
         if (root[kind + '_used'] + (preserveMain ? 1 : 0) >= root[kind + '_limit'])
           fail('ROOT_BUDGET_EXHAUSTED');
       };
+      function* assertProtectedReservationEffects(row, kind, snapshot) {
+        if (protectedProfile) {
+          const dependencies = yield* currentDependenciesEffects(db, row);
+          if (kind === 'tool') {
+            const persisted = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
+              call = persisted.proposal?.calls?.[persisted.cursor],
+              incoming = snapshot?.proposal?.calls?.[snapshot?.cursor];
+            if (
+              !['proposal-sealed', 'result-consumed'].includes(persisted.phase) ||
+              snapshot?.phase !== 'tool-dispatched' ||
+              snapshot.cursor !== persisted.cursor ||
+              !call ||
+              canonical(incoming) !== canonical(call) ||
+              canonical(snapshot.proposal) !== canonical(persisted.proposal)
+            )
+              fail('PROTECTED_DISPATCH_MISMATCH');
+            const { definition } = yield* protectedScopeEffects(row);
+            if (
+              definition.config.allowedTools &&
+              !definition.config.allowedTools.includes(call.name)
+            )
+              fail('PROTECTED_SCOPE_MISMATCH');
+            if (call.name === 'read_page') {
+              const grant = yield* grantFromEffects(db, call.arguments?.documentId);
+              if (!definition.config.allowedDocuments.includes(grant.document_id))
+                fail('PROTECTED_SCOPE_MISMATCH');
+              if (grant.status !== 'allowed') fail('DOCUMENT_REVOKED');
+            } else if (call.name === 'read_result') {
+              if (!dependencies.some((d) => d.resultRef === call.arguments?.resultRef))
+                fail('PROTECTED_SOURCE_UNBOUND');
+            } else if (call.name === 'create_csv') {
+              if (!dependencies.length) fail('PROTECTED_DEPENDENCY_REQUIRED');
+              fields(call.arguments, ['rows'], [], 'PROTECTED_CSV_SCOPE');
+            } else if (call.name === 'search_pages') {
+              fields(call.arguments, ['query'], [], 'INVALID_PROTECTED_QUERY');
+              queryHash(call.arguments.query);
+            } else if (call.name !== 'save_report') fail('PROTECTED_TOOL_UNSUPPORTED');
+          }
+        }
+      }
       const reserve = (kind, snapshot) => {
         if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
         const encoded = snapshot === undefined ? undefined : encodeCheckpoint(snapshot);
         return transaction(() => {
           const row = writer(runId, owner, fence);
-          if (protectedProfile) {
-            const dependencies = currentDependencies(row);
-            if (kind === 'tool') {
-              const persisted = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
-                call = persisted.proposal?.calls?.[persisted.cursor],
-                incoming = snapshot?.proposal?.calls?.[snapshot?.cursor];
-              if (
-                !['proposal-sealed', 'result-consumed'].includes(persisted.phase) ||
-                snapshot?.phase !== 'tool-dispatched' ||
-                snapshot.cursor !== persisted.cursor ||
-                !call ||
-                canonical(incoming) !== canonical(call) ||
-                canonical(snapshot.proposal) !== canonical(persisted.proposal)
-              )
-                fail('PROTECTED_DISPATCH_MISMATCH');
-              const { definition } = protectedScope(row);
-              if (
-                definition.config.allowedTools &&
-                !definition.config.allowedTools.includes(call.name)
-              )
-                fail('PROTECTED_SCOPE_MISMATCH');
-              if (call.name === 'read_page') {
-                const grant = grantFrom(db, call.arguments?.documentId);
-                if (!definition.config.allowedDocuments.includes(grant.document_id))
-                  fail('PROTECTED_SCOPE_MISMATCH');
-                if (grant.status !== 'allowed') fail('DOCUMENT_REVOKED');
-              } else if (call.name === 'read_result') {
-                if (!dependencies.some((d) => d.resultRef === call.arguments?.resultRef))
-                  fail('PROTECTED_SOURCE_UNBOUND');
-              } else if (call.name === 'create_csv') {
-                if (!dependencies.length) fail('PROTECTED_DEPENDENCY_REQUIRED');
-                fields(call.arguments, ['rows'], [], 'PROTECTED_CSV_SCOPE');
-              } else if (call.name === 'search_pages') {
-                fields(call.arguments, ['query'], [], 'INVALID_PROTECTED_QUERY');
-                queryHash(call.arguments.query);
-              } else if (call.name !== 'save_report') fail('PROTECTED_TOOL_UNSUPPORTED');
-            }
-          }
+          runSessionEffectsSync(db, assertProtectedReservationEffects(row, kind, snapshot));
           const root = getRoot(row.root_id);
           requireReservationBudget(root, kind, snapshot, () => view(row).definition);
           db.change(`UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=$1`, rootId);
@@ -4013,133 +4106,186 @@ async function openSessionOwner(
         ];
         return yield* getRunEffects(runId);
       }
+      function* queryProtectedPagesEffects(row, state, callId, query, documents) {
+        if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+        const call = state.proposal?.calls?.[state.cursor],
+          { authority, definition } = yield* protectedScopeEffects(row);
+        yield* currentDependenciesEffects(db, row);
+        const querySha256 = queryHash(query);
+        if (
+          !definition.config.allowedTools?.includes('search_pages') ||
+          state.phase !== 'tool-dispatched' ||
+          call?.name !== 'search_pages' ||
+          call.id !== callId ||
+          !identifier(callId)
+        )
+          fail('PROTECTED_QUERY_DISPATCH_REQUIRED');
+        fields(call.arguments, ['query'], [], 'INVALID_PROTECTED_QUERY');
+        if (call.arguments.query !== query) fail('PROTECTED_QUERY_MISMATCH');
+        if (!Array.isArray(documents) || documents.length !== 2)
+          fail('INVALID_PROTECTED_QUERY_CORPUS');
+        json(documents, 262144);
+        const ids = new Set();
+        for (const doc of documents) {
+          fields(doc, ['id', 'name', 'version', 'pages'], [], 'INVALID_PROTECTED_QUERY_CORPUS');
+          const grant = yield* grantFromEffects(db, doc.id);
+          if (
+            ids.has(doc.id) ||
+            doc.name !== grant.manifest.name ||
+            doc.version !== grant.manifest.version ||
+            !Array.isArray(doc.pages) ||
+            doc.pages.length !== grant.manifest.pages.length
+          )
+            fail('INVALID_PROTECTED_QUERY_CORPUS');
+          ids.add(doc.id);
+          for (let i = 0; i < doc.pages.length; i++)
+            if (
+              typeof doc.pages[i] !== 'string' ||
+              Buffer.byteLength(doc.pages[i]) > 64000 ||
+              digest(doc.pages[i]) !== grant.manifest.pages[i].sha256
+            )
+              fail('INVALID_PROTECTED_QUERY_CORPUS');
+        }
+        const old = yield [
+          'row',
+          'SELECT * FROM protected_query_facts WHERE run_id=$1 AND call_id=$2',
+          runId,
+          callId
+        ];
+        if (old) {
+          const fact = yield* queryFactFromEffects(db, old, true);
+          if (fact.querySha256 !== querySha256) fail('PROTECTED_QUERY_MISMATCH');
+          return queryValue(fact);
+        }
+        const allowedDocuments = [];
+        for (const id of definition.config.allowedDocuments)
+          if ((yield* grantFromEffects(db, id)).status === 'allowed') allowedDocuments.push(id);
+        const candidates = allowedDocuments.length
+          ? searchPages({ query, documents, allowedDocuments, limit: 2 })
+          : [];
+        const bound = [];
+        for (const hit of candidates) {
+          const grant = yield* grantFromEffects(db, hit.documentId);
+          bound.push({
+            documentId: hit.documentId,
+            documentVersion: grant.manifest.version,
+            documentManifestHash: grant.manifest_hash,
+            page: hit.page,
+            score: hit.score
+          });
+        }
+        const fact = {
+          schemaVersion: 'protected-query-fact@1',
+          authorityId: authority.authorityId,
+          libraryId: authority.libraryId,
+          runId,
+          callId,
+          querySha256,
+          limit: 2,
+          candidates: bound
+        };
+        if (
+          (yield ['row', 'SELECT COUNT(*) AS n FROM protected_query_facts WHERE run_id=$1', runId])
+            .n >= definition.limits.maxTools
+        )
+          fail('PROTECTED_QUERY_LIMIT');
+        yield [
+          'change',
+          'INSERT INTO protected_query_facts VALUES($1,$2,$3)',
+          runId,
+          callId,
+          json(fact, 4096)
+        ];
+        return queryValue(fact);
+      }
+      function* registerProtectedOutputEffects(row, state, proof) {
+        if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
+        const call = state.proposal?.calls?.[state.cursor];
+        if (
+          state.phase !== 'tool-dispatched' ||
+          call?.name !== 'save_report' ||
+          typeof call.id !== 'string'
+        )
+          fail('PROTECTED_OUTPUT_DISPATCH_REQUIRED');
+        const output = validateProtectedOutputProof(
+          proof,
+          yield* outputProtectionEffects(row),
+          yield* currentDependenciesEffects(db, row)
+        );
+        if (output.reportReceipt.operationId !== call.id) fail('PROTECTED_OUTPUT_CALL_MISMATCH');
+        const old = yield* registeredOutputEffects(db, row);
+        if (old) {
+          if (canonical(old) !== canonical(output)) fail('PROTECTED_OUTPUT_CONFLICT');
+          return structuredClone(old.reportReceipt);
+        }
+        yield [
+          'change',
+          'INSERT INTO protected_outputs(run_id,fact) VALUES($1,$2)',
+          runId,
+          json(output, PROTECTED_OUTPUT_BYTES)
+        ];
+        return structuredClone(output.reportReceipt);
+      }
+      function* bindProtectedSourceEffects(row, source, resultRef) {
+        const { authority, definition } = yield* protectedScopeEffects(row);
+        const grant = yield* grantFromEffects(db, source?.documentId);
+        if (!definition.config.allowedDocuments.includes(grant.document_id))
+          fail('PROTECTED_SCOPE_MISMATCH');
+        if (grant.status !== 'allowed') fail('DOCUMENT_REVOKED');
+        const fact = bindProtectedSource({
+          authority,
+          manifest: grant.manifest,
+          source,
+          resultRef
+        });
+        const old = yield [
+          'row',
+          'SELECT fact FROM protected_dependencies WHERE run_id=$1 AND result_ref=$2',
+          runId,
+          resultRef
+        ];
+        if (old) {
+          if (canonical(parsed(old.fact, 4096)) !== canonical(fact))
+            fail('PROTECTED_BINDING_MISMATCH');
+          return structuredClone(fact);
+        }
+        if (
+          (yield ['row', 'SELECT COUNT(*) AS n FROM protected_dependencies WHERE run_id=$1', runId])
+            .n >= 4
+        )
+          fail('PROTECTED_DEPENDENCY_LIMIT');
+        yield [
+          'change',
+          'INSERT INTO protected_dependencies VALUES($1,$2,$3)',
+          runId,
+          resultRef,
+          json(fact, 4096)
+        ];
+        return structuredClone(fact);
+      }
       return Object.freeze({
         dispatchKnowledgeQuery: (callId, stage) =>
           knowledgeQueries.dispatch({ runId, owner, fence }, callId, stage),
         completeKnowledgeQuery: (callId, encoded) =>
           knowledgeQueries.complete({ runId, owner, fence }, callId, encoded),
         queryProtectedPages(callId, query, documents) {
+          if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
           return transaction(() => {
-            if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-            const row = writer(runId, owner, fence),
-              state = view(row).snapshot,
-              call = state.proposal?.calls?.[state.cursor],
-              { authority, definition } = protectedScope(row);
-            currentDependencies(row);
-            const querySha256 = queryHash(query);
-            if (
-              !definition.config.allowedTools?.includes('search_pages') ||
-              state.phase !== 'tool-dispatched' ||
-              call?.name !== 'search_pages' ||
-              call.id !== callId ||
-              !identifier(callId)
-            )
-              fail('PROTECTED_QUERY_DISPATCH_REQUIRED');
-            fields(call.arguments, ['query'], [], 'INVALID_PROTECTED_QUERY');
-            if (call.arguments.query !== query) fail('PROTECTED_QUERY_MISMATCH');
-            if (!Array.isArray(documents) || documents.length !== 2)
-              fail('INVALID_PROTECTED_QUERY_CORPUS');
-            json(documents, 262144);
-            const ids = new Set();
-            for (const doc of documents) {
-              fields(doc, ['id', 'name', 'version', 'pages'], [], 'INVALID_PROTECTED_QUERY_CORPUS');
-              const grant = grantFrom(db, doc.id);
-              if (
-                ids.has(doc.id) ||
-                doc.name !== grant.manifest.name ||
-                doc.version !== grant.manifest.version ||
-                !Array.isArray(doc.pages) ||
-                doc.pages.length !== grant.manifest.pages.length
-              )
-                fail('INVALID_PROTECTED_QUERY_CORPUS');
-              ids.add(doc.id);
-              for (let i = 0; i < doc.pages.length; i++)
-                if (
-                  typeof doc.pages[i] !== 'string' ||
-                  Buffer.byteLength(doc.pages[i]) > 64000 ||
-                  digest(doc.pages[i]) !== grant.manifest.pages[i].sha256
-                )
-                  fail('INVALID_PROTECTED_QUERY_CORPUS');
-            }
-            const old = db.row(
-              'SELECT * FROM protected_query_facts WHERE run_id=$1 AND call_id=$2',
-              runId,
-              callId
+            const row = writer(runId, owner, fence);
+            return runSessionEffectsSync(
+              db,
+              queryProtectedPagesEffects(row, view(row).snapshot, callId, query, documents)
             );
-            if (old) {
-              const fact = queryFactFrom(db, old, true);
-              if (fact.querySha256 !== querySha256) fail('PROTECTED_QUERY_MISMATCH');
-              return queryValue(fact);
-            }
-            const allowedDocuments = definition.config.allowedDocuments.filter(
-              (id) => grantFrom(db, id).status === 'allowed'
-            );
-            const candidates = allowedDocuments.length
-              ? searchPages({ query, documents, allowedDocuments, limit: 2 })
-              : [];
-            const fact = {
-              schemaVersion: 'protected-query-fact@1',
-              authorityId: authority.authorityId,
-              libraryId: authority.libraryId,
-              runId,
-              callId,
-              querySha256,
-              limit: 2,
-              candidates: candidates.map((hit) => {
-                const grant = grantFrom(db, hit.documentId);
-                return {
-                  documentId: hit.documentId,
-                  documentVersion: grant.manifest.version,
-                  documentManifestHash: grant.manifest_hash,
-                  page: hit.page,
-                  score: hit.score
-                };
-              })
-            };
-            if (
-              db.row('SELECT COUNT(*) AS n FROM protected_query_facts WHERE run_id=$1', runId).n >=
-              definition.limits.maxTools
-            )
-              fail('PROTECTED_QUERY_LIMIT');
-            db.change(
-              'INSERT INTO protected_query_facts VALUES($1,$2,$3)',
-              runId,
-              callId,
-              json(fact, 4096)
-            );
-            return queryValue(fact);
           });
         },
         registerProtectedOutput(proof) {
+          if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
           return transaction(() => {
-            if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');
-            const row = writer(runId, owner, fence),
-              state = view(row).snapshot,
-              call = state.proposal?.calls?.[state.cursor];
-            if (
-              state.phase !== 'tool-dispatched' ||
-              call?.name !== 'save_report' ||
-              typeof call.id !== 'string'
-            )
-              fail('PROTECTED_OUTPUT_DISPATCH_REQUIRED');
-            const output = validateProtectedOutputProof(
-              proof,
-              outputProtection(row),
-              currentDependencies(row)
+            const row = writer(runId, owner, fence);
+            return runSessionEffectsSync(
+              db,
+              registerProtectedOutputEffects(row, view(row).snapshot, proof)
             );
-            if (output.reportReceipt.operationId !== call.id)
-              fail('PROTECTED_OUTPUT_CALL_MISMATCH');
-            const old = registeredOutput(row);
-            if (old) {
-              if (canonical(old) !== canonical(output)) fail('PROTECTED_OUTPUT_CONFLICT');
-              return structuredClone(old.reportReceipt);
-            }
-            db.change(
-              'INSERT INTO protected_outputs(run_id,fact) VALUES($1,$2)',
-              runId,
-              json(output, PROTECTED_OUTPUT_BYTES)
-            );
-            return structuredClone(output.reportReceipt);
           });
         },
         runId,
@@ -4181,6 +4327,78 @@ async function openSessionOwner(
         },
         ...(postgres !== undefined && !readOnly
           ? {
+              ...(protectedProfile
+                ? {
+                    queryProtectedPagesAsync(callId, query, documents) {
+                      return withClaimedPostgresWriter(runId, owner, fence, true, async (tx, row) =>
+                        runSessionEffectsAsync(
+                          tx,
+                          queryProtectedPagesEffects(
+                            row,
+                            (await asyncView(tx, row)).snapshot,
+                            callId,
+                            query,
+                            documents
+                          )
+                        )
+                      );
+                    },
+                    registerProtectedOutputAsync(proof) {
+                      return withClaimedPostgresWriter(runId, owner, fence, true, async (tx, row) =>
+                        runSessionEffectsAsync(
+                          tx,
+                          registerProtectedOutputEffects(
+                            row,
+                            (await asyncView(tx, row)).snapshot,
+                            proof
+                          )
+                        )
+                      );
+                    },
+                    bindProtectedSourceAsync(source, resultRef) {
+                      return withClaimedPostgresWriter(runId, owner, fence, true, async (tx, row) =>
+                        runSessionEffectsAsync(
+                          tx,
+                          bindProtectedSourceEffects(row, source, resultRef)
+                        )
+                      );
+                    },
+                    async reserveAsync(kind, snapshot) {
+                      if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
+                      const encoded =
+                        snapshot === undefined ? undefined : encodeCheckpoint(snapshot);
+                      return withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row, root) => {
+                          await runSessionEffectsAsync(
+                            tx,
+                            assertProtectedReservationEffects(row, kind, snapshot)
+                          );
+                          requireReservationBudget(root, kind, snapshot, () =>
+                            parsed(row.definition, 65536)
+                          );
+                          await tx.query(
+                            `UPDATE roots SET ${kind}_used=${kind}_used+1 WHERE root_id=$1`,
+                            [rootId]
+                          );
+                          const saved =
+                            encoded === undefined
+                              ? row
+                              : (
+                                  await tx.query(
+                                    'UPDATE runs SET snapshot=$1 WHERE run_id=$2 RETURNING *',
+                                    [encoded, runId]
+                                  )
+                                ).rows[0];
+                          return asyncView(tx, saved);
+                        }
+                      );
+                    }
+                  }
+                : {}),
               // These operations share the synchronous writer's owner, fence,
               // lease and deadline rules. Runtime wiring is still opt-in.
               ...(!scheduled && !protectedProfile && !dynamicKnowledge
@@ -4400,39 +4618,7 @@ async function openSessionOwner(
         bindProtectedSource(source, resultRef) {
           return transaction(() => {
             const row = writer(runId, owner, fence);
-            const { authority, definition } = protectedScope(row);
-            const grant = grantFrom(db, source?.documentId);
-            if (!definition.config.allowedDocuments.includes(grant.document_id))
-              fail('PROTECTED_SCOPE_MISMATCH');
-            if (grant.status !== 'allowed') fail('DOCUMENT_REVOKED');
-            const fact = bindProtectedSource({
-              authority,
-              manifest: grant.manifest,
-              source,
-              resultRef
-            });
-            const old = db.row(
-              'SELECT fact FROM protected_dependencies WHERE run_id=$1 AND result_ref=$2',
-              runId,
-              resultRef
-            );
-            if (old) {
-              if (canonical(parsed(old.fact, 4096)) !== canonical(fact))
-                fail('PROTECTED_BINDING_MISMATCH');
-              return structuredClone(fact);
-            }
-            if (
-              db.row('SELECT COUNT(*) AS n FROM protected_dependencies WHERE run_id=$1', runId).n >=
-              4
-            )
-              fail('PROTECTED_DEPENDENCY_LIMIT');
-            db.change(
-              'INSERT INTO protected_dependencies VALUES($1,$2,$3)',
-              runId,
-              resultRef,
-              json(fact, 4096)
-            );
-            return structuredClone(fact);
+            return runSessionEffectsSync(db, bindProtectedSourceEffects(row, source, resultRef));
           });
         },
         reserve,
@@ -4469,7 +4655,7 @@ async function openSessionOwner(
             return confirmPublicationWitness(witness, prepared, publicationFacts(row));
           });
         },
-        ...(postgres !== undefined && (!scheduled || scheduleReference) && !protectedProfile
+        ...(postgres !== undefined && (!scheduled || scheduleReference)
           ? {
               async publishAsync(proposed) {
                 initialPublicationAck = undefined;
@@ -4488,12 +4674,24 @@ async function openSessionOwner(
                       if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
                       if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
                         fail('PUBLICATION_SCOPE_MISMATCH');
+                      let protectedOutput = null;
+                      if (protectedProfile) {
+                        const deps = await runSessionEffectsAsync(
+                          tx,
+                          currentDependenciesEffects(db, row)
+                        );
+                        if (!deps.length) fail('PROTECTED_DEPENDENCY_REQUIRED');
+                        protectedOutput = await runSessionEffectsAsync(
+                          tx,
+                          requiredReportEffects(db, row)
+                        );
+                      }
                       const versions = await publicationFactsAsync(tx, row, state);
                       const {
                         operations = [],
                         receipt,
                         idempotent
-                      } = planPublication(row, prepared, undefined, versions, null);
+                      } = planPublication(row, prepared, undefined, versions, protectedOutput);
                       for (const [sql, args, requireOne] of operations) {
                         const changed = (await tx.query(sql, args)).rowCount;
                         if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
@@ -4685,6 +4883,7 @@ async function openSessionOwner(
               publication: store.publication,
               publicationRevisions: store.publicationRevisions,
               publicationEvent: store.publicationEvent,
+              ...protectedAsyncReads,
               verifyProtectedQueryResult: store.verifyProtectedQueryResult,
               protectedOutput: store.protectedOutput,
               consumeProtectedSource: store.consumeProtectedSource,

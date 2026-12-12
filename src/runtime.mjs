@@ -545,6 +545,7 @@ async function drive(
   )
     throw failure('SCHEDULE_SCOPE_UNSUPPORTED');
   const protectedMode = documentProtection === true;
+  const protectedAsync = protectedMode && durable?.checkpointAccess === 'postgres-async@1';
   if (
     typeof documentProtection !== 'boolean' ||
     (!protectedMode && durable?.store.schemaVersion === 4)
@@ -585,7 +586,20 @@ async function drive(
       canonical(['search_pages', 'read_page', 'read_result', 'create_csv', 'save_report'])
     )
       throw failure('PROTECTED_TOOL_SCOPE');
-    authority = durable.store.documentAuthority();
+    if (
+      protectedAsync &&
+      ![
+        'documentAuthorityAsync',
+        'consumeProtectedSourceAsync',
+        'protectedDependenciesAsync',
+        'protectedOutputAsync',
+        'verifyProtectedQueryResultAsync'
+      ].every((name) => typeof durable.store[name] === 'function')
+    )
+      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+    authority = protectedAsync
+      ? await durable.store.documentAuthorityAsync()
+      : durable.store.documentAuthority();
   }
   function protectionFor(saved) {
     if (!protectedMode) return undefined;
@@ -613,15 +627,36 @@ async function drive(
     return {
       protection: protectionFor(saved),
       pendingSave: pending,
-      consume: (source, ref) => durable.store.consumeProtectedSource(runId, source, ref),
-      dependencies: () => durable.store.protectedDependencies(runId),
-      output: () => durable.store.protectedOutput(runId),
-      verifyQuery: (call, value) => durable.store.verifyProtectedQueryResult(runId, call, value),
+      consume: (source, ref) =>
+        protectedAsync
+          ? durable.store.consumeProtectedSourceAsync(runId, source, ref)
+          : durable.store.consumeProtectedSource(runId, source, ref),
+      dependencies: () =>
+        protectedAsync
+          ? durable.store.protectedDependenciesAsync(runId)
+          : durable.store.protectedDependencies(runId),
+      output: () =>
+        protectedAsync
+          ? durable.store.protectedOutputAsync(runId)
+          : durable.store.protectedOutput(runId),
+      verifyQuery: (call, value) =>
+        protectedAsync
+          ? durable.store.verifyProtectedQueryResultAsync(runId, call, value)
+          : durable.store.verifyProtectedQueryResult(runId, call, value),
       ...(claim
         ? {
-            bind: (source, ref) => claim.bindProtectedSource(source, ref),
-            register: (proof) => claim.registerProtectedOutput(proof),
-            query: (callId, query, documents) => claim.queryProtectedPages(callId, query, documents)
+            bind: (source, ref) =>
+              protectedAsync
+                ? claim.bindProtectedSourceAsync(source, ref)
+                : claim.bindProtectedSource(source, ref),
+            register: (proof) =>
+              protectedAsync
+                ? claim.registerProtectedOutputAsync(proof)
+                : claim.registerProtectedOutput(proof),
+            query: (callId, query, documents) =>
+              protectedAsync
+                ? claim.queryProtectedPagesAsync(callId, query, documents)
+                : claim.queryProtectedPages(callId, query, documents)
           }
         : {})
     };
@@ -1223,6 +1258,13 @@ async function drive(
             typeof claim.renewAsync !== 'function' ||
             typeof claim.finishAsync !== 'function' ||
             typeof claim.releaseAsync !== 'function' ||
+            (protectedMode &&
+              ![
+                'reserveAsync',
+                'bindProtectedSourceAsync',
+                'queryProtectedPagesAsync',
+                'registerProtectedOutputAsync'
+              ].every((name) => typeof claim[name] === 'function')) ||
             (ordinaryResponse &&
               (typeof claim.askResponseAsync !== 'function' ||
                 typeof claim.adoptResponseAsync !== 'function' ||
@@ -1526,8 +1568,7 @@ async function drive(
     // Choosing native storage for publication is independent of whether a
     // report artifact is required for completion. Artifact-required Runs
     // still cannot adopt an unknown first-publication or terminal COMMIT.
-    const usesAsyncInitialPublication = () =>
-      asyncCheckpoint && !boundChild && !protectedMode && !scheduleOperation;
+    const usesAsyncInitialPublication = () => asyncCheckpoint && !boundChild && !scheduleOperation;
 
     async function confirmCurrentPublicationAsync(receipt) {
       await claim.readAsync();
@@ -1738,7 +1779,7 @@ async function drive(
             enableNotes: !!workingInput?.compaction,
             restore: state.host ?? undefined,
             pdfInput,
-            ...(protectedMode ? { documentAccess: protectedAccess(claim.read(), claim) } : {})
+            ...(protectedMode ? { documentAccess: protectedAccess(hostClaim, claim) } : {})
           }))
         );
         if (durable?.runId)

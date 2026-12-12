@@ -573,10 +573,10 @@ export async function createToolHost({
           }
         ]
       }),
-      validate(args) {
+      async validate(args) {
         if (protection) {
           fields(args, ['rows']);
-          if (!documentAccess.dependencies().length) fail('PROTECTED_DEPENDENCY_REQUIRED');
+          if (!(await documentAccess.dependencies()).length) fail('PROTECTED_DEPENDENCY_REQUIRED');
         }
         if (Object.hasOwn(args || {}, 'calculationRef')) {
           fields(args, ['calculationRef']);
@@ -747,7 +747,7 @@ export async function createToolHost({
           ...(protection
             ? {
                 protectedOutput: {
-                  dependencies: documentAccess.dependencies(),
+                  dependencies: await documentAccess.dependencies(),
                   register: (proof) => documentAccess.register(proof)
                 }
               }
@@ -1069,7 +1069,7 @@ export async function createToolHost({
     : null;
   async function validateReceipt(value) {
     if (protection) {
-      const output = documentAccess.output();
+      const output = await documentAccess.output();
       if (!output || !isDeepStrictEqual(output.reportReceipt, value))
         recoveryFail('Protected report registration mismatch');
     }
@@ -1120,7 +1120,7 @@ export async function createToolHost({
       recoveryFail('Recovered history compaction policy mismatch');
     await results.verifySnapshot(restore.results);
     if (protection) {
-      const deps = documentAccess.dependencies();
+      const deps = await documentAccess.dependencies();
       if (
         deps.length !== restore.results.length ||
         deps.some((d) => !restore.results.some((r) => r.resultRef === d.resultRef))
@@ -1164,9 +1164,9 @@ export async function createToolHost({
       await verifyPdf(current);
       try {
         const ref = await results.add(current, { signal });
-        if (protection) documentAccess.bind(current, ref.resultRef);
+        if (protection) await documentAccess.bind(current, ref.resultRef);
         return {
-          ...(protection ? documentAccess.consume(current, ref.resultRef) : current),
+          ...(protection ? await documentAccess.consume(current, ref.resultRef) : current),
           resultRef: ref.resultRef
         };
       } catch (error) {
