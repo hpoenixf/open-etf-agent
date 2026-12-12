@@ -5,6 +5,8 @@ import * as brand from '../src/gui/brand-mark.mjs';
 import * as brandType from '../src/gui/brand-mark.mts';
 import * as image from '../src/gui/answer-image.mjs';
 import * as imageType from '../src/gui/answer-image.mts';
+import * as markdown from '../src/gui/markdown.mjs';
+import * as markdownType from '../src/gui/markdown.mts';
 import {
   assertBrowserAssetCurrent,
   browserTypeSources,
@@ -16,13 +18,14 @@ function guiFile(name) {
   return new URL('../src/gui/' + name, import.meta.url);
 }
 
-test('the fixed browser list matches both typed sources; generated asset drift fails closed', async () => {
+test('the fixed browser list matches the three typed sources; generated asset drift fails closed', async () => {
   await verifyBrowserAssets();
   assert.deepEqual([...browserTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
     'answer-image.mts',
-    'brand-mark.mts'
+    'brand-mark.mts',
+    'markdown.mts'
   ]);
-  for (const name of ['answer-image', 'brand-mark']) {
+  for (const name of ['answer-image', 'brand-mark', 'markdown']) {
     const source = await readFile(guiFile(name + '.mts'), 'utf8');
     const asset = await readFile(guiFile(name + '.mjs'), 'utf8');
     assert.equal(asset, renderBrowserAsset(name, source));
@@ -34,7 +37,7 @@ test('the fixed browser list matches both typed sources; generated asset drift f
   assert.throws(() => renderBrowserAsset('gui', ''), /Unknown typed browser asset/);
 });
 
-test('generated module keeps the brand and answer-image JavaScript public exports', () => {
+test('generated modules keep the brand, image, and Markdown JavaScript public exports', () => {
   assert.deepEqual(Object.keys(brand), Object.keys(brandType));
   assert.deepEqual(brand.brandPaths, brandType.brandPaths);
   assert.equal(brand.brandViewBox, brandType.brandViewBox);
@@ -49,4 +52,29 @@ test('generated module keeps the brand and answer-image JavaScript public export
   const text = '甲👩‍💻乙\n\n丙';
   const graphemes = (v) => [...new Intl.Segmenter().segment(v)].length;
   assert.deepEqual(image.wrapAnswerImageText(text, 1, graphemes), ['甲', '👩‍💻', '乙', '', '丙']);
+});
+
+test('server and browser use the same pinned GFM citation identity projection', () => {
+  assert.deepEqual(Object.keys(markdown), ['markdownCitationRefs', 'renderMarkdown']);
+  assert.deepEqual(Object.keys(markdown), Object.keys(markdownType));
+  assert.equal(markdownType.renderMarkdown.length, markdown.renderMarkdown.length);
+  const paragraph = 'WEB:' + '1'.repeat(64) + ':10';
+  const cell = 'PDF:web-pdf-cell:sha256:' + 'a'.repeat(64);
+  const code = 'PDF:web-pdf-page:sha256:' + '2'.repeat(64);
+  const markdownInput =
+    'claim [[' +
+    paragraph +
+    ']]\n\n| Marker |\n| --- |\n| [[' +
+    cell +
+    ']] |\n\n' +
+    String.fromCharCode(96) +
+    '[[' +
+    code +
+    ']]' +
+    String.fromCharCode(96);
+  assert.deepEqual([...markdown.markdownCitationRefs(markdownInput)], [paragraph, cell]);
+  assert.deepEqual(
+    markdown.markdownCitationRefs(markdownInput),
+    markdownType.markdownCitationRefs(markdownInput)
+  );
 });

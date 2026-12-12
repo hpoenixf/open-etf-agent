@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const browserAssets = new Map(
-  ['brand-mark', 'answer-image'].map((name) => [
+  ['brand-mark', 'answer-image', 'markdown'].map((name) => [
     name,
     {
       typed: new URL('../src/gui/' + name + '.mts', import.meta.url),

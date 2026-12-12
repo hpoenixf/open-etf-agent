@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+const authoringAssets = ['brand-mark', 'answer-image', 'markdown'];
+
 const { GUI_OWNER_PREVIEW_PUPPETEER, GUI_OWNER_PREVIEW_CHROMIUM } = process.env;
 if (!GUI_OWNER_PREVIEW_PUPPETEER || !GUI_OWNER_PREVIEW_CHROMIUM)
   throw new Error('Set GUI_OWNER_PREVIEW_PUPPETEER and GUI_OWNER_PREVIEW_CHROMIUM');
@@ -22,7 +24,7 @@ if (archive) {
     false,
     'archive must have no compiler'
   );
-  for (const name of ['brand-mark', 'answer-image'])
+  for (const name of authoringAssets)
     assert.equal(existsSync(join(archive, 'dist', 'src', 'gui', name + '.mts')), false);
 }
 const requiredModules = [
@@ -64,7 +66,7 @@ async function exercise(browser, root, label, packaged = false) {
   let page;
   try {
     const typedUrls = {};
-    for (const name of ['brand-mark', 'answer-image']) {
+    for (const name of authoringAssets) {
       const fileBytes = await readFile(join(sources, 'gui', name + '.mjs'));
       const asset = await fetch(gui.origin + '/' + name + '.mjs');
       assert.equal(asset.status, 200);
@@ -111,7 +113,7 @@ async function exercise(browser, root, label, packaged = false) {
     });
     const boot = page.waitForResponse((r) => r.url() === gui.origin + '/api/workspace' && r.ok());
     await page.goto(gui.origin, { waitUntil: 'networkidle0' });
-    await boot;
+    assert.equal((await (await boot).json()).mode, 'offline-demo');
     await page.type('#question', 'Synthetic fee comparison for browser image verification.');
     await page.click('#send');
     const action = await page.waitForFunction(() =>
@@ -158,6 +160,50 @@ async function exercise(browser, root, label, packaged = false) {
       'downloadAnswerImage',
       'wrapAnswerImageText'
     ]);
+
+    const ticks = String.fromCharCode(96);
+    const webRef = 'WEB:' + '1'.repeat(64) + ':10';
+    const pdfRef = 'PDF:web-pdf-cell:sha256:' + 'a'.repeat(64);
+    const hiddenRef = 'PDF:web-pdf-page:sha256:' + '2'.repeat(64);
+    const markdown = [
+      '# Heading one',
+      'A **claim [[' + webRef + ']]**.',
+      '4. A list starting at four',
+      '- [x] Complete',
+      '| Metric | Ref |\n| --- | --- |\n| A | [[' + pdfRef + ']] |',
+      '> A quotation',
+      ticks + '[[' + hiddenRef + ']]' + ticks,
+      '[Ordinary source](https://example.invalid/filing "' + '[[' + hiddenRef + ']]' + '")'
+    ].join('\n\n');
+    const probe = await page.evaluate(async (input) => {
+      const { markdownCitationRefs, renderMarkdown } = await import('/markdown.mjs');
+      const seen = [];
+      const result = renderMarkdown(document, input, (span, ref) => {
+        span.textContent = 'Evidence';
+        seen.push(ref);
+      });
+      const fallbackInput = '甲'.repeat(160_001);
+      const fallback = renderMarkdown(document, fallbackInput);
+      return {
+        seen,
+        refs: [...markdownCitationRefs(input)],
+        html: result.outerHTML,
+        orderedStart: result.querySelector('ol')?.start,
+        tableTag: result.querySelector('table th')?.scope,
+        safeLink: result.querySelector('a')?.rel,
+        oversizePre:
+          fallback.firstElementChild?.tagName === 'PRE' && fallback.textContent === fallbackInput
+      };
+    }, markdown);
+    assert.deepEqual(probe.seen, [webRef, pdfRef]);
+    assert.deepEqual(probe.refs, probe.seen);
+    assert.equal(probe.orderedStart, 4);
+    assert.equal(probe.tableTag, 'col');
+    assert.equal(probe.safeLink, 'noopener noreferrer');
+    assert.equal(probe.oversizePre, true);
+    const serverMarkdown = await import(pathToFileURL(join(sources, 'gui/markdown.mjs')));
+    assert.deepEqual([...serverMarkdown.markdownCitationRefs(markdown)], probe.refs);
+    const markdownDomSha = createHash('sha256').update(probe.html).digest('hex');
 
     // Exercise the same real browser module with a trusted anchored chart and table. This is
     // a synthetic renderer fixture, separate from the genuine Workspace click above.
@@ -267,6 +313,9 @@ async function exercise(browser, root, label, packaged = false) {
       label,
       workspaceModules: requiredModules.length,
       typedUrls,
+      markdownDomSha,
+      markdownCitations: probe.refs.length,
+      markdownOversizePreserved: probe.oversizePre,
       pageErrors: errors.length,
       consoleErrors: realErrors.length,
       externalRequests: external.length,
@@ -295,6 +344,11 @@ try {
   for (const other of [packaged, baseline].filter(Boolean)) {
     assert.equal(other.sha256, checkout.sha256, 'click-driven PNGs must match byte-for-byte');
     assert.equal(other.chartSha256, checkout.chartSha256, 'chart PNGs must match byte-for-byte');
+    assert.equal(
+      other.markdownDomSha,
+      checkout.markdownDomSha,
+      'rendered Markdown DOM must match byte-for-byte'
+    );
   }
   console.log(JSON.stringify({ chromium: await browser.version(), checkout, packaged, baseline }));
 } finally {

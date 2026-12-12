@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.13",
-  "reviewedSource": "b2435e5e16e56495db55a4d87a38c2ab31b30bd0",
+  "reviewedVersion": "1.1.14",
+  "reviewedSource": "28a933903bfa4dee8c15a59918b39d83fdd02196",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.13-native-owner-postgres.md",
+  "evidence": "docs/handoffs/v1.1.14-deployment-entrypoints.md",
   "layers": [
     {
       "id": "L1",
@@ -262,7 +262,7 @@
         "en": "Other profiles keep legacy storage",
         "zh": "限定托管会话生命周期；其他模式保留兼容路径"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/session.mjs",
       "kind": "module",
       "article": {
