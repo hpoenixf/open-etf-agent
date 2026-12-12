@@ -1596,11 +1596,17 @@ export async function createToolHost({
   function groupRefusals(calls: readonly Call[], historical = false) {
     if (!canProveGroup(calls)) return null;
     if (hasNativeGroupProof) recoveryFail('Asynchronous group proof required');
-    return projectGroupRefusals(calls, groupFacts(calls, historical).filter(Boolean));
+    const facts = groupFacts(calls, historical).filter((fact) => {
+      if (fact instanceof Promise) recoveryFail('Asynchronous group proof required');
+      return fact !== null;
+    });
+    return projectGroupRefusals(calls, facts);
   }
   async function groupRefusalsAsync(calls: readonly Call[], historical = false) {
     if (!canProveGroup(calls)) return null;
-    const facts = (await Promise.all(groupFacts(calls, historical))).filter(Boolean);
+    const facts = (await Promise.all(groupFacts(calls, historical))).filter(
+      (fact) => fact !== null
+    );
     return projectGroupRefusals(calls, facts);
   }
   function projectGroupRefusals(calls: readonly Call[], facts: readonly GroupProof[]) {
@@ -2014,16 +2020,20 @@ export async function createToolHost({
           specialistHistoricalGroup(b, call.id),
           childExecutionHistoricalGroup(b, call.id)
         ]);
-        const groups = (hasNativeGroupProof ? await Promise.all(raw) : raw).filter(Boolean);
+        const groups = (hasNativeGroupProof ? await Promise.all(raw) : raw).filter((group) => {
+          if (group instanceof Promise) recoveryFail('Asynchronous group history proof required');
+          return group !== null;
+        });
         if (groups.length !== 1) recoveryFail('Group history owner missing');
+        const history = groups[0];
         const proved = hasNativeGroupProof
-          ? await groupRefusalsAsync(groups[0], true)
-          : groupRefusals(groups[0], true);
+          ? await groupRefusalsAsync(history, true)
+          : groupRefusals(history, true);
         const expected = proved?.find((r) => r.callId === call.id);
         if (
           !expected ||
           canonical(expected) !== canonical(result) ||
-          canonical(groups[0].find((c: Call) => c.id === call.id)) !== canonical(call)
+          canonical(history.find((c) => c.id === call.id)) !== canonical(call)
         )
           recoveryFail('Group result identity mismatch');
         return;
