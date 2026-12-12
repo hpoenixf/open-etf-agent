@@ -14,6 +14,8 @@ import { inspectResearchCapacity, inspectResearchTask } from '../src/research-pr
 
 const pgUrl = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const sourceText = 'The synthetic index has one entry.\n';
+const localPdf = JSON.parse(await readFile(new URL('../fixtures/local-pdf.json', import.meta.url)));
+const pdfBytes = Buffer.from(localPdf.documents.text.base64, 'base64');
 const finalText = 'Read the original source.';
 const degradedText = 'The synthetic index has one entry. Unverified calculation [C1].';
 const keyName = 'CLI_ARTIFACT_FIXTURE_TOKEN';
@@ -95,7 +97,7 @@ async function cli(args) {
   return JSON.parse(stdout);
 }
 
-async function fixture(t, { allowedTools, requireArtifact = true } = {}) {
+async function fixture(t, { allowedTools, requireArtifact = true, pdf = false } = {}) {
   const root = resolve('test-output');
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(join(root, 'pg-cli-artifact-'));
@@ -127,15 +129,15 @@ async function fixture(t, { allowedTools, requireArtifact = true } = {}) {
         protocol: 'chat-completions',
         apiKeyEnv: keyName
       },
-      capabilities: ['report'],
+      capabilities: pdf ? ['report', 'pdf'] : ['report'],
       ...(allowedTools ? { allowedTools } : {})
     })
   );
   const question = join(directory, 'question.txt'),
     files = join(directory, 'files.json'),
-    source = join(directory, 'source.md');
+    source = join(directory, pdf ? 'source.pdf' : 'source.md');
   await writeFile(question, 'Read the original synthetic source and save a report.');
-  await writeFile(source, sourceText);
+  await writeFile(source, pdf ? pdfBytes : sourceText);
   await writeFile(files, JSON.stringify([source]));
   const work = (run) => project(projectDir, '--run', run);
   await cli(['project', 'init', ...project(projectDir, '--config', configPath)]);
@@ -560,4 +562,193 @@ for (const mode of [
     }
     assert.equal(bridge.mock.callCount(), 0);
   });
+}
+
+const pdfTools = ['read_pdf_page', 'save_report'];
+const targetPdf = { pdf: true, allowedTools: pdfTools };
+const holdPdfPublication =
+  'SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid))) AS blocked';
+
+test(
+  'approved live PDF CLI uses native heartbeat and first publication under lock, with an exact cold original',
+  settings,
+  async (t) => {
+    const f = await fixture(t, targetPdf);
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('approved local PDF attempted synchronous PostgreSQL')
+    );
+    assert.equal((await f.cold(f.submitArgs, 1)).error, 'PROJECT_LIVE_APPROVAL_REQUIRED');
+    const independent = await f.submit('independent');
+    await f.submit('target');
+    const task = { projectDir: f.projectDir, runId: 'target' };
+    const lockKey = '-' + randomBytes(6).readUIntBE(0, 6);
+    const holder = await lockInProcess(t, lockKey);
+    const observer = new pg.Client({ connectionString: pgUrl });
+    await observer.connect();
+    const initial = Promise.withResolvers(),
+      resume = Promise.withResolvers();
+    let providerCalls = 0,
+      publications = 0;
+    t.mock.method(globalThis, 'fetch', async (url, req) => {
+      assert.equal(String(url), providerUrl);
+      const request = JSON.parse(req.body);
+      assert.deepEqual(request.tools.map(({ function: tool }) => tool.name).sort(), pdfTools);
+      providerCalls++;
+      const prior = request.messages
+        .filter((m) => m.role === 'tool')
+        .map((m) => JSON.parse(m.content).value);
+      if (!prior.length) {
+        initial.resolve();
+        await resume.promise;
+        return call('read_pdf_page', { page: 3 });
+      }
+      if (prior.length === 1) {
+        assert.equal(prior[0].page, 3);
+        assert.match(prior[0].text, /Physical page three/);
+        return call('save_report', {
+          text: '# Original local PDF\n\n' + prior[0].text.trim() + ' [1]',
+          sourceIds: [prior[0].sourceId]
+        });
+      }
+      return answer(finalText);
+    });
+    const query = pg.Client.prototype.query;
+    t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+      if (typeof sql === 'string' && sql.startsWith('INSERT INTO publication_versions(')) {
+        publications++;
+        return query
+          .call(this, POSTGRES_SCOPE_LOCK, [lockKey])
+          .then(() => query.call(this, sql, ...args));
+      }
+      return query.call(this, sql, ...args);
+    });
+    const running = cli(['run', 'work', ...f.work('target')]).then(
+      (value) => ({ value }),
+      (error) => ({ error })
+    );
+    try {
+      await Promise.race([
+        initial.promise,
+        running.then(({ error }) => {
+          throw error ?? new Error('PDF did not reserve its original call');
+        })
+      ]);
+      const original = (await inspectResearchTask(task)).run;
+      assert.equal(original.snapshot.phase, 'model-reserved');
+      let renewed;
+      const expires = performance.now() + 14000;
+      do {
+        await delay(150);
+        renewed = (await inspectResearchTask(task)).run;
+        assert.ok(
+          performance.now() < expires,
+          'native lease heartbeat did not finish while the transport waited'
+        );
+      } while (renewed.leaseUntil <= original.leaseUntil);
+      assert.equal(renewed.fence, original.fence);
+      assert.deepEqual(renewed.rootUsage, { model: 1, tool: 0 });
+      resume.resolve();
+      const blocked = async () =>
+        (await observer.query(holdPdfPublication, [holder.pid])).rows[0].blocked;
+      const deadline = performance.now() + 4000;
+      while (!(await blocked())) {
+        assert.ok(
+          performance.now() < deadline,
+          'PDF publication did not reach the actual database lock'
+        );
+        await delay(25);
+      }
+      assert.deepEqual(await cli(['run', 'inspect', ...f.work('independent')]), independent);
+      assert.equal((await inspectResearchTask(task)).run.status, 'active');
+      assert.ok(
+        await blocked(),
+        'independent work completed before the PDF transaction lock released'
+      );
+    } finally {
+      resume.resolve();
+      try {
+        await holder.release();
+        await running;
+      } finally {
+        await observer.end();
+      }
+    }
+    const { value: worked, error } = await running;
+    if (error) throw error;
+    assert.equal(worked.run.status, 'completed', JSON.stringify(worked));
+    assert.deepEqual(worked.run.rootUsage, { model: 3, tool: 2 });
+    assert.equal(worked.output.publication.receipt.revision, 1);
+    assert.equal(worked.output.report.sha256, hash(worked.output.report.text));
+    const [source] = worked.output.revision.sources;
+    assert.equal(source.page, 3);
+    assert.equal(source.pdf.originalSha256, hash(pdfBytes));
+    assert.ok(worked.output.report.text.includes('original PDF SHA-256 ' + hash(pdfBytes)));
+    const { run } = await inspectResearchTask(task);
+    assert.deepEqual(run.definition.config.allowedDocuments, ['pdf:' + hash(pdfBytes)]);
+    assert.deepEqual(run.definition.config.allowedTools, pdfTools);
+    await coldLedger(f, 'target', worked, ['completed', 'completed', 'completed']);
+    assert.equal(providerCalls, 3);
+    assert.equal(publications, 1);
+    assert.equal(bridge.mock.callCount(), 0);
+  }
+);
+
+for (const cancel of [false, true]) {
+  test(
+    `approved live PDF CLI persists the original uncertain call without replay (${cancel ? 'cancelled' : 'failed'})`,
+    settings,
+    async (t) => {
+      // No explicit list: exercise the ordinary non-Owner workbench/Project profile.
+      const f = await fixture(t, { pdf: true });
+      await f.submit('target');
+      const bridge = t.mock.method(Atomics, 'wait', () =>
+        assert.fail('default PDF project attempted synchronous PostgreSQL')
+      );
+      const began = Promise.withResolvers(),
+        returnUnknown = Promise.withResolvers();
+      let calls = 0;
+      t.mock.method(globalThis, 'fetch', async (url, req) => {
+        assert.equal(String(url), providerUrl);
+        assert.deepEqual(
+          JSON.parse(req.body)
+            .tools.map(({ function: tool }) => tool.name)
+            .sort(),
+          ['read_pdf_page', 'read_result', 'save_report']
+        );
+        calls++;
+        began.resolve();
+        if (cancel) await returnUnknown.promise;
+        throw new Error('synthetic unavailable provider outcome');
+      });
+      const running = cli(['run', 'work', ...f.work('target')]).then(
+        (value) => ({ value }),
+        (error) => ({ error })
+      );
+      if (cancel) {
+        try {
+          await Promise.race([
+            began.promise,
+            running.then(({ error }) => {
+              throw error ?? new Error('PDF did not start before the operator action');
+            })
+          ]);
+          assert.equal((await cli(['run', 'cancel', ...f.work('target')])).run.status, 'cancelled');
+        } finally {
+          returnUnknown.resolve();
+        }
+      }
+      const { value: worked, error } = await running;
+      if (error) throw error;
+      assert.equal(worked.run.status, cancel ? 'cancelled' : 'failed');
+      const { run } = await inspectResearchTask({ projectDir: f.projectDir, runId: 'target' });
+      assert.equal(run.snapshot.gatewayOutcome, 'unknown');
+      assert.equal(run.snapshot.publication, undefined);
+      assert.equal(worked.output.report, null);
+      assert.equal(worked.output.answer, null);
+      assert.deepEqual(worked.run.rootUsage, { model: 1, tool: 0 });
+      await coldLedger(f, 'target', worked, ['unknown']);
+      assert.equal(calls, 1);
+      assert.equal(bridge.mock.callCount(), 0);
+    }
+  );
 }

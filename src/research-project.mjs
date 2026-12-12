@@ -1160,8 +1160,27 @@ function isNativeSourceReportToolList(allowedTools) {
   );
 }
 
-// Storage selection recognizes the original, frozen local-source report tool
-// profile. It neither supplies missing tools nor grants network or source access.
+// A local PDF is part of the original manifest, not newly authorized data.
+function usesNativeLocalPdfCheckpoint(config) {
+  const { capabilities, allowedTools } = config;
+  return (
+    capabilities.length === 2 &&
+    capabilities.includes('report') &&
+    capabilities.includes('pdf') &&
+    config.researchDelivery === undefined &&
+    (allowedTools === undefined ||
+      (allowedTools.includes('read_pdf_page') &&
+        allowedTools.includes('save_report') &&
+        allowedTools.every((name) =>
+          ['read_page', 'read_pdf_page', 'read_pdf_cell', 'read_result', 'save_report'].includes(
+            name
+          )
+        )))
+  );
+}
+
+// Storage selection recognizes the original, frozen local-source profiles.
+// It neither supplies missing tools nor grants network or source access.
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
   if (definition.schedule) return false;
@@ -1169,9 +1188,10 @@ function usesDefaultNativeCheckpoint(definition) {
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
   return (
     config.gateway.mode === 'live' &&
-    config.capabilities.length === 1 &&
-    config.capabilities[0] === 'report' &&
-    isNativeSourceReportToolList(config.allowedTools)
+    ((config.capabilities.length === 1 &&
+      config.capabilities[0] === 'report' &&
+      isNativeSourceReportToolList(config.allowedTools)) ||
+      usesNativeLocalPdfCheckpoint(config))
   );
 }
 function taskKnowledgeVersion(definition) {
