@@ -128,7 +128,10 @@ type HostError = Error & {
   [reportValidationBrand]?: true;
   [reportReferenceBrand]?: true;
   [csvValidationBrand]?: true;
-  [reportDeliveryBrand]?: { basis: readonly ResultReferenceBasis[]; scopeHash: string };
+  [reportDeliveryBrand]?: {
+    basis: readonly import('../artifacts/result-store.mts').ResultIndexEntry[];
+    scopeHash: string;
+  };
   validationCode?: string;
   basis?: readonly ResultReferenceBasis[];
   code?: string;
