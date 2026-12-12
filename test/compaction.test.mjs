@@ -86,18 +86,33 @@ test('5.3 net-saving derived note keeps original history/latest group and consum
   );
 });
 test('5.3 failure, no saving and missing budget preserve the reference baseline without publishing notes', async () => {
-  for (const mode of ['failure', 'no-saving', 'budget']) {
+  for (const mode of ['failure', 'no-saving', 'budget', 'async-budget']) {
     const f = fixture();
     const original = structuredClone(f.messages);
     const budget = createRootBudget({ model: 1, tool: 1 });
     if (mode === 'budget') budget.claim('model');
+    const rootBudget =
+      mode === 'async-budget'
+        ? {
+            claim(kind) {
+              assert.equal(kind, 'model');
+              const refused = Promise.reject(
+                Object.assign(new Error('Synthetic budget exhausted'), {
+                  code: 'ROOT_BUDGET_EXHAUSTED'
+                })
+              );
+              refused.catch(() => {}); // Detect missing await without an unrelated process failure.
+              return refused;
+            }
+          }
+        : budget;
     let saves = 0,
       calls = 0;
     const result = await compactWorkingView({
       canCompactHistory: () => true,
       ...f,
       maxBytes: 6000,
-      rootBudget: budget,
+      rootBudget,
       summarize: async () => {
         calls++;
         if (mode === 'failure') throw new Error('synthetic summary failure');
@@ -113,7 +128,7 @@ test('5.3 failure, no saving and missing budget preserve the reference baseline 
     assert.equal(saves, 0);
     assert.deepEqual(result.messages, original);
     assert.deepEqual(f.messages, original);
-    if (mode === 'budget') assert.equal(calls, 0);
+    if (mode.endsWith('budget')) assert.equal(calls, 0);
   }
 });
 test('5.3 stale basis abandons the generated note rather than replacing newer requirements', async () => {

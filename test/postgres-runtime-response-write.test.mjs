@@ -12,6 +12,7 @@ import {
 import { importProjectSources } from '../src/project-sources.mjs';
 import {
   createResearchProject,
+  inspectResearchCapacity,
   inspectResearchTask,
   respondResearchTask,
   submitResearchTask,
@@ -25,9 +26,14 @@ const realDatabase = {
 };
 const proposal = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 
-for (const interaction of [false, true]) {
+for (const [interaction, asyncCheckpoint] of [
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true]
+]) {
   test(
-    `paused PostgreSQL project receives the same reply once and resumes (${interaction ? 'multi' : 'ordinary'})`,
+    `paused PostgreSQL project receives the same reply once and resumes (${interaction ? 'multi' : 'ordinary'}, ${asyncCheckpoint ? 'native checkpoint' : 'legacy checkpoint'})`,
     realDatabase,
     async (t) => {
       for (const [key, value] of Object.entries({
@@ -91,7 +97,25 @@ for (const interaction of [false, true]) {
         question: 'Ask which plan and compare it.',
         sourceManifestSha256: imported.manifestSha256
       });
-      const paused = await workResearchTask({ ...task, gateway });
+      const worker = {
+        ...task,
+        gateway,
+        ...(asyncCheckpoint ? { checkpointAccess: 'postgres-async@1' } : {})
+      };
+      async function runAndCheckBridge() {
+        if (!asyncCheckpoint) return workResearchTask(worker);
+        const waits = t.mock.method(Atomics, 'wait', () =>
+          assert.fail('native response worker entered the bridge')
+        );
+        try {
+          const result = await workResearchTask(worker);
+          assert.equal(waits.mock.callCount(), 0);
+          return result;
+        } finally {
+          waits.mock.restore();
+        }
+      }
+      const paused = await runAndCheckBridge();
       assert.equal(paused.workerStatus, 'awaiting-response', paused.run.snapshot.code);
       assert.equal(paused.run.owner, null);
       const request = {
@@ -186,15 +210,92 @@ for (const interaction of [false, true]) {
       const readback = (await inspectResearchTask(task)).run;
       assert.deepEqual(readback.rootUsage, paused.run.rootUsage);
       assert.equal(readback.fence, paused.run.fence);
-      const done = await workResearchTask({ ...task, gateway });
+      const done = await runAndCheckBridge();
       assert.equal(done.workerStatus, 'settled');
       assert.equal(done.run.status, 'completed', done.run.snapshot.code);
       assert.equal(modelCalls, 4);
-      const repeated = await workResearchTask({ ...task, gateway });
+      const repeated = await runAndCheckBridge();
       assert.deepEqual(repeated.publication, done.publication);
       assert.deepEqual(repeated.run.rootUsage, done.run.rootUsage);
       assert.equal(modelCalls, 4);
       assert.deepEqual(await respondResearchTask(request), receipts[0]);
+      if (asyncCheckpoint && !interaction) {
+        const cancelTask = { projectDir, runId: 'cancel-during-dispatch' };
+        await submitResearchTask({
+          ...cancelTask,
+          question: 'Hold the synthetic model request.',
+          sourceManifestSha256: imported.manifestSha256
+        });
+        const controller = new AbortController();
+        const starting = Promise.withResolvers();
+        let dispatches = 0;
+        const waits = t.mock.method(Atomics, 'wait', () =>
+          assert.fail('native cancel entered the bridge')
+        );
+        const pending = workResearchTask({
+          ...cancelTask,
+          checkpointAccess: 'postgres-async@1',
+          signal: controller.signal,
+          gateway: {
+            mode: 'fixture',
+            async next({ signal }) {
+              dispatches++;
+              starting.resolve();
+              await new Promise((resolve, reject) => {
+                if (signal.aborted) reject(signal.reason);
+                else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+              });
+            }
+          }
+        });
+        const cancelScope = postgresOwnerScope(
+          { ...binding, namespace: cancelTask.runId },
+          'session'
+        );
+        try {
+          await Promise.race([
+            starting.promise,
+            pending.then((exited) =>
+              assert.fail('worker exited before fixture dispatch: ' + exited.observationCode)
+            )
+          ]);
+          await blocker.query('BEGIN');
+          await blocker.query(POSTGRES_SCOPE_LOCK, [postgresScopeLockKey(cancelScope)]);
+          controller.abort();
+          const blocked = async () =>
+            (
+              await blocker.query(
+                'SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid))) AS waiting',
+                [pid]
+              )
+            ).rows[0].waiting;
+          const deadline = Date.now() + 3000;
+          while (!(await blocked()) && Date.now() < deadline) await delay(10);
+          assert.ok(await blocked(), 'the native cancellation waits in PostgreSQL');
+          assert.deepEqual((await inspectResearchTask(task)).run.rootUsage, done.run.rootUsage);
+          assert.ok(
+            await blocked(),
+            'the independent read completed before cancellation committed'
+          );
+          await blocker.query('ROLLBACK');
+          const cancelled = await pending;
+          assert.equal(cancelled.run.status, 'cancelled');
+          assert.equal(cancelled.publication, null);
+          assert.deepEqual(cancelled.run.rootUsage, { model: 1, tool: 0 });
+          const ledger = await inspectResearchCapacity(cancelTask);
+          assert.deepEqual(
+            ledger.requests.map(({ state }) => state),
+            ['unknown']
+          );
+          assert.equal(dispatches, 1);
+          assert.equal(waits.mock.callCount(), 0);
+        } finally {
+          controller.abort();
+          await blocker.query('ROLLBACK');
+          await pending.catch(() => {});
+          waits.mock.restore();
+        }
+      }
     }
   );
 }

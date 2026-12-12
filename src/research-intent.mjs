@@ -138,8 +138,8 @@ export function canOfferMidrunIntent(profile, state, nextModel, modelLimit, dead
   return (readDeepResearchProgress(DEEP_ANALYSIS_PROFILE, { messages })?.originalsRead ?? 0) > 0;
 }
 export function researchIntentTool(readSnapshot, { readRun } = {}) {
-  function midrun(args, callId, time, submittedModels) {
-    const run = readRun?.(),
+  async function midrun(args, callId, time, submittedModels) {
+    const run = await readRun?.(),
       messages = run?.snapshot?.messages ?? [];
     if (
       !run ||
@@ -185,12 +185,12 @@ export function researchIntentTool(readSnapshot, { readRun } = {}) {
       return null;
     return { kind: MIDRUN, intent: 'deep', observedAt: time, modelUsed };
   }
-  function result(args, callId) {
-    const snapshot = readSnapshot();
+  async function result(args, callId) {
+    const snapshot = await readSnapshot();
     const first = firstCalls(snapshot?.messages ?? []);
-    return midrun(args, callId, Date.now()) ?? firstResult(args, callId, first);
+    return (await midrun(args, callId, Date.now())) ?? firstResult(args, callId, first);
   }
-  function firstResult(args, callId, first = firstCalls(readSnapshot()?.messages ?? [])) {
+  function firstResult(args, callId, first) {
     if (
       first?.length !== 1 ||
       first[0]?.id !== callId ||
@@ -225,10 +225,14 @@ export function researchIntentTool(readSnapshot, { readRun } = {}) {
     async verifyResult(value, { call }) {
       const expected =
         value?.kind === MIDRUN
-          ? midrun(call.arguments, call.id, value.observedAt, value.modelUsed)
+          ? await midrun(call.arguments, call.id, value.observedAt, value.modelUsed)
           : readRun
-            ? firstResult(call.arguments, call.id)
-            : result(call.arguments, call.id);
+            ? firstResult(
+                call.arguments,
+                call.id,
+                firstCalls((await readSnapshot())?.messages ?? [])
+              )
+            : await result(call.arguments, call.id);
       if (JSON.stringify(value) !== JSON.stringify(expected))
         throw Object.assign(new Error('RESEARCH_INTENT_RECEIPT_CHANGED'), {
           code: 'RESEARCH_INTENT_RECEIPT_CHANGED'
