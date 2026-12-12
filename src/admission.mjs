@@ -1000,6 +1000,79 @@ async function openAdmissionOwner(
       canonical({ stop, release, ...(alreadyReleased ? { alreadyReleased: true } : {}) })
     );
   };
+  function* persistNativeExpiryStop({
+    ticketId,
+    current,
+    prior,
+    original,
+    observedAt,
+    originalTicketSha256
+  }) {
+    const retained = yield* ticketAndStopSteps(ticketId);
+    if (
+      canonical(retained.current) !== canonical(current) ||
+      canonical(retained.prior) !== canonical(prior)
+    )
+      fail('ADMISSION_STOP_CAS');
+    if (prior) return prior;
+    const event = {
+      schemaVersion: 'admission-expiry-stop@1',
+      policy: 'two-hour-local-revocation@1',
+      ticket: original,
+      originalTicketSha256,
+      createdAt: original.createdAt,
+      dueAt: original.createdAt + 7200000,
+      observedAt,
+      localEffect: 'logical-adoption-revocation',
+      remoteOutcome: 'unknown'
+    };
+    yield [
+      'change',
+      'INSERT INTO expiry_stops VALUES ($1,$2,$3)',
+      ticketId,
+      digest(event),
+      canonical(event)
+    ];
+    const changed = yield [
+      'change',
+      "UPDATE requests SET state='unknown',updated_at=$1 WHERE request_id=$2 AND state='dispatched'",
+      observedAt,
+      ticketId
+    ];
+    if (changed !== 1) fail('ADMISSION_STOP_CAS');
+    return event;
+  }
+  async function revokeExpiredPostgres(session, ticketId, observedAt) {
+    const { current, prior } = await readPostgresTicketAndStop(ticketId);
+    if (current.state !== 'dispatched') fail('ADMISSION_STOP_STATE');
+    if (
+      !Number.isSafeInteger(observedAt) ||
+      !Number.isSafeInteger(current.createdAt) ||
+      current.createdAt < 1 ||
+      !Number.isSafeInteger(current.createdAt + 7200000) ||
+      observedAt <= current.createdAt + 7200000
+    )
+      fail('ADMISSION_STOP_NOT_DUE');
+    return withPostgresAdmissionSettlementOwner(
+      session,
+      postgres,
+      current,
+      'active',
+      (tx, _proof, tables) =>
+        runNativeSteps(
+          persistNativeExpiryStop({
+            ticketId,
+            current,
+            prior,
+            original: current,
+            observedAt,
+            originalTicketSha256: digest({ routeId, ...current })
+          }),
+          tx,
+          tables
+        )
+    );
+  }
   async function recoverExpiredPostgresOwner({ session, ticketId, expectedTicketSha256 }) {
     assertAdmissionWorkspace(session, postgres);
     if (readOnly) fail('ADMISSION_READ_ONLY');
@@ -1021,40 +1094,14 @@ async function openAdmissionOwner(
       terminal ? 'terminal' : 'expired',
       (tx, _proof, tables) =>
         runNativeSteps(
-          (function* () {
-            const retained = yield* ticketAndStopSteps(ticketId);
-            if (
-              canonical(retained.current) !== canonical(current) ||
-              canonical(retained.prior) !== canonical(prior)
-            )
-              fail('ADMISSION_STOP_CAS');
-            if (prior) return prior;
-            const event = {
-              schemaVersion: 'admission-expiry-stop@1',
-              policy: 'two-hour-local-revocation@1',
-              ticket: original,
-              originalTicketSha256: expectedTicketSha256,
-              createdAt: original.createdAt,
-              dueAt: original.createdAt + 7200000,
-              observedAt,
-              localEffect: 'logical-adoption-revocation',
-              remoteOutcome: 'unknown'
-            };
-            yield [
-              'change',
-              'INSERT INTO expiry_stops VALUES ($1,$2,$3)',
-              ticketId,
-              digest(event),
-              canonical(event)
-            ];
-            yield [
-              'change',
-              "UPDATE requests SET state='unknown',updated_at=$1 WHERE request_id=$2 AND state='dispatched'",
-              observedAt,
-              ticketId
-            ];
-            return event;
-          })(),
+          persistNativeExpiryStop({
+            ticketId,
+            current,
+            prior,
+            original,
+            observedAt,
+            originalTicketSha256: expectedTicketSha256
+          }),
           tx,
           tables
         )
@@ -1670,7 +1717,7 @@ async function openAdmissionOwner(
             monotonicStart = performance.now(),
             wallStart = Date.now(),
             localAbort = new AbortController();
-          let expiryTimer, stopReject;
+          let expiryTimer, stopReject, pendingExpiry;
           const stopped = new Promise((_, reject) => {
             stopReject = reject;
           });
@@ -1678,6 +1725,25 @@ async function openAdmissionOwner(
             Object.assign(new Error('ADMISSION_EXPIRED_LOCAL'), {
               code: 'ADMISSION_EXPIRED_LOCAL'
             });
+          const stopLocally = () => {
+            localAbort.abort(expiryError());
+            stopReject(expiryError());
+          };
+          const handleExpiryError = (error) => {
+            // Unsupported/active-sibling cases stay held. An acknowledged
+            // stop is not a remote settlement, replay or capacity release.
+            if (
+              [
+                'ADMISSION_RELEASE_SCOPE_UNSUPPORTED',
+                'ADMISSION_ACTIVE_OWNER_MISMATCH',
+                'ADMISSION_ACTIVE_CHILD_BLOCKED',
+                'ADMISSION_TERMINAL_RESERVATION_MISMATCH'
+              ].includes(error.code)
+            )
+              return;
+            localAbort.abort(error);
+            stopReject(error);
+          };
           const armExpiry = () => {
             const observedAt = Math.max(
               Date.now(),
@@ -1689,31 +1755,29 @@ async function openAdmissionOwner(
               expiryTimer.unref?.();
               return;
             }
+            if (postgres) {
+              pendingExpiry ??= revokeExpiredPostgres(session, requestId, observedAt).then(
+                stopLocally,
+                handleExpiryError
+              );
+              return pendingExpiry;
+            }
             try {
               revokeExpired(session, requestId, observedAt);
-              localAbort.abort(expiryError());
-              stopReject(expiryError());
+              stopLocally();
             } catch (error) {
-              // Unsupported/active-sibling cases stay held. A persistent stop
-              // committed before a later Session failure still blocks adoption.
-              if (
-                [
-                  'ADMISSION_RELEASE_SCOPE_UNSUPPORTED',
-                  'ADMISSION_ACTIVE_OWNER_MISMATCH',
-                  'ADMISSION_ACTIVE_CHILD_BLOCKED',
-                  'ADMISSION_TERMINAL_RESERVATION_MISMATCH'
-                ].includes(error.code)
-              )
-                return;
-              localAbort.abort(error);
-              stopReject(error);
+              handleExpiryError(error);
             }
           };
           try {
-            // Install both race handlers before the first arm can synchronously
-            // revoke an already-overdue ticket. Never dispatch after that stop.
+            // Install both race handlers before the first arm can revoke
+            // an already-overdue ticket. Never dispatch after that stop.
             const pending = Promise.resolve().then(async () => {
-              armExpiry();
+              const expiry = armExpiry();
+              if (expiry) {
+                await expiry;
+                localAbort.signal.throwIfAborted();
+              }
               if (
                 (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
                   .prior
@@ -1725,6 +1789,12 @@ async function openAdmissionOwner(
               });
             });
             const result = await Promise.race([pending, stopped]);
+            // Once the timer owns the local decision, its original atomic
+            // PG outcome must be known before the transport result is adopted.
+            if (pendingExpiry) {
+              await pendingExpiry;
+              localAbort.signal.throwIfAborted();
+            }
             if (
               (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
                 .prior
@@ -1737,6 +1807,7 @@ async function openAdmissionOwner(
             await transition(requestId, reservation, 'dispatched', 'completed');
             return result;
           } catch (error) {
+            if (pendingExpiry) await pendingExpiry;
             if (
               (postgres ? await readPostgresTicketAndStop(requestId) : ticketAndStop(requestId))
                 .prior

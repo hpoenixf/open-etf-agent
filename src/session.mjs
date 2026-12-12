@@ -134,7 +134,11 @@ export function withAdmissionDispatchOwner(session, admission, runId, operation)
 }
 export function withPostgresAdmissionSettlementOwner(session, admission, ticket, mode, operation) {
   const check = postgresAdmissionOwners.get(session);
-  if (!check || typeof operation !== 'function' || !['terminal', 'expired'].includes(mode))
+  if (
+    !check ||
+    typeof operation !== 'function' ||
+    !['terminal', 'expired', 'active'].includes(mode)
+  )
     fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
   return check(admission, ticket, mode, operation);
 }
@@ -4814,10 +4818,10 @@ async function openSessionOwner(
             fail('POSTGRES_PROFILE_MISMATCH');
           const row = await runSessionEffectsAsync(tx, getRunEffects(ticket.runId));
           const current = await asyncView(tx, row);
-          if (mode === 'expired') {
+          if (mode === 'expired' || mode === 'active') {
             const children = (await tx.query(activeChildrenSql, [ticket.rootId, ticket.runId]))
               .rows;
-            checkActiveAdmissionProof(ticket, current, true, children.length > 0);
+            checkActiveAdmissionProof(ticket, current, mode === 'expired', children.length > 0);
             // Session and Admission commit together after the ticket read/stop
             // check. A failed write rolls back the cancellation as well.
             await runSessionEffectsAsync(
