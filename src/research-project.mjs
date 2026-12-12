@@ -1155,12 +1155,7 @@ function usesNativeChildCheckpoint(definition) {
 // of a source. Existing consent, source authority and tool selection are unchanged.
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
-  if (
-    definition.schedule ||
-    definition.reportDelivery !== undefined ||
-    definition.dailyBriefBudget !== undefined
-  )
-    return false;
+  if (definition.schedule || definition.dailyBriefBudget !== undefined) return false;
   if (usesNativeChildCheckpoint(definition)) return true;
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
   return (

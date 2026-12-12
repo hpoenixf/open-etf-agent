@@ -1518,15 +1518,11 @@ async function drive(
         return reservedView;
       }
     }
-    // A required source report and the final answer publication are separate.
-    // The existing native Session transaction can publish an eligible final
-    // answer without changing whether the Host must provide a report receipt.
+    // Choosing native storage for publication is independent of whether a
+    // report artifact is required for completion. Artifact-required Runs
+    // still cannot adopt an unknown first-publication or terminal COMMIT.
     const usesAsyncInitialPublication = () =>
-      asyncCheckpoint &&
-      !boundChild &&
-      !protectedMode &&
-      !scheduleOperation &&
-      reportDelivery === undefined;
+      asyncCheckpoint && !boundChild && !protectedMode && !scheduleOperation;
 
     async function confirmCurrentPublicationAsync(receipt) {
       await claim.readAsync();
