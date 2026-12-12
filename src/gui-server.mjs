@@ -39,7 +39,7 @@ import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs'
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
 const conversationPath = new RegExp('^/api/conversations/('+routeId+')$');
-const pagedConversationPath = new RegExp('^/api/conversations/('+routeId+')\\?turns=50(?:&before=('+routeId+'))?$');
+const pagedConversationPath = new RegExp('^/api/conversations/('+routeId+')\\?turns=50(?:&(before|through)=('+routeId+'))?$');
 const pdfPath = new RegExp('^/api/conversations/('+routeId+')/pdf$');
 const pdfId = /^[a-f0-9]{64}$/;
 const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
@@ -301,7 +301,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const messages = [];
     const isWorking=messageId=>working.has(workKey(conversationId,messageId));
     const options={projectDir,conversationId,isWorking};
-    const page=paging&&await readConversationDisplayPage({...options,before:paging.before});
+    const page=paging&&await readConversationDisplayPage({...options,...paging});
     for await (const m of page?.turns??readConversationDisplayTurns(options)){
       const {input,run,chartViews,workerWasRunning}=m;
       let output=null,error=m.outputError;
@@ -627,8 +627,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         }
         const pageMatch=pagedConversationPath.exec(req.url);
         if(pageMatch){
-          try{return send(200,await detail(pageMatch[1],req,{before:pageMatch[2]}));}
-          catch(error){if(error.code==='CONVERSATION_CURSOR_NOT_FOUND')reject(404,'NOT_FOUND');throw error;}
+          try{return send(200,await detail(pageMatch[1],req,pageMatch[2]?{[pageMatch[2]]:pageMatch[3]}:{}));}
+          catch(error){
+            if(error.code==='CONVERSATION_CURSOR_NOT_FOUND')reject(404,'NOT_FOUND');
+            if(typeof error.code==='string'&&error.code.startsWith('CONVERSATION_INDEX_'))reject(503,'GUI_HISTORY_UNAVAILABLE');
+            throw error;
+          }
         }
         const match = conversationPath.exec(req.url);
         if (match) return send(200, await detail(match[1],req));

@@ -195,7 +195,17 @@ test(
         {},
         ids[1]
       );
-      assert.equal(await page.$$eval('#transcript .turn', (nodes) => nodes.length), count + 1);
+      assert.deepEqual(
+        await page.$$eval('#transcript .turn', (nodes) => nodes.map((node) => node.dataset.turnId)),
+        ids.slice(0, 2)
+      );
+      assert.equal(await page.$eval('#turn-history-latest', (node) => node.hidden), false);
+      await page.click('#turn-history-latest');
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll('#transcript .turn').length === 50 &&
+          document.querySelector('#turn-history-latest').hidden
+      );
       await page.close();
     }
   }
