@@ -494,6 +494,13 @@ export function openNativePostgresSession(options: SessionOptions) {
 }
 
 // Mutate the existing owner only; cancellation must never materialize a missing run.
+type OperationResult = Awaited<ReturnType<typeof openSessionOwner>>;
+type ScheduleView = Extract<OperationResult, { schedule: unknown; run: unknown }>;
+export function cancelExistingPostgresSession(
+  request: Request
+): Promise<
+  Extract<OperationResult, { reference: unknown; runId: unknown }> | import('./contracts.mts').State
+>;
 export function cancelExistingPostgresSession({
   directory,
   profile,
@@ -523,6 +530,15 @@ export function receiveExistingPostgresResponse({
 }
 
 // Read the profile, schedule occurrence and run in the same MVCC snapshot.
+export function inspectExistingPostgresSession(
+  request: Request & { reference: ScheduleReference }
+): Promise<ScheduleView>;
+export function inspectExistingPostgresSession(
+  request: Request & { reference?: undefined }
+): Promise<{ run: import('./contracts.mts').State }>;
+export function inspectExistingPostgresSession(
+  request: Request
+): Promise<ScheduleView | { run: import('./contracts.mts').State }>;
 export function inspectExistingPostgresSession({
   directory,
   profile,
@@ -549,6 +565,9 @@ export function readExistingPostgresControl({ directory, profile, postgres, runI
   );
 }
 
+export function readExistingPostgresPublication(
+  request: Request
+): Promise<Extract<OperationResult, { publication: unknown; run: unknown }>>;
 export function readExistingPostgresPublication({
   directory,
   profile,
@@ -3089,7 +3108,7 @@ async function openSessionOwner(
             );
           },
           inspectAdmissionPairAsync(parentId: string, childId: string) {
-            return withExistingPostgresRun(
+            return withExistingPostgresRun<readonly [State, State]>(
               parentId,
               async (tx: Tx, row) => {
                 const parent = await asyncView(tx, row);
@@ -3467,7 +3486,7 @@ async function openSessionOwner(
                     }
                   );
                 },
-                cancelChildAsync(parentRunId: string, childRunId: string, token: Claim) {
+                cancelChildAsync(parentRunId: string, childRunId: string, token?: Claim) {
                   if (token !== undefined) {
                     validateChildReadClaim(token);
                     if (token.runId !== parentRunId) fail('CHILD_CANCEL_SCOPE_MISMATCH');

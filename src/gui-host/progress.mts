@@ -24,7 +24,14 @@ type ProgressRun = {
     config?: { reasoningEffort?: string; researchControl?: string };
     limits: Parameters<typeof evidenceMilestone>[1];
   };
-  snapshot?: { messages?: Parameters<typeof evidenceMilestone>[0] };
+  snapshot?: {
+    messages?: readonly {
+      role: string;
+      calls?: readonly { id: string; name: string }[];
+      callId?: string;
+      result?: { callId?: string; dispatched?: boolean; effective?: { name?: string } };
+    }[];
+  };
 };
 export type EffortReceipt = {
   requested: string;
@@ -173,7 +180,15 @@ export async function readGuiResearchProgress(
     if (event.type === 'worker_interrupted') add('interrupted', '处理曾中断');
   }
   if (run.status === 'active' && run.definition?.config?.researchControl === RESEARCH_CONTROL) {
-    const stage = evidenceMilestone(run.snapshot?.messages ?? [], run.definition.limits);
+    const messages = (run.snapshot?.messages ?? []).flatMap<
+      Parameters<typeof evidenceMilestone>[0][number]
+    >((frame) => {
+      if (frame.role === 'assistant') return [{ role: 'assistant', calls: frame.calls }];
+      if (frame.role === 'tool' && typeof frame.callId === 'string')
+        return [{ role: 'tool', callId: frame.callId, result: frame.result }];
+      return [];
+    });
+    const stage = evidenceMilestone(messages, run.definition.limits);
     if (stage) add('acquisition_budget', '已到取证预算的 ' + stage + '% 提醒点');
   }
   // run_finished is pre-settlement, not authoritative. Only the Session's

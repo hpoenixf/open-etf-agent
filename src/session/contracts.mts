@@ -204,6 +204,7 @@ export type ResponseReceipt = {
   receivedAt: number;
 };
 export type ResponseFact = {
+  createdAt: number;
   ordinal?: number;
   rootId: string;
   questionHash: string;

@@ -108,9 +108,15 @@ export function run(options: Input) {
 export function submitRun(options: Input) {
   return drive(options, true);
 }
+export function confirmScheduledRun(options: Input, schedule: unknown): Promise<PriorSchedule>;
 export function confirmScheduledRun(options: Input, schedule: unknown) {
   return drive(options, true, { kind: 'confirm', schedule });
 }
+export function materializeScheduledRun(
+  options: Input,
+  reference: unknown,
+  observation?: { reportFresh?: boolean }
+): Promise<PriorSchedule>;
 export function materializeScheduledRun(
   options: Input,
   reference: unknown,

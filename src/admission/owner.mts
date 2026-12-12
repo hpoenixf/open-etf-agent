@@ -302,6 +302,10 @@ async function openAdmissionOwner(
     validateCapacityGroup(group, routeId, maxQueue, requestedCapacity);
     if (group.capacity_limit !== null) capacity = group.capacity_limit;
   };
+  function inspectForAdmission(session: Session, runId: string) {
+    if (!session.inspectAsync) fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
+    return session.inspectAsync(runId);
+  }
   function nativeBinding(): PostgresBinding {
     if (!postgres) fail('POSTGRES_CONFIG');
     return postgres;
@@ -1243,7 +1247,8 @@ async function openAdmissionOwner(
       fail('ADMISSION_STOP_CAS');
     if (!Number.isSafeInteger(observedAt) || observedAt <= original.createdAt + 7200000)
       fail('ADMISSION_STOP_NOT_DUE');
-    const terminal = prior && (await session.inspectAsync(original.runId)).status !== 'active';
+    const terminal =
+      prior && (await inspectForAdmission(session, original.runId)).status !== 'active';
     const stop = await withPostgresAdmissionSettlementOwner(
       session,
       nativeBinding(),
@@ -1338,7 +1343,7 @@ async function openAdmissionOwner(
               kind === 'ticket'
                 ? await readPostgresTicketAndStop(input)
                 : kind === 'inspect'
-                  ? await session.inspectAsync(input)
+                  ? await inspectForAdmission(session, input)
                   : kind === 'read-release'
                     ? await nativeAdmission(
                         async (tx, tables) =>
@@ -1687,6 +1692,8 @@ async function openAdmissionOwner(
             ? {
                 async bindRunAsync(binding) {
                   const childRunId = targetRun(binding);
+                  if (!session.inspectAdmissionPairAsync)
+                    fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
                   const [parent, child] = await session.inspectAdmissionPairAsync(
                     selectedRunId,
                     childRunId
@@ -1775,7 +1782,7 @@ async function openAdmissionOwner(
           const original = readAdmissionReservation(
             runId,
             true,
-            postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+            postgres ? await inspectForAdmission(session, runId) : session.inspect(runId)
           );
           if (
             original.rootId !== reservation.rootId ||
@@ -1831,7 +1838,7 @@ async function openAdmissionOwner(
             signal?.throwIfAborted();
             currentFence(
               true,
-              postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+              postgres ? await inspectForAdmission(session, runId) : session.inspect(runId)
             );
           } catch (error) {
             await transition(requestId, reservation, 'admitted', 'cancelled');
@@ -1854,7 +1861,7 @@ async function openAdmissionOwner(
               if (Date.now() >= deadline) fail('ADMISSION_QUEUE_TIMEOUT');
               currentFence(
                 true,
-                postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+                postgres ? await inspectForAdmission(session, runId) : session.inspect(runId)
               );
             } catch (cause) {
               await transition(requestId, reservation, 'admitted', 'cancelled');
@@ -1993,7 +2000,7 @@ async function openAdmissionOwner(
               throw expiryError();
             currentFence(
               false,
-              postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+              postgres ? await inspectForAdmission(session, runId) : session.inspect(runId)
             );
             await transition(requestId, reservation, 'dispatched', 'completed');
             return result;
@@ -2056,7 +2063,7 @@ async function openAdmissionOwner(
             try {
               currentFence(
                 false,
-                postgres ? await session.inspectAsync(runId) : session.inspect(runId)
+                postgres ? await inspectForAdmission(session, runId) : session.inspect(runId)
               );
             } catch {
               terminal = false;

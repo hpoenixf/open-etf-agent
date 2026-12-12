@@ -256,7 +256,12 @@ const actionPath = new RegExp(
 );
 const config = {
   schemaVersion: 'research-project@1',
-  gateway: { mode: 'fixture', provider: 'fixture', protocol: 'fixture@1', model: 'gui-local-demo' },
+  gateway: {
+    mode: 'fixture' as const,
+    provider: 'fixture',
+    protocol: 'fixture@1' as const,
+    model: 'gui-local-demo'
+  },
   capabilities: ['report']
 };
 const validatedConfig = validateResearchConfig({ ...config, contextBytes: 1048576 });
@@ -662,7 +667,7 @@ export async function createLocalGuiWorkspace({
   };
   function observedResearchRoute(
     input: Pick<ConversationInput, 'researchDepth'>,
-    run: RunView | null
+    run: RunView | null | undefined
   ) {
     if (!run) return null;
     if (
@@ -845,14 +850,23 @@ export async function createLocalGuiWorkspace({
   async function pdfAttachment(conversationId: string, id: unknown) {
     if (typeof id !== 'string' || !pdfId.test(id)) return null;
     try {
-      const {
-        id: storedId,
-        name,
-        pages
-      } = await readProjectJson(join(pdfDirectory(conversationId), id + '.json'), 4096);
+      const metadata: unknown = await readProjectJson(
+        join(pdfDirectory(conversationId), id + '.json'),
+        4096
+      );
+      if (
+        !metadata ||
+        typeof metadata !== 'object' ||
+        !('id' in metadata) ||
+        !('name' in metadata) ||
+        !('pages' in metadata)
+      )
+        return null;
+      const { id: storedId, name, pages } = metadata;
       if (
         storedId !== id ||
         typeof name !== 'string' ||
+        typeof pages !== 'number' ||
         !Number.isSafeInteger(pages) ||
         pages < 1 ||
         pages > 16
@@ -923,7 +937,7 @@ export async function createLocalGuiWorkspace({
           const turn = await inspectConversationMessage({ projectDir, conversationId, messageId });
           if (!turn?.runId) return;
           const { run, definition } = await inspectResearchTask({ projectDir, runId: turn.runId });
-          if (!['completed', 'failed', 'cancelled'].includes(run?.status)) return;
+          if (!run || !['completed', 'failed', 'cancelled'].includes(run.status)) return;
           // Use the same narrow persisted-body boundary as the GUI, never the bulk
           // History read, and never treat provider completion as delivery.
           let delivery = 'unavailable';
@@ -1088,7 +1102,7 @@ export async function createLocalGuiWorkspace({
             continue;
           }
           const { run } = await inspectResearchTask({ projectDir, runId });
-          if (['completed', 'failed', 'cancelled'].includes(run.status))
+          if (run && ['completed', 'failed', 'cancelled'].includes(run.status))
             daily.settlement(previous, run.status, run.runId);
         } catch {
           /* Missing or unreadable original evidence remains held/unknown. */
@@ -1176,7 +1190,7 @@ export async function createLocalGuiWorkspace({
       }
       await runWork;
       const { run } = await inspectResearchTask({ projectDir, runId });
-      if (!['completed', 'failed', 'cancelled'].includes(run.status)) {
+      if (!run || !['completed', 'failed', 'cancelled'].includes(run.status)) {
         daily.settlement(occurrence, 'unknown', runId);
         return;
       }
@@ -1399,7 +1413,7 @@ export async function createLocalGuiWorkspace({
             run?.definition?.config?.researchProfile,
             run?.snapshot
           );
-          if (deepProgress?.phase === 'delivery-unverified') {
+          if (run && deepProgress?.phase === 'delivery-unverified') {
             try {
               const view = await readConversationMessage({ projectDir, conversationId, messageId });
               if (readableDelivery(projectedOutput(view.output)))
@@ -1798,9 +1812,14 @@ export async function createLocalGuiWorkspace({
       const { run, definition } = turn.task;
       if (action === 'cancel') {
         const result = await cancelMessage(conversationId, messageId);
-        return send(200, { status: result.status ?? 'cancel-requested' });
+        return send(200, {
+          status:
+            result && 'status' in result
+              ? (result.status ?? 'cancel-requested')
+              : 'cancel-requested'
+        });
       }
-      if (run.status !== 'active') reject(409, 'RUN_NOT_ACTIVE');
+      if (!run || run.status !== 'active') reject(409, 'RUN_NOT_ACTIVE');
       const retryKey = workKey(conversationId, messageId);
       reserve(retryKey);
       try {

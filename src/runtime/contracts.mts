@@ -166,7 +166,13 @@ export type Claim = CheckpointWriter &
     readonly owner: string;
     readonly fence: number;
   };
-export type PriorSchedule = { runId: string | null; envelope: { schedule: unknown } };
+export type PriorSchedule = {
+  runId: string | null;
+  envelope: { schedule: unknown };
+  state: string;
+  reference: { schemaVersion: string; scheduleId: string; confirmationHash: string };
+  materializedNow?: boolean;
+};
 type ScheduledInput = {
   definition: Omit<RunDefinition, 'deadlineAt'> & { deadlineAt?: number };
   snapshot: State;
@@ -184,7 +190,7 @@ type StoreMethods = {
   confirmSchedule(input: ScheduledInput & { schedule: unknown }): PriorSchedule;
   materializeSchedule(
     input: ScheduledInput & { reference: unknown; reportFresh: boolean; directory?: string }
-  ): { state: string };
+  ): PriorSchedule;
   confirmPublication(receipt: object): Delivered;
   responseHistory(runId: string): readonly unknown[];
   confirmResponse(runId: string, call: Call, result: Result): unknown;
@@ -208,7 +214,7 @@ export type DurableEvents = {
   grantId: string;
   owner?: string;
   parentClaim?: unknown;
-  onClaim?(event: EventData): unknown;
+  onClaim?(event: Pick<Claim, 'rootId' | 'owner' | 'fence'> & { runId: string }): unknown;
   onCheckpoint?(event: EventData): unknown;
   onPublication?(event: EventData): unknown;
 };

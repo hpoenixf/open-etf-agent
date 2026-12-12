@@ -40,8 +40,8 @@ export interface SessionConfig {
   dailyBriefBudget?: string;
   toolMenu?: unknown;
   knowledgeQueryEffects?: unknown;
-  researchProfile?: unknown;
-  reasoningEffort?: unknown;
+  researchProfile?: string;
+  reasoningEffort?: string;
   requireReport?: boolean;
   reportDelivery?: string;
   hostProjection?: string;

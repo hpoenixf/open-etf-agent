@@ -145,6 +145,7 @@ export async function runResearchTemplateCli(
           costApproved: options['approve-cost'] === 'true'
         }
       });
+      if (!result.run) fail('TEMPLATE_CLI_FAILED');
       emit({
         runId: result.definition.runId,
         status: result.run.status,

@@ -131,8 +131,8 @@ export type RunView = {
 };
 export type Session = {
   inspect(runId: string): RunView;
-  inspectAsync(runId: string): Promise<RunView>;
-  inspectAdmissionPairAsync(
+  inspectAsync?(runId: string): Promise<RunView>;
+  inspectAdmissionPairAsync?(
     parentRunId: string,
     childRunId: string
   ): Promise<readonly [RunView, RunView]>;
