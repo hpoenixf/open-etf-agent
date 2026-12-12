@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateCompactionCheckpoint } from '../src/runtime/compaction-checkpoint.mjs';
+import { validateCompactionCheckpoint } from '../src/runtime/compaction-checkpoint.mts';
 import { sha256 } from '../src/source.mjs';
+import { compactWorkingView as compatibilityCompaction } from '../src/compaction.mjs';
+import { compactWorkingView } from '../src/runtime/compaction.mts';
+
+test('the old compaction import calls the actual strict TypeScript implementation', () => {
+  assert.equal(compatibilityCompaction, compactWorkingView);
+});
 
 const definition = (n) => ({
   config: {
@@ -44,5 +50,30 @@ test('working input checksum failure still precedes summary and frontier failure
     { working: { messages, hash: 'bad' }, summaryRequest: {}, compactionState: {} },
     3,
     'INVALID_WORKING_CHECKPOINT'
+  );
+});
+
+test('recovery validates an adopted frontier without mutating or inferring any persisted field', () => {
+  const frontier = {
+    schemaVersion: 'compaction-frontier@1',
+    noteRef: 'note:sha256:' + 'a'.repeat(64),
+    messageCount: 1,
+    basisHash: 'b'.repeat(64)
+  };
+  const v3 = { frontier, summaryAttempts: 2, noGainHash: 'c'.repeat(64) };
+  const before = JSON.stringify(v3);
+  Object.freeze(frontier);
+  Object.freeze(v3);
+  valid({ compactionState: v3 }, 3);
+  assert.equal(JSON.stringify(v3), before);
+  invalid(
+    { compactionState: { ...v3, frontier: { ...frontier, messageCount: 3 } } },
+    3,
+    'INVALID_COMPACTION_STATE'
+  );
+  invalid(
+    { compactionState: { ...v3, frontier: { ...frontier, noteRef: 'forged' } } },
+    3,
+    'INVALID_COMPACTION_STATE'
   );
 });
