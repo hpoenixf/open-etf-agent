@@ -1151,8 +1151,17 @@ function usesNativeChildCheckpoint(definition) {
   );
 }
 
-// Storage selection follows the ordinary live report profile, not the presence
-// of a source. Existing consent, source authority and tool selection are unchanged.
+function isNativeSourceReportToolList(allowedTools) {
+  return (
+    allowedTools === undefined ||
+    (allowedTools.includes('read_page') &&
+      allowedTools.includes('save_report') &&
+      allowedTools.every((name) => ['read_page', 'read_result', 'save_report'].includes(name)))
+  );
+}
+
+// Storage selection recognizes the original, frozen local-source report tool
+// profile. It neither supplies missing tools nor grants network or source access.
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
   if (definition.schedule) return false;
@@ -1162,7 +1171,7 @@ function usesDefaultNativeCheckpoint(definition) {
     config.gateway.mode === 'live' &&
     config.capabilities.length === 1 &&
     config.capabilities[0] === 'report' &&
-    config.allowedTools === undefined &&
+    isNativeSourceReportToolList(config.allowedTools) &&
     config.researchDelivery === undefined
   );
 }

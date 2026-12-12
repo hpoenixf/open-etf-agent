@@ -95,7 +95,7 @@ async function cli(args) {
   return JSON.parse(stdout);
 }
 
-async function fixture(t) {
+async function fixture(t, { allowedTools, requireArtifact = true } = {}) {
   const root = resolve('test-output');
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(join(root, 'pg-cli-artifact-'));
@@ -127,7 +127,8 @@ async function fixture(t) {
         protocol: 'chat-completions',
         apiKeyEnv: keyName
       },
-      capabilities: ['report']
+      capabilities: ['report'],
+      ...(allowedTools ? { allowedTools } : {})
     })
   );
   const question = join(directory, 'question.txt'),
@@ -151,12 +152,17 @@ async function fixture(t) {
     question,
     '--manifest',
     manifest,
-    '--report-delivery',
-    'artifact-required@1'
+    ...(requireArtifact ? ['--report-delivery', 'artifact-required@1'] : [])
   ];
   const approved = ['--approve-provider', '--approve-data', '--approve-cost'];
   return {
     projectDir,
+    async importOtherSource(text) {
+      const foreign = join(directory, 'other.md');
+      await writeFile(foreign, text);
+      await writeFile(files, JSON.stringify([foreign]));
+      return cli(['source', 'import', ...project(projectDir, '--files', files)]);
+    },
     work,
     submitArgs,
     approved,
@@ -357,5 +363,201 @@ for (const mode of [
     } finally {
       await observer?.end();
     }
+  });
+}
+
+const explicit = ['read_page', 'save_report'];
+function assertExplicitRequest(body) {
+  assert.deepEqual(body.tools.map((entry) => entry.function.name).sort(), explicit);
+}
+async function coldLedger(f, runId, worked, expected) {
+  const task = { projectDir: f.projectDir, runId };
+  const ledger = await inspectResearchCapacity(task);
+  assert.deepEqual(
+    ledger.requests.map(({ modelOrdinal, state, localRelease }) => [
+      modelOrdinal,
+      state,
+      Boolean(localRelease)
+    ]),
+    expected.map((state, i) => [i + 1, state, false])
+  );
+  assert.deepEqual(await f.cold(['run', 'work', ...f.work(runId)]), worked);
+  assert.deepEqual(await inspectResearchCapacity(task), ledger);
+}
+
+test(
+  'native narrow tool allowlist preserves published source and leaves another request responsive under PostgreSQL lock',
+  settings,
+  async (t) => {
+    const f = await fixture(t, { allowedTools: explicit, requireArtifact: false });
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('approved tool allowlist used sync PostgreSQL bridge')
+    );
+    // Storage eligibility cannot replace explicit provider, data and cost consent.
+    assert.equal((await f.cold(f.submitArgs, 1)).error, 'PROJECT_LIVE_APPROVAL_REQUIRED');
+    const original = await f.submit('independent');
+    await f.submit('target');
+    const lockKey = '-' + randomBytes(6).readUIntBE(0, 6);
+    const holder = await lockInProcess(t, lockKey);
+    const observer = new pg.Client({ connectionString: pgUrl });
+    const bodyText = '# Report\n\nThe synthetic index has one entry [1].';
+    let calls = 0,
+      publications = 0;
+    t.mock.method(globalThis, 'fetch', async (url, request) => {
+      assert.equal(String(url), providerUrl);
+      const body = JSON.parse(request.body);
+      assertExplicitRequest(body);
+      calls++;
+      const history = body.messages
+        .filter((m) => m.role === 'tool')
+        .map((m) => JSON.parse(m.content).value);
+      if (!history.length)
+        return call('read_page', { documentId: 'text:' + hash(sourceText), page: 1 });
+      if (history.length === 1)
+        return call('save_report', { text: bodyText, sourceIds: [history[0].sourceId] });
+      return answer(finalText);
+    });
+    await observer.connect();
+    try {
+      const query = pg.Client.prototype.query;
+      t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+        if (typeof sql === 'string' && sql.startsWith('INSERT INTO publication_versions(')) {
+          publications++;
+          return query
+            .call(this, POSTGRES_SCOPE_LOCK, [lockKey])
+            .then(() => query.call(this, sql, ...args));
+        }
+        return query.call(this, sql, ...args);
+      });
+      const running = cli(['run', 'work', ...f.work('target')]).then(
+        (value) => ({ value }),
+        (error) => ({ error })
+      );
+      const blocked = async () =>
+        (
+          await observer.query(
+            'SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid))) AS blocked',
+            [holder.pid]
+          )
+        ).rows[0].blocked;
+      try {
+        const start = performance.now();
+        while (!(await blocked())) {
+          assert.ok(
+            performance.now() - start < 3500,
+            'explicit list did not enter the native INSERT'
+          );
+          const early = await Promise.race([running, delay(20)]);
+          if (early?.error) throw early.error;
+          assert.equal(early, undefined, 'Worker settled before locked INSERT');
+        }
+        assert.deepEqual(await cli(['run', 'inspect', ...f.work('independent')]), original);
+        assert.ok(await blocked());
+      } finally {
+        await holder.release();
+      }
+      const { value: worked, error } = await running;
+      if (error) throw error;
+      assert.equal(worked.run.status, 'completed', JSON.stringify(worked));
+      assert.deepEqual(worked.run.rootUsage, { model: 3, tool: 2 });
+      assert.equal(worked.output.publication.receipt.revision, 1);
+      const savedText = worked.output.report.text;
+      assert.ok(savedText.startsWith(bodyText + '\n\n## Acquired sources\n'));
+      assert.ok(savedText.includes('physical page 1; SHA-256 ' + hash(sourceText)));
+      assert.equal(worked.output.report.sha256, hash(savedText));
+      const { run } = await inspectResearchTask({ projectDir: f.projectDir, runId: 'target' });
+      assert.deepEqual(run.definition.config.allowedTools, explicit);
+      assert.deepEqual(run.definition.config.allowedDocuments, ['text:' + hash(sourceText)]);
+      await coldLedger(f, 'target', worked, ['completed', 'completed', 'completed']);
+    } finally {
+      await observer.end();
+    }
+    assert.equal(calls, 3);
+    assert.equal(publications, 1);
+    assert.equal(bridge.mock.callCount(), 0);
+  }
+);
+
+for (const mode of [
+  'excluded tool',
+  'unselected source',
+  'operator cancellation',
+  'unknown model'
+]) {
+  test(`native allowlist keeps the original boundary: ${mode}`, settings, async (t) => {
+    const f = await fixture(t, { allowedTools: explicit, requireArtifact: false });
+    const foreignText = 'An unselected synthetic source must remain unavailable.\n';
+    if (mode === 'unselected source') await f.importOtherSource(foreignText);
+    await f.submit('target');
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('approved tool allowlist used sync PostgreSQL bridge')
+    );
+    const started = Promise.withResolvers(),
+      release = Promise.withResolvers();
+    let calls = 0;
+    t.mock.method(globalThis, 'fetch', async (url, request) => {
+      assert.equal(String(url), providerUrl);
+      const body = JSON.parse(request.body);
+      assertExplicitRequest(body);
+      assert.ok(!request.body.includes(foreignText.trim()));
+      calls++;
+      if (mode === 'operator cancellation') {
+        started.resolve();
+        await release.promise;
+        throw new Error('synthetic late uncertain provider outcome');
+      }
+      if (mode === 'unknown model') throw new Error('synthetic unknown provider outcome');
+      if (calls > 1) return answer('No verified report.');
+      return mode === 'excluded tool'
+        ? call('read_result', { resultRef: 'result:sha256:' + 'a'.repeat(64) })
+        : call('read_page', { documentId: 'text:' + hash(foreignText), page: 1 });
+    });
+    const operation = cli(['run', 'work', ...f.work('target')]).then(
+      (value) => ({ value }),
+      (error) => ({ error })
+    );
+    if (mode === 'operator cancellation') {
+      try {
+        await Promise.race([
+          started.promise,
+          operation.then(({ error }) => {
+            throw error ?? new Error('Worker did not start');
+          })
+        ]);
+        const cancelled = await cli(['run', 'cancel', ...f.work('target')]);
+        assert.equal(cancelled.run.status, 'cancelled');
+      } finally {
+        release.resolve();
+      }
+    }
+    const { value: worked, error } = await operation;
+    if (error) throw error;
+    const { run } = await inspectResearchTask({ projectDir: f.projectDir, runId: 'target' });
+    assert.deepEqual(run.definition.config.allowedTools, explicit);
+    assert.deepEqual(run.definition.config.allowedDocuments, ['text:' + hash(sourceText)]);
+    assert.equal(worked.output.report, null);
+    if (mode === 'operator cancellation' || mode === 'unknown model') {
+      assert.equal(run.status, mode === 'operator cancellation' ? 'cancelled' : 'failed');
+      assert.equal(run.snapshot.gatewayOutcome, 'unknown');
+      assert.deepEqual(run.rootUsage, { model: 1, tool: 0 });
+      assert.equal(calls, 1);
+      await coldLedger(f, 'target', worked, ['unknown']);
+    } else {
+      const [rejected] = run.snapshot.messages.filter((m) => m.role === 'tool');
+      assert.ok(rejected);
+      assert.notEqual(rejected.result.status, 'succeeded');
+      assert.equal(rejected.result.value ?? null, null);
+      if (mode === 'excluded tool') {
+        assert.equal(rejected.result.dispatched, false);
+        assert.equal(run.rootUsage.tool, 0);
+      }
+      await coldLedger(
+        f,
+        'target',
+        worked,
+        Array.from({ length: calls }, () => 'completed')
+      );
+    }
+    assert.equal(bridge.mock.callCount(), 0);
   });
 }
