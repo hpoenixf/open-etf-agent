@@ -42,6 +42,7 @@ import { validateControlObservations, ORIGINAL_READ_CORRECTION } from './run-con
 import {
   SCHEDULE_PROFILE,
   prepareSchedule,
+  hasScheduleComposition,
   validateScheduleReference,
   scheduleCanonical
 } from './schedule.mjs';
@@ -2244,6 +2245,8 @@ async function openSessionOwner(
         if (closed) fail('SESSION_CLOSED');
         const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [identity.runId])).rows;
         if (!row) fail('UNKNOWN_RUN');
+        if (scheduled)
+          await assertFreshScheduledRun(tx, row, freshScheduleReferences.get(row.run_id));
         const state = await asyncView(tx, row);
         return matchPublication(identity, await publicationFactsAsync(tx, row, state));
       }
@@ -2530,6 +2533,27 @@ async function openSessionOwner(
       fail('SCHEDULE_BINDING_MISMATCH');
     return fact;
   }
+  // Only this Session handle can observe its own acknowledged materialization.
+  // An ambiguous COMMIT or a cold read of a persisted occurrence grants no writer.
+  const freshScheduleReferences = scheduled && postgres ? new Map() : null;
+  async function assertFreshScheduledRun(tx, row, reference) {
+    if (!reference) fail('SCHEDULE_FRESH_WORKER_REQUIRED');
+    const fact = await runSessionEffectsAsync(tx, boundScheduleEffects(db, reference));
+    const { bindings, config } = fact.envelope.definition;
+    if (
+      fact.state !== 'materialized' ||
+      fact.materializedRunId !== row.run_id ||
+      !hasScheduleComposition(bindings) ||
+      bindings.gateway.mode !== 'live' ||
+      bindings.plugins.length ||
+      config.workingInput !== undefined ||
+      config.pdfSnapshot !== undefined ||
+      config.allowedTools.some(
+        (tool) => !['read_page', 'read_result', 'save_report'].includes(tool)
+      )
+    )
+      fail('SCHEDULE_BINDING_MISMATCH');
+  }
   function* cancelScheduleEffects(connection, reference, revoke) {
     const fact = yield* boundScheduleEffects(connection, reference);
     if (['cancelled', 'revoked', 'missed'].includes(fact.state)) return fact;
@@ -2798,8 +2822,11 @@ async function openSessionOwner(
               )
             );
           },
-          materializeScheduleAsync(input) {
-            return applyScheduleAsync(materializeScheduleEffects(input));
+          async materializeScheduleAsync(input) {
+            const result = await applyScheduleAsync(materializeScheduleEffects(input));
+            if (result.materializedNow === true)
+              freshScheduleReferences.set(result.runId, structuredClone(result.reference));
+            return result;
           }
         }
       : {}),
@@ -3243,7 +3270,7 @@ async function openSessionOwner(
         matchPublication(identity, publicationFacts(getRun(identity.runId)))
       );
     },
-    ...(postgres !== undefined && !scheduled && !protectedProfile
+    ...(postgres !== undefined && !protectedProfile && (!scheduled || !readOnly)
       ? { confirmPublicationAsync }
       : {}),
     listChildren(parentRunId) {
@@ -3482,25 +3509,18 @@ async function openSessionOwner(
     },
     ...(postgres !== undefined && !readOnly
       ? {
-          async claimAsync(runId, owner) {
-            if (!identifier(owner)) fail('INVALID_OWNER');
-            const initial = await withExistingPostgresRun(runId, async (tx, row) => {
-              const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id]))
-                .rows[0];
-              active(row, root ?? null);
-              await asyncView(tx, row);
-              const time = now();
-              if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');
-              const [claimed] = (
-                await tx.query(
-                  'UPDATE runs SET owner=$1,fence=fence+1,lease_until=$2 WHERE run_id=$3 RETURNING *',
-                  [owner, time + leaseMs, runId]
-                )
-              ).rows;
-              return await asyncView(tx, claimed);
-            });
-            return claimHandles.make(runId, owner, initial);
-          }
+          claimAsync(runId, owner) {
+            return claimPostgresRun(runId, owner);
+          },
+          ...(scheduled
+            ? {
+                async claimFreshScheduleAsync(runId, owner) {
+                  const reference = freshScheduleReferences.get(runId);
+                  if (!reference) fail('SCHEDULE_FRESH_WORKER_REQUIRED');
+                  return claimPostgresRun(runId, owner, reference);
+                }
+              }
+            : {})
         }
       : {}),
     close() {
@@ -3510,9 +3530,38 @@ async function openSessionOwner(
       }
     }
   };
+  async function claimPostgresRun(runId, owner, reference) {
+    if (!identifier(owner)) fail('INVALID_OWNER');
+    const initial = await withExistingPostgresRun(runId, async (tx, row) => {
+      const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])).rows[0];
+      active(row, root ?? null);
+      const current = await asyncView(tx, row);
+      if (reference) {
+        await assertFreshScheduledRun(tx, row, reference);
+        if (
+          current.fence !== 0 ||
+          current.owner !== null ||
+          current.snapshot.phase !== 'ready' ||
+          current.rootUsage.model !== 0 ||
+          current.rootUsage.tool !== 0
+        )
+          fail('SCHEDULE_FRESH_WORKER_REQUIRED');
+      }
+      const time = now();
+      if (row.owner !== null && row.lease_until > time) fail('LEASE_BUSY');
+      const [claimed] = (
+        await tx.query(
+          'UPDATE runs SET owner=$1,fence=fence+1,lease_until=$2 WHERE run_id=$3 RETURNING *',
+          [owner, time + leaseMs, runId]
+        )
+      ).rows;
+      return await asyncView(tx, claimed);
+    });
+    return claimHandles.make(runId, owner, initial, reference);
+  }
   // Mint both claim handles from an acknowledged transaction, never from caller-provided state.
   const claimHandles = {
-    make(runId, owner, initial) {
+    make(runId, owner, initial, scheduleReference) {
       const { rootId, fence } = initial;
       // A witness binds the exact first INSERT attempt to the original claim.
       // It is never a receipt on its own. The native path may retain it after
@@ -4094,7 +4143,11 @@ async function openSessionOwner(
                           return asyncView(tx, saved);
                         }
                       );
-                    },
+                    }
+                  }
+                : {}),
+              ...((!scheduled || scheduleReference) && !protectedProfile && !dynamicKnowledge
+                ? {
                     async reserveAsync(kind, snapshot) {
                       if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
                       const encoded =
@@ -4356,7 +4409,7 @@ async function openSessionOwner(
             return confirmPublicationWitness(witness, prepared, publicationFacts(row));
           });
         },
-        ...(postgres !== undefined && !scheduled && !protectedProfile
+        ...(postgres !== undefined && (!scheduled || scheduleReference) && !protectedProfile
           ? {
               async publishAsync(proposed) {
                 initialPublicationAck = undefined;
@@ -4368,6 +4421,7 @@ async function openSessionOwner(
                     fence,
                     true,
                     async (tx, row) => {
+                      if (scheduled) await assertFreshScheduledRun(tx, row, scheduleReference);
                       const state = await asyncView(tx, row);
                       publicationScope(row, state);
                       const prepared = validatePublication(proposed);
