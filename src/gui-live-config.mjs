@@ -6,6 +6,8 @@ import {
   OPENCODE_GO_OWNER_PROVIDER
 } from './gateway.mjs';
 
+export const LOCAL_PDF_EVIDENCE = 'source-bound@1';
+
 const shape = (value, allowed) =>
   value !== null &&
   typeof value === 'object' &&
@@ -22,6 +24,7 @@ export function prepareGuiLiveConfig(input, env) {
     !shape(input, [
       'gateway',
       'limits',
+      'pdfEvidence',
       'connectivity',
       'reasoningEffortProfile',
       'goMimoFallback',
@@ -33,10 +36,24 @@ export function prepareGuiLiveConfig(input, env) {
     !Object.hasOwn(input.limits, 'model')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
+  const localPdfEvidence = input.pdfEvidence === LOCAL_PDF_EVIDENCE;
+  if (
+    Object.hasOwn(input, 'pdfEvidence') &&
+    (!localPdfEvidence ||
+      input.gateway.provider === OPENCODE_GO_OWNER_PROVIDER ||
+      [
+        'connectivity',
+        'reasoningEffortProfile',
+        'goMimoFallback',
+        'openAIBackup',
+        'geminiFreeBackup'
+      ].some((key) => Object.hasOwn(input, key)))
+  )
+    fail('GUI_PDF_EVIDENCE_CONFIG_INVALID');
   const config = validateResearchConfig({
     schemaVersion: 'research-project@1',
     gateway: { ...input.gateway, mode: 'live', protocol: 'chat-completions' },
-    capabilities: ['report'],
+    capabilities: localPdfEvidence ? ['report', 'pdf'] : ['report'],
     contextBytes: 1048576,
     limits: input.limits,
     ...(input.reasoningEffortProfile === undefined
@@ -96,6 +113,7 @@ export function prepareGuiLiveConfig(input, env) {
   return {
     config,
     apiKey,
+    ...(localPdfEvidence ? { localPdfEvidence: true } : {}),
     ...(openAIKey ? { openAIKey } : {}),
     ...(geminiFreeKey ? { geminiFreeKey } : {})
   };
