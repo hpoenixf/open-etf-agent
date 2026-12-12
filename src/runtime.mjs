@@ -1223,6 +1223,7 @@ async function drive(
             typeof claim.renewAsync !== 'function' ||
             typeof claim.finishAsync !== 'function' ||
             typeof claim.releaseAsync !== 'function' ||
+            (knowledgeQueryEffects && typeof claim.reserveAsync !== 'function') ||
             (ordinaryResponse &&
               (typeof claim.askResponseAsync !== 'function' ||
                 typeof claim.adoptResponseAsync !== 'function' ||

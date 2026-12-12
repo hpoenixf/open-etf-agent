@@ -1174,6 +1174,9 @@ function usesDefaultNativeCheckpoint(definition) {
   if (definition.schedule) return false;
   if (usesNativeChildCheckpoint(definition)) return true;
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
+  // Existing v7 eligibility and tool permissions remain enforced by the
+  // frozen Project, Session definition and local encoder binding.
+  if (config.knowledgeQuery?.schemaVersion === 'local-knowledge-query@1') return true;
   return (
     config.gateway.mode === 'live' &&
     config.capabilities.length === 1 &&
@@ -1948,6 +1951,7 @@ async function assemble(
           store,
           runId: definition.runId,
           getClaim: () => claim,
+          nativeSession: nativeProfile,
           backendFactory: async () => {
             if (embeddingBackend !== undefined) return embeddingBackend;
             const backend = await createProjectLocalEmbedding({
@@ -3478,19 +3482,23 @@ export async function inspectResearchKnowledge({ projectDir, runId }) {
     pdfIndexed: false
   };
   if (d.config.knowledgeQuery) {
-    const store = await openProjectSession(projectDir, runId, {
-      profile: taskProfile(d),
-      readOnly: true
-    });
+    const store = await openProjectSession(
+      projectDir,
+      runId,
+      { profile: taskProfile(d), readOnly: true },
+      { nativeOnly: usesDefaultNativeCheckpoint(d) }
+    );
     try {
-      const admitted = store.inspect(runId);
-      output.binding = admitted.definition.bindings.adapters.find(
+      const { run, budget } = store.inspectKnowledgeQueriesAsync
+        ? await store.inspectKnowledgeQueriesAsync(runId)
+        : { run: store.inspect(runId), budget: store.knowledgeQueryBudget(runId) };
+      output.binding = run.definition.bindings.adapters.find(
         (b) => b.id === 'knowledge-query-effect'
       );
       output.dynamicQueries = {
         profile: d.config.knowledgeQuery.schemaVersion,
         baseIndexOnly: true,
-        budget: store.knowledgeQueryBudget(runId)
+        budget
       };
     } finally {
       store.close();

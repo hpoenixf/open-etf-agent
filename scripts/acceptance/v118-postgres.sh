@@ -10,7 +10,7 @@ if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mo
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
-test_files=(test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs)
+test_files=(test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs test/knowledge-query-project.test.mjs test/knowledge-query-process.test.mjs)
 required=("$schema" "${test_files[@]}")
 if [[ "$mode" == --restore-project ]]; then
   required=("$schema" scripts/acceptance/v118-project-restore.sh scripts/acceptance/v118-project-restore.mjs)

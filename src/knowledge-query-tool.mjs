@@ -38,6 +38,7 @@ export function createDynamicKnowledgeTool({
   store,
   runId,
   getClaim,
+  nativeSession = false,
   backendFactory
 }) {
   catalog = normalizeDocumentCatalog(catalog);
@@ -78,6 +79,15 @@ export function createDynamicKnowledgeTool({
       vectorEvidence: frozen
     }),
     base = createKnowledgeTool(index);
+  const readEffect = nativeSession ? store.knowledgeQueryEffectAsync : store.knowledgeQueryEffect,
+    dispatchEffect = nativeSession
+      ? store.dispatchKnowledgeQueryAsync
+      : store.dispatchKnowledgeQuery,
+    completeEffect = nativeSession
+      ? store.completeKnowledgeQueryAsync
+      : store.completeKnowledgeQuery;
+  if ([readEffect, dispatchEffect, completeEffect].some((effect) => typeof effect !== 'function'))
+    fail('KNOWLEDGE_QUERY_RUNTIME_REQUIRED');
   let backend;
   async function executionBackend() {
     if (!backend) {
@@ -98,8 +108,8 @@ export function createDynamicKnowledgeTool({
       fail('KNOWLEDGE_QUERY_SCOPE');
     return token;
   }
-  function receipt(call) {
-    const f = store.knowledgeQueryEffect(runId, call.id);
+  async function receipt(call) {
+    const f = await readEffect.call(store, runId, call.id);
     if (!f || f.status !== 'completed') return null;
     if (f.profileSha256 !== binding.contentSha256 || !isDeepStrictEqual(f.call, call))
       fail('KNOWLEDGE_RESULT_MISMATCH');
@@ -138,7 +148,7 @@ export function createDynamicKnowledgeTool({
     },
     async execute(args, { callId, signal } = {}) {
       const call = { id: callId, name: 'knowledge_query', arguments: structuredClone(args) },
-        f = store.knowledgeQueryEffect(runId, callId),
+        f = await readEffect.call(store, runId, callId),
         token = claimToken();
       if (
         !f ||
@@ -154,15 +164,17 @@ export function createDynamicKnowledgeTool({
       const guarded = {
         identity: actual.identity,
         maxTokens: actual.maxTokens,
-        tokenize: (input) => {
+        tokenize: async (input) => {
           signal?.throwIfAborted();
-          store.dispatchKnowledgeQuery(claimToken(), callId, 'tokenize');
+          await dispatchEffect.call(store, claimToken(), callId, 'tokenize');
+          signal?.throwIfAborted();
           return actual.tokenize(input);
         },
         encodeDocument: () => fail('KNOWLEDGE_QUERY_DOCUMENT_ENCODING_FORBIDDEN'),
-        encodeQuery: (input) => {
+        encodeQuery: async (input) => {
           signal?.throwIfAborted();
-          store.dispatchKnowledgeQuery(claimToken(), callId, 'encode');
+          await dispatchEffect.call(store, claimToken(), callId, 'encode');
+          signal?.throwIfAborted();
           return actual.encodeQuery(input);
         }
       };
@@ -173,16 +185,28 @@ export function createDynamicKnowledgeTool({
         signal
       });
       signal?.throwIfAborted();
-      const completed = store.completeKnowledgeQuery(claimToken(), callId, encoded);
-      return result(completed);
+      try {
+        const completed = await completeEffect.call(store, claimToken(), callId, encoded);
+        signal?.throwIfAborted();
+        return result(completed);
+      } catch (error) {
+        if (!nativeSession || error?.code !== 'POSTGRES_ACK_UNKNOWN') throw error;
+        // A dropped COMMIT is confirmed only by the original same-fence durable
+        // receipt. Neither encoding nor the write is retried.
+        const completed = await receipt(call);
+        if (completed?.fence !== token.fence || !isDeepStrictEqual(completed.encoded, encoded))
+          fail('KNOWLEDGE_QUERY_OUTCOME_UNKNOWN');
+        signal?.throwIfAborted();
+        return result(completed);
+      }
     },
     async reconcile(args, { callId } = {}) {
       base.validate(args);
-      const f = receipt({ id: callId, name: 'knowledge_query', arguments: args });
+      const f = await receipt({ id: callId, name: 'knowledge_query', arguments: args });
       return f ? result(f) : null;
     },
     async verifyResult(value, { call } = {}) {
-      const f = receipt(call);
+      const f = await receipt(call);
       if (!f) fail('KNOWLEDGE_RESULT_MISMATCH');
       if (!Array.isArray(value?.sources)) fail('KNOWLEDGE_RESULT_MISMATCH');
       const plain = {

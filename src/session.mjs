@@ -30,7 +30,12 @@ import {
   hasKnowledgeQueryTables,
   validateKnowledgeQueryConfig,
   validateKnowledgeQueryDatabaseEffects,
-  createSessionKnowledgeQueries
+  createSessionKnowledgeQueries,
+  readKnowledgeQueryReceiptEffects,
+  readKnowledgeQueryBudgetEffects,
+  reserveKnowledgeQueryEffects,
+  dispatchKnowledgeQueryEffects,
+  completeKnowledgeQueryEffects
 } from './knowledge-query-session.mjs';
 import { verifyReportDeliveryState, publicReportAssessment } from './report-assessment.mjs';
 import {
@@ -1648,7 +1653,7 @@ async function openSessionOwner(
             : [2, 3, 6, 7].includes(version))
       )
         fail('UNSUPPORTED_SESSION_SCHEMA');
-      if (nativeOnly && ![2, 3, 6].includes(version)) fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
+      if (nativeOnly && ![2, 3, 6, 7].includes(version)) fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
       metadata = await validatePostgresContents(tx, tables, version);
     };
     if (nativeOnly) {
@@ -2823,6 +2828,12 @@ async function openSessionOwner(
     )
       fail('INVALID_CLAIM');
   }
+  function applyAsyncKnowledgeQuery(token, effect) {
+    validateDeliveryClaim(token);
+    return withClaimedPostgresWriter(token.runId, token.owner, token.fence, true, (tx, row) =>
+      runSessionEffectsAsync(tx, effect(row))
+    );
+  }
   const store = {
     dispatchKnowledgeQuery: (token, callId, stage) =>
       knowledgeQueries.dispatch(token, callId, stage),
@@ -2834,6 +2845,39 @@ async function openSessionOwner(
     knowledgeQueryBudget(runId) {
       return transaction(() => knowledgeQueries.budget(runId));
     },
+    ...(postgres && dynamicKnowledge
+      ? {
+          inspectKnowledgeQueriesAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => ({
+                run: await asyncView(tx, row),
+                budget: await runSessionEffectsAsync(tx, readKnowledgeQueryBudgetEffects(db, runId))
+              }),
+              true
+            );
+          },
+          knowledgeQueryEffectAsync(runId, callId) {
+            return withPostgresSessionOperation(true, (tx) =>
+              runSessionEffectsAsync(tx, readKnowledgeQueryReceiptEffects(db, runId, callId))
+            );
+          },
+          ...(readOnly
+            ? {}
+            : {
+                dispatchKnowledgeQueryAsync(token, callId, stage) {
+                  return applyAsyncKnowledgeQuery(token, (row) =>
+                    dispatchKnowledgeQueryEffects(db, row, callId, stage)
+                  );
+                },
+                completeKnowledgeQueryAsync(token, callId, encoded) {
+                  return applyAsyncKnowledgeQuery(token, (row) =>
+                    completeKnowledgeQueryEffects(db, row, callId, encoded)
+                  );
+                }
+              })
+        }
+      : {}),
     validateCheckpoint(snapshot) {
       encodeCheckpoint(snapshot);
       return true;
@@ -4206,7 +4250,7 @@ async function openSessionOwner(
                     }
                   }
                 : {}),
-              ...((!scheduled || scheduleReference) && !protectedProfile && !dynamicKnowledge
+              ...((!scheduled || scheduleReference) && !protectedProfile
                 ? {
                     async reserveAsync(kind, snapshot) {
                       if (!['model', 'tool'].includes(kind)) fail('INVALID_BUDGET_KIND');
@@ -4232,6 +4276,18 @@ async function openSessionOwner(
                                 [encoded, runId]
                               )
                             ).rows;
+                          }
+                          if (dynamicKnowledge && kind === 'tool') {
+                            const saved = parsed(row.snapshot, MAX_CHECKPOINT_JSON),
+                              call = saved.proposal?.calls?.[saved.cursor];
+                            if (
+                              saved.phase === 'tool-dispatched' &&
+                              call?.name === 'knowledge_query'
+                            )
+                              await runSessionEffectsAsync(
+                                tx,
+                                reserveKnowledgeQueryEffects(db, row, call)
+                              );
                           }
                           return await asyncView(tx, row);
                         }
@@ -4639,6 +4695,12 @@ async function openSessionOwner(
           : {}),
         knowledgeQueryEffect: store.knowledgeQueryEffect,
         knowledgeQueryBudget: store.knowledgeQueryBudget,
+        ...(store.knowledgeQueryEffectAsync
+          ? {
+              inspectKnowledgeQueriesAsync: store.inspectKnowledgeQueriesAsync,
+              knowledgeQueryEffectAsync: store.knowledgeQueryEffectAsync
+            }
+          : {}),
         childOperation: store.childOperation,
         ...(store.childOperationAsync
           ? {
