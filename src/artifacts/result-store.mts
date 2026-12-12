@@ -47,12 +47,33 @@ type WriteOptions = { signal?: AbortSignal };
 export type StoredSource = Parameters<typeof sourceDescriptor>[0] &
   Record<string, unknown> & {
     text: string;
-    web?: { originalSha256: string; originalBytes: number };
+    web?: {
+      originalSha256: string;
+      originalBytes: number;
+      acquisitionId: string;
+      requestedUrl: string;
+      finalUrl: string;
+      retrievedAt: string;
+      originalMediaType: string;
+      extraction: { profile: string; coverage: 'static-text-only' };
+    };
     pdf?: {
       originalArtifactId: string;
       originalSha256: string;
       originalBytes: number;
-      cell?: Record<string, unknown>;
+      parser: string;
+      pageCount: number;
+      synthetic: boolean;
+      cell?: Record<string, unknown> & {
+        table: number;
+        caption: string;
+        row: number;
+        rowLabel: string;
+        column: number;
+        header: string;
+        unit: string;
+        at: readonly number[];
+      };
     };
   };
 type ResultValues = {

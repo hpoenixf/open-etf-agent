@@ -72,29 +72,8 @@ export type CatalogItem = {
   web?: { originalSha256: string; originalBytes: number };
   originalBase64?: string;
 };
-export type Source = Fields & {
-  sourceId: string;
-  documentId: string;
-  text: string;
-  web?: { originalSha256: string; originalBytes: number };
-  pdf?: {
-    originalArtifactId: string;
-    originalSha256: string;
-    originalBytes: number;
-    cell?: Fields;
-  };
-};
-export type Receipt = {
-  operationId: string;
-  artifactId: string;
-  revisionId: string;
-  sha256: string;
-  bytes: number;
-  mediaType: string;
-  fileId: string;
-  path: string;
-  attachmentIds: readonly string[];
-};
+export type Source = import('../artifacts/result-store.mts').StoredSource;
+export type Receipt = import('../artifacts/report.mts').ReportReceipt;
 export type Method = Record<'id' | 'name' | 'version' | 'text' | 'sha256', string>;
 export type SourceAccess = {
   protection: unknown;

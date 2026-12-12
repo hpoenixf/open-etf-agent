@@ -96,25 +96,6 @@ export type {
 } from './host-contract.mts';
 // A comparison refusal is not a CalculationFact or an artifact.
 type UnavailableComparison = { available: false; kind: 'comparison-unavailable'; code: string };
-type CalculationRef = Extract<ResultReferenceBasis, { kind: 'calculation' }>;
-type ReportBody = {
-  text: string;
-  selected: Source[];
-  resultRefs: SourceDescriptor[];
-  calculations: readonly { ref: CalculationRef; value: CalculationFact }[];
-  attachmentIds?: unknown[];
-};
-type ReportRequest = ReportBody & {
-  directory: string;
-  store: Awaited<ReturnType<typeof openArtifactStore>>;
-  methods: readonly Method[];
-  callId: string;
-  signal?: AbortSignal;
-  protectedOutput?: {
-    dependencies: readonly { resultRef: string }[];
-    register: (proof: unknown) => unknown;
-  };
-};
 type HostRead = { resultRef: string; selection?: { offset: number; limit: number } };
 type ProjectedPayload = Fields & {
   kind?: unknown;
@@ -124,8 +105,6 @@ type ProjectedPayload = Fields & {
   pdf?: { cell?: Fields };
   id?: string;
 };
-const renderContent = renderReportContent as (options: ReportBody) => string;
-const storeReport = saveReport as (options: ReportRequest) => ReturnType<typeof saveReport>;
 const checkSignal = (signal?: AbortSignal) => signal?.throwIfAborted();
 const safeInteger = (value: unknown): value is number => Number.isSafeInteger(value);
 const finite = (value: unknown): value is number => Number.isFinite(value);
@@ -277,7 +256,7 @@ export async function createToolHost({
   async function readSource(ref: string): Promise<Source> {
     const source = await results.read(ref);
     return protection
-      ? documentAccess!.consume(validateProtectedSourcePayload(source) as Source, ref)
+      ? documentAccess!.consume(validateProtectedSourcePayload(source), ref)
       : source;
   }
   async function resultRefs() {
@@ -715,7 +694,7 @@ export async function createToolHost({
             value: await results.readCalculation(ref.resultRef)
           }))
         );
-        receipt = await storeReport({
+        receipt = await saveReport({
           directory,
           store: artifacts,
           text: args.text,
@@ -1814,7 +1793,7 @@ export async function createToolHost({
       if (!isDeepStrictEqual(attachments, saved.attachmentIds))
         recoveryFail('Report attachment identity mismatch');
       const bytes = Buffer.from(
-        renderContent({
+        renderReportContent({
           text: call.arguments.text,
           selected,
           resultRefs,
@@ -2145,7 +2124,10 @@ export async function createToolHost({
               recoveryFail('Recovered artifact payload mismatch');
           } else
             for (const key of Object.keys(value))
-              if (value[key] !== (key === 'bytes' ? record.bytes.length : record[key]))
+              if (
+                value[key] !==
+                (key === 'bytes' ? record.bytes.length : (record as Record<string, unknown>)[key])
+              )
                 recoveryFail('Recovered artifact payload mismatch');
           if (!record.bytes.equals(Buffer.from(encodeCsv(selected.rows))))
             recoveryFail('Recovered CSV input mismatch');
