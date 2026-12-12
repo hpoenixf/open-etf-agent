@@ -114,6 +114,7 @@ import {
   inspectExistingPostgresSession,
   readExistingPostgresPublication,
   receiveExistingPostgresResponse,
+  openNativePostgresSession,
   openSession
 } from './session.mjs';
 import { cancelWithPostgresSessionOwner, withPostgresSessionOwnerWrite } from './postgres-rows.mjs';
@@ -240,7 +241,7 @@ async function openProjectSession(
   projectDir,
   runId,
   options = {},
-  { allowCreate = false, checkLocalFile = false, binding } = {}
+  { allowCreate = false, checkLocalFile = false, binding, nativeOnly = false } = {}
 ) {
   const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
   const directory = paths(projectDir, runId).session;
@@ -249,7 +250,8 @@ async function openProjectSession(
     const stat = await lstat(join(directory, 'session.sqlite'));
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail('PROJECT_UNSAFE_FILE');
   }
-  return openSession({
+  const open = postgres && nativeOnly ? openNativePostgresSession : openSession;
+  return open({
     directory,
     ...options,
     ...(postgres ? { postgres: { ...postgres, namespace: runId }, existingOnly: !allowCreate } : {})
@@ -1544,7 +1546,8 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
-  const nativeDefault = dispatch && binding && usesDefaultNativeCheckpoint(definition);
+  const nativeProfile = Boolean(binding && usesDefaultNativeCheckpoint(definition));
+  const nativeDefault = dispatch && nativeProfile;
   if (checkpointAccess !== undefined) {
     const nativeFixture =
       dispatch &&
@@ -1591,7 +1594,7 @@ async function assemble(
     projectDir,
     definition.runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}), leaseMs: 30000 },
-    { allowCreate: allowSessionCreation, binding }
+    { allowCreate: allowSessionCreation, binding, nativeOnly: nativeProfile }
   );
   let admission;
   const closers = [];
@@ -3690,7 +3693,7 @@ export async function releaseResearchUnknownCapacity({ projectDir, runId, ...int
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding }
+    { checkLocalFile: true, binding, nativeOnly: usesDefaultNativeCheckpoint(definition) }
   );
   let admission;
   try {
@@ -3725,7 +3728,7 @@ export async function maintainResearchUnknownCapacity({ projectDir, runId, short
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding }
+    { checkLocalFile: true, binding, nativeOnly: usesDefaultNativeCheckpoint(definition) }
   );
   let admission, directAdmission, geminiAdmission;
   try {

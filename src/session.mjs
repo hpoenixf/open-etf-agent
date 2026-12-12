@@ -1,5 +1,6 @@
 import { runSessionEffectsAsync, runSessionEffectsSync } from './session-row-effects.mjs';
 import {
+  preparePostgresOwner,
   withExistingPostgresSession,
   withPostgresDispatchProof,
   withPostgresDispatchSessionTurn
@@ -851,6 +852,13 @@ export function openSession(options) {
   return openSessionOwner(options);
 }
 
+// This owner is for production paths already qualified to await every effect.
+// Missing coverage fails closed; it never opens a compatibility Writer.
+export function openNativePostgresSession(options) {
+  if (!options?.postgres) fail('POSTGRES_CONFIG');
+  return openSessionOwner(options, undefined, true);
+}
+
 // Used only by callers that have retired competing synchronous writes in this
 // process. Opening the legacy writable owner would take the same lock synchronously.
 export function cancelExistingPostgresSession({ directory, profile, postgres, runId, reference }) {
@@ -905,7 +913,8 @@ async function openSessionOwner(
     existingOnly = false,
     postgres
   } = {},
-  operation
+  operation,
+  nativeOnly = false
 ) {
   if (
     typeof readOnly !== 'boolean' ||
@@ -1628,21 +1637,35 @@ async function openSessionOwner(
         }
       );
     }
-    db = await openPostgresRows(
-      postgres,
-      { kind: 'session', profileVersion: expected, readOnly, existingOnly },
-      async (tx, tables, version) => {
-        if (
-          !(scheduled
-            ? version === 5
-            : protectedProfile
-              ? version === 4
-              : [2, 3, 6, 7].includes(version))
-        )
-          fail('UNSUPPORTED_SESSION_SCHEMA');
-        await validatePostgresContents(tx, tables, version);
-      }
-    );
+    const ownerOptions = { kind: 'session', profileVersion: expected, readOnly, existingOnly };
+    let metadata;
+    const inspect = async (tx, tables, version) => {
+      if (
+        !(scheduled
+          ? version === 5
+          : protectedProfile
+            ? version === 4
+            : [2, 3, 6, 7].includes(version))
+      )
+        fail('UNSUPPORTED_SESSION_SCHEMA');
+      if (nativeOnly && ![2, 3, 6].includes(version)) fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
+      metadata = await validatePostgresContents(tx, tables, version);
+    };
+    if (nativeOnly) {
+      await preparePostgresOwner(postgres, ownerOptions, inspect);
+      const forbid = () => fail('POSTGRES_SYNC_SESSION_DISABLED');
+      db = Object.freeze({
+        ...metadata,
+        transaction: forbid,
+        consistentRead: forbid,
+        row: forbid,
+        rows: forbid,
+        scan: forbid,
+        change: forbid,
+        exec: forbid,
+        close() {}
+      });
+    } else db = await openPostgresRows(postgres, ownerOptions, inspect);
     transaction = db.transaction;
   } else {
     ({ db, transaction } = await openLocal());
