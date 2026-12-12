@@ -72,6 +72,7 @@ async function lockInProcess(t, key) {
         process.disconnect();
       }
     `,
+      '--',
       key
     ],
     {
@@ -209,7 +210,9 @@ test(
 
     const target = await create();
     const request = input('target', 'Read the degrade-fixture.');
-    const key = randomBytes(8).readBigInt64BE().toString();
+    // Deliberately use a negative bigint: without the argv delimiter the
+    // child interprets this valid advisory key as a Node option.
+    const key = (-(randomBytes(8).readBigUInt64BE() >> 1n) - 1n).toString();
     held = await lockInProcess(t, key);
     const waiting = async () =>
       (
