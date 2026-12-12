@@ -1,4 +1,4 @@
-interface RunRow {
+export interface RunRow {
   readonly run_id: string;
   readonly root_id: string;
   readonly parent_run_id: string | null;
@@ -11,13 +11,13 @@ interface RunRow {
   readonly lease_until: number;
 }
 
-interface RootRow {
+export interface RootRow {
   readonly status: string;
   readonly model_used: number;
   readonly tool_used: number;
 }
 
-interface Validators<R extends RunRow, T extends RootRow, D, S> {
+export interface Validators<R extends RunRow, T extends RootRow, D, S> {
   definition(bytes: string): D;
   snapshot(bytes: string): S;
   correspondence(row: R, root: T, definition: D, snapshot: S): void;
