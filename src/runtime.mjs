@@ -1051,19 +1051,30 @@ async function drive(
       state = structuredClone(stored.snapshot);
       if (['completed', 'failed', 'cancelled'].includes(stored.status)) {
         if (publication) {
-          const saved = durable.store.publication(runId);
+          const nativeReadback = asyncCheckpoint
+            ? durable.store.inspectWorkerCompletionAsync?.bind(durable.store)
+            : undefined;
+          // The native read validates the checkpoint and exact published bytes
+          // in one read-only snapshot. An old receipt alone is not proof.
+          const completed = nativeReadback ? await nativeReadback(runId, true) : null;
+          if (
+            completed &&
+            (completed.run.fence !== stored.fence ||
+              canonical(completed.run.snapshot) !== canonical(stored.snapshot))
+          )
+            throw failure('PUBLICATION_IDENTITY_UNAVAILABLE');
+          const receipt = completed
+            ? completed.publication
+            : durable.store.publication(runId)?.receipt;
           if (
             state.outcome &&
-            canonical(state.outcome.publication ?? null) !== canonical(saved?.receipt ?? null)
+            canonical(state.outcome.publication ?? null) !== canonical(receipt ?? null)
           )
             throw failure('PUBLICATION_IDENTITY_UNAVAILABLE');
-          if (
-            state.publication &&
-            canonical(state.publication) !== canonical(saved?.receipt ?? null)
-          )
+          if (state.publication && canonical(state.publication) !== canonical(receipt ?? null))
             throw failure('PUBLICATION_IDENTITY_UNAVAILABLE');
-          if (saved) durable.store.confirmPublication(saved.receipt);
-          state.publication = saved?.receipt;
+          if (receipt && !completed) durable.store.confirmPublication(receipt);
+          state.publication = receipt ?? undefined;
         }
 
         const restored = state.host
@@ -1468,12 +1479,14 @@ async function drive(
         return reservedView;
       }
     }
+    // A required source report and the final answer publication are separate.
+    // The existing native Session transaction can publish an eligible final
+    // answer without changing whether the Host must provide a report receipt.
     const usesAsyncInitialPublication = () =>
       asyncCheckpoint &&
       !boundChild &&
       !protectedMode &&
       !scheduleOperation &&
-      !requireReport &&
       reportDelivery === undefined &&
       noResponsePublication();
 
@@ -1616,6 +1629,9 @@ async function drive(
             ),
             controller.signal
           );
+        // Initializing the Host needs the current fenced grant; it is not a
+        // reason for a native-checkpoint worker to acquire a synchronous lock.
+        const hostClaim = claim && (asyncCheckpoint ? await claim.readAsync() : claim.read());
         host = await effect(
           (hostInitialization = createToolHost({
             directory,
@@ -1647,7 +1663,7 @@ async function drive(
                 }
               : {}),
             answerDelivery: publication && !protectedMode,
-            runIdentity: claim ? { runId, grantId: claim.read().definition.grantId } : undefined,
+            runIdentity: hostClaim ? { runId, grantId: hostClaim.definition.grantId } : undefined,
             canOfferReferenceCorrection: claim
               ? () => {
                   const s = claim.read().snapshot;
@@ -3266,7 +3282,10 @@ async function drive(
         unknownEffects: state.unknownEffects,
         partialEffects: state.partialEffects,
         hookErrors: state.hookErrors,
-        rootUsage: rootBudget.snapshot(),
+        rootUsage:
+          asyncCheckpoint && inspectPostgresRun
+            ? (await inspectPostgresRun(runId)).rootUsage
+            : rootBudget.snapshot(),
         taskId,
         ...(allowedTools ? { sources: sourceSnapshots, resultRefs } : {}),
         semanticStatus: 'unreviewed'
