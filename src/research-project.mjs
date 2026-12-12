@@ -1180,10 +1180,26 @@ function usesNativeScheduleWork(definition) {
   );
 }
 
+function usesNativeSpecialistCheckpoint(definition) {
+  const { config } = definition;
+  return (
+    config.gateway.mode === 'live' &&
+    config.childExecution === undefined &&
+    config.capabilities.length === 2 &&
+    config.capabilities.includes('report') &&
+    config.capabilities.includes('child') &&
+    config.researchDelivery === undefined &&
+    definition.sourceManifestSha256 !== null &&
+    !definition.schedule &&
+    definition.dailyBriefBudget === undefined
+  );
+}
+
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
   if (definition.schedule) return false;
-  if (usesNativeChildCheckpoint(definition)) return true;
+  if (usesNativeChildCheckpoint(definition) || usesNativeSpecialistCheckpoint(definition))
+    return true;
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
   return (
     config.gateway.mode === 'live' &&
@@ -2096,9 +2112,14 @@ async function assemble(
         );
       else
         extensions.push(
-          (config.childExecution ? createChildExecutionBinding : createSpecialistChildBinding)(
-            childOptions
-          )
+          config.childExecution
+            ? createChildExecutionBinding(childOptions)
+            : createSpecialistChildBinding({
+                ...childOptions,
+                ...(nativeDefault && usesNativeSpecialistCheckpoint(definition)
+                  ? { checkpointAccess }
+                  : {})
+              })
         );
     }
     const connectivity = freeform ? config.ownerConnectivity : null;

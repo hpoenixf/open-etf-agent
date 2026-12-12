@@ -3420,6 +3420,24 @@ async function openSessionOwner(
               true
             );
           },
+          readChildParentContextAsync(parentRunId) {
+            return withExistingPostgresRun(
+              parentRunId,
+              async (tx, parent) => {
+                const rows = (
+                  await tx.query(
+                    'SELECT * FROM runs WHERE parent_run_id=$1 ORDER BY created_at,run_id LIMIT 65',
+                    [parentRunId]
+                  )
+                ).rows;
+                if (rows.length > 64) fail('CHILD_LIMIT');
+                const children = [];
+                for (const row of rows) children.push(await asyncView(tx, row));
+                return { parent: await asyncView(tx, parent), children };
+              },
+              true
+            );
+          },
           childOperationAsync(parentRunId, callId) {
             if (!childOperationCallId(callId)) fail('INVALID_CHILD_OPERATION_REQUEST');
             return withExistingPostgresRun(
@@ -3664,8 +3682,10 @@ async function openSessionOwner(
                 snapshot.responseQuestion === undefined)) &&
             (!definition.config.requireReport || (native && Boolean(snapshot.host?.receipt))) &&
             definition.config.reportDelivery === undefined &&
-            !definition.bindings.adapters.some((binding) =>
-              ['serial-child-execution', 'async-child-execution'].includes(binding.id)
+            !definition.bindings.adapters.some(
+              (binding) =>
+                ['serial-child-execution', 'async-child-execution'].includes(binding.id) ||
+                (native && ['serial-source-check', 'serial-child-method'].includes(binding.id))
             ) &&
             snapshot.phase === 'proposal-sealed' &&
             snapshot.proposal?.kind === 'final' &&
@@ -4666,7 +4686,8 @@ async function openSessionOwner(
         ...(store.childOperationAsync
           ? {
               childOperationAsync: store.childOperationAsync,
-              listChildrenAsync: store.listChildrenAsync
+              listChildrenAsync: store.listChildrenAsync,
+              readChildParentContextAsync: store.readChildParentContextAsync
             }
           : {}),
         controlFact: store.controlFact,

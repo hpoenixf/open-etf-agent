@@ -45,7 +45,9 @@ async function until(fn, message) {
   assert.fail(message);
 }
 
-async function workspace(t) {
+const specialistURL = 'https://specialist-fixture.invalid/v1/chat/completions';
+const specialistKey = 'SYNTHETIC_SPECIALIST_FIXTURE_KEY';
+async function workspace(t, { specialist = false } = {}) {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/pg-child-native-'));
   const old = {
@@ -68,19 +70,32 @@ async function workspace(t) {
     directory: projectDir,
     config: {
       schemaVersion: 'research-project@1',
-      gateway: {
-        mode: 'fixture',
-        provider: 'synthetic',
-        protocol: 'fixture@1',
-        model: 'no-provider'
-      },
+      gateway: specialist
+        ? {
+            mode: 'live',
+            provider: 'deterministic-specialist',
+            protocol: 'chat-completions',
+            endpoint: specialistURL,
+            apiKeyEnv: specialistKey,
+            model: 'fixture-only'
+          }
+        : {
+            mode: 'fixture',
+            provider: 'synthetic',
+            protocol: 'fixture@1',
+            model: 'no-provider'
+          },
       capabilities: ['report', 'child'],
-      childExecution: {
-        schemaVersion: 'child-execution@2',
-        maxChildren: 2,
-        maxConcurrent: 2,
-        methods: [CLAIM_COMPARISON_METHOD]
-      }
+      ...(specialist
+        ? {}
+        : {
+            childExecution: {
+              schemaVersion: 'child-execution@2',
+              maxChildren: 2,
+              maxConcurrent: 2,
+              methods: [CLAIM_COMPARISON_METHOD]
+            }
+          })
     }
   });
   const sources = await importProjectSources({ projectDir, files: [md] });
@@ -90,7 +105,10 @@ async function workspace(t) {
       projectDir,
       runId,
       question: 'Inspect synthetic evidence.',
-      sourceManifestSha256: sources.manifestSha256
+      sourceManifestSha256: sources.manifestSha256,
+      ...(specialist
+        ? { authorization: { providerApproved: true, dataApproved: true, costApproved: true } }
+        : {})
     });
     return { projectDir, runId };
   };
@@ -474,3 +492,226 @@ test(
     }
   }
 );
+
+function response(proposal) {
+  const calls = proposal.kind === 'calls';
+  return Response.json({
+    choices: [
+      {
+        message: {
+          role: 'assistant',
+          ...(calls
+            ? {
+                tool_calls: proposal.calls.map(({ id, name, arguments: args }) => ({
+                  type: 'function',
+                  id,
+                  function: { name, arguments: JSON.stringify(args) }
+                }))
+              }
+            : { content: proposal.text })
+        },
+        finish_reason: calls ? 'tool_calls' : 'stop'
+      }
+    ]
+  });
+}
+
+async function coldSpecialist(target, operation = 'work') {
+  const script = `import threads from 'node:worker_threads';
+    import { syncBuiltinESMExports } from 'node:module';
+    const Original = threads.Worker;
+    threads.Worker = class extends Original { constructor(source, ...args) {
+      if (String(source).endsWith('/postgres-client-worker.mjs')) process.exit(93);
+      super(source, ...args);
+    }};
+    syncBuiltinESMExports();
+    globalThis.fetch = () => process.exit(92);
+    Atomics.wait = () => process.exit(91);`;
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      '--import',
+      'data:text/javascript,' + encodeURIComponent(script),
+      'src/research-cli.mjs',
+      'run',
+      operation,
+      '--project',
+      target.projectDir,
+      '--run',
+      target.runId
+    ],
+    {
+      env: {
+        OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+        OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: connectionString,
+        [specialistKey]: 'fixture-only'
+      },
+      timeout: 10000
+    }
+  );
+  return JSON.parse(stdout);
+}
+
+for (const mode of ['completed', 'unknown-child', 'lost-publication-ack']) {
+  const unknown = mode === 'unknown-child',
+    lost = mode === 'lost-publication-ack';
+  test(`legacy source_check uses native Child ownership and ${mode}`, enabled, async (t) => {
+    const { create, documentId } = await workspace(t, { specialist: true });
+    const target = await create('serial-source-check');
+    const other = await create('independent-serial-project-run');
+    const control = new AbortController();
+    const key = '-' + randomBytes(6).readUIntBE(0, 6);
+    const hold = mode === 'completed' ? await externalLock(t, key) : null;
+    const observer = new pg.Client({ connectionString });
+    await observer.connect();
+    t.after(() => observer.end());
+    let calls = 0,
+      childCalls = 0,
+      inserts = 0,
+      writes = 0,
+      lostWrites = 0;
+    const publishing = new WeakSet();
+    const query = pg.Client.prototype.query;
+    t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+      if (typeof sql === 'string' && sql.startsWith('INSERT INTO publication_versions(')) {
+        writes++;
+        if (lost) publishing.add(this);
+      }
+      if (sql === 'COMMIT' && publishing.delete(this)) {
+        lostWrites++;
+        return query.call(this, sql, ...args).then(() => {
+          throw new Error('synthetic legacy specialist publication acknowledgement loss');
+        });
+      }
+      if (
+        typeof sql === 'string' &&
+        sql.startsWith('INSERT INTO runs(') &&
+        args[0]?.[2] === target.runId
+      ) {
+        inserts++;
+        if (hold)
+          return query
+            .call(this, POSTGRES_SCOPE_LOCK, [key])
+            .then(() => query.call(this, sql, ...args));
+      }
+      return query.call(this, sql, ...args);
+    });
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('serial Child used the bridge')
+    );
+    const fetchImpl = async (url, wire) => {
+      assert.equal(String(url), specialistURL);
+      const body = JSON.parse(wire.body);
+      const tools = body.tools.map(({ function: tool }) => tool.name);
+      const outputs = body.messages
+        .filter((m) => m.role === 'tool')
+        .map((m) => JSON.parse(m.content));
+      if (!tools.includes('source_check')) {
+        childCalls++;
+        assert.ok(!tools.includes('save_report'));
+        if (unknown) throw new Error('synthetic Child physical outcome unknown');
+        return response(
+          outputs.length
+            ? final('Synthetic observation: 20 units.')
+            : call('observe', 'read_page', { documentId, page: 1 })
+        );
+      }
+      calls++;
+      const request = call('check', 'source_check', { question: 'Inspect the original source.' });
+      if (unknown) {
+        if (calls === 1) return response(request);
+        return response(final('No confirmed report.'));
+      }
+      if (calls === 1)
+        return response({
+          kind: 'calls',
+          calls: [
+            { ...request.calls[0], id: 'refused-group-owner' },
+            ...call('not-run', 'read_page', { documentId, page: 1 }).calls
+          ]
+        });
+      if (calls === 2) {
+        assert.deepEqual(
+          outputs.map((result) => [result.status, result.error]),
+          [
+            ['rejected', 'SPECIALIST_SINGLE_CALL_REQUIRED'],
+            ['rejected', 'GROUP_NOT_DISPATCHED']
+          ]
+        );
+        return response(request);
+      }
+      if (calls === 3) {
+        const handoff = outputs.find(({ value }) => value?.child?.status === 'completed')?.value;
+        assert.ok(handoff?.sources.length, JSON.stringify(outputs));
+        return response(
+          call('save', 'save_report', {
+            text: 'Synthetic result is 20 units. [1]',
+            sourceIds: handoff.sources.map((s) => s.sourceId)
+          })
+        );
+      }
+      return response(final('Published the confirmed original report.'));
+    };
+    const running = workResearchTask({
+      ...target,
+      apiKey: 'fixture-only',
+      fetchImpl,
+      hostSignal: control.signal
+    });
+    void running.catch(() => {});
+    try {
+      if (hold) {
+        await until(
+          () => blocked(observer, hold.pid),
+          'legacy serial Child did not reach the native INSERT'
+        );
+        const independent = await inspectResearchTask(other);
+        assert.equal(independent.run.runId, other.runId);
+        assert.equal(await blocked(observer, hold.pid), true);
+        await hold.release();
+      }
+      const finished = await running;
+      const ledger = await inspectResearchCapacity(target);
+      assert.equal(inserts, 1);
+      assert.equal(childCalls, unknown ? 1 : 2);
+      assert.equal(writes, unknown ? 0 : 1);
+      const delegated = ledger.requests.filter((entry) => entry.runId !== target.runId);
+      assert.equal(new Set(delegated.map((entry) => entry.runId)).size, 1);
+      assert.deepEqual(
+        delegated.map((entry) => entry.state),
+        unknown ? ['unknown'] : ['completed', 'completed']
+      );
+      assert.equal(ledger.requests.length, calls + childCalls);
+      assert.equal(finished.run.rootUsage.model, ledger.requests.length);
+      assert.equal(lostWrites, Number(lost));
+      const cold = await coldSpecialist(target, lost ? 'report' : 'work');
+      assert.deepEqual(await inspectResearchCapacity(target), ledger);
+      if (lost) {
+        assert.equal(finished.run.status, 'failed');
+        assert.equal(finished.run.snapshot.code, 'POSTGRES_ACK_UNKNOWN');
+        assert.equal(finished.run.snapshot.publication, undefined);
+        assert.equal(cold.status, 'failed');
+        assert.equal(cold.publication.receipt.revision, 1);
+        assert.deepEqual(cold, await readResearchOutput(target));
+        assert.equal(writes, 1);
+      } else if (!unknown) {
+        assert.equal(cold.run.status, 'completed');
+        assert.equal(finished.run.status, 'completed', finished.run.snapshot.code);
+        assert.deepEqual(cold.output, await readResearchOutput(target));
+        assert.equal(cold.output.publication.receipt.revision, 1);
+        assert.match(cold.output.report.text, /20 units/);
+        assert.equal(finished.run.snapshot.corrections, 1);
+        assert.equal(finished.run.rootUsage.tool, 3);
+      } else {
+        assert.equal(cold.run.status, 'failed');
+        assert.equal(cold.output.report, null);
+        assert.equal(finished.publication, null);
+      }
+      assert.equal(bridge.mock.callCount(), 0);
+    } finally {
+      await hold?.release();
+      control.abort();
+      await running.catch(() => {});
+    }
+  });
+}

@@ -910,6 +910,22 @@ async function drive(
       )
         throw failure('RECOVERY_CORRECTION_MISMATCH');
     }
+    async function verifyNativeCorrectionHistory(host) {
+      // Obtain scoped facts asynchronously; the decision itself remains
+      // synchronous and cannot accidentally accept a Promise as proof.
+      const verified = new Map();
+      for (let i = 1; i < state.messages.length; i++) {
+        const group = state.messages[i];
+        if (group.role !== 'assistant') continue;
+        const paired = group.calls.map((_call, j) => state.messages[i + 1 + j]?.result);
+        if (paired.some((r) => r?.validation?.schemaVersion === 'specialist-group-refusal@1'))
+          verified.set(group.calls, await host.verifyGroupRejectionsAsync(group.calls, paired));
+      }
+      return verifyCorrectionHistory({
+        verifyGroupRejections: (calls) => verified.get(calls) === true,
+        correctionEligible: host.correctionEligible
+      });
+    }
     function boundToOriginal(saved) {
       if (!submitting && saved.snapshot.host != null)
         assertHostSnapshotVersion(saved.snapshot.host, protectionFor(saved));
@@ -1146,7 +1162,8 @@ async function drive(
           const call = state.proposal?.calls?.[state.cursor];
           if (call) await restored.verifyResult(call, state.result);
         }
-        if (restored) verifyCorrectionHistory(restored);
+        if (restored?.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(restored);
+        else if (restored) verifyCorrectionHistory(restored);
         if (stored.status !== 'cancelled') {
           if (
             state.outcome?.runId !== runId ||
@@ -1749,7 +1766,8 @@ async function drive(
                 .find((c) => c.id === message.callId);
               await host.verifyResult(call, message.result);
             }
-        verifyCorrectionHistory(host);
+        if (host.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(host);
+        else verifyCorrectionHistory(host);
         if (state.working) await host.verifyWorkingInput(state.working, state.messages);
         record.sequence = state.logSequence ?? 0;
         try {
@@ -2909,7 +2927,9 @@ async function drive(
             !state.unknownEffects.length &&
             state.gatewayOutcome === 'settled'
           ) {
-            const refused = host.rejectProposalGroup(state.proposal.calls);
+            const refused = host.rejectProposalGroupAsync
+              ? await host.rejectProposalGroupAsync(state.proposal.calls)
+              : host.rejectProposalGroup(state.proposal.calls);
             if (refused) {
               const decision = decideRunControl(
                 { kind: 'group-refusal', proved: true },
