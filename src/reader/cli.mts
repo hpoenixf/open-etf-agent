@@ -1,8 +1,22 @@
 import { startReader, type ProtectedStore } from './server.mts';
 import { openSession } from '../session.mjs';
 import { DOCUMENT_REVOCATION_PROFILE } from '../source.mjs';
-let reader: Awaited<ReturnType<typeof startReader>> | undefined,
-  store: (ProtectedStore & { close(): void }) | undefined;
+type SessionOwner = Awaited<ReturnType<typeof openSession>>;
+// Only this checked Session opener can produce the protected v4 contract.
+// These are the method and profile checks performed by the Reader before
+// reading any artifact; no alternate or partial Session owner is accepted.
+function isProtectedReaderOwner(owner: SessionOwner): owner is SessionOwner & ProtectedStore {
+  return (
+    owner.schemaVersion === 4 &&
+    'protectedOutput' in owner &&
+    typeof owner.protectedOutput === 'function' &&
+    'readProtectedOutput' in owner &&
+    typeof owner.readProtectedOutput === 'function' &&
+    'listProtectedOutputs' in owner &&
+    typeof owner.listProtectedOutputs === 'function'
+  );
+}
+let reader: Awaited<ReturnType<typeof startReader>> | undefined, store: SessionOwner | undefined;
 const controller = new AbortController();
 const stop = () => controller.abort();
 process.on('SIGINT', stop);
@@ -39,11 +53,19 @@ try {
       profile: DOCUMENT_REVOCATION_PROFILE,
       readOnly: true
     });
-  reader = await startReader({
-    directory: options['--run'],
-    port,
-    ...(protectedMode ? { protectedContext: { store: store!, runId: options['--run-id'] } } : {})
-  });
+  const directory = options['--run'];
+  if (protectedMode) {
+    if (!store || !isProtectedReaderOwner(store))
+      throw new Error('Protected Reader context required');
+    const protectedStore: ProtectedStore = store;
+    reader = await startReader({
+      directory,
+      port,
+      protectedContext: { store: protectedStore, runId: options['--run-id'] }
+    });
+  } else {
+    reader = await startReader({ directory, port });
+  }
   process.stdout.write(
     JSON.stringify({
       origin: reader.origin,

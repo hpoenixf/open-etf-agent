@@ -23,7 +23,7 @@ export const requiredTables = Object.freeze([
   'fallback_routes',
   'expiry_stops',
   'local_releases'
-]);
+] as const);
 
 // Publication revisions, stop/release receipts and other immutable facts are
 // append-only under the runtime role. Only these state tables require UPDATE.
@@ -39,8 +39,8 @@ export const mutableTables = Object.freeze([
   'schedule_occurrences',
   'capacity',
   'requests'
-]);
+] as const);
 
 // Additive, administrator-installed capabilities. Absence keeps ordinary v1
 // projects usable; a feature owner must refuse a Run requiring its table.
-export const optionalTables = Object.freeze(['research_delivery_parts']);
+export const optionalTables = Object.freeze(['research_delivery_parts'] as const);

@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openSession } from '../src/session.mjs';
-import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
+import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
 import { PUBLICATION_BINDING } from '../src/publication.mjs';
 import { run } from '../src/runtime.mjs';
 

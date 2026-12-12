@@ -13,7 +13,7 @@ import {
   withExistingPostgresSession,
   withPostgresDispatchProof,
   withPostgresRuntimeScope
-} from '../src/postgres-async-transaction.mjs';
+} from '../src/postgres/async-transaction.mts';
 
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -23,7 +23,7 @@ import {
   postgresOwnerScope,
   postgresScopeLockKey,
   POSTGRES_SCOPE_LOCK
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 import { run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
 import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
 import { readProtectedSessionViewAsync } from '../src/session-protected-view.mjs';

@@ -5,8 +5,8 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import pg from 'pg';
-import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
-import { withPostgresRuntimeScope } from '../src/postgres-async-transaction.mjs';
+import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
+import { withPostgresRuntimeScope } from '../src/postgres/async-transaction.mts';
 
 const dsn = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const fault = process.env.OPEN_ETF_TEST_POSTGRES_FAULTS === '1';

@@ -20,7 +20,7 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 import { newProjectPersistence, projectPostgres } from '../src/project-persistence.mjs';
 
 const exec = promisify(execFile);

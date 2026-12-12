@@ -1,6 +1,7 @@
 import type { Definition, RunRoot } from './definition.mts';
 import type { RunRow, SessionRowView } from './row-view.mts';
 import type { Effect, EffectResult, SyncRows, AsyncTransaction } from './row-effects.mts';
+import type { PostgresBinding } from '../postgres/owner-scope.mts';
 import type { localRows } from '../local-runtime-rows.mjs';
 
 export type Statements<T> = Generator<Effect, T, EffectResult>;
@@ -102,8 +103,8 @@ export type TerminalProof = {
   leaseUntil: number;
   gatewayOutcome: string;
 };
-export type Dispatch<T> = (tx: Tx, state: State, tables: string[]) => T;
-export type Settlement<T> = (tx: Tx, proof: TerminalProof | null, tables: string[]) => T;
+export type Dispatch<T> = (tx: Tx, state: State, tables: readonly string[]) => T;
+export type Settlement<T> = (tx: Tx, proof: TerminalProof | null, tables: readonly string[]) => T;
 export type SettlementMode = 'terminal' | 'expired' | 'active';
 export type ControlKind = 'revoke' | 'continuation-handoff';
 export type ControlOptions = {
@@ -184,7 +185,7 @@ export type SessionOptions = {
   profile?: string;
   readOnly?: boolean;
   existingOnly?: boolean;
-  postgres?: unknown;
+  postgres?: PostgresBinding;
 };
 export type Request = SessionOptions & {
   runId: string;
@@ -361,7 +362,7 @@ export type SourceDocument = { id: string; name: string; version: string; pages:
 export type OutputFact = {
   reportDescriptor: { artifactId: string };
   attachmentDescriptors: { artifactId: string }[];
-  reportReceipt: { operationId: string; attachmentIds: string[] };
+  reportReceipt: { operationId: string; attachmentIds: readonly string[] };
   revisionId: string;
 };
 export type PageSearch = (options: {

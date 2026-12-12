@@ -237,10 +237,13 @@ async function scheduleCommand(args: string[]) {
       const readonly = ['schedule-inspect', 'schedule-publication'].includes(action),
         store = await openSession({ directory, profile: SCHEDULE_PROFILE, readOnly: readonly });
       try {
-        result =
-          action === 'schedule-cancel' || action === 'schedule-revoke'
-            ? store.cancelSchedule(reference, { revoke: action === 'schedule-revoke' })
-            : store.inspectSchedule(reference);
+        if (action === 'schedule-cancel' || action === 'schedule-revoke') {
+          if (!('cancelSchedule' in store) || !store.cancelSchedule) fail('SESSION_COMMAND_FAILED');
+          result = store.cancelSchedule(reference, { revoke: action === 'schedule-revoke' });
+        } else {
+          if (!store.inspectSchedule) fail('SESSION_COMMAND_FAILED');
+          result = store.inspectSchedule(reference);
+        }
         if (action === 'schedule-publication') {
           if (!result.runId) fail('PUBLICATION_NOT_FOUND');
           result = store.publication(result.runId);
@@ -278,6 +281,13 @@ async function main(args: string[]) {
     });
     try {
       if (options.action === 'revoke-document') {
+        if (
+          !('documentAuthority' in store) ||
+          !store.documentAuthority ||
+          !('revokeDocument' in store) ||
+          !store.revokeDocument
+        )
+          fail('SESSION_COMMAND_FAILED');
         const authority = store.documentAuthority();
         const value = store.revokeDocument({
           authorityId: authority.authorityId,
@@ -289,18 +299,24 @@ async function main(args: string[]) {
         return;
       }
       if (['question', 'respond', 'response-status'].includes(options.action)) {
-        const value =
-          options.action === 'question'
-            ? store.response(options.run, options.question)
-            : options.action === 'respond'
-              ? (store.receiveResponse({
-                  runId: options.run,
-                  questionId: options.question,
-                  responseId: options.response,
-                  text: options.text
-                }),
-                store.responseStatus(options.run))
-              : store.responseStatus(options.run);
+        let value: unknown;
+        if (options.action === 'question') {
+          if (!store.response) fail('SESSION_COMMAND_FAILED');
+          value = store.response(options.run, options.question);
+        } else {
+          if (options.action === 'respond') {
+            if (!('receiveResponse' in store) || !store.receiveResponse)
+              fail('SESSION_COMMAND_FAILED');
+            store.receiveResponse({
+              runId: options.run,
+              questionId: options.question,
+              responseId: options.response,
+              text: options.text
+            });
+          }
+          if (!store.responseStatus) fail('SESSION_COMMAND_FAILED');
+          value = store.responseStatus(options.run);
+        }
         if (!value) fail('UNKNOWN_QUESTION');
         process.stdout.write(JSON.stringify(value, null, 2) + '\n');
         return;
@@ -320,8 +336,12 @@ async function main(args: string[]) {
         return;
       }
       if (options.action === 'inspect' || options.action === 'cancel') {
-        const state =
-          options.action === 'inspect' ? store.inspect(options.run) : store.cancel(options.run);
+        let state: ReturnType<typeof store.inspect>;
+        if (options.action === 'inspect') state = store.inspect(options.run);
+        else {
+          if (!('cancel' in store)) fail('SESSION_COMMAND_FAILED');
+          state = store.cancel(options.run);
+        }
         process.stdout.write(
           JSON.stringify(
             protectedMode
@@ -341,7 +361,7 @@ async function main(args: string[]) {
                     phase: state.snapshot.phase,
                     rootUsage: state.rootUsage,
                     deadlineAt: state.definition.deadlineAt,
-                    response: store.responseStatus(options.run)
+                    response: store.responseStatus?.(options.run)
                   }
                 : state,
             null,
@@ -385,13 +405,13 @@ async function main(args: string[]) {
       JSON.stringify(
         protectedMode
           ? {
-              runId: outcome.runId,
-              rootId: outcome.rootId,
-              status: outcome.status,
-              code: outcome.code,
-              rounds: outcome.rounds,
-              toolsDispatched: outcome.toolsDispatched,
-              rootUsage: outcome.rootUsage
+              runId: 'runId' in outcome ? outcome.runId : undefined,
+              rootId: 'rootId' in outcome ? outcome.rootId : undefined,
+              status: 'status' in outcome ? outcome.status : undefined,
+              code: 'code' in outcome ? outcome.code : undefined,
+              rounds: 'rounds' in outcome ? outcome.rounds : undefined,
+              toolsDispatched: 'toolsDispatched' in outcome ? outcome.toolsDispatched : undefined,
+              rootUsage: 'rootUsage' in outcome ? outcome.rootUsage : undefined
             }
           : outcome,
         null,
@@ -400,9 +420,11 @@ async function main(args: string[]) {
     );
     if (
       options.action === 'work'
-        ? outcome.workerStatus !== 'settled' || outcome.run.status !== 'completed'
+        ? !('workerStatus' in outcome) ||
+          outcome.workerStatus !== 'settled' ||
+          outcome.run.status !== 'completed'
         : options.action !== 'submit' &&
-          !['completed', 'awaiting-response'].includes(outcome.status)
+          (!('status' in outcome) || !['completed', 'awaiting-response'].includes(outcome.status))
     )
       process.exitCode = 1;
   } finally {

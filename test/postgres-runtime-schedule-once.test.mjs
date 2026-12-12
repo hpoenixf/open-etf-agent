@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { POSTGRES_SCOPE_LOCK } from '../src/postgres-owner-scope.mjs';
+import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { projectPostgres } from '../src/project-persistence.mjs';
 import { runResearchCli } from '../src/research-cli.mjs';
 import {

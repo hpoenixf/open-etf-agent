@@ -63,7 +63,7 @@ export interface SessionConfig {
   publication?: string;
   taskTime?: unknown;
   ordinaryResponse?: unknown;
-  interaction?: unknown;
+  interaction?: { schemaVersion: 'human-interaction@1'; maxQuestions: number };
   documentProtection?: { authorityId: string; libraryId: string };
 }
 export interface Definition {

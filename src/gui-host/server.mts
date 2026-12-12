@@ -1,3 +1,4 @@
+import type { StoredSource } from '../artifacts/result-store.mts';
 import {
   ownerCaptureBinding,
   readConversationMemoryCard,
@@ -92,7 +93,7 @@ import { prepareGuiLiveConfig } from '../gui-live-config.mjs';
 import { prepareOwnerLangfuse } from '../gui-langfuse.mjs';
 import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
 import { projectPostgres } from '../project-persistence.mjs';
-import { acquirePostgresScheduledWorker } from '../postgres-scheduled-worker.mjs';
+import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
 type Config = ReturnType<typeof validateResearchConfig>;
 type PublicSource = { id: string; title: string; documentId: string };
@@ -131,7 +132,7 @@ type Outlook = {
       text: string;
       sha256: string;
       page?: number;
-      pdf?: boolean;
+      pdf?: StoredSource['pdf'];
     }[];
   } | null;
 };
@@ -606,7 +607,14 @@ export async function createLocalGuiWorkspace({
   try {
     const postgres =
       consumesDaily && (dailyAutorun || digestProfile) ? projectPostgres(dailyProject) : null;
-    if (postgres) dailyFence = await acquirePostgresScheduledWorker(postgres);
+    if (postgres) {
+      const { connectionString, workspace } = postgres;
+      if (!connectionString)
+        throw Object.assign(new Error('PROJECT_POSTGRES_URL_REQUIRED'), {
+          code: 'PROJECT_POSTGRES_URL_REQUIRED'
+        });
+      dailyFence = await acquirePostgresScheduledWorker({ connectionString, workspace });
+    }
   } catch (error) {
     daily?.close();
     throw error;

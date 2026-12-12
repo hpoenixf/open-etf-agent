@@ -14,7 +14,7 @@ import { run, submitRun } from '../src/runtime.mjs';
 import { PUBLICATION_BINDING } from '../src/publication.mjs';
 import { RESEARCH_DELIVERY_BINDING, deliveryCanonical } from '../src/research-delivery-parts.mjs';
 import { sha256 } from '../src/source.mjs';
-import { POSTGRES_SCOPE_LOCK } from '../src/postgres-owner-scope.mjs';
+import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { randomBytes } from 'node:crypto';
 import {
   createResearchProject,

@@ -89,7 +89,7 @@ import {
   withExistingPostgresSession,
   withPostgresDispatchProof,
   withPostgresDispatchSessionTurn
-} from '../postgres-async-transaction.mjs';
+} from '../postgres/async-transaction.mts';
 import {
   RESEARCH_DELIVERY_SCHEMA,
   hasResearchDelivery,
@@ -131,6 +131,7 @@ import {
 } from '../schedule.mjs';
 import { searchPages } from '../retrieval.mjs';
 import { validateProtectedHostSnapshot, validateProtectedCsvResult } from '../tools.mjs';
+import type { Dependency } from '../artifacts/store.mts';
 import {
   validateProtectedOutputFact,
   validateProtectedOutputProof,
@@ -159,7 +160,8 @@ import {
   responseResult,
   adoptionHash
 } from '../human-response.mjs';
-import { bindPostgresSession } from '../postgres-owner-binding.mjs';
+import type { PostgresBinding } from '../postgres/owner-scope.mts';
+import { bindPostgresSession } from '../postgres/owner-binding.mts';
 import { randomUUID, createHash } from 'node:crypto';
 import {
   PUBLICATION_BINDING,
@@ -202,12 +204,12 @@ const terminalAdmissionOwners = new WeakMap<
   >(),
   dispatchOwners = new WeakMap<
     object,
-    <T>(admission: object, runId: string, op: Dispatch<T>) => Promise<T>
+    <T>(admission: PostgresBinding, runId: string, op: Dispatch<T>) => Promise<T>
   >(),
   postgresAdmissionOwners = new WeakMap<
     object,
     <T>(
-      admission: object,
+      admission: PostgresBinding,
       ticket: Ticket,
       mode: SettlementMode,
       operation: Settlement<T>
@@ -215,7 +217,7 @@ const terminalAdmissionOwners = new WeakMap<
   >();
 export function withAdmissionDispatchOwner<T>(
   session: object,
-  admission: object,
+  admission: PostgresBinding,
   runId: string,
   operation: Dispatch<T>
 ) {
@@ -225,7 +227,7 @@ export function withAdmissionDispatchOwner<T>(
 }
 export function withPostgresAdmissionSettlementOwner<T>(
   session: object,
-  admission: object,
+  admission: PostgresBinding,
   ticket: Ticket,
   mode: SettlementMode,
   operation: Settlement<T>
@@ -478,15 +480,17 @@ const protectedSchemas = [
   `CREATE TABLE protected_query_facts (run_id TEXT NOT NULL REFERENCES runs(run_id), call_id TEXT NOT NULL, fact TEXT NOT NULL, PRIMARY KEY(run_id,call_id)) STRICT`
 ];
 // SQLite uses short synchronous transactions. PostgreSQL is always asynchronous.
-export function openSession(options: SessionOptions) {
-  return openSessionOwner(options);
+export async function openSession(options: SessionOptions) {
+  const owner = await openSessionOwner(options);
+  if (!owner || !('inspect' in owner) || !('close' in owner)) fail('INVALID_SESSION_STORE');
+  return owner;
 }
 
 // This owner is for production paths already qualified to await every effect.
 // Missing coverage fails closed; it never opens a compatibility Writer.
 export function openNativePostgresSession(options: SessionOptions) {
   if (!options?.postgres) fail('POSTGRES_CONFIG');
-  return openSessionOwner(options);
+  return openSession(options);
 }
 
 // Mutate the existing owner only; cancellation must never materialize a missing run.
@@ -1167,7 +1171,7 @@ async function openSessionOwner(
       }
     );
   };
-  async function validatePostgresContents(tx: Tx, tables: string[], version: number) {
+  async function validatePostgresContents(tx: Tx, tables: readonly string[], version: number) {
     const metadata = {
       dialect: 'postgres',
       profileVersion: version,
@@ -1196,7 +1200,7 @@ async function openSessionOwner(
       return await withExistingPostgresSession(
         postgres,
         { profileVersion: undefined, profileVersions, readOnly },
-        async (tx: Tx, tables: string[], version: number) => {
+        async (tx: Tx, tables: readonly string[], version: number) => {
           const metadata = await validatePostgresContents(tx, tables, version);
           if (scheduled && operation.reference !== undefined) {
             const cancelling = operation.kind === 'cancel';
@@ -1257,9 +1261,14 @@ async function openSessionOwner(
         }
       );
     }
-    const ownerOptions = { kind: 'session', profileVersion: expected, readOnly, existingOnly };
+    const ownerOptions = {
+      kind: 'session' as const,
+      profileVersion: expected,
+      readOnly,
+      existingOnly
+    };
     let metadata!: Metadata;
-    const inspect = async (tx: Tx, tables: string[], version: number) => {
+    const inspect = async (tx: Tx, tables: readonly string[], version: number) => {
       if (
         !(scheduled
           ? version === 5
@@ -1504,8 +1513,12 @@ async function openSessionOwner(
     const row = getRun(runId);
     return checkWriter(row, getRoot(row.root_id), owner, fence, checkDeadline);
   }
-  async function withPostgresSessionOperation<T>(readOnly: boolean, effect: (tx: Tx) => T) {
+  async function withPostgresSessionOperation<T>(
+    readOnly: boolean,
+    effect: (tx: Tx) => T | Promise<T>
+  ): Promise<T> {
     if (closed) fail('SESSION_CLOSED');
+    if (!postgres) fail('POSTGRES_CONFIG');
     return withExistingPostgresSession(
       postgres,
       { profileVersion: db.profileVersion, profileVersions: undefined, readOnly },
@@ -1517,9 +1530,9 @@ async function openSessionOwner(
   }
   function withExistingPostgresRun<T>(
     runId: string,
-    effect: (tx: Tx, row: RunRow) => T,
+    effect: (tx: Tx, row: RunRow) => T | Promise<T>,
     readOnly = false
-  ) {
+  ): Promise<T> {
     return withPostgresSessionOperation(readOnly, async (tx: Tx) => {
       const row = await runSessionEffectsAsync(tx, getRunEffects(runId));
       return effect(tx, row);
@@ -1530,8 +1543,8 @@ async function openSessionOwner(
     owner: string,
     fence: number,
     checkDeadline: boolean,
-    effect: (tx: Tx, row: RunRow, root: RunRoot) => T
-  ) {
+    effect: (tx: Tx, row: RunRow, root: RunRoot) => T | Promise<T>
+  ): Promise<T> {
     return await withExistingPostgresRun(runId, async (tx: Tx, row) => {
       const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])).rows[0];
       checkWriter(row, root, owner, fence, checkDeadline);
@@ -1677,9 +1690,7 @@ async function openSessionOwner(
     if (canonical(bound) !== canonical(PUBLICATION_BINDING)) fail('PUBLICATION_BINDING_MISMATCH');
     return state;
   }
-  function* protectedScopeEffects(
-    row: RunRow
-  ): Statements<{
+  function* protectedScopeEffects(row: RunRow): Statements<{
     authority: ReturnType<typeof validateDocumentAuthorityRows>;
     definition: Definition;
   }> {
@@ -1844,10 +1855,13 @@ async function openSessionOwner(
     if (!Array.isArray(record.dependencies) || record.dependencies.length > 4)
       fail('INVALID_PROTECTED_READ');
     const current = yield* currentDependenciesEffects(connection, row);
-    for (const dep of record.dependencies)
-      if (!current.some((item) => canonical(item) === canonical(dep)))
-        fail('PROTECTED_SOURCE_UNBOUND');
-    validateProtectedOutputProof(proof, yield* outputProtectionEffects(row), record.dependencies);
+    const dependencies: Dependency[] = [];
+    for (const dep of record.dependencies) {
+      const matched = current.find((item) => canonical(item) === canonical(dep));
+      if (!matched) fail('PROTECTED_SOURCE_UNBOUND');
+      dependencies.push(matched);
+    }
+    validateProtectedOutputProof(proof, yield* outputProtectionEffects(row), dependencies);
     if (request.kind === 'report') return Buffer.from(proof.reportBytes);
     if (request.kind === 'attachment') return Buffer.from(proof.attachmentBytes[attachmentIndex]);
     if (request.kind === 'metadata') return structuredClone(descriptor);
@@ -2238,6 +2252,7 @@ async function openSessionOwner(
   async function confirmPublicationAsync(receipt: Receipt) {
     const identity = validatePublicationReceipt(receipt);
     if (closed) fail('SESSION_CLOSED');
+    if (!postgres) fail('POSTGRES_CONFIG');
     return await withExistingPostgresSession(
       postgres,
       { profileVersion: db.profileVersion, profileVersions: undefined },
@@ -2925,8 +2940,10 @@ async function openSessionOwner(
           },
           async materializeScheduleAsync(input: Materialization) {
             const result = await applyScheduleAsync(materializeScheduleEffects(input));
-            if (result.materializedNow === true)
+            if (result.materializedNow === true) {
+              if (result.runId === null) fail('SCHEDULE_WORKER_PROFILE_REQUIRED');
               freshScheduleReferences!.set(result.runId, structuredClone(result.reference));
+            }
             return result;
           },
           async selectManualScheduledWorkAsync(runId: string, reference: ScheduleReference) {
@@ -4937,7 +4954,7 @@ async function openSessionOwner(
       return withPostgresDispatchProof(
         postgres,
         admission,
-        async (tx: Tx, tables: string[]) => {
+        async (tx: Tx, tables: readonly string[]) => {
           const owners = (await tx.query('SELECT kind, profile_version FROM owner_bindings')).rows;
           if (
             owners.length !== 1 ||
@@ -4949,7 +4966,8 @@ async function openSessionOwner(
           if (!row) fail('UNKNOWN_RUN');
           return { state: await asyncView(tx, row), tables };
         },
-        (tx: Tx, { state, tables }: { state: State; tables: string[] }) => op(tx, state, tables)
+        (tx: Tx, { state, tables }: { state: State; tables: readonly string[] }) =>
+          op(tx, state, tables)
       );
     });
   const activeChildrenSql =
@@ -5076,7 +5094,7 @@ async function openSessionOwner(
       return withPostgresDispatchProof(
         postgres,
         admission,
-        async (tx: Tx, tables: string[]) => {
+        async (tx: Tx, tables: readonly string[]) => {
           const owners = (await tx.query('SELECT kind, profile_version FROM owner_bindings')).rows;
           if (
             owners.length !== 1 ||
@@ -5108,7 +5126,7 @@ async function openSessionOwner(
             tables
           };
         },
-        (tx: Tx, { proof, tables }: { proof: TerminalProof | null; tables: string[] }) =>
+        (tx: Tx, { proof, tables }: { proof: TerminalProof | null; tables: readonly string[] }) =>
           operation(tx, proof, tables)
       );
     });

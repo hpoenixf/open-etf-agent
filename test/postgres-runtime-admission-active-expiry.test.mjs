@@ -13,7 +13,7 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 import { run, submitRun } from '../src/runtime.mjs';
 import { inspectExistingPostgresSession, openSession } from '../src/session.mjs';
 
