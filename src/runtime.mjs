@@ -1548,7 +1548,9 @@ async function drive(
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
-      const asyncPublication = !assessment && usesAsyncInitialPublication();
+      // Both ordinary output and proved citation-degraded prose use the same
+      // native Session commit; only ordinary output can recover an unknown ACK.
+      const asyncPublication = usesAsyncInitialPublication();
       if (
         asyncPublication &&
         (typeof claim.publishAsync !== 'function' ||

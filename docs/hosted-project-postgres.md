@@ -24,6 +24,12 @@ The release owner coordinates the live switch. Quiesce old intake and scheduler 
 
 Start the reviewed candidate with its new, persistent workspace and configuration. Verify startup and a synthetic local submit, inspect, capacity read, answer readback and restart under the dedicated role. Confirm original revision/content and unchanged accounting after restart. Check the clean workspace for Session or Admission SQLite files after operations. Scheduling and digest delivery already have separate owners and qualification. Their traffic change is the publisher's step.
 
+## Which operations still use the older bridge?
+
+- Default PostgreSQL online conversations and standard source-backed reports use native Session operations for claim, renewal, checkpoints, publication and finish/cancel. Citation-degraded output uses the same native publication transaction and keeps the original unverified markers; it does not gain a verified report artifact or a new unknown-acknowledgement recovery rule.
+- Submission and provider admission still bind the same original Run, owner/fence and ticket. Delivery, child/tool or schedule capabilities do not inherit the ordinary path merely because the workspace uses PostgreSQL.
+- The compatibility bridge still serves specialized or direct callers, including ordered or artifact-required delivery, selected scheduled/brief execution, protected documents, dynamic knowledge and child operations. In particular, the older child-creation gate queues the legacy heartbeat to preserve ordering; it does not make the later synchronous renewal, cancellation or receipt accounting native. SQLite continues to use its local Session contract.
+
 ## Roll back
 
 Before accepting any new work, stop the candidate and restore the previous pinned launcher and routing. After a new Run or ticket exists, freeze intake and retain the candidate's database and project files together. Read back each immutable publication, active ticket and unknown attempt. Reconcile these receipts before restoring intake. A prior PostgreSQL-capable launcher must explicitly support the installed schema and persisted project marker. Keep this project's original scope and database for readback. If the old launcher uses the local backend, use its previous separately retained project only after accounting reconciliation. Never point it at a PostgreSQL-marked project.
