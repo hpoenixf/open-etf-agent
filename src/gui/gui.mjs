@@ -117,16 +117,16 @@ function restoreDraft() {
 }
 function clearMatchingDraft({conversationId,input}) {
   const saved = readDraft(conversationId);
-  if (saved?.question !== input.question || saved?.chartSkill !== input.chartSkill || (saved?.skillId??'auto')!==(input.skillId??'auto') || saved?.reasoningEffort !== input.reasoningEffort || ownerMode() && (saved?.researchDepth??'auto')!==(input?.researchDepth??'auto') || !ownerMode() && saved?.sourceId !== input.sourceId) return;
+  if (saved?.question !== input.question || saved?.chartSkill !== input.chartSkill || (saved?.skillId??'auto')!==(input.skillId??'auto') || saved?.reasoningEffort !== input.reasoningEffort || ownerMode() && (saved?.researchDepth??'auto')!==(input?.researchDepth??'auto') || !ownerMode() && !input.attachmentId && saved?.sourceId !== input.sourceId) return;
   try { window.localStorage.removeItem(draftKey(conversationId)); }
   catch { /* Browser storage is optional. */ }
 }
 function fallbackTitle(id) { return '会话 · '+id.slice(-6); }
 const liveMode = () => state.workspace?.mode === 'live-research';
 const ownerMode = () => liveMode() && state.workspace?.liveNotice?.freeform === true;
-function confirmLive() {
+function confirmLive(withAttachment = false) {
   const budget = state.workspace.liveNotice.maxModelCallsPerRun;
-  return window.confirm('将向启动时配置的真实模型发送本次问题，并提供所选演练资料。'
+  return window.confirm('将向启动时配置的真实模型发送本次问题，并提供'+(withAttachment?'所附 PDF 的文本摘录。':'所选演练资料。')
     + '该任务最多调用模型 '+budget+' 次，费用由提供方计收。请勿输入敏感或未经授权的信息。确定继续？');
 }
 function isUnknownRun(message) { return /UNKNOWN|MISSING/.test(message.code ?? ''); }
@@ -744,7 +744,7 @@ function render() {
       b.type='button'; b.addEventListener('click',async()=> {
         if(state.conversation!==conversationId)return;
         try {
-          if (liveMode() && !ownerMode() && !confirmLive()) return;
+          if (liveMode() && !ownerMode() && !confirmLive(Boolean(m.attachment))) return;
           await api('/api/conversations/'+conversationId+'/messages/'+m.id+'/work',
             liveMode()&&!ownerMode()?{approveLive:true}:{});
           if(state.conversation===conversationId)await refresh();
@@ -843,6 +843,7 @@ async function load() {
   if(workspace.projectId!==state.workspace?.projectId)state.readSources.clear();
   state.workspace = workspace;
   configureEffortPicker();
+  byId('pdf-picker').hidden=!workspace.capabilities.includes('pdf-attachment');
   updateSettingsLabel();
   if (ownerMode()) {
     const badge=byId('mode-badge');
@@ -857,7 +858,6 @@ async function load() {
     byId('mode-note').textContent=(capabilities.length?'已启用：'+capabilities.join('、')+'。当前事实以实际来源为准。':'不联网检索新闻或行情。')
       +' 普通问题可能连同本会话近期问答的摘录发给配置的模型；跨越 PDF 附件轮次不沿用历史。新建会话可从空白开始。';
     byId('source-picker').hidden=true;
-    byId('pdf-picker').hidden=!state.workspace.capabilities.includes('pdf-attachment');
     byId('research-depth-picker').hidden=!state.workspace.capabilities.includes('deep-research');
     updateSettingsLabel();
     configureToolCatalog();
@@ -867,7 +867,8 @@ async function load() {
     const badge=byId('mode-badge');
     badge.textContent='真实模型 · 仅本机';
     badge.title='显式提交后会向已配置的提供方发送数据并可能计费';
-    byId('mode-intro').textContent='选择一份合成资料，明确同意后用所配置的模型生成可回读报告。';
+    byId('mode-intro').textContent=(byId('pdf-picker').hidden?'选择一份合成资料':'选择一份合成资料，或添加带文字层的 PDF')
+      +'，明确同意后用所配置的模型生成可回读报告。';
     byId('mode-note').textContent='真实模型，可能计费。每次提交前须同意发送本次问题与所选资料。';
   }
   const s = byId('source'), old=s.value;
@@ -1154,12 +1155,12 @@ byId('composer').addEventListener('submit',async e=>{
   if (state.submitting || state.loading || state.loadFailed || state.detail?.messages.some(m=>m.working)) return;
   const q=byId('question');
   if (!q.value.trim() && !state.pending) return;
-  if (liveMode() && !ownerMode() && !confirmLive()) return;
+  const file=!state.pending&&!byId('pdf-picker').hidden?byId('pdf-file').files[0]:null;
+  if (liveMode() && !ownerMode() && !confirmLive(Boolean(file||state.pending?.input.attachmentId))) return;
   try {
     message(); state.submitting=true; state.sending=true; controls();
     closeComposerOptions();
     const original = formDraft();
-    const file=!state.pending&&!byId('pdf-picker').hidden?byId('pdf-file').files[0]:null;
     const chartSkill=!state.pending?original.chartSkill:undefined;
     if(file&&chartSkill){message('请在图表 Skill 和 PDF 附件之间选择一种。');return;}
     if (!state.conversation) await create(original);
@@ -1174,7 +1175,7 @@ byId('composer').addEventListener('submit',async e=>{
       attachment=payload.id;
     }
     state.pending ??= { conversationId:state.conversation,
-      input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:{sourceId:original.sourceId})} };
+      input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:attachment?{attachmentId:attachment}:{sourceId:original.sourceId})} };
     sessionStorage.setItem(pendingKey(),JSON.stringify(state.pending));
     const {conversationId,input}=state.pending;
     await api('/api/conversations/'+conversationId+'/messages',liveMode()&&!ownerMode()?{...input,approveLive:true}:input,25000);

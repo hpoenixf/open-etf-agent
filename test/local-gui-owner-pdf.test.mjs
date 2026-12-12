@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
+import {
+  createLocalGuiWorkspace,
+  startLocalGui,
+  startLocalScheduledWorker
+} from '../src/gui-server.mjs';
+import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
 
 const liveConfig = {
   gateway: {
@@ -31,7 +36,18 @@ const call = (name, args) =>
   );
 const final = (content) => response({ content }, 'stop');
 
-async function launch(t) {
+const ownProvider = {
+  gateway: {
+    provider: 'custom-approved',
+    endpoint: 'https://models.example.invalid/v1/chat/completions',
+    model: 'deterministic-pdf',
+    apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+  },
+  limits: { model: 3 }
+};
+const ownProviderPdf = { ...ownProvider, pdfEvidence: 'source-bound@1' };
+
+async function launch(t, config = liveConfig) {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/owner-pdf-'));
   const instances = [];
@@ -42,20 +58,30 @@ async function launch(t) {
       await rm(projectDir, { recursive: true, force: true });
     }
   });
+  const localPdf = config?.pdfEvidence === 'source-bound@1';
   const sent = [];
   const fetchImpl = async (_url, options) => {
+    assert.equal(String(_url), config.gateway.endpoint);
     const body = JSON.parse(options.body);
+    assert.equal(body.model, config.gateway.model);
     sent.push(body);
     const tools = body.tools.map((x) => x.function.name),
       results = body.messages
         .filter((x) => x.role === 'tool')
         .map((x) => JSON.parse(x.content).value);
     if (!tools.includes('read_pdf_page')) {
-      assert.ok(tools.includes('public_web_read'));
+      if (!localPdf) assert.ok(tools.includes('public_web_read'));
       return final('普通回答');
     }
     assert.ok(tools.includes('save_report'));
     assert.ok(!tools.includes('public_web_read'));
+    if (localPdf) {
+      assert.ok(
+        tools.every((tool) =>
+          ['read_result', 'read_pdf_page', 'read_pdf_cell', 'save_report'].includes(tool)
+        )
+      );
+    }
     if (results.length === 0) return call('read_pdf_page', { page: 1 });
     if (results.length === 1) {
       assert.ok(results[0].sourceId && results[0].text.trim());
@@ -67,7 +93,12 @@ async function launch(t) {
     return final('已读取附件并保存报告。');
   };
   async function start() {
-    const gui = await startLocalGui({ projectDir, liveConfig, env, fetchImpl });
+    const gui = await startLocalGui({
+      projectDir,
+      liveConfig: config ?? undefined,
+      env,
+      fetchImpl
+    });
     instances.push(gui);
     const get = (path) => fetch(gui.origin + path);
     const post = (path, body) =>
@@ -205,44 +236,163 @@ test('owner PDF upload binds one conversation, uses original page evidence and s
   }
 });
 
-test(
-  'mobile browser can attach a PDF, open cited page evidence and revisit history',
-  { skip: !process.env.GUI_PDF_PLAYWRIGHT },
-  async (t) => {
-    const { chromium } = await import(process.env.GUI_PDF_PLAYWRIGHT);
-    const { start, sent } = await launch(t),
-      gui = await start();
-    const browser = await chromium.launch({
-      executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
-      headless: true
+for (const [role, config] of [
+  ['Go owner', liveConfig],
+  ['own provider', ownProviderPdf]
+]) {
+  test(
+    `mobile browser can attach and cite a PDF with ${role}, then reopen the conversation`,
+    { skip: !process.env.GUI_PDF_PLAYWRIGHT },
+    async (t) => {
+      const { chromium } = await import(process.env.GUI_PDF_PLAYWRIGHT);
+      const { start, sent } = await launch(t, config);
+      const gui = await start();
+      const browser = await chromium.launch({
+        executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
+        headless: true
+      });
+      t.after(() => browser.close());
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true
+      });
+      page.setDefaultTimeout(8000);
+      await page.goto(gui.origin);
+      await page.locator('#pdf-toggle').click();
+      await page.locator('#pdf-file').setInputFiles({
+        name: '手机附件.pdf',
+        mimeType: 'application/pdf',
+        buffer: pdf('text')
+      });
+      await page.locator('#question').fill('附件里写了什么？');
+      if (role === 'own provider') {
+        const refused = page.waitForEvent('dialog');
+        const attempt = page.locator('#send').click();
+        const dialog = await refused;
+        assert.match(dialog.message(), /所附 PDF 的文本摘录/);
+        await dialog.dismiss();
+        await attempt;
+        assert.equal(sent.length, 0);
+        page.once('dialog', (accepted) => accepted.accept());
+      }
+      await page.locator('#send').click();
+      await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
+      const evidence = page.getByRole('button', { name: 'PDF 第 1 页 [1]', exact: true }).first();
+      await evidence.click();
+      await page.getByRole('dialog').waitFor();
+      const originalExcerpt = await page.locator('#mobile-evidence pre').innerText();
+      assert.ok(originalExcerpt.trim());
+      assert.match(await page.locator('#mobile-evidence h3').innerText(), /PDF 第 1 页/);
+      await page.locator('#close-evidence').click();
+      const hash = new URL(page.url()).hash;
+      await gui.close();
+      const reopened = await start();
+      await page.goto(reopened.origin + '/' + hash);
+      await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
+      await page.getByRole('button', { name: 'PDF 第 1 页 [1]', exact: true }).first().click();
+      assert.equal(await page.locator('#mobile-evidence pre').innerText(), originalExcerpt);
+      assert.equal(sent.length, 3);
+    }
+  );
+}
+
+test('own-provider PDF is opt-in and cannot activate the hosted composition or scheduled worker', async (t) => {
+  for (const config of [
+    { ...ownProvider, pdfEvidence: true },
+    { ...ownProvider, pdfEvidence: 'anything@1' },
+    { ...ownProviderPdf, connectivity: { web: true } },
+    { ...ownProviderPdf, openAIBackup: {} },
+    { ...ownProviderPdf, geminiFreeBackup: {} },
+    { ...ownProviderPdf, goMimoFallback: 'exact-go-model-not-found@1' },
+    { ...liveConfig, pdfEvidence: 'source-bound@1' }
+  ]) {
+    assert.throws(() => prepareGuiLiveConfig(config, env), {
+      code: 'GUI_PDF_EVIDENCE_CONFIG_INVALID'
     });
-    t.after(() => browser.close());
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      isMobile: true,
-      hasTouch: true
-    });
-    await page.goto(gui.origin);
-    const attach = page.locator('#pdf-file');
-    await attach.waitFor();
-    await attach.setInputFiles({
-      name: '手机附件.pdf',
-      mimeType: 'application/pdf',
-      buffer: pdf('text')
-    });
-    await page.locator('#question').fill('附件里写了什么？');
-    await page.locator('#send').click();
-    await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
-    const evidence = page.getByRole('button', { name: /来源.*1/ }).first();
-    await evidence.click();
-    await page.getByRole('dialog').waitFor();
-    assert.ok((await page.locator('#mobile-evidence pre').innerText()).trim());
-    assert.match(await page.locator('#mobile-evidence h3').innerText(), /PDF 第 1 页/);
-    await page.locator('#close-evidence').click();
-    const detailBefore = page.url();
-    await page.reload();
-    await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
-    assert.equal(page.url(), detailBefore);
-    assert.equal(sent.length, 3);
   }
-);
+  const options = { liveConfig: ownProviderPdf, env, projectDir: 'unused-pdf-project' };
+  await assert.rejects(createLocalGuiWorkspace(options), {
+    message: 'GUI_PDF_EVIDENCE_LOCAL_ONLY'
+  });
+  await assert.rejects(startLocalScheduledWorker(options), {
+    message: 'GUI_PDF_EVIDENCE_LOCAL_ONLY'
+  });
+  await assert.rejects(startLocalGui({ ...options, processRole: 'web' }), {
+    message: 'GUI_PDF_EVIDENCE_LOCAL_ONLY'
+  });
+  for (const config of [ownProvider, null]) {
+    const fixture = await launch(t, config);
+    const gui = await fixture.start();
+    const workspace = await gui.get('/api/workspace').then((r) => r.json());
+    assert.ok(!workspace.capabilities.includes('pdf-attachment'));
+    const { id } = await gui.post('/api/conversations', {}).then((r) => r.json());
+    assert.equal((await gui.upload('/api/conversations/' + id, pdf('text'))).status, 404);
+    assert.equal(fixture.sent.length, 0);
+  }
+});
+
+test('one non-Go adapter reads and cites an approved PDF; closing and reopening does not dispatch', async (t) => {
+  const { start, sent } = await launch(t, ownProviderPdf);
+  const gui = await start();
+  const workspace = await gui.get('/api/workspace').then((r) => r.json());
+  assert.equal(workspace.mode, 'live-research');
+  assert.equal(workspace.liveNotice.freeform, undefined);
+  assert.ok(workspace.capabilities.includes('pdf-attachment'));
+  for (const cap of ['deep-research', 'daily-watch', 'owner-memory', 'financial-chart-skill']) {
+    assert.ok(!workspace.capabilities.includes(cap));
+  }
+  const open = async () =>
+    '/api/conversations/' + (await gui.post('/api/conversations', {}).then((r) => r.json())).id;
+  const path = await open(),
+    other = await open();
+  assert.equal(
+    (await gui.upload(path, pdf('text'), 'source.pdf', { origin: 'https://wrong.example' })).status,
+    403
+  );
+  const uploaded = await gui.upload(path, pdf('text'), 'source.pdf');
+  assert.equal(uploaded.status, 201);
+  const attachment = await uploaded.json();
+  const input = {
+    messageId: 'own-pdf',
+    question: 'What is on page 1?',
+    attachmentId: attachment.id
+  };
+  const post = (base, fields) => gui.post(base + '/messages', fields);
+  const blocked = await post(path, input);
+  assert.equal(blocked.status, 400);
+  assert.equal((await blocked.json()).error, 'GUI_LIVE_APPROVAL_REQUIRED');
+  const approved = { ...input, approveLive: true };
+  for (const fields of [
+    { ...approved, researchDepth: 'deep' },
+    { ...approved, sourceId: workspace.sources[0].id },
+    { ...approved, attachmentId: undefined },
+    { ...approved, attachmentId: undefined, sourceId: attachment.id }
+  ]) {
+    assert.equal((await post(path, fields)).status, 400);
+  }
+  const wrongConversation = await post(other, approved);
+  assert.equal(wrongConversation.status, 400);
+  assert.equal((await wrongConversation.json()).error, 'GUI_PDF_ATTACHMENT_UNKNOWN');
+  assert.equal(sent.length, 0);
+  const accepted = await post(path, approved);
+  assert.equal(accepted.status, 202, await accepted.clone().text());
+  const turn = await settled(gui, path, input.messageId);
+  assert.equal(turn.status, 'completed', JSON.stringify(turn));
+  assert.deepEqual(turn.attachment, attachment);
+  const [citation] = turn.output.sources;
+  assert.equal(turn.output.sources.length, 1);
+  assert.equal(citation.pdfPage, 1);
+  assert.match(citation.sha256, /^[0-9a-f]{64}$/);
+  assert.match(turn.output.report.text, /\[1\]/);
+  assert.ok(turn.output.report.text.includes(citation.text.trim()));
+  const reportPath = path + '/messages/' + input.messageId + '/report.md';
+  assert.equal(await gui.get(reportPath).then((r) => r.text()), turn.output.report.text);
+  assert.equal(sent.length, 3);
+  await gui.close();
+  const restarted = await start();
+  assert.deepEqual(await settled(restarted, path, input.messageId), turn);
+  assert.equal(await restarted.get(reportPath).then((r) => r.text()), turn.output.report.text);
+  assert.equal((await restarted.post(path + '/messages', approved)).status, 202);
+  assert.equal(sent.length, 3);
+});
