@@ -893,6 +893,17 @@ export function inspectExistingPostgresSession({ directory, profile, postgres, r
   );
 }
 
+// Operator inspection reads the original Session owner and its receipt in
+// one snapshot. This never admits work or materializes a scheduled run.
+export function readExistingPostgresControl({ directory, profile, postgres, runId }) {
+  if (postgres === undefined) fail('POSTGRES_CONFIG');
+  if (!identifier(runId)) fail('INVALID_RUN_ID');
+  return openSessionOwner(
+    { directory, profile, postgres, readOnly: true, existingOnly: true },
+    { kind: 'control', runId }
+  );
+}
+
 export function readExistingPostgresPublication({
   directory,
   profile,
@@ -1622,6 +1633,10 @@ async function openSessionOwner(
               tx,
               receiveResponseEffects(row, state, input, existing)
             );
+          }
+          if (operation.kind === 'control') {
+            await runSessionEffectsAsync(tx, getRunEffects(operation.runId));
+            return runSessionEffectsAsync(tx, controlFactFromEffects(metadata, operation.runId));
           }
           const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [operation.runId]))
             .rows;

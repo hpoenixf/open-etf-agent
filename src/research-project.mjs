@@ -113,6 +113,7 @@ import {
   cancelExistingPostgresSession,
   inspectExistingPostgresSession,
   readExistingPostgresPublication,
+  readExistingPostgresControl,
   receiveExistingPostgresResponse,
   openNativePostgresSession,
   openSession
@@ -3355,10 +3356,12 @@ export async function listResearchInteractions({ projectDir, runId, limit = 50, 
   for (const taskId of ids) {
     const d = await readTask(projectDir, taskId);
     if (!hasResponse(d)) continue;
-    const store = await openProjectSession(projectDir, taskId, {
-      profile: taskProfile(d),
-      readOnly: true
-    });
+    const store = await openProjectSession(
+      projectDir,
+      taskId,
+      { profile: taskProfile(d), readOnly: true },
+      { nativeOnly: true }
+    );
     try {
       let history;
       try {
@@ -3403,10 +3406,12 @@ export async function listResearchInteractions({ projectDir, runId, limit = 50, 
 export async function inspectResearchInteraction({ projectDir, runId, questionId }) {
   const d = await readTask(projectDir, runId);
   if (!hasResponse(d)) fail('PROJECT_RESPONSE_NOT_ENABLED');
-  const store = await openProjectSession(projectDir, runId, {
-    profile: taskProfile(d),
-    readOnly: true
-  });
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile: taskProfile(d), readOnly: true },
+    { nativeOnly: true }
+  );
   try {
     const history = store.responseHistoryAsync
         ? await store.responseHistoryAsync(runId)
@@ -3424,7 +3429,12 @@ export async function inspectResearchChildren({ projectDir, runId }) {
   const d = await readTask(projectDir, runId);
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
   const sources = await loadProjectSources({ projectDir, manifestSha256: d.sourceManifestSha256 }),
-    store = await openProjectSession(projectDir, runId, { readOnly: true });
+    store = await openProjectSession(
+      projectDir,
+      runId,
+      { readOnly: true },
+      { nativeOnly: usesNativeChildCheckpoint(d) }
+    );
   try {
     return await inspectChildExecutions({
       store,
@@ -3447,7 +3457,12 @@ export async function inspectResearchChildren({ projectDir, runId }) {
 export async function cancelResearchChild({ projectDir, runId, childRunId }) {
   const d = await readTask(projectDir, runId);
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
-  const store = await openProjectSession(projectDir, runId);
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    {},
+    { nativeOnly: usesNativeChildCheckpoint(d) }
+  );
   try {
     if (usesNativeChildCheckpoint(d) && store.inspectAsync) {
       if (!store.cancelChildAsync) fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
@@ -3916,12 +3931,23 @@ export async function resumeResearchTaskAdmission({
 
 export async function inspectResearchControl({ projectDir, runId }) {
   const d = await readTask(projectDir, runId),
-    store = await openProjectSession(projectDir, runId, {
-      profile: taskProfile(d),
-      readOnly: true
+    binding = await postgresBinding(projectDir),
+    profile = taskProfile(d);
+  if (binding)
+    return readExistingPostgresControl({
+      directory: paths(projectDir, runId).session,
+      profile,
+      postgres: { ...binding, namespace: runId },
+      runId
     });
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile, readOnly: true },
+    { binding: null }
+  );
   try {
-    return store.controlFactAsync ? await store.controlFactAsync(runId) : store.controlFact(runId);
+    return store.controlFact(runId);
   } finally {
     store.close();
   }
@@ -3929,7 +3955,14 @@ export async function inspectResearchControl({ projectDir, runId }) {
 export async function controlResearchTask({ projectDir, runId, kind, controlId, targetRunId }) {
   const d = await readTask(projectDir, runId);
   if (d.schedule) fail('PROJECT_CONTROL_SCHEDULE_UNSUPPORTED');
-  const store = await openProjectSession(projectDir, runId, { profile: taskProfile(d) });
+  // The native owner still delegates to the existing fenced control methods.
+  // Do not select a new Runtime/Admission dispatch path as a side effect.
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    { profile: taskProfile(d) },
+    { nativeOnly: true }
+  );
   try {
     const prior = store.controlFactAsync
       ? await store.controlFactAsync(runId)
