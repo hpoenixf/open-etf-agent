@@ -6,8 +6,8 @@ import {
   withPostgresAdmissionSettlementOwner
 } from '../session.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { readAdmissionReservation } from '../admission-reservation.mjs';
-import { admissionTransitionStatement } from '../admission-transition.mjs';
+import { readAdmissionReservation } from './reservation.mts';
+import { admissionTransitionStatement } from './transition.mts';
 import { localRows } from '../local-runtime-rows.mjs';
 import { assertAdmissionWorkspace } from '../postgres/owner-binding.mts';
 import { preparePostgresOwner, withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
@@ -69,6 +69,19 @@ import type {
   BoundGateway
 } from './contracts.mts';
 import { readRow, readRows, readCount, type Steps } from './effects.mts';
+
+type ProjectedProof = Pick<
+  TerminalProof,
+  'runId' | 'rootId' | 'fence' | 'modelOrdinal' | 'snapshotSha256'
+> & {
+  status: string;
+  rootStatus: string;
+  leaseUntil: number;
+  gatewayOutcome: string;
+};
+type AdmissionTransaction = {
+  query(sql: string, params: unknown[]): Promise<{ rows: unknown[]; rowCount: number | null }>;
+};
 
 function codeOf(error: unknown): string {
   return typeof error === 'object' &&
@@ -289,6 +302,10 @@ async function openAdmissionOwner(
     validateCapacityGroup(group, routeId, maxQueue, requestedCapacity);
     if (group.capacity_limit !== null) capacity = group.capacity_limit;
   };
+  function nativeBinding(): PostgresBinding {
+    if (!postgres) fail('POSTGRES_CONFIG');
+    return postgres;
+  }
   const postgresScope = postgres ? postgresOwnerScope(postgres, 'admission') : undefined;
   const nativeAdmission = <T,>(
     work: (tx: PostgresTransaction, tables: readonly string[]) => Promise<T>,
@@ -364,6 +381,41 @@ async function openAdmissionOwner(
     owner,
     fence
   });
+  // Session owns the locked snapshot. Verify the exact terminal projection
+  // before persisting it, just as we do when reading a prior release.
+  function requireTerminalProof(
+    p: ProjectedProof | null,
+    ticket: Ticket
+  ): asserts p is TerminalProof {
+    if (
+      !p ||
+      Object.keys(p).sort().join(',') !==
+        [
+          'runId',
+          'rootId',
+          'fence',
+          'modelOrdinal',
+          'snapshotSha256',
+          'status',
+          'rootStatus',
+          'leaseUntil',
+          'gatewayOutcome'
+        ]
+          .sort()
+          .join(',') ||
+      p.runId !== ticket.runId ||
+      p.rootId !== ticket.rootId ||
+      p.fence !== ticket.fence ||
+      p.modelOrdinal !== ticket.modelOrdinal ||
+      !['completed', 'failed', 'cancelled'].includes(p.status) ||
+      !['completed', 'failed', 'cancelled'].includes(p.rootStatus) ||
+      p.leaseUntil !== 0 ||
+      p.gatewayOutcome !== 'unknown' ||
+      typeof p.snapshotSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(p.snapshotSha256)
+    )
+      fail('ADMISSION_RELEASE_CORRUPT');
+  }
   const validateRelease = (
     ticket: Ticket | undefined,
     record?: ReleaseRecord | null
@@ -422,35 +474,7 @@ async function openAdmissionOwner(
       e.releasedAt < 1
     )
       fail('ADMISSION_RELEASE_CORRUPT');
-    const p = e.terminalProof;
-    if (
-      !p ||
-      Object.keys(p).sort().join(',') !==
-        [
-          'runId',
-          'rootId',
-          'fence',
-          'modelOrdinal',
-          'snapshotSha256',
-          'status',
-          'rootStatus',
-          'leaseUntil',
-          'gatewayOutcome'
-        ]
-          .sort()
-          .join(',') ||
-      p.runId !== ticket.runId ||
-      p.rootId !== ticket.rootId ||
-      p.fence !== ticket.fence ||
-      p.modelOrdinal !== ticket.modelOrdinal ||
-      !['completed', 'failed', 'cancelled'].includes(p.status) ||
-      !['completed', 'failed', 'cancelled'].includes(p.rootStatus) ||
-      p.leaseUntil !== 0 ||
-      p.gatewayOutcome !== 'unknown' ||
-      typeof p.snapshotSha256 !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(p.snapshotSha256)
-    )
-      fail('ADMISSION_RELEASE_CORRUPT');
+    requireTerminalProof(e.terminalProof, ticket);
     if (automatic) {
       const x = e.expiry;
       if (
@@ -662,12 +686,11 @@ async function openAdmissionOwner(
     const { sql, params } = admissionTransitionStatement({
       requestId,
       from,
-      to,
       owner: reservation.owner,
       fence: reservation.fence,
       reservationId: reservationId(reservation),
       updatedAt,
-      deadlineCutoff: to === 'dispatched' ? updatedAt : undefined
+      ...(to === 'dispatched' ? { to, deadlineCutoff: updatedAt } : { to })
     });
     const updated = yield ['change', sql, ...params];
     if (updated === 1) return;
@@ -750,7 +773,7 @@ async function openAdmissionOwner(
       : nativeAdmission((tx, tables) => runNativeSteps(steps, tx, tables));
   async function runNativeSteps<T>(
     steps: Steps<T>,
-    { query }: PostgresTransaction,
+    { query }: AdmissionTransaction,
     tables: readonly string[]
   ): Promise<T> {
     let next = steps.next();
@@ -958,7 +981,7 @@ async function openAdmissionOwner(
   const releaseRowSql = 'SELECT * FROM local_releases WHERE ticket_id=$1 OR operation_id=$2';
   function* releaseEffects(
     ticket: Ticket,
-    proof: TerminalProof,
+    proof: ProjectedProof | null,
     intent: ReleaseIntent,
     policy: ReleasePolicy,
     expiry?: Expiry
@@ -978,6 +1001,7 @@ async function openAdmissionOwner(
       if (prior.intent_hash !== digest(replayIntent)) fail('ADMISSION_RELEASE_CONFLICT');
       return event;
     }
+    requireTerminalProof(proof, ticket);
     const event: ReleaseEvent = {
       schemaVersion: 'admission-local-release@1',
       policy,
@@ -1005,7 +1029,7 @@ async function openAdmissionOwner(
     const ticket = row(input.identity?.ticketId);
     if (!ticket) fail('ADMISSION_TICKET_MISSING');
     const intent = releaseIntent(input, ticket);
-    return withTerminalAdmissionOwner(input.session, ticket, (proof: TerminalProof) =>
+    return withTerminalAdmissionOwner(input.session, ticket, (proof: ProjectedProof) =>
       transaction(() => {
         if (!hasReleaseTable())
           db.exec(
@@ -1021,10 +1045,10 @@ async function openAdmissionOwner(
     const intent = releaseIntent(input, ticket);
     return withPostgresAdmissionSettlementOwner(
       input.session,
-      postgres,
+      nativeBinding(),
       ticket,
       'terminal',
-      (tx: PostgresTransaction, proof: TerminalProof, tables: readonly string[]) =>
+      (tx: AdmissionTransaction, proof: ProjectedProof | null, tables: readonly string[]) =>
         runNativeSteps(
           releaseEffects(ticket, proof, intent, input.policy, input.expiry),
           tx,
@@ -1183,10 +1207,10 @@ async function openAdmissionOwner(
       fail('ADMISSION_STOP_NOT_DUE');
     return withPostgresAdmissionSettlementOwner(
       session,
-      postgres,
+      nativeBinding(),
       current,
       'active',
-      (tx: PostgresTransaction, _proof: unknown, tables: readonly string[]) =>
+      (tx: AdmissionTransaction, _proof: unknown, tables: readonly string[]) =>
         runNativeSteps(
           persistNativeExpiryStop({
             ticketId,
@@ -1221,10 +1245,10 @@ async function openAdmissionOwner(
     const terminal = prior && (await session.inspectAsync(original.runId)).status !== 'active';
     const stop = await withPostgresAdmissionSettlementOwner(
       session,
-      postgres,
+      nativeBinding(),
       original,
       terminal ? 'terminal' : 'expired',
-      (tx: PostgresTransaction, _proof: unknown, tables: readonly string[]) =>
+      (tx: AdmissionTransaction, _proof: unknown, tables: readonly string[]) =>
         runNativeSteps(
           persistNativeExpiryStop({
             ticketId,
@@ -1255,10 +1279,10 @@ async function openAdmissionOwner(
       if (codeOf(error) !== 'ADMISSION_RELEASE_CONFLICT') throw error;
       release = await withPostgresAdmissionSettlementOwner(
         session,
-        postgres,
+        nativeBinding(),
         ticket,
         'terminal',
-        (tx: PostgresTransaction, _proof: unknown, tables: readonly string[]) =>
+        (tx: AdmissionTransaction, _proof: unknown, tables: readonly string[]) =>
           runNativeSteps(
             (function* (): Steps<ReleaseEvent> {
               const { current: actual, prior: actualStop } = yield* ticketAndStopSteps(ticketId);
@@ -1849,7 +1873,7 @@ async function openAdmissionOwner(
                 postgres,
                 runId,
                 async (
-                  tx: PostgresTransaction,
+                  tx: AdmissionTransaction,
                   lockedState: RunView,
                   tables: readonly string[]
                 ) => {

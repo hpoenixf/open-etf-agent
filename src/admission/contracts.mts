@@ -121,11 +121,11 @@ export type RunView = {
   leaseUntil: number;
   rootUsage: { model: number };
   snapshot?: {
-    outcome?: { code?: string };
+    outcome?: { code?: string; answer?: string };
     phase?: string;
     purpose?: string;
     rounds?: number;
-    working?: { hash?: string };
+    working?: { hash?: string } | null;
     summaryRequest?: { schemaVersion?: string; messages?: unknown[]; hash?: string };
   };
 };
