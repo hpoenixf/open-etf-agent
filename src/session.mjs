@@ -2654,6 +2654,113 @@ async function openSessionOwner(
     };
   }
   const knowledgeQueries = createSessionKnowledgeQueries({ db, transaction, writer });
+  function validateChildOperationInput(parentClaim, input) {
+    fields(input, ['call', 'childRunId', 'value'], [], 'INVALID_CHILD_OPERATION_REQUEST');
+    fields(parentClaim, ['runId', 'owner', 'fence'], ['rootId'], 'INVALID_CHILD_OPERATION_REQUEST');
+    if (
+      !identifier(parentClaim.runId) ||
+      !identifier(parentClaim.owner) ||
+      !Number.isSafeInteger(parentClaim.fence) ||
+      parentClaim.fence < 1
+    )
+      fail('INVALID_CHILD_OPERATION_REQUEST');
+    const { call, childRunId, value } = input;
+    fields(call, ['id', 'name', 'arguments'], [], 'INVALID_CHILD_OPERATION_REQUEST');
+    if (
+      !childOperationCallId(call.id) ||
+      !identifier(childRunId) ||
+      !['spawn_child', 'inspect_child', 'cancel_child'].includes(call.name) ||
+      !object(call.arguments) ||
+      !object(value)
+    )
+      fail('INVALID_CHILD_OPERATION_REQUEST');
+    json(input, MAX_CHECKPOINT_JSON);
+  }
+  function* commitChildOperationEffects(parentClaim, input, parent, child, p, c, install) {
+    const { call, childRunId, value } = input;
+    if (
+      parent.parent_run_id !== null ||
+      parent.root_id !== parent.run_id ||
+      child.parent_run_id !== parent.run_id ||
+      child.root_id !== parent.root_id ||
+      (parentClaim.rootId !== undefined && parentClaim.rootId !== parent.root_id)
+    )
+      fail('CHILD_OPERATION_SCOPE_MISMATCH');
+    const old = yield* childOperationFactFromEffects(db, parent.run_id, call.id);
+    if (old) {
+      if (
+        old.childRunId !== childRunId ||
+        canonical(old.call) !== canonical(call) ||
+        canonical(old.value) !== canonical(value)
+      )
+        fail('CHILD_OPERATION_CONFLICT');
+      return old;
+    }
+    const snapshot = p.snapshot,
+      current = snapshot.proposal?.calls?.[snapshot.cursor],
+      calls =
+        snapshot.messages?.flatMap((m) => m.calls ?? []).filter((x) => x.id === call.id) ?? [];
+    if (
+      snapshot.phase !== 'tool-dispatched' ||
+      canonical(current) !== canonical(call) ||
+      calls.length !== 1 ||
+      canonical(calls[0]) !== canonical(call) ||
+      snapshot.inFlight?.callId !== call.id ||
+      snapshot.inFlight?.name !== call.name
+    )
+      fail('CHILD_OPERATION_CALL_MISMATCH');
+    if (
+      call.name === 'spawn_child'
+        ? c.definition.config.taskId !== 'execution-' + digest(call.id).slice(0, 48)
+        : call.arguments.childRunId !== childRunId
+    )
+      fail('CHILD_OPERATION_SCOPE_MISMATCH');
+    const fact = {
+      schemaVersion: 'child-operation-receipt@1',
+      parentRunId: p.runId,
+      rootId: p.rootId,
+      callId: call.id,
+      childRunId,
+      call: structuredClone(call),
+      requestHash: digest(canonical(call)),
+      parentDefinitionHash: digest(canonical(p.definition)),
+      childDefinitionHash: digest(canonical(c.definition)),
+      value: structuredClone(value),
+      valueHash: digest(canonical(value)),
+      createdAt: now()
+    };
+    const encoded = json(fact, MAX_CHECKPOINT_JSON);
+    install?.();
+    const inserted = yield [
+      'change',
+      'INSERT INTO child_operation_receipts VALUES($1,$2,$3,$4)',
+      p.runId,
+      call.id,
+      childRunId,
+      encoded
+    ];
+    if (inserted !== 1 && inserted !== 1n) fail('CHILD_OPERATION_RECEIPT_NOT_WRITTEN');
+    return yield* childOperationFactFromEffects(db, p.runId, call.id);
+  }
+  function validateChildCancellation(parent, child) {
+    if (
+      parent.parent_run_id !== null ||
+      parent.root_id !== parent.run_id ||
+      child.parent_run_id !== parent.run_id ||
+      child.root_id !== parent.root_id
+    )
+      fail('CHILD_CANCEL_SCOPE_MISMATCH');
+  }
+  function validateChildReadClaim(token) {
+    if (
+      !object(token) ||
+      !identifier(token.runId) ||
+      !identifier(token.owner) ||
+      !Number.isSafeInteger(token.fence) ||
+      token.fence < 1
+    )
+      fail('INVALID_CLAIM');
+  }
   const store = {
     dispatchKnowledgeQuery: (token, callId, stage) =>
       knowledgeQueries.dispatch(token, callId, stage),
@@ -3172,98 +3279,122 @@ async function openSessionOwner(
     },
     commitChildOperation(parentClaim, input) {
       return transaction(() => {
-        fields(input, ['call', 'childRunId', 'value'], [], 'INVALID_CHILD_OPERATION_REQUEST');
-        fields(
-          parentClaim,
-          ['runId', 'owner', 'fence'],
-          ['rootId'],
-          'INVALID_CHILD_OPERATION_REQUEST'
-        );
-        if (
-          !identifier(parentClaim.runId) ||
-          !identifier(parentClaim.owner) ||
-          !Number.isSafeInteger(parentClaim.fence) ||
-          parentClaim.fence < 1
-        )
-          fail('INVALID_CHILD_OPERATION_REQUEST');
-        const { call, childRunId, value } = input;
-        fields(call, ['id', 'name', 'arguments'], [], 'INVALID_CHILD_OPERATION_REQUEST');
-        if (
-          !childOperationCallId(call.id) ||
-          !identifier(childRunId) ||
-          !['spawn_child', 'inspect_child', 'cancel_child'].includes(call.name) ||
-          !object(call.arguments) ||
-          !object(value)
-        )
-          fail('INVALID_CHILD_OPERATION_REQUEST');
-        json(input, MAX_CHECKPOINT_JSON);
-        const parent = writer(parentClaim.runId, parentClaim.owner, parentClaim.fence),
-          child = getRun(childRunId),
-          p = view(parent),
-          c = view(child);
-        if (
-          parent.parent_run_id !== null ||
-          parent.root_id !== parent.run_id ||
-          child.parent_run_id !== parent.run_id ||
-          child.root_id !== parent.root_id ||
-          (parentClaim.rootId !== undefined && parentClaim.rootId !== parent.root_id)
-        )
-          fail('CHILD_OPERATION_SCOPE_MISMATCH');
-        const old = childOperationFactFrom(db, parent.run_id, call.id);
-        if (old) {
-          if (
-            old.childRunId !== childRunId ||
-            canonical(old.call) !== canonical(call) ||
-            canonical(old.value) !== canonical(value)
+        validateChildOperationInput(parentClaim, input);
+        const parent = writer(parentClaim.runId, parentClaim.owner, parentClaim.fence);
+        const child = getRun(input.childRunId);
+        return runSessionEffectsSync(
+          db,
+          commitChildOperationEffects(
+            parentClaim,
+            input,
+            parent,
+            child,
+            view(parent),
+            view(child),
+            () => {
+              if (!hasChildOperationTable(db)) db.exec(childOperationSchema);
+            }
           )
-            fail('CHILD_OPERATION_CONFLICT');
-          return old;
-        }
-        const snapshot = p.snapshot,
-          current = snapshot.proposal?.calls?.[snapshot.cursor],
-          calls =
-            snapshot.messages?.flatMap((m) => m.calls ?? []).filter((x) => x.id === call.id) ?? [];
-        if (
-          snapshot.phase !== 'tool-dispatched' ||
-          canonical(current) !== canonical(call) ||
-          calls.length !== 1 ||
-          canonical(calls[0]) !== canonical(call) ||
-          snapshot.inFlight?.callId !== call.id ||
-          snapshot.inFlight?.name !== call.name
-        )
-          fail('CHILD_OPERATION_CALL_MISMATCH');
-        if (
-          call.name === 'spawn_child'
-            ? c.definition.config.taskId !== 'execution-' + digest(call.id).slice(0, 48)
-            : call.arguments.childRunId !== childRunId
-        )
-          fail('CHILD_OPERATION_SCOPE_MISMATCH');
-        const fact = {
-          schemaVersion: 'child-operation-receipt@1',
-          parentRunId: p.runId,
-          rootId: p.rootId,
-          callId: call.id,
-          childRunId,
-          call: structuredClone(call),
-          requestHash: digest(canonical(call)),
-          parentDefinitionHash: digest(canonical(p.definition)),
-          childDefinitionHash: digest(canonical(c.definition)),
-          value: structuredClone(value),
-          valueHash: digest(canonical(value)),
-          createdAt: now()
-        };
-        const encoded = json(fact, MAX_CHECKPOINT_JSON);
-        if (!hasChildOperationTable(db)) db.exec(childOperationSchema);
-        db.change(
-          'INSERT INTO child_operation_receipts VALUES($1,$2,$3,$4)',
-          p.runId,
-          call.id,
-          childRunId,
-          encoded
         );
-        return childOperationFactFrom(db, p.runId, call.id);
       });
     },
+    ...(postgres && !scheduled && !protectedProfile && !dynamicKnowledge
+      ? {
+          listChildrenAsync(parentRunId) {
+            return withExistingPostgresRun(
+              parentRunId,
+              async (tx) => {
+                const rows = (
+                  await tx.query(
+                    'SELECT * FROM runs WHERE parent_run_id=$1 ORDER BY created_at,run_id LIMIT 65',
+                    [parentRunId]
+                  )
+                ).rows;
+                if (rows.length > 64) fail('CHILD_LIMIT');
+                const children = [];
+                for (const row of rows) children.push(await asyncView(tx, row));
+                return children;
+              },
+              true
+            );
+          },
+          childOperationAsync(parentRunId, callId) {
+            if (!childOperationCallId(callId)) fail('INVALID_CHILD_OPERATION_REQUEST');
+            return withExistingPostgresRun(
+              parentRunId,
+              (tx) =>
+                runSessionEffectsAsync(tx, childOperationFactFromEffects(db, parentRunId, callId)),
+              true
+            );
+          },
+          ...(!readOnly
+            ? {
+                readChildParentClaimAsync(token) {
+                  validateChildReadClaim(token);
+                  return withClaimedPostgresWriter(
+                    token.runId,
+                    token.owner,
+                    token.fence,
+                    true,
+                    asyncView
+                  );
+                },
+                commitChildOperationAsync(parentClaim, input) {
+                  validateChildOperationInput(parentClaim, input);
+                  return withClaimedPostgresWriter(
+                    parentClaim.runId,
+                    parentClaim.owner,
+                    parentClaim.fence,
+                    true,
+                    async (tx, parent) => {
+                      if (!hasChildOperationTable(db)) fail('POSTGRES_RUNTIME_SCHEMA');
+                      const child = await runSessionEffectsAsync(
+                        tx,
+                        getRunEffects(input.childRunId)
+                      );
+                      return runSessionEffectsAsync(
+                        tx,
+                        commitChildOperationEffects(
+                          parentClaim,
+                          input,
+                          parent,
+                          child,
+                          await asyncView(tx, parent),
+                          await asyncView(tx, child)
+                        )
+                      );
+                    }
+                  );
+                },
+                cancelChildAsync(parentRunId, childRunId, token) {
+                  if (token !== undefined) {
+                    validateChildReadClaim(token);
+                    if (token.runId !== parentRunId) fail('CHILD_CANCEL_SCOPE_MISMATCH');
+                  }
+                  return withExistingPostgresRun(parentRunId, async (tx, parent) => {
+                    const child = await runSessionEffectsAsync(tx, getRunEffects(childRunId));
+                    validateChildCancellation(parent, child);
+                    await asyncView(tx, parent);
+                    const childState = await asyncView(tx, child);
+                    if (child.status !== 'active') return childState;
+                    const root = (
+                      await tx.query('SELECT * FROM roots WHERE root_id=$1', [parent.root_id])
+                    ).rows[0];
+                    if (token) checkWriter(parent, root, token.owner, token.fence);
+                    else active(parent, root ?? null);
+                    const [saved] = (
+                      await tx.query(
+                        "UPDATE runs SET snapshot=$1,status='cancelled',owner=NULL,lease_until=0 WHERE run_id=$2 RETURNING *",
+                        [cancelledCheckpointBytes(child.snapshot), childRunId]
+                      )
+                    ).rows;
+                    return asyncView(tx, saved);
+                  });
+                }
+              }
+            : {})
+        }
+      : {}),
     controlFact(runId) {
       return transaction(() => {
         getRun(runId);
@@ -3300,13 +3431,7 @@ async function openSessionOwner(
       return transaction(() => {
         const parent = getRun(parentRunId),
           child = getRun(childRunId);
-        if (
-          parent.parent_run_id !== null ||
-          parent.root_id !== parent.run_id ||
-          child.parent_run_id !== parentRunId ||
-          child.root_id !== parent.root_id
-        )
-          fail('CHILD_CANCEL_SCOPE_MISMATCH');
+        validateChildCancellation(parent, child);
         view(parent);
         view(child);
         if (child.status !== 'active') return view(child);
@@ -4398,6 +4523,12 @@ async function openSessionOwner(
         knowledgeQueryEffect: store.knowledgeQueryEffect,
         knowledgeQueryBudget: store.knowledgeQueryBudget,
         childOperation: store.childOperation,
+        ...(store.childOperationAsync
+          ? {
+              childOperationAsync: store.childOperationAsync,
+              listChildrenAsync: store.listChildrenAsync
+            }
+          : {}),
         controlFact: store.controlFact,
         ...(store.controlFactAsync ? { controlFactAsync: store.controlFactAsync } : {}),
         publication: store.publication,
