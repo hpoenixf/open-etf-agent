@@ -181,8 +181,9 @@ async function coldKnowledgeEffect(projectDir, runId, callId) {
       readOnly: true, existingOnly: true, postgres: { connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL,
         workspace: project.projectId, namespace: run } });
     try {
-      process.stdout.write(JSON.stringify({ effect: store.knowledgeQueryEffect(run, call), budget: store.knowledgeQueryBudget(run),
-        usage: store.inspect(run).rootUsage }));
+      const {run: saved, budget} = await store.inspectKnowledgeQueriesAsync(run);
+      process.stdout.write(JSON.stringify({ effect: await store.knowledgeQueryEffectAsync(run, call), budget,
+        usage: saved.rootUsage }));
     } finally { store.close(); }
   `;
   const { stdout } = await exec(

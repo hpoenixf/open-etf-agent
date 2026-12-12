@@ -29,7 +29,6 @@ function queryFailure(error) {
 
 // One physical connection and one transaction. Internal SQL only; callers
 // must not wait on tools, external providers or user I/O inside the callback.
-// A later Session/Admission slice will own its savepoints and lock order.
 export async function runPostgresScopeTransaction(client, { scope, readOnly = false }, work) {
   if (typeof scope !== 'string' || !scopePattern.test(scope)) throw failure('POSTGRES_CONFIG');
   const query = async (sql, params = []) => {
@@ -240,8 +239,6 @@ function assertDispatchBindings(session, admission) {
 // The final dispatch proof reads the Session under its lock before changing
 // the Admission ticket. Both locks remain held until the one outer COMMIT.
 // No nested commit and no callback is given authority to switch SQL scopes.
-// Do not bind this path while same-process competing owners can still block
-// in the legacy synchronous bridge waiting on one of these locks.
 export async function runPostgresDispatchProof(
   client,
   session,
@@ -295,7 +292,7 @@ export function withPostgresDispatchSessionTurn(session, operation) {
   });
 }
 
-// Own the connection boundary for the eventual async Session/Admission caller.
+// Own the connection boundary for the paired Session/Admission caller.
 // The Session projector receives only its scoped transaction and the qualified
 // table inventory. It must validate the same profile as the current Session.
 export function withPostgresDispatchProof(session, admission, readSession, updateAdmission) {

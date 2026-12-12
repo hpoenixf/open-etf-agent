@@ -370,7 +370,9 @@ test(
       postgres: { ...binding(directory), workspace: 'another-workspace' }
     });
     try {
-      assert.throws(() => foreign.researchDeliveryParts(before.run.runId), { code: 'UNKNOWN_RUN' });
+      await assert.rejects(foreign.readResearchDeliveryContextAsync(before.run.runId), {
+        code: 'UNKNOWN_RUN'
+      });
     } finally {
       foreign.close();
     }

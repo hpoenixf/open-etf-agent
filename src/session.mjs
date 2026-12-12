@@ -4568,8 +4568,8 @@ async function openSessionOwner(
                     }
                   }
                 : {}),
-              // These operations share the synchronous writer's owner, fence,
-              // lease and deadline rules. Runtime wiring is still opt-in.
+              // The native writer checks the owner, fence, lease and deadline
+              // in the same transaction as its write.
               ...(!scheduled && !protectedProfile && !dynamicKnowledge
                 ? {
                     async dispatchUnmeteredToolAsync(snapshot) {
@@ -5147,36 +5147,37 @@ async function openSessionOwner(
       gatewayOutcome: 'unknown'
     });
   }
-  activeAdmissionOwners.set(store, (ticket, persistStop, expired = false) =>
-    transaction(() => {
-      const current = view(getRun(ticket.runId));
-      checkActiveAdmissionProof(
-        ticket,
-        current,
-        expired,
-        Boolean(db.row(activeChildrenSql, ticket.rootId, ticket.runId))
-      );
-      // The SQLite owner and legacy PostgreSQL bridge retain the existing lock order.
-      const event = persistStop();
-      cancelRoot(ticket.rootId);
-      return event;
-    })
-  );
-  terminalAdmissionOwners.set(store, (ticket, operation) =>
-    transaction(() => {
-      const current = view(getRun(ticket.runId)),
-        root = view(getRun(ticket.rootId));
-      return operation(
-        checkTerminalAdmissionProof(
+  if (postgres === undefined) {
+    activeAdmissionOwners.set(store, (ticket, persistStop, expired = false) =>
+      transaction(() => {
+        const current = view(getRun(ticket.runId));
+        checkActiveAdmissionProof(
           ticket,
           current,
-          root,
-          Boolean(db.row(unsettledRootSql, ticket.rootId))
-        )
-      );
-    })
-  );
-  if (postgres !== undefined)
+          expired,
+          Boolean(db.row(activeChildrenSql, ticket.rootId, ticket.runId))
+        );
+        // SQLite only. PostgreSQL uses the single paired transaction below.
+        const event = persistStop();
+        cancelRoot(ticket.rootId);
+        return event;
+      })
+    );
+    terminalAdmissionOwners.set(store, (ticket, operation) =>
+      transaction(() => {
+        const current = view(getRun(ticket.runId)),
+          root = view(getRun(ticket.rootId));
+        return operation(
+          checkTerminalAdmissionProof(
+            ticket,
+            current,
+            root,
+            Boolean(db.row(unsettledRootSql, ticket.rootId))
+          )
+        );
+      })
+    );
+  } else
     postgresAdmissionOwners.set(store, (admission, ticket, mode, operation) => {
       if (closed || readOnly) fail('ADMISSION_SESSION_AUTHORITY_REQUIRED');
       return withPostgresDispatchProof(

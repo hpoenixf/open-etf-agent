@@ -8,8 +8,8 @@ export const validPostgresScopeName = (value) =>
   Buffer.byteLength(value) <= 512 &&
   !/[\u0000-\u001f]/.test(value);
 
-// Persisted owner identity. The synchronous and asynchronous adapters must
-// continue to use the same scope and lock key while both are deployed.
+// Persisted owner identity. Native transactions must use the original scope
+// and lock key so a cold process reopens existing data without migration.
 export const postgresOwnerScope = (binding, kind) =>
   createHash('sha256')
     .update(JSON.stringify([binding.workspace, kind, binding.namespace]))
