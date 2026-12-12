@@ -8,11 +8,11 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openSession } from '../src/session.mjs';
 import { createSharedAdmission } from '../src/admission.mjs';
-import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
+import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
 import {
   preparePostgresOwner,
   withExistingPostgresSession
-} from '../src/postgres-async-transaction.mjs';
+} from '../src/postgres/async-transaction.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = {

@@ -224,7 +224,7 @@ JS
 readiness() {
   test_node --input-type=module - "$1" <<'JS'
 import assert from 'node:assert/strict';
-import {verifyPostgresRuntime} from './src/postgres-async-transaction.mjs';
+import {verifyPostgresRuntime} from './src/postgres/async-transaction.mts';
 const check = () => verifyPostgresRuntime(process.env.OPEN_ETF_TEST_POSTGRES_URL);
 if (process.argv[2] === 'ready') {
   assert.equal(await check(), undefined);

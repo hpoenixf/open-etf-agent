@@ -13,7 +13,7 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const enabled = {

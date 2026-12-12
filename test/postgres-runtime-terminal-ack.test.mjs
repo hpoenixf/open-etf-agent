@@ -9,7 +9,7 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 import { PUBLICATION_BINDING } from '../src/publication.mjs';
 import { run } from '../src/runtime.mjs';
 import { openSession } from '../src/session.mjs';

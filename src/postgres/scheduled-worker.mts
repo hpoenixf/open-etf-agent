@@ -1,13 +1,23 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
+import type { PostgresBinding } from './owner-scope.mts';
 
-function failure(code) {
+export interface ScheduledWorkerLease {
+  held(): Promise<boolean>;
+  close(): Promise<void>;
+  readonly leadershipLost: Promise<void>;
+}
+
+function failure(code: string) {
   return Object.assign(new Error(code), { code });
 }
 
 // This connection is dedicated to a single consumer and must not be routed
 // through a transaction pool. No schema changes or new DB grants are required.
-export async function acquirePostgresScheduledWorker({ connectionString, workspace }) {
+export async function acquirePostgresScheduledWorker({
+  connectionString,
+  workspace
+}: Pick<PostgresBinding, 'connectionString' | 'workspace'>): Promise<ScheduledWorkerLease> {
   const key = createHash('sha256')
     .update('open-etf:daily-scheduler:v1:' + workspace)
     .digest();
@@ -20,7 +30,7 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
     keepAlive: true
   });
   let active = true;
-  const { promise: leadershipLost, resolve: signalLoss } = Promise.withResolvers();
+  const { promise: leadershipLost, resolve: signalLoss } = Promise.withResolvers<void>();
   const lost = () => {
     if (!active) return;
     active = false;
@@ -28,8 +38,8 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
   };
   client.on('error', lost);
   client.on('end', lost);
-  let backend;
-  let closing;
+  let backend: number;
+  let closing: Promise<void> | undefined;
   const close = () => {
     active = false;
     return (closing ??= client.end().catch(() => {}));
@@ -37,7 +47,7 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
   const held = async () => {
     if (!active) return false;
     try {
-      const { rows } = await client.query(
+      const { rows } = await client.query<{ held: boolean }>(
         `SELECT EXISTS (
         SELECT 1 FROM pg_catalog.pg_locks
         WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()
@@ -57,7 +67,7 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
   };
   try {
     await client.connect();
-    const { rows } = await client.query(
+    const { rows } = await client.query<{ backend: number; acquired: boolean }>(
       'SELECT pg_backend_pid() AS backend, pg_try_advisory_lock($1::integer,$2::integer) AS acquired',
       ids
     );
@@ -68,7 +78,10 @@ export async function acquirePostgresScheduledWorker({ connectionString, workspa
   } catch (error) {
     await close();
     throw failure(
-      error?.code === 'SCHEDULED_WORKER_ALREADY_RUNNING'
+      typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'SCHEDULED_WORKER_ALREADY_RUNNING'
         ? error.code
         : 'SCHEDULED_WORKER_FENCE_UNAVAILABLE'
     );

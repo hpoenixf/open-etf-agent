@@ -4,7 +4,7 @@ import {
   withExistingPostgresSession,
   withPostgresDispatchProof,
   withPostgresDispatchSessionTurn
-} from './postgres-async-transaction.mjs';
+} from './postgres/async-transaction.mts';
 import {
   RESEARCH_DELIVERY_SCHEMA,
   hasResearchDelivery,
@@ -91,7 +91,7 @@ import {
 import { validateTaskTime } from './temporal.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { localRows } from './local-runtime-rows.mjs';
-import { bindPostgresSession } from './postgres-owner-binding.mjs';
+import { bindPostgresSession } from './postgres/owner-binding.mts';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';

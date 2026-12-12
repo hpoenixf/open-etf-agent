@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
-import { acquirePostgresScheduledWorker } from '../src/postgres-scheduled-worker.mjs';
+import { acquirePostgresScheduledWorker } from '../src/postgres/scheduled-worker.mts';
 
 function fixture(t) {
   let client,

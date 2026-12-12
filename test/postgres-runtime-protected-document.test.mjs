@@ -16,7 +16,7 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 import { options } from './protected-runtime-fixture.mjs';
 import { queryGateway } from './protected-query-fixture.mjs';
 import { csvGateway, rows } from './protected-csv-fixture.mjs';

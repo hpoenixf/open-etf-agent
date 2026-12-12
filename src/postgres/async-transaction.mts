@@ -1,21 +1,52 @@
-import pg from 'pg';
-import {
-  postgresRuntimeClientOptions,
-  qualifyPostgresRuntimeClient
-} from './postgres-runtime-client.mjs';
+import pg, { type Client, type QueryResult, type QueryResultRow } from 'pg';
+import type { PostgresBinding, PostgresOwnerKind } from './owner-scope.mts';
+import { postgresRuntimeClientOptions, qualifyPostgresRuntimeClient } from './runtime-client.mts';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey,
   validPostgresScopeName
-} from './postgres-owner-scope.mjs';
+} from './owner-scope.mts';
 
-const failure = (code) => Object.assign(new Error(code), { code });
+type SqlClient = Pick<Client, 'query'>;
+type Result<T> = T | Promise<T>;
+type ScopeOptions = { scope: string; readOnly?: boolean };
+type OwnerOptions = {
+  kind: PostgresOwnerKind;
+  profileVersion?: number;
+  readOnly?: boolean;
+  existingOnly?: boolean;
+};
+type ExistingOptions = (
+  | { profileVersion: number; profileVersions?: never }
+  | { profileVersion?: never; profileVersions: readonly number[] }
+) & { readOnly?: boolean };
+type BindingRow = { kind: PostgresOwnerKind; profile_version: number };
+
+export interface PostgresTransaction {
+  query<Row extends QueryResultRow = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<QueryResult<Row>>;
+}
+
+type SessionWork<T> = (
+  tx: PostgresTransaction,
+  tables: readonly string[],
+  version: number
+) => Result<T>;
+type ScopeWork<T> = (tx: PostgresTransaction, tables: readonly string[]) => Result<T>;
+type Admit<S, T> = (tx: PostgresTransaction, state: S) => Result<T>;
+
+function codeOf(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+}
+const failure = (code: string) => Object.assign(new Error(code), { code });
 const scopePattern = /^[a-f0-9]{64}$/;
 const sqlStatePattern = /^[A-Z0-9]{5}$/;
 const scopeSetting = "SELECT set_config('open_etf_runtime.scope', $1, true)";
-function queryFailure(error) {
-  const code = error?.code;
+function queryFailure(error: unknown) {
+  const code = codeOf(error);
   if (
     !(error instanceof pg.DatabaseError) ||
     typeof code !== 'string' ||
@@ -29,11 +60,18 @@ function queryFailure(error) {
 
 // One physical connection and one transaction. Internal SQL only; callers
 // must not wait on tools, external providers or user I/O inside the callback.
-export async function runPostgresScopeTransaction(client, { scope, readOnly = false }, work) {
+export async function runPostgresScopeTransaction<T>(
+  client: SqlClient,
+  { scope, readOnly = false }: ScopeOptions,
+  work: (tx: PostgresTransaction) => Result<T>
+): Promise<T> {
   if (typeof scope !== 'string' || !scopePattern.test(scope)) throw failure('POSTGRES_CONFIG');
-  const query = async (sql, params = []) => {
+  const query = async <Row extends QueryResultRow = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = []
+  ) => {
     try {
-      return await client.query(sql, params);
+      return await client.query<Row>(sql, params);
     } catch (error) {
       throw queryFailure(error);
     }
@@ -41,8 +79,8 @@ export async function runPostgresScopeTransaction(client, { scope, readOnly = fa
 
   let transactionOpen = false;
   let active = false;
-  let pending;
-  let statementFailure;
+  let pending: Promise<QueryResult<QueryResultRow>> | undefined;
+  let statementFailure: unknown;
   try {
     await query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
     transactionOpen = true;
@@ -50,13 +88,13 @@ export async function runPostgresScopeTransaction(client, { scope, readOnly = fa
     if (!readOnly) await query(POSTGRES_SCOPE_LOCK, [postgresScopeLockKey(scope)]);
     active = true;
     const result = await work({
-      query(sql, params) {
+      query<Row extends QueryResultRow>(sql: string, params?: unknown[]) {
         if (!active) throw failure('POSTGRES_OWNER_CLOSED');
         if (pending) {
           statementFailure ??= failure('POSTGRES_TRANSACTION_PARALLEL_QUERY');
           throw statementFailure;
         }
-        const statement = query(sql, params);
+        const statement = query<Row>(sql, params);
         pending = statement;
         statement.then(
           () => {
@@ -84,8 +122,8 @@ export async function runPostgresScopeTransaction(client, { scope, readOnly = fa
     if (pending) await pending.catch(() => {});
     if (
       transactionOpen &&
-      error?.code !== 'POSTGRES_ACK_UNKNOWN' &&
-      statementFailure?.code !== 'POSTGRES_ACK_UNKNOWN'
+      codeOf(error) !== 'POSTGRES_ACK_UNKNOWN' &&
+      codeOf(statementFailure) !== 'POSTGRES_ACK_UNKNOWN'
     ) {
       try {
         await query('ROLLBACK');
@@ -95,12 +133,15 @@ export async function runPostgresScopeTransaction(client, { scope, readOnly = fa
     }
     // A dropped connection may have committed. Send no more SQL and never
     // replay it here. The owner must use a fresh connection to read its receipt.
-    if (statementFailure?.code === 'POSTGRES_ACK_UNKNOWN') throw statementFailure;
+    if (codeOf(statementFailure) === 'POSTGRES_ACK_UNKNOWN') throw statementFailure;
     throw error;
   }
 }
 
-async function withQualifiedRuntimeClient(connectionString, work) {
+async function withQualifiedRuntimeClient<T>(
+  connectionString: string,
+  work: (client: SqlClient, tables: readonly string[]) => Result<T>
+): Promise<T> {
   const client = new pg.Client(postgresRuntimeClientOptions(connectionString));
   client.on('error', () => {}); // promise failures below carry only redacted codes
   try {
@@ -118,7 +159,7 @@ async function withQualifiedRuntimeClient(connectionString, work) {
   }
 }
 
-function validateConnection(connectionString) {
+function validateConnection(connectionString: string) {
   let url;
   try {
     url = new URL(connectionString);
@@ -128,7 +169,7 @@ function validateConnection(connectionString) {
   if (!['postgres:', 'postgresql:'].includes(url.protocol)) throw failure('POSTGRES_CONFIG');
 }
 
-export async function verifyPostgresRuntime(connectionString) {
+export async function verifyPostgresRuntime(connectionString: string) {
   validateConnection(connectionString);
   await withQualifiedRuntimeClient(connectionString, () => undefined);
 }
@@ -136,9 +177,9 @@ export async function verifyPostgresRuntime(connectionString) {
 // Existing bindings only require an MVCC snapshot. Two first-time openers
 // recheck the same immutable binding under the owner lock before inserting.
 export async function preparePostgresOwner(
-  binding,
-  { kind, profileVersion, readOnly = false, existingOnly = false },
-  inspect
+  binding: PostgresBinding,
+  { kind, profileVersion, readOnly = false, existingOnly = false }: OwnerOptions,
+  inspect?: SessionWork<unknown>
 ) {
   validateConnection(binding?.connectionString);
   if (
@@ -149,9 +190,11 @@ export async function preparePostgresOwner(
     throw failure('POSTGRES_CONFIG');
   const scope = postgresOwnerScope(binding, kind);
   return withQualifiedRuntimeClient(binding.connectionString, async (client, tables) => {
-    const open = (reading) =>
+    const open = (reading: boolean) =>
       runPostgresScopeTransaction(client, { scope, readOnly: reading }, async (tx) => {
-        const [owner] = (await tx.query('SELECT kind, profile_version FROM owner_bindings')).rows;
+        const [owner] = (
+          await tx.query<BindingRow>('SELECT kind, profile_version FROM owner_bindings')
+        ).rows;
         if (
           owner &&
           (owner.kind !== kind ||
@@ -176,7 +219,11 @@ export async function preparePostgresOwner(
   });
 }
 
-export function withPostgresRuntimeScope(connectionString, options, work) {
+export function withPostgresRuntimeScope<T>(
+  connectionString: string,
+  options: ScopeOptions,
+  work: ScopeWork<T>
+): Promise<T> {
   return withQualifiedRuntimeClient(connectionString, (client, tables) =>
     runPostgresScopeTransaction(client, options, (scope) => work(scope, tables))
   );
@@ -184,12 +231,12 @@ export function withPostgresRuntimeScope(connectionString, options, work) {
 
 // Bind an async operation to the exact existing Session owner. A caller
 // cannot supply a raw scope or implicitly create a missing Session profile.
-export function withExistingPostgresSession(
-  session,
-  { profileVersion, profileVersions, readOnly = true },
-  work
-) {
-  const allowed =
+export function withExistingPostgresSession<T>(
+  session: PostgresBinding,
+  { profileVersion, profileVersions, readOnly = true }: ExistingOptions,
+  work: SessionWork<T>
+): Promise<T> {
+  const allowed: readonly number[] | false =
     profileVersions === undefined
       ? [profileVersion]
       : Array.isArray(profileVersions) && [...profileVersions];
@@ -211,7 +258,9 @@ export function withExistingPostgresSession(
       readOnly
     },
     async (transaction, tables) => {
-      const result = await transaction.query('SELECT kind, profile_version FROM owner_bindings');
+      const result = await transaction.query<BindingRow>(
+        'SELECT kind, profile_version FROM owner_bindings'
+      );
       if (!result.rows.length) throw failure('SESSION_NOT_FOUND');
       if (
         result.rows.length !== 1 ||
@@ -224,7 +273,7 @@ export function withExistingPostgresSession(
   );
 }
 
-function assertDispatchBindings(session, admission) {
+function assertDispatchBindings(session: PostgresBinding, admission: PostgresBinding) {
   if (
     !validPostgresScopeName(session?.workspace) ||
     !validPostgresScopeName(session?.namespace) ||
@@ -239,22 +288,22 @@ function assertDispatchBindings(session, admission) {
 // The final dispatch proof reads the Session under its lock before changing
 // the Admission ticket. Both locks remain held until the one outer COMMIT.
 // No nested commit and no callback is given authority to switch SQL scopes.
-export async function runPostgresDispatchProof(
-  client,
-  session,
-  admission,
-  readSession,
-  updateAdmission
-) {
+export async function runPostgresDispatchProof<S, T>(
+  client: SqlClient,
+  session: PostgresBinding,
+  admission: PostgresBinding,
+  readSession: (tx: PostgresTransaction) => Result<S>,
+  updateAdmission: Admit<S, T>
+): Promise<T> {
   assertDispatchBindings(session, admission);
   const sessionScope = postgresOwnerScope(session, 'session');
   const admissionScope = postgresOwnerScope(admission, 'admission');
   return runPostgresScopeTransaction(client, { scope: sessionScope }, async (transaction) => {
-    let phase = 'session';
-    const view = (expected) => ({
-      query(sql, params) {
+    let phase: PostgresOwnerKind | 'switching' | 'closed' = 'session';
+    const view = (expected: PostgresOwnerKind): PostgresTransaction => ({
+      query<Row extends QueryResultRow>(sql: string, params?: unknown[]) {
         if (phase !== expected) throw failure('POSTGRES_OWNER_CLOSED');
-        return transaction.query(sql, params);
+        return transaction.query<Row>(sql, params);
       }
     });
     try {
@@ -277,8 +326,11 @@ export async function runPostgresDispatchProof(
 // Process-local ordering for the native final proof and same-run cancel,
 // response and Child transactions. Never hold this queue across a
 // provider call. PostgreSQL still owns ordering and fences across processes.
-const dispatchSessionTurns = new Map();
-export function withPostgresDispatchSessionTurn(session, operation) {
+const dispatchSessionTurns = new Map<string, Promise<void>>();
+export function withPostgresDispatchSessionTurn<T>(
+  session: PostgresBinding,
+  operation: () => Result<T>
+): Promise<T> {
   const key = postgresScopeLockKey(postgresOwnerScope(session, 'session'));
   const previous = dispatchSessionTurns.get(key) ?? Promise.resolve();
   const result = previous.then(operation);
@@ -295,7 +347,12 @@ export function withPostgresDispatchSessionTurn(session, operation) {
 // Own the connection boundary for the paired Session/Admission caller.
 // The Session projector receives only its scoped transaction and the qualified
 // table inventory. It must validate the same profile as the current Session.
-export function withPostgresDispatchProof(session, admission, readSession, updateAdmission) {
+export function withPostgresDispatchProof<S, T>(
+  session: PostgresBinding,
+  admission: PostgresBinding,
+  readSession: ScopeWork<S>,
+  updateAdmission: Admit<S, T>
+): Promise<T> {
   assertDispatchBindings(session, admission);
   return withPostgresDispatchSessionTurn(session, () =>
     withQualifiedRuntimeClient(session.connectionString, (client, tables) =>

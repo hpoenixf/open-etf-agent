@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { openSession } from '../src/session.mjs';
-import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
+import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 test(

@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { startLocalScheduledWorker } from '../../src/gui-server.mjs';
 import { inspectResearchTask } from '../../src/research-project.mjs';
-import { POSTGRES_SCOPE_LOCK } from '../../src/postgres-owner-scope.mjs';
+import { POSTGRES_SCOPE_LOCK } from '../../src/postgres/owner-scope.mts';
 import { createScheduledReportEmailHook } from '../../src/scheduled-report-email.mjs';
 
 const [projectDir, mode, key] = process.argv.slice(2);

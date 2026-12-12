@@ -118,7 +118,7 @@ import {
   openNativePostgresSession,
   openSession
 } from './session.mjs';
-import { withPostgresDispatchSessionTurn } from './postgres-async-transaction.mjs';
+import { withPostgresDispatchSessionTurn } from './postgres/async-transaction.mts';
 import { newProjectPersistence, projectPostgres } from './project-persistence.mjs';
 import { submitRun, confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
 import { workRun } from './worker.mjs';

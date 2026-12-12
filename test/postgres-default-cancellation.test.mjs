@@ -20,13 +20,13 @@ import {
 import { importProjectSources } from '../src/project-sources.mjs';
 import { createNativeScheduledGenerator } from '../src/schedule-delivery/native.mjs';
 import { occurrenceIdentity } from '../src/schedule-delivery/model.mjs';
-import { withPostgresDispatchProof } from '../src/postgres-async-transaction.mjs';
+import { withPostgresDispatchProof } from '../src/postgres/async-transaction.mts';
 import { cancelExistingPostgresSession, openSession } from '../src/session.mjs';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = {

@@ -8,7 +8,7 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
+} from '../src/postgres/owner-scope.mts';
 import { submitRun } from '../src/runtime.mjs';
 import { openSession } from '../src/session.mjs';
 import { workRun } from '../src/worker.mjs';

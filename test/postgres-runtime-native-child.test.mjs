@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
 import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
-import { POSTGRES_SCOPE_LOCK } from '../src/postgres-owner-scope.mjs';
+import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { importProjectSources } from '../src/project-sources.mjs';
 import { openSession } from '../src/session.mjs';
 import {

@@ -34,7 +34,7 @@ import { prepareGuiLiveConfig } from './gui-live-config.mjs';
 import { prepareOwnerLangfuse } from './gui-langfuse.mjs';
 import { OWNER_MEMORY_JSON_LIMIT } from './owner-memory/http.mjs';
 import { projectPostgres } from './project-persistence.mjs';
-import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs';
+import { acquirePostgresScheduledWorker } from './postgres/scheduled-worker.mts';
 
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
