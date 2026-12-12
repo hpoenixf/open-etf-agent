@@ -957,18 +957,19 @@ function renderTurn(m, settleCharts = false) {
     const status = isUnknown
         ? '结果未知'
         : m.working
-            ? (phaseLabels[m.phase] ?? '处理中')
+            ? (phaseLabels[m.phase ?? ''] ?? '处理中')
             : (statusLabels[m.status] ?? '状态待核对');
     const badge = make('span', status, m.status === 'completed' && !isUnknown && !m.working ? 'visually-hidden' : 'state');
     header.append(make('h2', '研究助手', 'speaker'), badge);
     response.append(header);
-    const route = {
-        deep: '深度研究',
-        research: '资料查证',
-        direct: '普通回答',
-        standard: '标准研究'
-    }[m.effectiveResearchIntent];
-    const requested = { auto: '自动', standard: '标准研究', deep: '深度研究' }[m.researchDepth];
+    const route = m.effectiveResearchIntent &&
+        {
+            deep: '深度研究',
+            research: '资料查证',
+            direct: '普通回答',
+            standard: '标准研究'
+        }[m.effectiveResearchIntent];
+    const requested = m.researchDepth && { auto: '自动', standard: '标准研究', deep: '深度研究' }[m.researchDepth];
     const context = make('div', undefined, 'research-context');
     if (requested || route)
         context.append(make('p', (requested ? '研究模式：' + requested : '') +
