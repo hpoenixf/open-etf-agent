@@ -11,6 +11,7 @@ import {
   readResearchDeliveryParts,
   readResearchDeliveryPartsEffects,
   appendResearchDeliveryPart,
+  appendResearchDeliveryPartEffects,
   validateResearchDeliveryDatabaseEffects
 } from './research-delivery-parts.mjs';
 import {
@@ -2785,6 +2786,16 @@ async function openSessionOwner(
     )
       fail('INVALID_CLAIM');
   }
+  function validateDeliveryClaim(token) {
+    if (
+      !object(token) ||
+      !identifier(token.runId) ||
+      !identifier(token.owner) ||
+      !Number.isSafeInteger(token.fence) ||
+      token.fence < 1
+    )
+      fail('INVALID_CLAIM');
+  }
   const store = {
     dispatchKnowledgeQuery: (token, callId, stage) =>
       knowledgeQueries.dispatch(token, callId, stage),
@@ -3111,16 +3122,38 @@ async function openSessionOwner(
     researchDeliveryParts(runId) {
       return observe(() => readResearchDeliveryParts(db, getRun(runId)));
     },
+    ...(postgres && !scheduled && !protectedProfile && !dynamicKnowledge
+      ? {
+          readResearchDeliveryContextAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => ({
+                run: await asyncView(tx, row),
+                parts: await runSessionEffectsAsync(tx, readResearchDeliveryPartsEffects(db, row))
+              }),
+              true
+            );
+          },
+          ...(!readOnly
+            ? {
+                commitResearchDeliveryPartAsync(token, call) {
+                  validateDeliveryClaim(token);
+                  return withClaimedPostgresWriter(
+                    token.runId,
+                    token.owner,
+                    token.fence,
+                    true,
+                    (tx, row) =>
+                      runSessionEffectsAsync(tx, appendResearchDeliveryPartEffects(db, row, call))
+                  );
+                }
+              }
+            : {})
+        }
+      : {}),
     commitResearchDeliveryPart(token, call) {
       return transaction(() => {
-        if (
-          !object(token) ||
-          !identifier(token.runId) ||
-          !identifier(token.owner) ||
-          !Number.isSafeInteger(token.fence) ||
-          token.fence < 1
-        )
-          fail('INVALID_CLAIM');
+        validateDeliveryClaim(token);
         const row = writer(token.runId, token.owner, token.fence);
         return appendResearchDeliveryPart(db, row, call);
       });
@@ -4574,6 +4607,9 @@ async function openSessionOwner(
                   : 2,
         readOnly: true,
         researchDeliveryParts: store.researchDeliveryParts,
+        ...(store.readResearchDeliveryContextAsync
+          ? { readResearchDeliveryContextAsync: store.readResearchDeliveryContextAsync }
+          : {}),
         knowledgeQueryEffect: store.knowledgeQueryEffect,
         knowledgeQueryBudget: store.knowledgeQueryBudget,
         childOperation: store.childOperation,

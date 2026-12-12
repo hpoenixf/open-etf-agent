@@ -336,9 +336,15 @@ export function* readResearchDeliveryPartsEffects(db, row) {
   });
 }
 
-// Must be invoked inside Session's existing short synchronous transaction and
-// only after its original active writer / fence check.
+// Either backend uses the same short statement plan after the original writer
+// check. Only the existing local backend may lazily install its SQLite table.
 export function appendResearchDeliveryPart(db, row, call) {
+  return runSessionEffectsSync(
+    db,
+    appendResearchDeliveryPartEffects(db, row, call, () => db.exec(RESEARCH_DELIVERY_SCHEMA))
+  );
+}
+export function* appendResearchDeliveryPartEffects(db, row, call, installLocal) {
   const run = runFrom(row),
     state = run.snapshot;
   if (
@@ -351,10 +357,10 @@ export function appendResearchDeliveryPart(db, row, call) {
     fail('DELIVERY_DISPATCH_REQUIRED');
   const prepared = prepareDeliveryPart(run, call);
   if (!hasResearchDeliveryTable(db)) {
-    if (db.dialect !== 'local') fail('DELIVERY_SCHEMA_NOT_INSTALLED');
-    db.exec(RESEARCH_DELIVERY_SCHEMA);
+    if (db.dialect !== 'local' || !installLocal) fail('DELIVERY_SCHEMA_NOT_INSTALLED');
+    installLocal();
   }
-  const parts = readResearchDeliveryParts(db, row);
+  const parts = yield* readResearchDeliveryPartsEffects(db, row);
   const existing = parts.find(
     (part) => part.receipt.callId === call.id || part.receipt.partId === prepared.partId
   );
@@ -390,14 +396,16 @@ export function appendResearchDeliveryPart(db, row, call) {
     previousHash: parts.at(-1)?.receipt.chainHash ?? null
   };
   fact.chainHash = deliverySha256(deliveryCanonical(identityFor(fact)));
-  db.change(
+  const inserted = yield [
+    'change',
     'INSERT INTO research_delivery_parts(run_id,ordinal,part_id,call_id,fact) VALUES($1,$2,$3,$4,$5)',
     run.runId,
     fact.ordinal,
     fact.partId,
     call.id,
     deliveryCanonical(fact)
-  );
+  ];
+  if (inserted !== 1 && inserted !== 1n) fail('DELIVERY_INTEGRITY_FAILED');
   return { ...receiptFor(fact), idempotent: false };
 }
 
@@ -426,14 +434,22 @@ export function* validateResearchDeliveryDatabaseEffects(db) {
     yield* readResearchDeliveryPartsEffects(db, row);
 }
 
-export function createResearchDeliveryTool({ store, runId, getClaim, onDelivery }) {
-  const existing = (args, callId) => {
-    const run = store.inspect(runId),
-      call = { id: callId, name: RESEARCH_DELIVERY_TOOL, arguments: args };
+export function createResearchDeliveryTool({ store, runId, getClaim, onDelivery, nativeSession }) {
+  if (
+    nativeSession &&
+    (typeof store.readResearchDeliveryContextAsync !== 'function' ||
+      typeof store.commitResearchDeliveryPartAsync !== 'function')
+  )
+    fail('ASYNC_RESEARCH_DELIVERY_UNAVAILABLE');
+  const existing = async (args, callId) => {
+    const { run, parts } = nativeSession
+      ? await store.readResearchDeliveryContextAsync(runId)
+      : { run: store.inspect(runId) };
+    const call = { id: callId, name: RESEARCH_DELIVERY_TOOL, arguments: args };
     const prepared = prepareDeliveryPart(run, call);
-    const part = store
-      .researchDeliveryParts(runId)
-      .find((value) => value.receipt.callId === callId);
+    const part = (parts ?? store.researchDeliveryParts(runId)).find(
+      (value) => value.receipt.callId === callId
+    );
     if (!part) return null;
     if (part.receipt.partId !== args.partId || part.receipt.payloadHash !== prepared.payloadHash)
       fail('DELIVERY_PART_CONFLICT');
@@ -468,11 +484,10 @@ export function createResearchDeliveryTool({ store, runId, getClaim, onDelivery 
     validate: validateDeliveryArguments,
     async execute(args, { callId, signal }) {
       signal?.throwIfAborted();
-      const receipt = store.commitResearchDeliveryPart(getClaim(), {
-        id: callId,
-        name: RESEARCH_DELIVERY_TOOL,
-        arguments: args
-      });
+      const call = { id: callId, name: RESEARCH_DELIVERY_TOOL, arguments: args };
+      const receipt = nativeSession
+        ? await store.commitResearchDeliveryPartAsync(getClaim(), call)
+        : store.commitResearchDeliveryPart(getClaim(), call);
       // Notification is not proof of delivery. A consumer reads committed parts
       // by ordinal, including when its notification was lost during a crash.
       if (onDelivery)
@@ -483,13 +498,13 @@ export function createResearchDeliveryTool({ store, runId, getClaim, onDelivery 
         }
       return receipt;
     },
-    reconcile(args, { callId }) {
-      const part = existing(args, callId);
+    async reconcile(args, { callId }) {
+      const part = await existing(args, callId);
       // A receipt proves this local effect. Never re-execute an absent receipt.
       return part ? { ...part.receipt, idempotent: false } : null;
     },
-    verifyResult(value, { call }) {
-      const part = existing(call.arguments, call.id);
+    async verifyResult(value, { call }) {
+      const part = await existing(call.arguments, call.id);
       if (
         !part ||
         !exact(value, [...Object.keys(part.receipt), 'idempotent']) ||

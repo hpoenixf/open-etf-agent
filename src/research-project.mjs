@@ -1171,8 +1171,7 @@ function usesDefaultNativeCheckpoint(definition) {
     config.gateway.mode === 'live' &&
     config.capabilities.length === 1 &&
     config.capabilities[0] === 'report' &&
-    isNativeSourceReportToolList(config.allowedTools) &&
-    config.researchDelivery === undefined
+    isNativeSourceReportToolList(config.allowedTools)
   );
 }
 function taskKnowledgeVersion(definition) {
@@ -1911,7 +1910,13 @@ async function assemble(
     const plugins = await loadProjectPlugins({ projectDir, config });
     if (config.researchDelivery === RESEARCH_DELIVERY) {
       extensions.push(
-        createResearchDeliveryTool({ store, runId, getClaim: () => claim, onDelivery })
+        createResearchDeliveryTool({
+          store,
+          runId,
+          getClaim: () => claim,
+          onDelivery,
+          nativeSession: nativeDefault
+        })
       );
       adapters.push(RESEARCH_DELIVERY_BINDING);
     }

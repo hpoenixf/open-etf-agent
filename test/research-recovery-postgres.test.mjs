@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, readdir, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,6 +14,27 @@ import { run, submitRun } from '../src/runtime.mjs';
 import { PUBLICATION_BINDING } from '../src/publication.mjs';
 import { RESEARCH_DELIVERY_BINDING, deliveryCanonical } from '../src/research-delivery-parts.mjs';
 import { sha256 } from '../src/source.mjs';
+import { POSTGRES_SCOPE_LOCK } from '../src/postgres-owner-scope.mjs';
+import { randomBytes } from 'node:crypto';
+import {
+  createResearchProject,
+  inspectResearchTask,
+  readResearchDelivery,
+  readResearchOutput,
+  submitResearchTask,
+  workResearchTask
+} from '../src/research-project.mjs';
+import { importProjectSources } from '../src/project-sources.mjs';
+import { inspectResearchRecovery } from '../src/research-recovery.mjs';
+import {
+  orderedFetch,
+  orderedEndpoint,
+  orderedSource,
+  orderedBody,
+  orderedFinal,
+  orderedKeyName,
+  orderedKey
+} from './fixtures/ordered-delivery-transport.mjs';
 
 const enabled =
   process.env.V124_TEST_ISOLATED === '1' &&
@@ -399,3 +420,267 @@ test(
     await noLocalDatabase(projectDir);
   }
 );
+
+async function nativeOrderProject(t) {
+  await ensureMigration();
+  const original = await temporary(t);
+  const projectDir = join(original, 'project');
+  const env = {
+    OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+    OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.V124_TEST_DATABASE_URL,
+    [orderedKeyName]: orderedKey
+  };
+  const old = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  await createResearchProject({
+    directory: projectDir,
+    config: {
+      schemaVersion: 'research-project@1',
+      gateway: {
+        mode: 'live',
+        provider: 'mock-ordered',
+        endpoint: orderedEndpoint,
+        apiKeyEnv: orderedKeyName,
+        model: 'local-fixture',
+        protocol: 'chat-completions'
+      },
+      capabilities: ['report'],
+      researchDelivery: 'ordered-research-delivery@1'
+    }
+  });
+  const file = join(original, 'evidence.md');
+  await writeFile(file, orderedSource);
+  const { manifestSha256 } = await importProjectSources({ projectDir, files: [file] });
+  const task = (runId) => ({ projectDir, runId });
+  const submit = (runId) =>
+    submitResearchTask({
+      ...task(runId),
+      sourceManifestSha256: manifestSha256,
+      question: 'Read the exact original synthetic evidence and publish two ordered parts.',
+      authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+    });
+  return {
+    projectDir,
+    task,
+    submit,
+    async cold(command, runId, continues = false) {
+      const transport = new URL('./fixtures/ordered-delivery-transport.mjs', import.meta.url).href;
+      const guard =
+        'data:text/javascript,' +
+        encodeURIComponent(
+          'Atomics.wait=()=>process.exit(91);' +
+            (continues
+              ? `import {orderedFetch} from ${JSON.stringify(transport)}; globalThis.fetch=orderedFetch({
+                next(stage) { if (stage === "read" || stage === "part-one") process.exit(92); }
+              });`
+              : 'globalThis.fetch=()=>process.exit(92);')
+        );
+      const result = await execute(
+        process.execPath,
+        ['--import', guard, cli, command, '--project', projectDir, '--run', runId],
+        { env, encoding: 'utf8', timeout: 15000 }
+      );
+      return JSON.parse(result.stdout);
+    }
+  };
+}
+
+test(
+  'plain live ordered delivery appends under the native Session fence and cold CLI resumes only the committed prefix',
+  { skip: !enabled, timeout: 45000 },
+  async (t) => {
+    const f = await nativeOrderProject(t);
+    await f.submit('other');
+    const independent = await inspectResearchTask(f.task('other'));
+    await f.submit('ordered');
+    const task = f.task('ordered');
+    const controller = new AbortController();
+    const stages = [],
+      notified = [];
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('ordered research used the synchronous bridge')
+    );
+    const lock = new pg.Client({ connectionString: process.env.V124_TEST_DATABASE_URL });
+    const key = '-' + randomBytes(6).readUIntBE(0, 6);
+    await lock.connect();
+    let inserted = 0;
+    try {
+      const [{ pid }] = (await lock.query('SELECT pg_backend_pid() AS pid')).rows;
+      await lock.query('BEGIN');
+      await lock.query(POSTGRES_SCOPE_LOCK, [key]);
+      const originalQuery = pg.Client.prototype.query;
+      t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+        if (typeof sql === 'string' && sql.startsWith('INSERT INTO research_delivery_parts(')) {
+          inserted++;
+          return originalQuery
+            .call(this, POSTGRES_SCOPE_LOCK, [key])
+            .then(() => originalQuery.call(this, sql, ...args));
+        }
+        return originalQuery.call(this, sql, ...args);
+      });
+      const done = workResearchTask({
+        ...task,
+        apiKey: orderedKey,
+        hostSignal: controller.signal,
+        fetchImpl: orderedFetch({ next: (stage) => stages.push(stage) }),
+        onDelivery({ receipt }) {
+          notified.push(receipt);
+          controller.abort();
+        }
+      }).then(
+        (value) => ({ value }),
+        (error) => ({ error })
+      );
+      const waiting = async () =>
+        (
+          await lock.query(
+            'SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid))) AS waiting',
+            [pid]
+          )
+        ).rows[0].waiting;
+      const started = performance.now();
+      while (!(await waiting())) {
+        assert.ok(performance.now() - started < 3500, 'ordered INSERT did not reach the real lock');
+        const early = await Promise.race([done, delay(20)]);
+        if (early?.error) throw early.error;
+        assert.equal(early, undefined);
+      }
+      assert.deepEqual(await inspectResearchTask(f.task('other')), independent);
+      assert.deepEqual((await readResearchDelivery(task)).parts, []);
+      assert.deepEqual(notified, []);
+      assert.ok(await waiting(), 'other PostgreSQL requests returned before section lock release');
+      await lock.query('ROLLBACK');
+      const { value, error } = await done;
+      if (error) throw error;
+      assert.equal(value.workerStatus, 'interrupted');
+    } finally {
+      await lock.end();
+    }
+    assert.deepEqual(stages, ['read', 'part-one']);
+    assert.equal(inserted, 1);
+    assert.equal(notified.length, 1);
+    const original = await inspectResearchRecovery(task);
+    assert.equal(original.recovery.checkpoint, 'tool-dispatched');
+    assert.equal(original.recovery.reason, 'committed-local-delivery');
+    assert.deepEqual(original.recovery.usage, { model: 2, tool: 2 });
+    const [part] = original.delivery.parts;
+    assert.equal(part.content.text, orderedBody);
+    assert.equal(part.content.citations[0].source.sha256, sha256(orderedSource));
+    const exactBytes = deliveryCanonical(part);
+    const resume = await f.cold('resume', 'ordered', true);
+    assert.equal(resume.resumed, true);
+    assert.equal(resume.recovery.status, 'completed');
+    assert.equal(deliveryCanonical(resume.delivery.parts[0]), exactBytes);
+    assert.equal(resume.delivery.parts[1].receipt.previousHash, part.receipt.chainHash);
+    assert.deepEqual(
+      resume.delivery.parts.map((p) => p.receipt.ordinal),
+      [1, 2]
+    );
+    assert.deepEqual(resume.recovery.usage, { model: 5, tool: 4 });
+    assert.deepEqual(resume.capacity.requests.slice(0, 2), original.capacity.requests);
+    assert.equal(resume.delivery.final.content.text, orderedFinal);
+    const output = await readResearchOutput(task);
+    assert.equal(output.report.sha256, sha256(output.report.text));
+    const cold = await f.cold('resume', 'ordered');
+    assert.equal(cold.resumed, false);
+    assert.deepEqual(cold.delivery, resume.delivery);
+    assert.deepEqual(cold.capacity, resume.capacity);
+    assert.equal(bridge.mock.callCount(), 0);
+    await noLocalDatabase(f.projectDir);
+  }
+);
+
+for (const failure of ['unknown-model', 'part-commit-ack-missing', 'part-rollback-ack-missing']) {
+  test(
+    `native ordered delivery preserves original outcome without a resend: ${failure}`,
+    { skip: !enabled, timeout: 35000 },
+    async (t) => {
+      const f = await nativeOrderProject(t);
+      const task = f.task('target');
+      await f.submit('target');
+      const bridge = t.mock.method(Atomics, 'wait', () =>
+        assert.fail('ordered research used the synchronous bridge')
+      );
+      const controller = new AbortController(),
+        stages = [],
+        notifications = [];
+      const unknownModel = failure === 'unknown-model',
+        committed = failure !== 'part-rollback-ack-missing';
+      let insertions = 0,
+        lostCommits = 0;
+      const appending = new WeakSet(),
+        query = pg.Client.prototype.query;
+      t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+        if (typeof sql === 'string' && sql.startsWith('INSERT INTO research_delivery_parts(')) {
+          insertions++;
+          if (!unknownModel) appending.add(this);
+        }
+        if (sql === 'COMMIT' && appending.delete(this)) {
+          lostCommits++;
+          return query.call(this, committed ? 'COMMIT' : 'ROLLBACK', ...args).then(() => {
+            throw new Error('synthetic missing part COMMIT acknowledgement');
+          });
+        }
+        return query.call(this, sql, ...args);
+      });
+      await workResearchTask({
+        ...task,
+        apiKey: orderedKey,
+        hostSignal: controller.signal,
+        fetchImpl: orderedFetch({
+          next(stage) {
+            stages.push(stage);
+            if (unknownModel && stage === 'part-two') {
+              controller.abort();
+              throw new Error('synthetic unavailable provider outcome');
+            }
+          }
+        }),
+        onDelivery({ receipt }) {
+          notifications.push(receipt);
+        }
+      });
+      const original = await inspectResearchRecovery(task);
+      assert.equal(original.delivery.parts.length, committed ? 1 : 0);
+      assert.equal(original.delivery.final, null);
+      assert.equal(original.recovery.canResume, false);
+      assert.equal(
+        original.recovery.reason,
+        unknownModel ? 'model-outcome-unknown' : 'already-terminal'
+      );
+      assert.equal(insertions, 1);
+      assert.equal(lostCommits, unknownModel ? 0 : 1);
+      assert.equal(notifications.length, unknownModel ? 1 : 0);
+      assert.deepEqual(
+        stages,
+        unknownModel ? ['read', 'part-one', 'part-two'] : ['read', 'part-one']
+      );
+      assert.deepEqual(original.recovery.usage, { model: unknownModel ? 3 : 2, tool: 2 });
+      assert.deepEqual(
+        original.capacity.requests.map(({ state, localRelease }) => [state, Boolean(localRelease)]),
+        unknownModel
+          ? [
+              ['completed', false],
+              ['completed', false],
+              ['unknown', false]
+            ]
+          : [
+              ['completed', false],
+              ['completed', false]
+            ]
+      );
+      const cold = await f.cold('resume', 'target');
+      assert.equal(cold.resumed, false);
+      assert.deepEqual(cold.recovery, original.recovery);
+      assert.deepEqual(cold.delivery, original.delivery);
+      assert.deepEqual(cold.capacity, original.capacity);
+      assert.equal(bridge.mock.callCount(), 0);
+    }
+  );
+}
