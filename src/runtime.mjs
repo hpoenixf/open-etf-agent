@@ -61,6 +61,7 @@ import {
 } from './source.mjs';
 import { PUBLICATION_BINDING, preparePublication } from './publication.mjs';
 import { validateProposal } from './runtime/proposal.mts';
+import { checkedRuntimeJournal, validateRuntimeJournal } from './runtime/checkpoint-journal.mts';
 import { bounded, observeCommittedPublication } from './runtime/observation.mts';
 import {
   projectProviderProtocolDiagnostic,
@@ -126,27 +127,7 @@ export function validateRuntimeCheckpoint(state, definition) {
     !state.host?.receipt
   )
     throw failure('INVALID_REPORT_DELIVERY_OUTCOME');
-  if (
-    state?.schemaVersion !== 'runtime-checkpoint@1' ||
-    !Array.isArray(state.messages) ||
-    state.messages[0]?.role !== 'user' ||
-    state.messages[0]?.content !== definition.question ||
-    !Array.isArray(state.usedIds) ||
-    new Set(state.usedIds).size !== state.usedIds.length ||
-    state.usedIds.some((id) => typeof id !== 'string') ||
-    !Number.isSafeInteger(state.rounds) ||
-    state.rounds < 0 ||
-    state.rounds > definition.limits.maxRounds ||
-    !Number.isSafeInteger(state.toolsDispatched) ||
-    state.toolsDispatched < 0 ||
-    state.toolsDispatched > definition.limits.maxTools ||
-    !Number.isSafeInteger(state.cursor) ||
-    state.cursor < 0 ||
-    !Array.isArray(state.partialEffects) ||
-    !Array.isArray(state.unknownEffects) ||
-    !Array.isArray(state.hookErrors)
-  )
-    throw failure('INVALID_RUNTIME_CHECKPOINT');
+  const journal = checkedRuntimeJournal(state, definition);
   if (
     [
       'proposal-sealed',
@@ -199,72 +180,7 @@ export function validateRuntimeCheckpoint(state, definition) {
     )
       throw failure('INVALID_TASK_TIME_CHECKPOINT');
   }
-  const allCalls = new Set();
-  let lastGroup = null;
-  for (let i = 1; i < state.messages.length;) {
-    const group = state.messages[i++];
-    if (group.role !== 'assistant') throw failure('INVALID_PAIRED_CHECKPOINT');
-    validateProposal({ kind: 'calls', calls: group.calls });
-    for (const call of group.calls) {
-      if (allCalls.has(call.id)) throw failure('INVALID_PAIRED_CHECKPOINT');
-      allCalls.add(call.id);
-    }
-    let settled = 0;
-    for (const call of group.calls) {
-      const message = state.messages[i];
-      if (message?.role !== 'tool') break;
-      if (
-        message.callId !== call.id ||
-        message.result?.callId !== call.id ||
-        !state.usedIds.includes(call.id)
-      )
-        throw failure('INVALID_PAIRED_CHECKPOINT');
-      settled++;
-      i++;
-    }
-    if (settled < group.calls.length && i !== state.messages.length)
-      throw failure('INVALID_PAIRED_CHECKPOINT');
-    lastGroup = { group, settled };
-  }
-  if (state.usedIds.some((id) => !allCalls.has(id))) throw failure('INVALID_PAIRED_CHECKPOINT');
-  if (
-    state.proposal?.kind === 'calls' &&
-    (!lastGroup ||
-      canonical(lastGroup.group.calls) !== canonical(state.proposal.calls) ||
-      state.cursor !== lastGroup.settled)
-  )
-    throw failure('INVALID_PAIRED_CHECKPOINT');
-  if (
-    lastGroup &&
-    lastGroup.settled < lastGroup.group.calls.length &&
-    state.proposal?.kind !== 'calls'
-  )
-    throw failure('INVALID_PAIRED_CHECKPOINT');
-  if (state.phase === 'terminal' && state.outcome) {
-    for (const key of [
-      'answer',
-      'status',
-      'code',
-      'rounds',
-      'toolsDispatched',
-      'unknownEffects',
-      'partialEffects',
-      'hookErrors',
-      'gatewayOutcome',
-      'controlObservations'
-    ])
-      if (canonical(state.outcome[key]) !== canonical(state[key]))
-        throw failure('INVALID_TERMINAL_OUTCOME');
-    if (
-      canonical(state.outcome.receipt) !==
-      canonical(
-        state.host === null && ['failed', 'cancelled'].includes(state.status)
-          ? null
-          : state.host?.receipt
-      )
-    )
-      throw failure('INVALID_TERMINAL_OUTCOME');
-  }
+  validateRuntimeJournal(journal, canonical);
 }
 
 export function run(options) {

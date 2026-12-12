@@ -15,6 +15,8 @@ This v0.20 implementation concentrates **Runtime decisions**, not authority, in 
 
 `controlObservations` is an optional bounded additive checkpoint field with exact owner/code pairs and the actual Run ID. Legacy checkpoints without it remain valid. The final outcome must match the checkpoint observations. Old terminal failures are returned as their old terminal facts; upgrading does not retry them. A new report validation envelope is checked by the current Host and must not be silently interpreted by an older implementation.
 
+The Runtime's strict TypeScript [checkpoint journal](../src/runtime/checkpoint-journal.mts) checks the existing envelope counts, tool-call/result order and the original terminal receipt. The public Runtime method and validation order remain the same; older optional fields still round-trip unchanged. The journal does not write Session state, recover an absent receipt or let an unknown effect replay.
+
 The original deadline contract is unchanged: no new work after the deadline, while a legitimate already-known terminal result can still be settled by the original fenced Session writer. Cancellation remains observable during asynchronous release. Host stop is interruption, not user cancellation. Unknown model/tool effects and their Admission occupancy are never released merely because cleanup succeeded or a process disappeared.
 
 ## Deliberate remaining boundaries
