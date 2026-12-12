@@ -1,6 +1,7 @@
 import { openDailyDigestSchedule } from './gui-daily-digest.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { validScheduleSetHash } from './home-recommendations/engine.mts';
 import { join } from 'node:path';
 import { lstat, chmod } from 'node:fs/promises';
 import { ensureSafeDirectory } from './storage-files.mjs';
@@ -138,7 +139,43 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
   const pending = db.prepare(
     "SELECT * FROM occurrence WHERE status IN ('claimed','submitted') ORDER BY day"
   );
-  return {
+  const scheduleRows = db.prepare(
+    'SELECT id,question,local_time,enabled,question_revision FROM watch ORDER BY id'
+  );
+  function scheduleSnapshot() {
+    // Raw local Watch definitions are for the trusted Host's summary projection only.
+    // Run/email history and cadence counters do not invalidate a recommendation.
+    const rows = scheduleRows
+      .all()
+      .map((row) => [
+        row.id,
+        row.question,
+        row.local_time,
+        row.enabled === 1,
+        row.question_revision
+      ]);
+    const scheduleSetHash = createHash('sha256')
+      .update(JSON.stringify(['home-watch-set@1', rows]))
+      .digest('hex');
+    return {
+      scheduleSetHash,
+      schedules: rows.map(([id, question, localTime, enabled, revision]) => ({
+        id,
+        question,
+        localTime,
+        enabled,
+        revision
+      }))
+    };
+  }
+  const watch = {
+    supportsHomeScheduleGuard: true,
+    scheduleSnapshot,
+    replayHomeSchedule: (value, options = {}) => guardedHomeSave(value, null, options),
+    confirmHomeSchedule(value, expected, options = {}) {
+      if (!validScheduleSetHash(expected)) reject(409, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
+      return guardedHomeSave(value, expected, options);
+    },
     digest: openDailyDigestSchedule(db, { now, dailySlot }),
     list: ({ emailVersion = null, configVersion = null, digestVersion = null } = {}) =>
       db
@@ -368,4 +405,26 @@ export async function openGuiDailyWatch(projectDir, { now = Date.now } = {}) {
     pending: () => pending.all().map((row) => ({ ...occurrence(row), watchId: row.watch_id })),
     close: () => db.close()
   };
+  function guardedHomeSave(value, expected, options) {
+    const { requestId } = watchInput(value);
+    if (!requestId) reject(400, 'GUI_DAILY_WATCH_INVALID');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      let saved = null;
+      if (byId.get(requestId)) {
+        // Existing same-card receipt has precedence, including exact-intent checks.
+        saved = watch.save(value, undefined, options);
+      } else if (expected !== null) {
+        if (scheduleSnapshot().scheduleSetHash !== expected)
+          reject(409, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
+        saved = watch.save(value, undefined, options);
+      }
+      db.exec('COMMIT');
+      return saved;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  return watch;
 }

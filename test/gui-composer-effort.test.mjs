@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
+import { mountHomeRecommendations } from '../src/gui/home-recommendations.mjs';
 import { mountOwnerMemory } from '../src/gui/owner-memory.mjs';
 import {
   mountScheduleManagementPage,
@@ -102,6 +103,7 @@ function boot({ realSelect = false } = {}) {
     }
   };
   const context = createContext({
+    mountHomeRecommendations,
     mountOwnerMemory,
     mountScheduleManagementPage,
     readScheduleManagement,

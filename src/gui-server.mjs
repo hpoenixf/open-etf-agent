@@ -36,6 +36,7 @@ import { OWNER_MEMORY_JSON_LIMIT } from './owner-memory/http.mjs';
 import { projectPostgres } from './project-persistence.mjs';
 import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs';
 import { isOwnerReferenceRehearsal } from './recent-context/application-rehearsal.mjs';
+import { readRecommendationRef, validScheduleSetHash } from './home-recommendations/engine.mts';
 
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
@@ -57,7 +58,7 @@ const config = {
 const validatedConfig = validateResearchConfig({ ...config, contextBytes: 1048576 });
 const seedFiles = [['etf-fees.md', 'ETF 费率样例'], ['etf-tracking.md', 'ETF 跟踪样例']];
 const uiRoot = new URL('./gui/', import.meta.url);
-const assets = new Map([['/', ['index.html', 'text/html']], ['/gui.mjs', ['gui.mjs', 'text/javascript']], ['/schedule-management-page.mjs', ['schedule-management-page.mjs', 'text/javascript']], ['/schedule-management-page.css', ['schedule-management-page.css', 'text/css']], ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']], ['/markdown.mjs', ['markdown.mjs', 'text/javascript']], ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']], ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']], ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']], ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']], ['/gui.css', ['gui.css', 'text/css']], ['/financial-chart-view.mjs',['financial-chart-view.mjs','text/javascript']]]);
+const assets = new Map([['/', ['index.html', 'text/html']], ['/gui.mjs', ['gui.mjs', 'text/javascript']], ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']], ['/schedule-management-page.mjs', ['schedule-management-page.mjs', 'text/javascript']], ['/schedule-management-page.css', ['schedule-management-page.css', 'text/css']], ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']], ['/markdown.mjs', ['markdown.mjs', 'text/javascript']], ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']], ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']], ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']], ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']], ['/gui.css', ['gui.css', 'text/css']], ['/financial-chart-view.mjs',['financial-chart-view.mjs','text/javascript']]]);
 
 class RequestError extends Error {
   constructor(status, code) { super(code); this.status = status; }
@@ -142,12 +143,18 @@ const loopbackListener = Symbol('loopback-gui-listener');
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, resolveOwnerMemoryCapture, scheduleManagement, ownerReferenceRehearsal, processRole = 'combined' } = {}, listenerScope) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, homeRecommendations, ownerMemoryManagement, resolveOwnerMemoryCapture, scheduleManagement, ownerReferenceRehearsal, processRole = 'combined' } = {}, listenerScope) {
   if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
   const consumesDaily=processRole!=='web';
   if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
     reject(500,'INVALID_OWNER_MEMORY_CAPTURE_HOST');
   if(ownerReferenceRehearsal!==undefined&&(!isOwnerReferenceRehearsal(ownerReferenceRehearsal)||processRole!=='web'))reject(500,'INVALID_OWNER_REFERENCE_REHEARSAL');
+  // An explicitly mounted Web host owns account policy and storage. Recommendation
+  // generation has its own launcher and never starts in a scheduling process.
+  if (homeRecommendations !== undefined && (!homeRecommendations ||
+    processRole === 'scheduled-worker' || typeof homeRecommendations.handle !== 'function' ||
+    typeof homeRecommendations.available !== 'function'))
+    reject(500,'INVALID_HOME_RECOMMENDATION_HOST');
   if (ownerMemoryManagement !== undefined && (!ownerMemoryManagement ||
     typeof ownerMemoryManagement.handle !== 'function' ||
     typeof ownerMemoryManagement.available !== 'function')) {
@@ -166,7 +173,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const wrongProject=live?'GUI_LIVE_PROJECT_REQUIRED':'GUI_DEMO_PROJECT_REQUIRED';
   const freeform=supportsOwnerFreeform(expectedConfig);
   const localPdfEvidence=live?.localPdfEvidence===true;
-  if(localPdfEvidence&&(listenerScope!==loopbackListener||processRole!=='combined'||ownerMemoryManagement||resolveOwnerMemoryCapture||scheduleManagement))
+  if(localPdfEvidence&&(listenerScope!==loopbackListener||processRole!=='combined'||ownerMemoryManagement||resolveOwnerMemoryCapture||scheduleManagement||homeRecommendations))
     reject(400,'GUI_PDF_EVIDENCE_LOCAL_ONLY');
   const supportsPdfAttachment=freeform||localPdfEvidence;
   const admissionMode=env.ETF_GUI_CONCURRENT_ADMISSION;
@@ -511,6 +518,11 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     dailyFlight=work;
     try{await work;}finally{if(dailyFlight===work)dailyFlight=null;}
   }
+  async function recommendationAvailable(req) {
+    if (!freeform || !homeRecommendations || processRole === 'scheduled-worker') return false;
+    try { return (await homeRecommendations.available(req)) === true; }
+    catch { return false; }
+  }
   async function memoryAvailable(req) {
     if (!live || !ownerMemoryManagement || processRole === 'scheduled-worker') return false;
     try { return (await ownerMemoryManagement.available(req)) === true; }
@@ -520,6 +532,39 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     if (!live || !scheduleManagement || processRole === 'scheduled-worker') return false;
     try { return (await scheduleManagement.available(req)) === true; }
     catch { return false; }
+  }
+  const recommendationScheduleAvailable=()=>
+    daily?.supportsHomeScheduleGuard===true && typeof daily.scheduleSnapshot==='function' &&
+    typeof daily.replayHomeSchedule==='function' &&
+    typeof daily.confirmHomeSchedule==='function' && typeof homeRecommendations?.resolveSchedule==='function';
+  function homeActionId(kind, ref, conversationId) {
+    const parts = kind === 'chat'
+      ? ['home-chat@1', demo.projectId, ref.batchId, ref.id, conversationId]
+      : ['home-watch@1', demo.projectId, ref.batchId, ref.id];
+    return (kind === 'chat' ? 'm' : 'w') + createHash('sha256')
+      .update(JSON.stringify(parts)).digest('hex').slice(0,24);
+  }
+  async function verifyHomeReceipt({ ref, card, receipt }) {
+    if (card.action !== receipt.kind) return false;
+    if (receipt.kind === 'schedule') {
+      return recommendationScheduleAvailable() && receipt.watchId === homeActionId('schedule', ref) &&
+        (await daily.scheduleSnapshot()).schedules.some(
+          (row) => row.id === receipt.watchId && row.question === card.prompt
+        );
+    }
+    const { conversationId, messageId, runId } = receipt;
+    if (messageId !== homeActionId('chat', ref, conversationId)) return false;
+    const turn = await inspectConversationMessage({ projectDir, conversationId, messageId }).catch(() => null);
+    if (!turn || turn.runId !== runId || !['active','completed'].includes(turn.status)) return false;
+    const input = await readConversationInput({ projectDir, conversationId, messageId });
+    return input.text === card.prompt && input.sourceManifestSha256 === null;
+  }
+  function requestHeadersForHome(req) {
+    const headers=new Headers();
+    for(const [name,value] of Object.entries(req.headers))
+      for(const part of Array.isArray(value)?value:[value])
+        if(part!==undefined)headers.append(name,part);
+    return headers;
   }
   async function handle(req, res) {
     const headers = {
@@ -573,6 +618,20 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       }
       if (!['GET','HEAD','POST'].includes(req.method)) reject(405,'METHOD_NOT_ALLOWED');
       if (req.method === 'POST' && (req.headers.origin !== origin || req.headers['sec-fetch-site']==='cross-site')) reject(403,'GUI_ORIGIN_REQUIRED');
+      if (freeform && homeRecommendations && processRole !== 'scheduled-worker' &&
+        (req.url.split('?', 1)[0] === '/api/home-recommendations' ||
+          req.url.split('?', 1)[0] === '/api/home-recommendations/consume')) {
+        const pathForRequest = new URL(req.url, origin);
+        const body = req.method === 'POST' ? await readBody(req, 4096) : undefined;
+        const request = new Request(pathForRequest, {method:req.method, headers:requestHeadersForHome(req), body});
+        if (!await recommendationAvailable(req))
+          return send(404,{error:'NOT_FOUND'},undefined,{'cache-control':'private, no-store',vary:'Cookie'});
+        const result = await homeRecommendations.handle(request, verifyHomeReceipt);
+        if (!result) reject(404,'NOT_FOUND');
+        const contentType = result.headers.get('content-type') ?? 'application/json; charset=utf-8';
+        return send(result.status,Buffer.from(await result.arrayBuffer()),contentType,
+          {'cache-control':'private, no-store',vary:'Cookie','x-content-type-options':'nosniff'});
+      }
       if (req.method !== 'POST') {
         const asset = assetsByPath.get(req.url);
         if (asset) return send(200, asset.bytes, asset.type+'; charset=utf-8');
@@ -583,7 +642,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
           capabilities: ['conversations','progress','reports','sources','read-web-sources',
-            ...(await memoryAvailable(req) ? ['owner-memory'] : []),...(await scheduleManagementAvailable(req) ? ['schedule-management'] : []),...(supportsPdfAttachment?['pdf-attachment']:[]),...(freeform?['daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
+            ...(await recommendationAvailable(req) ? ['home-recommendations',...(recommendationScheduleAvailable()?['home-recommendations-schedule']:[])] : []),...(await memoryAvailable(req) ? ['owner-memory'] : []),...(await scheduleManagementAvailable(req) ? ['schedule-management'] : []),...(supportsPdfAttachment?['pdf-attachment']:[]),...(freeform?['daily-watch','deep-research','research-intent']:[]),...(chartAvailable?['financial-chart-skill']:[]),...(chartAuto||agentChart?['financial-chart-auto']:[])],
           projectId: demo.projectId, conversations: await list({titles:true}), sources: publicSources,
         });
         if(req.url==='/api/daily-watch'&&daily)return send(200,{timeZone:DAILY_TIME_ZONE,autorun:dailyAutorun,
@@ -668,7 +727,25 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         if(input?.emailEnabled===true&&(digestProfile||!deliveryHook))reject(400,'GUI_DAILY_EMAIL_NOT_CONFIGURED');
         if(input?.emailEnabled===true&&input?.emailConsentToken!==emailConsentToken)reject(409,'GUI_DAILY_EMAIL_RECONFIRM');
         if(input&&Object.hasOwn(input,'emailConsentToken'))delete input.emailConsentToken;
-        return send(dailyMatch[1]?200:201,daily.save(input,dailyMatch[1],{emailVersion,configVersion:dailyConfigVersion,digestVersion,fullWatchEmail:!!fullWatch}));
+        const writeOptions={emailVersion,configVersion:dailyConfigVersion,digestVersion,fullWatchEmail:!!fullWatch};
+        if(input&&Object.hasOwn(input,'homeRecommendation')){
+          const ref=readRecommendationRef(input.homeRecommendation);
+          if(dailyMatch[1]||!ref)reject(400,'HOME_SCHEDULE_RECOMMENDATION_INVALID');
+          const expected=homeActionId('schedule',ref);
+          if(input.requestId!==expected)reject(400,'HOME_SCHEDULE_RECOMMENDATION_INVALID');
+          delete input.homeRecommendation;
+          if(!await recommendationAvailable(req))reject(404,'NOT_FOUND');
+          if(!recommendationScheduleAvailable())reject(503,'HOME_SCHEDULE_GUARD_UNAVAILABLE');
+          // The durable same-card receipt wins ahead of stale/evicted round lookups.
+          const replay=await daily.replayHomeSchedule(input,writeOptions);
+          if(replay)return send(201,replay);
+          const trustedRequest=new Request(new URL(req.url,origin),{method:'POST',headers:requestHeadersForHome(req)});
+          const set=await homeRecommendations.resolveSchedule(trustedRequest,ref,input.question);
+          if(!validScheduleSetHash(set))reject(409,'HOME_SCHEDULE_RECOMMENDATION_STALE');
+          const result=await daily.confirmHomeSchedule(input,set,writeOptions);
+          return send(201,result);
+        }
+        return send(dailyMatch[1]?200:201,await daily.save(input,dailyMatch[1],writeOptions));
       }
       if (req.url === '/api/conversations') {
         if (!exact(await inputFor(req), [])) reject(400,'INVALID_CONVERSATION');
