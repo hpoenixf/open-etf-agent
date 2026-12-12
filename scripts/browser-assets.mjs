@@ -10,12 +10,16 @@ const browserAssets = new Map(
     'markdown',
     'owner-memory',
     'schedule-management-page',
-    'public-pdf-navigation'
+    'public-pdf-navigation',
+    'guest'
   ].map((name) => [
     name,
     {
       typed: new URL('../src/gui/' + name + '.mts', import.meta.url),
-      generated: new URL('../src/gui/' + name + '.mjs', import.meta.url)
+      generated: new URL(
+        name === 'guest' ? '../src/guest-ui/guest.mjs' : '../src/gui/' + name + '.mjs',
+        import.meta.url
+      )
     }
   ])
 );

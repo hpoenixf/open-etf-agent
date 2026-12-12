@@ -23,6 +23,7 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
   assert.deepEqual([...browserTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
     'answer-image.mts',
     'brand-mark.mts',
+    'guest.mts',
     'markdown.mts',
     'owner-memory.mts',
     'public-pdf-navigation.mts',
@@ -31,13 +32,17 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
   for (const name of [
     'answer-image',
     'brand-mark',
+    'guest',
     'markdown',
     'owner-memory',
     'schedule-management-page',
     'public-pdf-navigation'
   ]) {
     const source = await readFile(guiFile(name + '.mts'), 'utf8');
-    const asset = await readFile(guiFile(name + '.mjs'), 'utf8');
+    const asset = await readFile(
+      guiFile(name === 'guest' ? '../guest-ui/guest.mjs' : name + '.mjs'),
+      'utf8'
+    );
     assert.equal(asset, renderBrowserAsset(name, source));
     assert.throws(
       () => assertBrowserAssetCurrent(name, source, asset + '\n'),
