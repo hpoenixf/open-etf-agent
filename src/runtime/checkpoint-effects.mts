@@ -1,7 +1,6 @@
-type Dispatch = { callId: string };
 type RuntimeCheckpoint = {
   phase: string;
-  inFlight?: Dispatch | null;
+  inFlight?: unknown;
   unknownEffects?: unknown;
   gatewayOutcome?: unknown;
 };
@@ -25,12 +24,18 @@ export function retainUnknownDispatch(state: RuntimeCheckpoint, dispatch = state
   if (state.phase !== 'tool-dispatched' || !dispatch) return;
   state.unknownEffects ??= [];
   if (!Array.isArray(state.unknownEffects)) throw failure('INVALID_RUNTIME_CHECKPOINT');
-  if (!state.unknownEffects.some((effect) => effectCallId(effect) === dispatch.callId))
-    state.unknownEffects.push({
-      ...structuredClone(dispatch),
-      status: 'unknown',
-      dispatched: true
-    });
+  if (!state.unknownEffects.some((effect) => effectCallId(effect) === effectCallId(dispatch))) {
+    // Older Session profiles can persist original/effective calls without a
+    // top-level callId. Retain the original payload; do not synthesize identity.
+    const cloned = structuredClone(dispatch);
+    const fields =
+      cloned !== null && typeof cloned === 'object'
+        ? cloned
+        : typeof cloned === 'string'
+          ? Object.fromEntries(Object.entries(cloned))
+          : {};
+    state.unknownEffects.push({ ...fields, status: 'unknown', dispatched: true });
+  }
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -38,13 +43,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function isCancellationInput(value: unknown): value is RuntimeCheckpoint {
-  if (!record(value) || typeof value.phase !== 'string') return false;
-  const dispatch = value.inFlight;
-  return (
-    dispatch === undefined ||
-    dispatch === null ||
-    (record(dispatch) && typeof dispatch.callId === 'string')
-  );
+  return record(value) && typeof value.phase === 'string';
 }
 
 export function cancelRuntimeCheckpoint(state: unknown): CancelledRuntimeCheckpoint {

@@ -91,13 +91,7 @@ for (const proved of [false, true]) {
 }
 
 test('the Session cancellation codec keeps a persisted dispatch exactly once', () => {
-  const dispatch = { callId: 'call-a', name: 'fixture', details: { fixture: true } };
-  const expected = { ...dispatch, status: 'unknown', dispatched: true };
-  const checkpoint = {
-    schemaVersion: 'runtime-checkpoint@1',
-    phase: 'tool-dispatched',
-    inFlight: dispatch
-  };
+  const checkpoint = { schemaVersion: 'runtime-checkpoint@1', phase: 'tool-dispatched' };
   const encode = createCancelledCheckpointEncoder({
     maximumBytes: 1024,
     parse(bytes, maximum) {
@@ -110,16 +104,28 @@ test('the Session cancellation codec keeps a persisted dispatch exactly once', (
       return JSON.stringify(next);
     }
   });
-  for (const unknownEffects of [undefined, [expected]]) {
-    assert.deepEqual(JSON.parse(encode(JSON.stringify({ ...checkpoint, unknownEffects }))), {
-      schemaVersion: checkpoint.schemaVersion,
-      phase: 'terminal',
-      status: 'cancelled',
-      code: 'CANCELLED',
-      unknownEffects: [expected]
-    });
+  const call = { id: 'q1', name: 'knowledge_query', arguments: { query: 'fixture' } };
+  for (const dispatch of [
+    { callId: 'call-a', name: 'fixture', details: { fixture: true } },
+    { original: call, effective: call }
+  ]) {
+    const expected = { ...dispatch, status: 'unknown', dispatched: true };
+    for (const unknownEffects of [undefined, [expected]]) {
+      assert.deepEqual(
+        JSON.parse(encode(JSON.stringify({ ...checkpoint, inFlight: dispatch, unknownEffects }))),
+        {
+          schemaVersion: checkpoint.schemaVersion,
+          phase: 'terminal',
+          status: 'cancelled',
+          code: 'CANCELLED',
+          unknownEffects: [expected]
+        }
+      );
+    }
   }
-  assert.throws(() => encode(JSON.stringify({ ...checkpoint, inFlight: { callId: 7 } })), {
-    code: 'INVALID_RUNTIME_CHECKPOINT'
-  });
+  assert.throws(
+    () =>
+      encode(JSON.stringify({ ...checkpoint, inFlight: { effective: call }, unknownEffects: {} })),
+    { code: 'INVALID_RUNTIME_CHECKPOINT' }
+  );
 });
