@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.16",
-  "reviewedSource": "7869f2d1bcd4a365c0b401bdaba8af380809d94f",
+  "reviewedVersion": "1.1.17",
+  "reviewedSource": "1b2d41195e2bd93eea52b8631c1cda854b2bd74d",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.16-typed-research-contracts.md",
+  "evidence": "docs/handoffs/v1.1.17-typed-offline-financial-numbers.md",
   "layers": [
     {
       "id": "L1",

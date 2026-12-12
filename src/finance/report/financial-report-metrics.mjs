@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import { calculateChange } from '../../calculation.mjs';
 import { sha256 } from '../../source.mjs';
 import {
   digest,
@@ -12,31 +11,22 @@ import {
   period
 } from './financial-report-evidence.mjs';
 
-export const FINANCIAL_ARITHMETIC =
-  'IEEE-754 binary64; no rounding applied; display rounding never feeds computation';
-const scale = new Map([
-  ['USD', { currency: 'USD', dimension: 'money', factor: 1 }],
-  ['USD thousand', { currency: 'USD', dimension: 'money', factor: 1e3 }],
-  ['USD million', { currency: 'USD', dimension: 'money', factor: 1e6 }],
-  ['USD billion', { currency: 'USD', dimension: 'money', factor: 1e9 }],
-  ['CNY', { currency: 'CNY', dimension: 'money', factor: 1 }],
-  ['CNY thousand', { currency: 'CNY', dimension: 'money', factor: 1e3 }],
-  ['CNY million', { currency: 'CNY', dimension: 'money', factor: 1e6 }],
-  ['CNY 100 million', { currency: 'CNY', dimension: 'money', factor: 1e8 }],
-  ['CNY billion', { currency: 'CNY', dimension: 'money', factor: 1e9 }],
-  ['HKD', { currency: 'HKD', dimension: 'money', factor: 1 }],
-  ['HKD million', { currency: 'HKD', dimension: 'money', factor: 1e6 }],
-  ['HKD billion', { currency: 'HKD', dimension: 'money', factor: 1e9 }],
-  ['USD/share', { currency: 'USD', dimension: 'per-share', factor: 1 }],
-  ['CNY/share', { currency: 'CNY', dimension: 'per-share', factor: 1 }],
-  ['HKD/share', { currency: 'HKD', dimension: 'per-share', factor: 1 }],
-  ['%', { currency: null, dimension: 'percent', factor: 1 }],
-  ['x', { currency: null, dimension: 'ratio', factor: 1 }],
-  ['count', { currency: null, dimension: 'count', factor: 1 }],
-  ['thousand shares', { currency: null, dimension: 'shares', factor: 1e3 }],
-  ['million shares', { currency: null, dimension: 'shares', factor: 1e6 }]
-]);
-export const financialUnits = Object.freeze([...scale.keys()]);
+import {
+  applyFinancialAdjustment,
+  compareFinancialPeriods,
+  financialNumberTokens,
+  financialScale,
+  FINANCIAL_ARITHMETIC,
+  normalizeFinancialNumber,
+  parseFinancialNumber
+} from './financial-numbers.mts';
+
+export {
+  FINANCIAL_ARITHMETIC,
+  financialUnits,
+  parseFinancialNumber
+} from './financial-numbers.mts';
+
 const missingCodes = new Set([
   'not-disclosed',
   'not-reported-for-period',
@@ -44,36 +34,6 @@ const missingCodes = new Set([
   'ambiguous',
   'unreadable'
 ]);
-const numeric = (raw) =>
-  /^(?:\(?[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\(?[-+]?\d+(?:\.\d+)?\)?)(?:%)?$/.test(raw);
-
-export function parseFinancialNumber(raw) {
-  if (typeof raw !== 'string') fail('FINANCIAL_NUMBER_INVALID');
-  raw = raw.trim().replace(/^[$¥￥]\s*/, '');
-  if (['—', '–', '-', '--', 'N/A', 'n/a', 'NA', 'NM', 'N.M.', ''].includes(raw)) return null;
-  if (!numeric(raw) || raw.startsWith('(') !== raw.replace(/%$/, '').endsWith(')'))
-    fail('FINANCIAL_NUMBER_INVALID');
-  const n = Number(
-    raw
-      .replaceAll(',', '')
-      .replace(/%$/, '')
-      .replace(/^\((.*)\)$/, '-$1')
-  );
-  if (!Number.isFinite(n) || Math.abs(n) > 1e15) fail('FINANCIAL_NUMBER_LIMIT');
-  return Object.is(n, -0) ? 0 : n;
-}
-function tokens(line) {
-  // A token is a complete numeric item, not a partial substring of 2024-09-28,
-  // 1,23 or an identifier. Page/line context remains visible for human review.
-  return line
-    .trim()
-    .split(/\s+/)
-    .map((text) => text.replace(/^[$¥￥]/, '').replace(/^[：:]/, ''))
-    .filter(
-      (text) =>
-        numeric(text) || ['—', '–', '-', '--', 'N/A', 'n/a', 'NA', 'NM', 'N.M.'].includes(text)
-    );
-}
 function sourceAt(disclosures, id) {
   if (!validId(id) || !disclosures.has(id)) fail('FINANCIAL_DISCLOSURE_NOT_SELECTED');
   return disclosures.get(id);
@@ -135,13 +95,9 @@ export function extractFinancialMetric(disclosures, input) {
     'period',
     'evidence'
   ]);
-  const unit = scale.get(interpretation.unit),
-    normalized = scale.get(interpretation.normalizedUnit);
+  const factor = financialScale(interpretation.unit, interpretation.normalizedUnit);
   if (
-    !unit ||
-    !normalized ||
-    unit.currency !== normalized.currency ||
-    unit.dimension !== normalized.dimension ||
+    factor === null ||
     ![interpretation.basis, interpretation.scope, interpretation.measurementBasis].every((value) =>
       label(value)
     )
@@ -202,7 +158,7 @@ export function extractFinancialMetric(disclosures, input) {
     if (!page.text.trim()) {
       missing = 'no-text-layer';
     } else {
-      const found = tokens(lines[selector.line - 1]);
+      const found = financialNumberTokens(lines[selector.line - 1]);
       if (selector.token > found.length) fail('FINANCIAL_TOKEN_NOT_FOUND');
       raw = found[selector.token - 1];
       value = parseFinancialNumber(raw);
@@ -287,13 +243,7 @@ export function extractFinancialMetric(disclosures, input) {
       sourceRef: page.sourceRef
     };
   } else fail('FINANCIAL_SELECTOR_KIND');
-  const factor = unit.factor / normalized.factor;
-  const normalizedValue = value === null ? null : value * factor;
-  if (
-    normalizedValue !== null &&
-    (!Number.isFinite(normalizedValue) || Math.abs(normalizedValue) > 1e15)
-  )
-    fail('FINANCIAL_NUMBER_LIMIT');
+  const normalizedValue = normalizeFinancialNumber(value, factor);
   const body = {
     schemaVersion: 'financial-metric@1',
     id: input.id,
@@ -375,21 +325,11 @@ function adjustment(disclosures, metrics, input) {
     )
   )
     fail('FINANCIAL_ADJUSTMENT_SOURCE');
-  let value = null,
-    missing = null;
-  if ([operand, ...others].some((m) => m.value === null)) missing = 'adjustment-input-missing';
-  else if (input.operation === 'divide' && others[0].value <= 0)
-    missing = 'invalid-adjustment-divisor';
-  else {
-    const total = others.reduce((sum, item) => sum + item.value, 0);
-    value =
-      input.operation === 'divide'
-        ? operand.value / others[0].value
-        : input.operation === 'add'
-          ? operand.value + total
-          : operand.value - total;
-    if (!Number.isFinite(value) || Math.abs(value) > 1e15) fail('FINANCIAL_NUMBER_LIMIT');
-  }
+  const { value, missing } = applyFinancialAdjustment(
+    input.operation,
+    operand.value,
+    others.map((item) => item.value)
+  );
   const body = {
     schemaVersion: 'financial-adjusted-metric@1',
     id: input.id,
@@ -430,43 +370,14 @@ function compare(metrics, input) {
   const before = metrics.get(input.baselineMetricId),
     after = metrics.get(input.currentMetricId);
   if (!before || !after || before.id === after.id) fail('FINANCIAL_COMPARISON_OPERAND');
-  const reasons = [];
-  for (const key of ['company', 'concept', 'unit', 'basis', 'scope', 'measurementBasis'])
-    if (before[key] !== after[key]) reasons.push(key + '-mismatch');
-  if (before.period.kind !== after.period.kind) reasons.push('period-kind-mismatch');
-  if (before.period.end >= after.period.end) reasons.push('period-order-invalid');
-  const days = (p) => (Date.parse(p.end) - Date.parse(p.start)) / 86400000 + 1;
-  if (Math.abs(days(before.period) - days(after.period)) > 7)
-    reasons.push('period-duration-mismatch');
-  if (before.value === null || after.value === null) reasons.push('missing-input');
-  const comparable = reasons.length === 0;
-  let calculation = null,
-    difference = null,
-    growthPercent = null;
-  const warnings = [];
-  if (comparable) {
-    difference = after.value - before.value;
-    if (before.value === 0) warnings.push('zero-baseline-growth-unavailable');
-    else if (before.value < 0) warnings.push('negative-baseline-growth-not-meaningful');
-    else {
-      calculation = calculateChange({
-        baseline: before.value,
-        current: after.value,
-        baselineUnit: before.unit,
-        currentUnit: after.unit
-      });
-      difference = calculation.difference;
-      growthPercent = calculation.increaseRatio * 100;
-    }
-    if (days(before.period) !== days(after.period))
-      warnings.push('reported-period-durations-differ');
-  }
+  const { status, unit, reasons, warnings, difference, growthPercent, calculation } =
+    compareFinancialPeriods(before, after);
   const body = {
     schemaVersion: 'financial-period-comparison@1',
     ...input,
-    status: comparable ? 'comparable' : 'not-comparable',
+    status,
     operandReceiptIds: [before.receiptId, after.receiptId],
-    unit: comparable ? before.unit : null,
+    unit,
     reasons,
     warnings,
     baselineValue: before.value,

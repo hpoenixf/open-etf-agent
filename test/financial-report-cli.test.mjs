@@ -562,3 +562,33 @@ test('CLI rejects unknown options and evidence lookup does not silently select a
     'FINANCIAL_TRACE_NOT_FOUND'
   );
 });
+
+test('financial numeric contract keeps exact errors, unit proof, and absence separate from zero', async () => {
+  const { applyFinancialAdjustment, financialScale, normalizeFinancialNumber } =
+    await import('../src/finance/report/financial-numbers.mts');
+  assert.equal(financialScale('CNY 100 million', 'CNY million'), 100);
+  assert.equal(financialScale('HKD million', 'USD million'), null);
+  assert.equal(financialScale('USD/share', 'USD'), null);
+  assert.equal(financialScale('count', 'thousand shares'), null);
+  assert.equal(normalizeFinancialNumber(0, 100), 0);
+  assert.equal(normalizeFinancialNumber(null, 100), null);
+  assert.throws(() => parseFinancialNumber('1,23'), {
+    code: 'FINANCIAL_NUMBER_INVALID',
+    message: 'FINANCIAL_NUMBER_INVALID'
+  });
+  for (const call of [
+    () => parseFinancialNumber('1,000,000,000,000,001'),
+    () => normalizeFinancialNumber(1e15, 2),
+    () => applyFinancialAdjustment('add', 1e15, [1])
+  ])
+    assert.throws(call, { code: 'FINANCIAL_NUMBER_LIMIT', message: 'FINANCIAL_NUMBER_LIMIT' });
+  assert.deepEqual(applyFinancialAdjustment('divide', 8, [null]), {
+    value: null,
+    missing: 'adjustment-input-missing'
+  });
+  assert.deepEqual(applyFinancialAdjustment('divide', 8, [0]), {
+    value: null,
+    missing: 'invalid-adjustment-divisor'
+  });
+  assert.deepEqual(applyFinancialAdjustment('divide', 8, [2]), { value: 4, missing: null });
+});
