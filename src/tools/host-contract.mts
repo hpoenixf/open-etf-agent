@@ -1,9 +1,5 @@
 import type { RuntimeToolCall } from '../runtime/proposal.mts';
-import type {
-  DerivedResult,
-  ResultReferenceBasis,
-  SourceDescriptor
-} from '../artifacts/result-contract.mts';
+import type { DerivedResult, ResultReferenceBasis } from '../artifacts/result-contract.mts';
 
 export type Fields = Record<string, unknown>;
 export type MaybePromise<T> = T | PromiseLike<T>;
@@ -172,4 +168,3 @@ export type ReplayMessage = {
   result?: ReplayResult;
 };
 export type WorkingInput = { messages: readonly ReplayMessage[]; noteRef?: string };
-export type ResultIndexEntry = Exclude<ResultReferenceBasis, { kind: 'source' }> | SourceDescriptor;

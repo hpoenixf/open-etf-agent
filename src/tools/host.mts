@@ -81,7 +81,6 @@ import type {
   Receipt,
   ReplayMessage,
   ReplayResult,
-  ResultIndexEntry,
   Source,
   ToolBinding,
   ToolHostOptions,
@@ -95,41 +94,8 @@ export type {
   HostSnapshot,
   ToolExtension
 } from './host-contract.mts';
-// Interpret currently JS storage boundaries without widening the Tool API.
-// In particular a comparison refusal is not a CalculationFact or an artifact.
+// A comparison refusal is not a CalculationFact or an artifact.
 type UnavailableComparison = { available: false; kind: 'comparison-unavailable'; code: string };
-type Comparison =
-  UnavailableComparison | { available: true; inputs: CalculationInputs; binding: unknown };
-type ResultStore = Awaited<ReturnType<typeof createResultStore>>;
-type HostStore = Omit<
-  ResultStore,
-  | 'snapshot'
-  | 'referenceBasis'
-  | 'resolveComparison'
-  | 'readCalculation'
-  | 'readDerived'
-  | 'resolve'
-  | 'read'
-  | 'list'
-  | 'listCalculations'
-  | 'add'
-  | 'addCalculation'
-> & {
-  snapshot(): ResultIndexEntry[];
-  referenceBasis(): Promise<ResultIndexEntry[]>;
-  resolveComparison(input: object): Promise<Comparison>;
-  readCalculation(ref: string): Promise<CalculationFact>;
-  readDerived(ref: string): Promise<DerivedResult>;
-  resolve(id: string): Promise<SourceDescriptor>;
-  read(ref: string): Promise<Source>;
-  list(): Promise<SourceDescriptor[]>;
-  listCalculations(): Promise<CalculationRef[]>;
-  add(source: Source, options: { signal?: AbortSignal }): Promise<SourceDescriptor>;
-  addCalculation(
-    value: CalculationFact,
-    options: { signal?: AbortSignal }
-  ): Promise<CalculationRef>;
-};
 type CalculationRef = Extract<ResultReferenceBasis, { kind: 'calculation' }>;
 type ReportBody = {
   text: string;
@@ -158,12 +124,6 @@ type ProjectedPayload = Fields & {
   pdf?: { cell?: Fields };
   id?: string;
 };
-const openResults = createResultStore as (options: {
-  directory: string;
-  allowedDocuments?: readonly string[];
-  readOnly: boolean;
-  derivedOwner?: { runId: string; rootId: string };
-}) => Promise<HostStore>;
 const renderContent = renderReportContent as (options: ReportBody) => string;
 const storeReport = saveReport as (options: ReportRequest) => ReturnType<typeof saveReport>;
 const checkSignal = (signal?: AbortSignal) => signal?.throwIfAborted();
@@ -306,7 +266,7 @@ export async function createToolHost({
       .filter((d) => allowedDocuments === undefined || allowedDocuments.includes(d.id))
       .map((d) => [d.id, d])
   );
-  const results = await openResults({
+  const results = await createResultStore({
     directory,
     allowedDocuments,
     readOnly,
