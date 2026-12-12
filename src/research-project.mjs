@@ -1169,6 +1169,17 @@ function isNativeSourceReportToolList(allowedTools) {
 
 // Storage selection recognizes the original, frozen local-source report tool
 // profile. It neither supplies missing tools nor grants network or source access.
+function usesNativeScheduleWork(definition) {
+  const { config, schedule, sourceManifestSha256 } = definition;
+  return (
+    schedule !== undefined &&
+    sourceManifestSha256 !== null &&
+    config.gateway.mode === 'live' &&
+    config.capabilities.every((cap) => ['report', 'schedule', 'task-time'].includes(cap)) &&
+    isNativeSourceReportToolList(config.allowedTools)
+  );
+}
+
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
   if (definition.schedule) return false;
@@ -1594,7 +1605,11 @@ async function assemble(
     projectDir,
     definition.runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}), leaseMs: 30000 },
-    { allowCreate: allowSessionCreation, binding, nativeOnly: nativeProfile }
+    {
+      allowCreate: allowSessionCreation,
+      binding,
+      nativeOnly: nativeProfile || usesNativeScheduleWork(definition)
+    }
   );
   let admission;
   const closers = [];
@@ -2872,16 +2887,14 @@ export async function workResearchTask({
       });
       if (!occurrence.runId || (requireFreshSchedule && occurrence.materializedNow !== true))
         return occurrence;
-      // Only this sweep's acknowledged materialization can opt into the
-      // native one-shot worker; manual and specialized routes are unchanged.
-      const { capabilities, gateway } = definition.config;
-      if (
-        requireFreshSchedule &&
-        typeof opened.store.inspectScheduleAsync === 'function' &&
-        gateway.mode === 'live' &&
-        capabilities.every((c) => ['report', 'schedule', 'task-time'].includes(c))
-      )
+      if (usesNativeScheduleWork(definition) && opened.store.inspectScheduleAsync) {
+        // A sweep still requires its own materialization acknowledgement.
+        // An explicit work request binds the existing occurrence independently;
+        // Runtime recovery still never dispatches an unknown saved reservation.
+        if (!requireFreshSchedule)
+          await opened.store.selectManualScheduledWorkAsync(occurrence.runId, reference);
         opened.options.durable.checkpointAccess = 'postgres-async@1';
+      }
     }
     return await workRun(opened.options);
   } finally {
@@ -3020,7 +3033,7 @@ export async function cancelResearchTask({ projectDir, runId, preferAsyncSession
   const owner = { ...binding, namespace: runId };
   return cancelWithPostgresSessionOwner(
     owner,
-    preferAsyncSession || usesDefaultNativeCheckpoint(d),
+    preferAsyncSession || usesDefaultNativeCheckpoint(d) || usesNativeScheduleWork(d),
     async () =>
       cancelExistingPostgresSession({
         directory: paths(projectDir, runId).session,
@@ -3693,7 +3706,11 @@ export async function releaseResearchUnknownCapacity({ projectDir, runId, ...int
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding, nativeOnly: usesDefaultNativeCheckpoint(definition) }
+    {
+      checkLocalFile: true,
+      binding,
+      nativeOnly: usesDefaultNativeCheckpoint(definition) || usesNativeScheduleWork(definition)
+    }
   );
   let admission;
   try {
@@ -3728,7 +3745,11 @@ export async function maintainResearchUnknownCapacity({ projectDir, runId, short
     projectDir,
     runId,
     { ...(taskProfile(definition) ? { profile: taskProfile(definition) } : {}) },
-    { checkLocalFile: true, binding, nativeOnly: usesDefaultNativeCheckpoint(definition) }
+    {
+      checkLocalFile: true,
+      binding,
+      nativeOnly: usesDefaultNativeCheckpoint(definition) || usesNativeScheduleWork(definition)
+    }
   );
   let admission, directAdmission, geminiAdmission;
   try {

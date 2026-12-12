@@ -927,7 +927,7 @@ async function drive(
     const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
     const nativeClaim = asyncCheckpoint
       ? (durable.store.schemaVersion === 5
-          ? durable.store.claimFreshScheduleAsync
+          ? (durable.store.claimScheduledWorkAsync ?? durable.store.claimFreshScheduleAsync)
           : durable.store.claimAsync
         )?.bind(durable.store)
       : undefined;

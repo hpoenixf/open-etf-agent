@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import workers from 'node:worker_threads';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -340,6 +342,18 @@ test(
     });
     assert.deepEqual(await inspectResearchCapacity(target), ledger);
     assert.deepEqual(await inspectResearchScheduledTask(target), original);
+    // A deliberate manual work request can close the original interrupted Run,
+    // but may not redispatch the saved uncertain request or alter the debit.
+    const manual = await f.cold(['run', 'work', '--run', 'target']);
+    assert.equal(manual.run.status, 'failed');
+    assert.equal(manual.code, 'MODEL_OUTCOME_UNKNOWN');
+    assert.deepEqual(manual.run.rootUsage, { model: 1, tool: 0 });
+    const closed = await inspectResearchScheduledTask(target);
+    assert.deepEqual(closed.schedule.reference, original.schedule.reference);
+    assert.equal(closed.run.runId, original.run.runId);
+    assert.deepEqual(await inspectResearchCapacity(target), ledger);
+    assert.deepEqual(await f.cold(['run', 'work', '--run', 'target']), manual);
+    assert.equal(dispatched, 1);
     const old = await inspectResearchScheduledTask(past);
     assert.equal(old.run.runId, previous.runId);
     assert.deepEqual(old.run.rootUsage, { model: 0, tool: 0 });
@@ -466,6 +480,135 @@ test(
     });
     assert.deepEqual(await inspectResearchScheduledTask(task), original);
     assert.equal(provider.mock.callCount(), 0);
+    assert.equal(bridge.mock.callCount(), 0);
+  }
+);
+
+test(
+  'an explicit CLI claims the authorized original one-shot occurrence without a synchronous Worker',
+  commands,
+  async (t) => {
+    const f = await makeFixture(t, ['manual', 'other']);
+    const manual = { projectDir: f.projectDir, runId: 'manual' };
+    const other = { projectDir: f.projectDir, runId: 'other' };
+    const Worker = workers.Worker;
+    let workersStarted = 0;
+    workers.Worker = class extends Worker {
+      constructor(source, ...args) {
+        if (String(source).endsWith('/postgres-client-worker.mjs')) {
+          workersStarted++;
+          assert.fail('manual schedule constructed the legacy bridge');
+        }
+        super(source, ...args);
+      }
+    };
+    syncBuiltinESMExports();
+    t.after(() => {
+      workers.Worker = Worker;
+      syncBuiltinESMExports();
+      assert.equal(workersStarted, 0);
+    });
+    f.wake();
+    const original = await materializeResearchScheduledTask(manual);
+    assert.equal(original.state, 'materialized');
+    assert.equal(Object.hasOwn(original, 'materializedNow'), false);
+
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('manual schedule used a sync postgres operation')
+    );
+    const requests = [];
+    const sent = Promise.withResolvers(),
+      releaseTransport = Promise.withResolvers();
+    t.mock.method(globalThis, 'fetch', async (endpoint, payload) => {
+      assert.equal(String(endpoint), providerEndpoint);
+      const items = JSON.parse(payload.body)
+        .messages.filter((m) => m.role === 'tool')
+        .map((item) => JSON.parse(item.content).value);
+      requests.push(items.length);
+      if (!items.length) {
+        sent.resolve();
+        await releaseTransport.promise;
+        return call('read_page', { documentId: 'text:' + digest(source), page: 1 });
+      }
+      if (items.length === 1)
+        return call('save_report', { text: report, sourceIds: [items[0].sourceId] });
+      return proposal({ content: 'Manually completed synthetic report.' }, 'stop');
+    });
+    const testLock = new pg.Client({ connectionString: url });
+    await testLock.connect();
+    const [{ pid }] = (await testLock.query('SELECT pg_backend_pid() AS pid')).rows;
+    await testLock.query('BEGIN');
+    const key = '-' + randomBytes(6).readUIntBE(0, 6);
+    await testLock.query(POSTGRES_SCOPE_LOCK, [key]);
+    const isBlocked = async () =>
+      (
+        await testLock.query(
+          'SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid))) AS blocked',
+          [pid]
+        )
+      ).rows[0].blocked;
+    const query = pg.Client.prototype.query;
+    let writes = 0;
+    t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+      if (typeof sql === 'string' && sql.startsWith('INSERT INTO publication_versions(')) {
+        writes++;
+        return query
+          .call(this, POSTGRES_SCOPE_LOCK, [key])
+          .then(() => query.call(this, sql, ...args));
+      }
+      return query.call(this, sql, ...args);
+    });
+    const working = f.execute(['run', 'work', '--run', 'manual']).then(
+      (value) => ({ value }),
+      (error) => ({ error })
+    );
+    try {
+      await Promise.race([
+        sent.promise,
+        working.then(({ error }) => {
+          throw error ?? new Error('original manual request did not dispatch');
+        })
+      ]);
+      const busy = await f.cold(['run', 'work', '--run', 'manual']);
+      assert.equal(busy.run.status, 'active');
+      assert.deepEqual(busy.run.rootUsage, { model: 1, tool: 0 });
+      assert.deepEqual(requests, [0], 'a second manual caller must not dispatch or take over');
+      releaseTransport.resolve();
+      const limit = performance.now() + 4500;
+      while (!(await isBlocked())) {
+        assert.ok(
+          performance.now() < limit,
+          'manual worker never entered its frozen first-publication transaction'
+        );
+        const early = await Promise.race([working, delay(15)]);
+        if (early?.error) throw early.error;
+        assert.equal(early, undefined, 'manual worker settled before release');
+      }
+      const visible = await inspectResearchScheduledTask(other);
+      assert.equal(visible.schedule.state, 'confirmed');
+      assert.ok(
+        await isBlocked(),
+        'independent schedule remains readable with the original write held'
+      );
+    } finally {
+      releaseTransport.resolve();
+      await testLock.query('ROLLBACK');
+      await testLock.end();
+      await working;
+    }
+    const { value, error } = await working;
+    if (error) throw error;
+    assert.equal(value.run.status, 'completed');
+    assert.equal(value.run.runId, original.runId);
+    assert.deepEqual(value.run.rootUsage, { model: 3, tool: 2 });
+    assert.equal(value.output.publication.receipt.revision, 1);
+    assert.equal(value.output.report.sha256, digest(value.output.report.text));
+    assert.equal((await inspectResearchScheduledTask(manual)).run.fence, 1);
+    const ledger = await inspectResearchCapacity(manual);
+    assert.deepEqual(await f.cold(['run', 'work', '--run', 'manual']), value);
+    assert.deepEqual(await inspectResearchCapacity(manual), ledger);
+    assert.deepEqual(requests, [0, 1, 2]);
+    assert.equal(writes, 1);
     assert.equal(bridge.mock.callCount(), 0);
   }
 );

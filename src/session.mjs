@@ -1648,7 +1648,7 @@ async function openSessionOwner(
             : [2, 3, 6, 7].includes(version))
       )
         fail('UNSUPPORTED_SESSION_SCHEMA');
-      if (nativeOnly && ![2, 3, 6].includes(version)) fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
+      if (nativeOnly && ![2, 3, 5, 6].includes(version)) fail('ASYNC_SESSION_PROFILE_UNSUPPORTED');
       metadata = await validatePostgresContents(tx, tables, version);
     };
     if (nativeOnly) {
@@ -2273,8 +2273,7 @@ async function openSessionOwner(
         if (closed) fail('SESSION_CLOSED');
         const [row] = (await tx.query('SELECT * FROM runs WHERE run_id=$1', [identity.runId])).rows;
         if (!row) fail('UNKNOWN_RUN');
-        if (scheduled)
-          await assertFreshScheduledRun(tx, row, freshScheduleReferences.get(row.run_id));
+        if (scheduled) await assertScheduledWorkRun(tx, row, scheduledWorkReference(row.run_id));
         const state = await asyncView(tx, row);
         return matchPublication(identity, await publicationFactsAsync(tx, row, state));
       }
@@ -2564,7 +2563,10 @@ async function openSessionOwner(
   // Only this Session handle can observe its own acknowledged materialization.
   // An ambiguous COMMIT or a cold read of a persisted occurrence grants no writer.
   const freshScheduleReferences = scheduled && postgres ? new Map() : null;
-  async function assertFreshScheduledRun(tx, row, reference) {
+  const manualScheduleReferences = scheduled && postgres ? new Map() : null;
+  const scheduledWorkReference = (runId) =>
+    freshScheduleReferences.get(runId) ?? manualScheduleReferences.get(runId);
+  async function assertScheduledWorkRun(tx, row, reference) {
     if (!reference) fail('SCHEDULE_FRESH_WORKER_REQUIRED');
     const fact = await runSessionEffectsAsync(tx, boundScheduleEffects(db, reference));
     const { bindings, config } = fact.envelope.definition;
@@ -2865,6 +2867,19 @@ async function openSessionOwner(
             if (result.materializedNow === true)
               freshScheduleReferences.set(result.runId, structuredClone(result.reference));
             return result;
+          },
+          async selectManualScheduledWorkAsync(runId, reference) {
+            if (readOnly) fail('SESSION_READ_ONLY');
+            await withExistingPostgresRun(
+              runId,
+              async (tx, row) => {
+                const fact = await runSessionEffectsAsync(tx, boundScheduleEffects(db, reference));
+                if (fact.materializedRunId !== row.run_id) fail('SCHEDULE_BINDING_MISMATCH');
+                if (row.status === 'active') await assertScheduledWorkRun(tx, row, reference);
+              },
+              true
+            );
+            manualScheduleReferences.set(runId, structuredClone(reference));
           }
         }
       : {}),
@@ -3577,7 +3592,13 @@ async function openSessionOwner(
                 async claimFreshScheduleAsync(runId, owner) {
                   const reference = freshScheduleReferences.get(runId);
                   if (!reference) fail('SCHEDULE_FRESH_WORKER_REQUIRED');
-                  return claimPostgresRun(runId, owner, reference);
+                  return claimPostgresRun(runId, owner, { reference, fresh: true });
+                },
+                async claimScheduledWorkAsync(runId, owner) {
+                  const reference = manualScheduleReferences.get(runId);
+                  return reference
+                    ? claimPostgresRun(runId, owner, { reference, fresh: false })
+                    : store.claimFreshScheduleAsync(runId, owner);
                 }
               }
             : {})
@@ -3590,20 +3611,22 @@ async function openSessionOwner(
       }
     }
   };
-  async function claimPostgresRun(runId, owner, reference) {
+  async function claimPostgresRun(runId, owner, scheduleWork) {
     if (!identifier(owner)) fail('INVALID_OWNER');
+    const reference = scheduleWork?.reference;
     const initial = await withExistingPostgresRun(runId, async (tx, row) => {
       const root = (await tx.query('SELECT * FROM roots WHERE root_id=$1', [row.root_id])).rows[0];
       active(row, root ?? null);
       const current = await asyncView(tx, row);
       if (reference) {
-        await assertFreshScheduledRun(tx, row, reference);
+        await assertScheduledWorkRun(tx, row, reference);
         if (
-          current.fence !== 0 ||
-          current.owner !== null ||
-          current.snapshot.phase !== 'ready' ||
-          current.rootUsage.model !== 0 ||
-          current.rootUsage.tool !== 0
+          scheduleWork.fresh &&
+          (current.fence !== 0 ||
+            current.owner !== null ||
+            current.snapshot.phase !== 'ready' ||
+            current.rootUsage.model !== 0 ||
+            current.rootUsage.tool !== 0)
         )
           fail('SCHEDULE_FRESH_WORKER_REQUIRED');
       }
@@ -4481,7 +4504,7 @@ async function openSessionOwner(
                     fence,
                     true,
                     async (tx, row) => {
-                      if (scheduled) await assertFreshScheduledRun(tx, row, scheduleReference);
+                      if (scheduled) await assertScheduledWorkRun(tx, row, scheduleReference);
                       const state = await asyncView(tx, row);
                       publicationScope(row, state);
                       const prepared = validatePublication(proposed);
