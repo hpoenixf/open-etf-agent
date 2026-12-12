@@ -29,7 +29,8 @@ try {
   if (!project || (port !== undefined && !/^\d+$/.test(port))) throw new Error('INVALID_OPTIONS');
   const liveConfig = settings ? await readProjectJson(settings, 16384) : undefined;
   const role = options.get('--role') ?? 'combined';
-  if (!['combined', 'web', 'scheduled-worker'].includes(role)) throw new Error('INVALID_OPTIONS');
+  if (role !== 'combined' && role !== 'web' && role !== 'scheduled-worker')
+    throw new Error('INVALID_OPTIONS');
   if (role === 'scheduled-worker' && options.has('--port')) throw new Error('INVALID_OPTIONS');
   const projectDir = resolve(project);
   gui =
