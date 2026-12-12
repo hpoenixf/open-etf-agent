@@ -963,20 +963,66 @@ async function openAdmissionOwner(
     if (!Number.isSafeInteger(observedAt) || observedAt < 1) fail('ADMISSION_POLICY_CLOCK_INVALID');
     const sql =
       "SELECT request_id FROM requests WHERE root_id=$1 AND state IN ('unknown','dispatched') ORDER BY sequence";
-    // Scanning is a read-only native transaction. Nonempty tickets still use
-    // the existing paired Session/Admission proof for their state transition.
+    // Native maintenance reads tickets without holding the main thread. The
+    // paired proof for due releases/fencing still owns the compatibility write.
     if (native)
       return nativeAdmission(async (tx) => (await tx.query(sql, [rootId])).rows, true).then(
-        reconcile
+        async (records) => {
+          const operation = reconcile(records);
+          for (let next = operation.next(); ;) {
+            if (next.done) return next.value;
+            try {
+              const [kind, input] = next.value;
+              const value =
+                kind === 'ticket'
+                  ? await readPostgresTicketAndStop(input)
+                  : kind === 'inspect'
+                    ? await session.inspectAsync(input)
+                    : kind === 'read-release'
+                      ? await nativeAdmission(
+                          async (tx, tables) =>
+                            tables.includes('local_releases')
+                              ? ((
+                                  await tx.query(
+                                    'SELECT * FROM local_releases WHERE ticket_id=$1',
+                                    [input]
+                                  )
+                                ).rows[0] ?? null)
+                              : null,
+                          true
+                        )
+                      : syncOperation(kind, input);
+              next = operation.next(value);
+            } catch (error) {
+              next = operation.throw(error);
+            }
+          }
+        }
       );
-    return reconcile(db.rows(sql, rootId));
-    function reconcile(records) {
+    const operation = reconcile(db.rows(sql, rootId));
+    for (let next = operation.next(); ;) {
+      if (next.done) return next.value;
+      try {
+        next = operation.next(syncOperation(...next.value));
+      } catch (error) {
+        next = operation.throw(error);
+      }
+    }
+    function syncOperation(kind, input) {
+      if (kind === 'ticket') return ticketAndStop(input);
+      if (kind === 'inspect') return session.inspect(input);
+      if (kind === 'read-release') return releaseFor(input);
+      if (kind === 'recover') return recoverExpiredOwner(input);
+      if (kind === 'append') return appendRelease(input);
+      fail('ADMISSION_MAINTENANCE_EFFECT');
+    }
+    function* reconcile(records) {
       const items = [];
       for (const record of records) {
-        const { current: original, prior: originalStop } = ticketAndStop(record.request_id);
+        const { current: original, prior: originalStop } = yield ['ticket', record.request_id];
         if (
           original.state === 'dispatched' ||
-          (originalStop && session.inspect(original.runId).status === 'active')
+          (originalStop && (yield ['inspect', original.runId]).status === 'active')
         ) {
           if (observedAt <= original.createdAt + 7200000) {
             items.push({
@@ -988,12 +1034,15 @@ async function openAdmissionOwner(
             continue;
           }
           try {
-            const recovered = recoverExpiredOwner({
-              session,
-              ticketId: original.ticketId,
-              expectedTicketSha256:
-                originalStop?.originalTicketSha256 ?? digest({ routeId, ...original })
-            });
+            const recovered = yield [
+              'recover',
+              {
+                session,
+                ticketId: original.ticketId,
+                expectedTicketSha256:
+                  originalStop?.originalTicketSha256 ?? digest({ routeId, ...original })
+              }
+            ];
             items.push({
               ticketId: original.ticketId,
               state: recovered.alreadyReleased ? 'already-released' : 'released',
@@ -1023,7 +1072,7 @@ async function openAdmissionOwner(
         const ticket = original,
           stop = originalStop,
           effectiveAt = Math.max(observedAt, stop?.observedAt ?? 0),
-          prior = validateRelease(ticket, releaseFor(ticket.ticketId));
+          prior = validateRelease(ticket, yield ['read-release', ticket.ticketId]);
         if (prior) {
           items.push({ ticketId: ticket.ticketId, state: 'already-released', event: prior });
           continue;
@@ -1046,7 +1095,7 @@ async function openAdmissionOwner(
         // owner proof below still must attest this exact Model reservation.
         const silent =
           shortUnknown &&
-          session.inspect(ticket.runId).snapshot?.outcome?.code === PROVIDER_IDLE_CODE;
+          (yield ['inspect', ticket.runId]).snapshot?.outcome?.code === PROVIDER_IDLE_CODE;
         const since = shortUnknown ? ticket.updatedAt : ticket.createdAt,
           dueAt = since + (shortUnknown ? 180000 : 7200000);
         if (
@@ -1067,31 +1116,34 @@ async function openAdmissionOwner(
           continue;
         }
         try {
-          const event = appendRelease({
-            session,
-            operationId:
-              (shortUnknown ? 'three-minute-' : 'two-hour-') +
-              digest({ routeId, ticketId: ticket.ticketId, createdAt: ticket.createdAt }),
-            identity: identityFor(ticket),
-            expectedTicketSha256: digest({ routeId, ...ticket }),
-            reason: shortUnknown
-              ? silent
-                ? 'Owner GUI provider transport idle for three minutes; no remote settlement, replay or refund.'
-                : 'Owner GUI three-minute terminal unknown policy; no remote settlement, replay or refund.'
-              : 'Standing two-hour local capacity policy; no remote settlement, replay or refund.',
-            acknowledgements: { preserveUnknown: true, noReplay: true, noRefund: true },
-            ...(shortUnknown
-              ? {}
-              : {
-                  policy: 'two-hour-local-release@1',
-                  expiry: {
-                    origin: 'createdAt-includes-queue',
-                    createdAt: ticket.createdAt,
-                    dueAt,
-                    observedAt: effectiveAt
-                  }
-                })
-          });
+          const event = yield [
+            'append',
+            {
+              session,
+              operationId:
+                (shortUnknown ? 'three-minute-' : 'two-hour-') +
+                digest({ routeId, ticketId: ticket.ticketId, createdAt: ticket.createdAt }),
+              identity: identityFor(ticket),
+              expectedTicketSha256: digest({ routeId, ...ticket }),
+              reason: shortUnknown
+                ? silent
+                  ? 'Owner GUI provider transport idle for three minutes; no remote settlement, replay or refund.'
+                  : 'Owner GUI three-minute terminal unknown policy; no remote settlement, replay or refund.'
+                : 'Standing two-hour local capacity policy; no remote settlement, replay or refund.',
+              acknowledgements: { preserveUnknown: true, noReplay: true, noRefund: true },
+              ...(shortUnknown
+                ? {}
+                : {
+                    policy: 'two-hour-local-release@1',
+                    expiry: {
+                      origin: 'createdAt-includes-queue',
+                      createdAt: ticket.createdAt,
+                      dueAt,
+                      observedAt: effectiveAt
+                    }
+                  })
+            }
+          ];
           items.push({ ticketId: ticket.ticketId, state: 'released', event });
         } catch (error) {
           if (

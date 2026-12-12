@@ -1113,7 +1113,12 @@ async function drive(
               documentCatalog,
               pdfInput,
               ordinaryResponse: ordinaryResponse
-                ? { confirm: (call, result) => durable.store.confirmResponse(runId, call, result) }
+                ? {
+                    confirm: (call, result) =>
+                      asyncCheckpoint
+                        ? durable.store.confirmResponseAsync(runId, call, result)
+                        : durable.store.confirmResponse(runId, call, result)
+                  }
                 : undefined,
               extensions,
               hooks,
@@ -1211,7 +1216,13 @@ async function drive(
             typeof claim.readAsync !== 'function' ||
             typeof claim.renewAsync !== 'function' ||
             typeof claim.finishAsync !== 'function' ||
-            typeof claim.releaseAsync !== 'function')
+            typeof claim.releaseAsync !== 'function' ||
+            (ordinaryResponse &&
+              (typeof claim.askResponseAsync !== 'function' ||
+                typeof claim.adoptResponseAsync !== 'function' ||
+                typeof durable.store.responseHistoryAsync !== 'function' ||
+                typeof durable.store.confirmResponseAsync !== 'function' ||
+                typeof durable.store.cancelAsync !== 'function')))
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
         const current = asyncCheckpoint ? await claim.readAsync() : claim.read();
@@ -1244,6 +1255,10 @@ async function drive(
       claim?.rootBudget ??
       rootBudget ??
       createRootBudget({ model: budget.maxRounds, tool: budget.maxTools });
+    const readRootUsage = () =>
+      asyncCheckpoint && inspectPostgresRun
+        ? inspectPostgresRun(runId).then((current) => current.rootUsage)
+        : rootBudget.snapshot();
     const controller = new AbortController();
     let interrupted = false,
       effectsStopped = true,
@@ -1251,7 +1266,7 @@ async function drive(
       hostInitialization,
       hostInitializationAbandoned = false,
       awaitingResponse = false;
-    let cancellationReservation;
+    let cancellationReservation, pendingCancellation;
     const stop = () => {
       if (!controller.signal.aborted) {
         interrupted = true;
@@ -1270,6 +1285,15 @@ async function drive(
         )
       ) {
         stop();
+        return;
+      }
+      // On the native ordinary-response path, stop new effects before queuing
+      // cancellation, then drain that same Session write before finalization.
+      if (claim && !boundChild && asyncCheckpoint && ordinaryResponse) {
+        controller.abort(failure('CANCELLED'));
+        pendingCancellation ??= Promise.resolve()
+          .then(() => durable.store.cancelAsync(runId))
+          .catch(() => {});
         return;
       }
       if (
@@ -1487,8 +1511,7 @@ async function drive(
       !boundChild &&
       !protectedMode &&
       !scheduleOperation &&
-      reportDelivery === undefined &&
-      noResponsePublication();
+      reportDelivery === undefined;
 
     async function confirmCurrentPublicationAsync(receipt) {
       await claim.readAsync();
@@ -1665,8 +1688,8 @@ async function drive(
             answerDelivery: publication && !protectedMode,
             runIdentity: hostClaim ? { runId, grantId: hostClaim.definition.grantId } : undefined,
             canOfferReferenceCorrection: claim
-              ? () => {
-                  const s = claim.read().snapshot;
+              ? async () => {
+                  const s = (asyncCheckpoint ? await claim.readAsync() : claim.read()).snapshot;
                   return (
                     s.phase === 'proposal-sealed' &&
                     s.cursor === 0 &&
@@ -1680,7 +1703,12 @@ async function drive(
               : undefined,
             documentCatalog,
             ordinaryResponse: ordinaryResponse
-              ? { confirm: (call, result) => durable.store.confirmResponse(runId, call, result) }
+              ? {
+                  confirm: (call, result) =>
+                    asyncCheckpoint
+                      ? durable.store.confirmResponseAsync(runId, call, result)
+                      : durable.store.confirmResponse(runId, call, result)
+                }
               : undefined,
             extensions,
             hooks,
@@ -1729,7 +1757,9 @@ async function drive(
         while (true) {
           if (state.failureCode) throw failure(state.failureCode);
           if (state.phase === 'awaiting-response') {
-            const adopted = claim.adoptResponse(state);
+            const adopted = asyncCheckpoint
+              ? await claim.adoptResponseAsync(state)
+              : claim.adoptResponse(state);
             if (!adopted) {
               awaitingResponse = true;
               break;
@@ -1796,14 +1826,15 @@ async function drive(
           if (['ready', 'working-input'].includes(state.phase)) {
             if (state.rounds >= budget.maxRounds) throw failure('ROUND_LIMIT');
             const controlled = researchControl === RESEARCH_CONTROL;
+            const usage = await readRootUsage();
             const slots = Math.min(
               budget.maxRounds - state.rounds,
-              (durable?.rootLimits?.model ?? budget.maxRounds) - rootBudget.snapshot().model
+              (durable?.rootLimits?.model ?? budget.maxRounds) - usage.model
             );
             const meteredRemaining = meteredControl
               ? Math.min(
                   budget.maxTools - state.toolsDispatched,
-                  (durable.rootLimits?.tool ?? budget.maxTools) - rootBudget.snapshot().tool
+                  (durable.rootLimits?.tool ?? budget.maxTools) - usage.tool
                 )
               : budget.maxTools - state.toolsDispatched;
             const filing =
@@ -1884,7 +1915,7 @@ async function drive(
                     .filingPdfEvidence(currentOwnerRequest(question), state.messages)
                     .map((row) => row.sourceRef)
                 : [];
-            const phaseTools = () =>
+            const phaseTools = (latestUsage) =>
               phase === 'deliver'
                 ? []
                 : host.definitions.filter(
@@ -1897,7 +1928,7 @@ async function drive(
                           canOfferMidrunIntent(
                             researchProfile,
                             state,
-                            rootBudget.snapshot().model + 1,
+                            latestUsage.model + 1,
                             durable?.rootLimits?.model ?? budget.maxRounds,
                             deadlineAt,
                             budget.timeoutMs
@@ -1916,8 +1947,8 @@ async function drive(
                           !state.responseQuestion &&
                           !state.unknownEffects.length))
                   );
-            const toolsForTurn = () => {
-              const eligible = phaseTools();
+            const toolsForTurn = async () => {
+              const eligible = phaseTools(controlled ? await readRootUsage() : usage);
               return toolMenu
                 ? projectResearchToolMenu(eligible, toolMenu, state.messages, {
                     controlled,
@@ -1939,7 +1970,7 @@ async function drive(
               const memoryMessages = workingInput?.memoryLibrary
                 ? await projectMemory({ messages: state.messages, lookupState: lookupMemory })
                 : structuredClone(state.messages);
-              const mainTools = toolsForTurn();
+              const mainTools = await toolsForTurn();
               const chartFraming =
                 chartPromptRevision &&
                 ['read_supplied_chart_data', 'build_financial_chart'].every((name) =>
@@ -2073,7 +2104,10 @@ async function drive(
                         host: host.snapshot(),
                         gatewayOutcome: 'unknown'
                       };
-                      const reserved = claim.reserve('model', pending);
+                      const reserved =
+                        asyncCheckpoint && typeof claim.reserveAsync === 'function'
+                          ? await claim.reserveAsync('model', pending)
+                          : claim.reserve('model', pending);
                       state = structuredClone(reserved.snapshot);
                       gatewayUnsettled = true;
                       if (durable.onCheckpoint)
@@ -2164,7 +2198,9 @@ async function drive(
                           state.phase = 'model-reserved';
                           state.purpose = 'compaction';
                           state.host = host.snapshot();
-                          claim.reserve(kind, state);
+                          return asyncCheckpoint && typeof claim.reserveAsync === 'function'
+                            ? claim.reserveAsync(kind, state)
+                            : claim.reserve(kind, state);
                         }
                       }
                     : rootBudget,
@@ -2237,7 +2273,7 @@ async function drive(
                 // original budget. No new slot or tool is added/removed here.
                 const last =
                   budget.maxRounds - state.rounds === 1 ||
-                  modelLimit - rootBudget.snapshot().model === 1;
+                  modelLimit - (await readRootUsage()).model === 1;
                 const needs = readResearchNeeds(researchProfile, state);
                 const brief = researchNeedsInstruction(needs, {
                   last,
@@ -2334,7 +2370,7 @@ async function drive(
               });
               state.working.hash = sha256(JSON.stringify(state.working.messages));
             }
-            const mainTools = toolsForTurn();
+            const mainTools = await toolsForTurn();
             assertContextCapacity({
               messages: state.working.messages,
               tools: mainTools,
@@ -2520,7 +2556,7 @@ async function drive(
                     : null;
                 const hasSpareModel =
                   state.rounds < budget.maxRounds &&
-                  rootBudget.snapshot().model < (durable?.rootLimits?.model ?? budget.maxRounds);
+                  (await readRootUsage()).model < (durable?.rootLimits?.model ?? budget.maxRounds);
                 const fallbackBudget = fallback?.inputBudget;
                 let fitsFallback = true;
                 if (fallbackBudget) {
@@ -2702,7 +2738,7 @@ async function drive(
               state.filingCompositionRound === undefined &&
               slots >= (gateway.protectedFinalAlternate && !state.openAISelected ? 4 : 3) &&
               state.rounds < budget.maxRounds - 1 &&
-              rootBudget.snapshot().model < (durable.rootLimits?.model ?? budget.maxRounds) - 1 &&
+              (await readRootUsage()).model < (durable.rootLimits?.model ?? budget.maxRounds) - 1 &&
               filingEvidence?.originalsRead > 0 &&
               host.definitions.some((t) => t.name === 'render_financial_chart') &&
               researchPolicy.canOfferFilingChartComposition(
@@ -2731,10 +2767,13 @@ async function drive(
                 )
                   throw failure('INVALID_ORDINARY_RESPONSE');
                 validateResponseCall(proposal.calls[0]);
+                const questionLimit = multiResponse ? interaction.maxQuestions : 1;
                 if (
-                  multiResponse
-                    ? durable.store.responseHistory(runId).length >= interaction.maxQuestions
-                    : durable.store.responseStatus(runId)
+                  asyncCheckpoint
+                    ? (await durable.store.responseHistoryAsync(runId)).length >= questionLimit
+                    : multiResponse
+                      ? durable.store.responseHistory(runId).length >= questionLimit
+                      : durable.store.responseStatus(runId)
                 )
                   throw failure('QUESTION_LIMIT');
               }
@@ -2913,7 +2952,10 @@ async function drive(
           if (call.name === 'ask_response' && state.phase !== 'result-committed') {
             if (!ordinaryResponse || !host.definitions.some((t) => t.name === 'ask_response'))
               throw failure('ORDINARY_PROFILE_REQUIRED');
-            state = structuredClone(claim.askResponse(state).snapshot);
+            const asked = asyncCheckpoint
+              ? await claim.askResponseAsync(state)
+              : claim.askResponse(state);
+            state = structuredClone(asked.snapshot);
             if (durable.onCheckpoint)
               await bounded(
                 Promise.resolve().then(() =>
@@ -2928,7 +2970,8 @@ async function drive(
                 ),
                 controller.signal
               );
-            claim.read();
+            if (asyncCheckpoint) await claim.readAsync();
+            else claim.read();
             awaitingResponse = true;
             break;
           }
@@ -2945,7 +2988,8 @@ async function drive(
                   researchPolicy.DAILY_SEARCH_MAX) ||
                 (!omitDebit(true, call.name) &&
                   (state.toolsDispatched >= budget.maxTools ||
-                    rootBudget.snapshot().tool >= (durable.rootLimits?.tool ?? budget.maxTools))));
+                    (await readRootUsage()).tool >=
+                      (durable.rootLimits?.tool ?? budget.maxTools))));
             const result = boundedRefusal
               ? {
                   callId: call.id,
@@ -2970,7 +3014,7 @@ async function drive(
                         meteredControl &&
                         !free &&
                         (state.toolsDispatched >= budget.maxTools ||
-                          rootBudget.snapshot().tool >=
+                          (await readRootUsage()).tool >=
                             (durable.rootLimits?.tool ?? budget.maxTools))
                       )
                         throw failure('TOOL_LIMIT');
@@ -3053,7 +3097,7 @@ async function drive(
                     researchPolicy.DAILY_SEARCH_MAX) ||
                   (!omitDebit(true, call.name) &&
                     (state.toolsDispatched >= budget.maxTools ||
-                      rootBudget.snapshot().tool >=
+                      (await readRootUsage()).tool >=
                         (durable.rootLimits?.tool ?? budget.maxTools)))),
               correctionProved: await host.correctionEligible(call, result),
               ownerWebUrlRefusalProved:
@@ -3252,6 +3296,7 @@ async function drive(
       }
       signal?.removeEventListener('abort', cancel);
       hostSignal?.removeEventListener('abort', stop);
+      if (pendingCancellation) await pendingCancellation;
       if (protectedMode && state.status !== 'completed') state.answer = '';
       state.gatewayOutcome = gatewayUnsettled ? 'unknown' : 'settled';
       if (cancellationReservation && pendingEffect) effectsStopped = false;
@@ -3282,10 +3327,7 @@ async function drive(
         unknownEffects: state.unknownEffects,
         partialEffects: state.partialEffects,
         hookErrors: state.hookErrors,
-        rootUsage:
-          asyncCheckpoint && inspectPostgresRun
-            ? (await inspectPostgresRun(runId)).rootUsage
-            : rootBudget.snapshot(),
+        rootUsage: await readRootUsage(),
         taskId,
         ...(allowedTools ? { sources: sourceSnapshots, resultRefs } : {}),
         semanticStatus: 'unreviewed'

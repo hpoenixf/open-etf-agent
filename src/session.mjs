@@ -1689,10 +1689,41 @@ async function openSessionOwner(
       fail('RESPONSE_ID_CONFLICT');
     return existing;
   }
-  function* receiveResponseEffects(row, state, input, existing) {
-    const facts = interaction
+  function* responseHistoryEffects(row, state) {
+    if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
+    return interaction
       ? validateStoredInteractions(yield ['rows', INTERACTION_ROWS_SQL, row.run_id], state, parsed)
-      : [validateStoredResponse(yield ['row', RESPONSE_ROW_SQL, row.run_id], state, parsed)];
+      : [validateStoredResponse(yield ['row', RESPONSE_ROW_SQL, row.run_id], state, parsed)].filter(
+          Boolean
+        );
+  }
+  function displayResponseHistory(facts, state) {
+    return facts.map((f) => ({
+      ...structuredClone(f),
+      state: f.adoption
+        ? 'adopted'
+        : state.status !== 'active' || state.rootStatus !== 'active'
+          ? 'unavailable'
+          : now() >= f.deadlineAt
+            ? 'expired'
+            : f.receipt
+              ? 'received-not-adopted'
+              : 'awaiting-response'
+    }));
+  }
+  function confirmResponseFact(facts, call, result) {
+    const fact = interaction ? facts.find((f) => f.call.id === call.id) : facts[0];
+    if (
+      !fact?.adoption ||
+      responseCanonical(call) !== responseCanonical(fact.call) ||
+      responseCanonical(result) !==
+        responseCanonical(interaction ? interactionResult(fact) : responseResult(fact))
+    )
+      fail('INVALID_ORDINARY_RESPONSE');
+    return true;
+  }
+  function* receiveResponseEffects(row, state, input, existing) {
+    const facts = yield* responseHistoryEffects(row, state);
     const fact = facts.find((value) => value?.questionId === input.questionId);
     if (!fact) {
       if (existing) fail('RESPONSE_ID_CONFLICT');
@@ -1731,8 +1762,7 @@ async function openSessionOwner(
     ];
     return structuredClone(fact.receipt);
   }
-  function originalResponseState(row, expected, phase) {
-    const state = view(row);
+  function originalResponseState(state, expected, phase) {
     if (
       state.snapshot.phase !== phase ||
       responseCanonical(state.snapshot) !== responseCanonical(expected)
@@ -2942,23 +2972,40 @@ async function openSessionOwner(
       return transaction(() => {
         const row = getRun(runId),
           state = view(row);
-        const facts = interaction
-          ? interactionFacts(row, state)
-          : [responseFacts(row, state)].filter(Boolean);
-        return facts.map((f) => ({
-          ...structuredClone(f),
-          state: f.adoption
-            ? 'adopted'
-            : state.status !== 'active' || state.rootStatus !== 'active'
-              ? 'unavailable'
-              : now() >= f.deadlineAt
-                ? 'expired'
-                : f.receipt
-                  ? 'received-not-adopted'
-                  : 'awaiting-response'
-        }));
+        return displayResponseHistory(
+          runSessionEffectsSync(db, responseHistoryEffects(row, state)),
+          state
+        );
       });
     },
+    ...(postgres && ordinary
+      ? {
+          responseHistoryAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => {
+                const state = await asyncView(tx, row);
+                return displayResponseHistory(
+                  await runSessionEffectsAsync(tx, responseHistoryEffects(row, state)),
+                  state
+                );
+              },
+              true
+            );
+          },
+          confirmResponseAsync(runId, call, result) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => {
+                const state = await asyncView(tx, row);
+                const facts = await runSessionEffectsAsync(tx, responseHistoryEffects(row, state));
+                return confirmResponseFact(facts, call, result);
+              },
+              true
+            );
+          }
+        }
+      : {}),
     responseStatus(runId) {
       return transaction(() => {
         const row = getRun(runId),
@@ -3004,18 +3051,12 @@ async function openSessionOwner(
     },
     confirmResponse(runId, call, result) {
       return transaction(() => {
-        const row = getRun(runId),
-          fact = interaction
-            ? interactionFacts(row).find((f) => f.call.id === call.id)
-            : responseFacts(row);
-        if (
-          !fact?.adoption ||
-          responseCanonical(call) !== responseCanonical(fact.call) ||
-          responseCanonical(result) !==
-            responseCanonical(interaction ? interactionResult(fact) : responseResult(fact))
-        )
-          fail('INVALID_ORDINARY_RESPONSE');
-        return true;
+        const row = getRun(runId);
+        return confirmResponseFact(
+          runSessionEffectsSync(db, responseHistoryEffects(row, view(row))),
+          call,
+          result
+        );
       });
     },
     publication(runId, revision) {
@@ -3219,6 +3260,18 @@ async function openSessionOwner(
         view(cancelSessionRunSync(db, runId, cancelledCheckpointBytes, identifier))
       );
     },
+    ...(postgres && !scheduled && !readOnly
+      ? {
+          cancelAsync(runId) {
+            return withPostgresSessionOperation(false, async (tx) =>
+              asyncView(
+                tx,
+                await cancelSessionRunAsync(tx, runId, cancelledCheckpointBytes, identifier)
+              )
+            );
+          }
+        }
+      : {}),
     claim(runId, owner) {
       if (!identifier(owner)) fail('INVALID_OWNER');
       const initial = transaction(() => {
@@ -3464,6 +3517,104 @@ async function openSessionOwner(
           return view(getRun(runId));
         });
       };
+      function* askResponseEffects(row, initial, expected) {
+        const state = originalResponseState(initial, expected, 'proposal-sealed');
+        const history = yield* responseHistoryEffects(row, state);
+        const previous = history.at(-1);
+        if (
+          interaction
+            ? history.length >= state.definition.config.interaction.maxQuestions ||
+              (previous && !previous.adoption)
+            : previous
+        )
+          fail('QUESTION_LIMIT');
+        const snapshot = state.snapshot,
+          proposal = snapshot.proposal;
+        if (proposal?.kind !== 'calls' || proposal.calls.length !== 1 || snapshot.cursor !== 0)
+          fail('INVALID_ORDINARY_RESPONSE');
+        const call = validateResponseCall(proposal.calls[0]);
+        if (
+          snapshot.usedIds.includes(call.id) ||
+          snapshot.toolsDispatched >= state.definition.limits.maxTools
+        )
+          fail('INVALID_ORDINARY_RESPONSE');
+        const root = yield ['row', 'SELECT * FROM roots WHERE root_id=$1', rootId];
+        if (!root) fail('CORRUPT_ROOT');
+        if (root.tool_used >= root.tool_limit) fail('ROOT_BUDGET_EXHAUSTED');
+        const fact = {
+          schemaVersion: interaction ? INTERACTION_PROFILE : RESPONSE_PROFILE,
+          ...(interaction ? { ordinal: history.length + 1 } : {}),
+          runId,
+          rootId,
+          questionId: 'question-' + randomUUID(),
+          call: structuredClone(call),
+          questionHash: responseHash(call.arguments.question),
+          createdAt: now(),
+          deadlineAt: state.definition.deadlineAt,
+          receipt: null,
+          adoption: null
+        };
+        snapshot.phase = 'awaiting-response';
+        snapshot.usedIds.push(call.id);
+        snapshot.toolsDispatched++;
+        snapshot.responseQuestion = fact.questionId;
+        if (interaction) validateInteractionFacts([...history, fact], { ...state, snapshot });
+        else validateResponseFact(fact, { ...state, snapshot });
+        yield interaction
+          ? [
+              'change',
+              'INSERT INTO human_interactions(run_id,ordinal,question_id,response_id,fact) VALUES($1,$2,$3,NULL,$4)',
+              runId,
+              fact.ordinal,
+              fact.questionId,
+              json(fact)
+            ]
+          : [
+              'change',
+              'INSERT INTO ordinary_responses(run_id,question_id,response_id,fact) VALUES($1,$2,NULL,$3)',
+              runId,
+              fact.questionId,
+              json(fact)
+            ];
+        yield ['change', 'UPDATE roots SET tool_used=tool_used+1 WHERE root_id=$1', rootId];
+        yield [
+          'change',
+          'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
+          encodeCheckpoint(snapshot),
+          runId
+        ];
+        return yield* getRunEffects(runId);
+      }
+      function* adoptResponseEffects(row, initial, expected) {
+        const state = originalResponseState(initial, expected, 'awaiting-response');
+        const history = yield* responseHistoryEffects(row, state);
+        const fact = history.at(-1);
+        if (!fact?.receipt) return null;
+        if (fact.adoption) fail('INVALID_ORDINARY_RESPONSE');
+        const snapshot = state.snapshot;
+        snapshot.phase = 'result-committed';
+        snapshot.result = interaction ? interactionResult(fact) : responseResult(fact);
+        fact.adoption = {
+          adoptedAt: now(),
+          checkpointHash: interaction ? interactionAdoptionHash(fact) : adoptionHash(fact)
+        };
+        if (interaction) validateInteractionFacts(history, { ...state, snapshot });
+        else validateResponseFact(fact, { ...state, snapshot });
+        yield [
+          'change',
+          `UPDATE ${responseTable()} SET fact=$1 WHERE run_id=$2 AND question_id=$3`,
+          json(fact),
+          runId,
+          fact.questionId
+        ];
+        yield [
+          'change',
+          'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
+          encodeCheckpoint(snapshot),
+          runId
+        ];
+        return yield* getRunEffects(runId);
+      }
       return Object.freeze({
         dispatchKnowledgeQuery: (callId, stage) =>
           knowledgeQueries.dispatch({ runId, owner, fence }, callId, stage),
@@ -3732,7 +3883,7 @@ async function openSessionOwner(
           ? {
               // These operations share the synchronous writer's owner, fence,
               // lease and deadline rules. Runtime wiring is still opt-in.
-              ...(db.profileVersion === SCHEMA_VERSION
+              ...(!scheduled && !protectedProfile && !dynamicKnowledge
                 ? {
                     async dispatchUnmeteredToolAsync(snapshot) {
                       const encoded = encodeCheckpoint(snapshot);
@@ -3779,6 +3930,42 @@ async function openSessionOwner(
                             ).rows;
                           }
                           return await asyncView(tx, row);
+                        }
+                      );
+                    }
+                  }
+                : {}),
+              ...(ordinary
+                ? {
+                    askResponseAsync(expected) {
+                      return withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row) => {
+                          const state = await asyncView(tx, row);
+                          const saved = await runSessionEffectsAsync(
+                            tx,
+                            askResponseEffects(row, state, expected)
+                          );
+                          return asyncView(tx, saved);
+                        }
+                      );
+                    },
+                    adoptResponseAsync(expected) {
+                      return withClaimedPostgresWriter(
+                        runId,
+                        owner,
+                        fence,
+                        true,
+                        async (tx, row) => {
+                          const state = await asyncView(tx, row);
+                          const saved = await runSessionEffectsAsync(
+                            tx,
+                            adoptResponseEffects(row, state, expected)
+                          );
+                          return saved ? asyncView(tx, saved) : null;
                         }
                       );
                     }
@@ -3881,105 +4068,16 @@ async function openSessionOwner(
         askResponse(expected) {
           return transaction(() => {
             if (!ordinary) fail('ORDINARY_PROFILE_REQUIRED');
-            const row = writer(runId, owner, fence),
-              state = originalResponseState(row, expected, 'proposal-sealed');
-            const previous = responseFacts(row, state),
-              history = interaction ? interactionFacts(row, state) : [];
-            if (
-              interaction
-                ? history.length >= state.definition.config.interaction.maxQuestions ||
-                  (previous && !previous.adoption)
-                : previous
-            )
-              fail('QUESTION_LIMIT');
-            const snapshot = state.snapshot,
-              proposal = snapshot.proposal;
-            if (proposal?.kind !== 'calls' || proposal.calls.length !== 1 || snapshot.cursor !== 0)
-              fail('INVALID_ORDINARY_RESPONSE');
-            const call = validateResponseCall(proposal.calls[0]);
-            if (
-              snapshot.usedIds.includes(call.id) ||
-              snapshot.toolsDispatched >= state.definition.limits.maxTools
-            )
-              fail('INVALID_ORDINARY_RESPONSE');
-            const root = getRoot(rootId);
-            if (root.tool_used >= root.tool_limit) fail('ROOT_BUDGET_EXHAUSTED');
-            const fact = {
-              schemaVersion: interaction ? INTERACTION_PROFILE : RESPONSE_PROFILE,
-              ...(interaction ? { ordinal: history.length + 1 } : {}),
-              runId,
-              rootId,
-              questionId: 'question-' + randomUUID(),
-              call: structuredClone(call),
-              questionHash: responseHash(call.arguments.question),
-              createdAt: now(),
-              deadlineAt: state.definition.deadlineAt,
-              receipt: null,
-              adoption: null
-            };
-            snapshot.phase = 'awaiting-response';
-            snapshot.usedIds.push(call.id);
-            snapshot.toolsDispatched++;
-            snapshot.responseQuestion = fact.questionId;
-            if (interaction) validateInteractionFacts([...history, fact], { ...state, snapshot });
-            else validateResponseFact(fact, { ...state, snapshot });
-            if (interaction)
-              db.change(
-                'INSERT INTO human_interactions(run_id,ordinal,question_id,response_id,fact) VALUES($1,$2,$3,NULL,$4)',
-                runId,
-                fact.ordinal,
-                fact.questionId,
-                json(fact)
-              );
-            else
-              db.change(
-                'INSERT INTO ordinary_responses(run_id,question_id,response_id,fact) VALUES($1,$2,NULL,$3)',
-                runId,
-                fact.questionId,
-                json(fact)
-              );
-            db.change('UPDATE roots SET tool_used=tool_used+1 WHERE root_id=$1', rootId);
-            db.change(
-              'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
-              encodeCheckpoint(snapshot),
-              runId
-            );
-            return view(getRun(runId));
+            const row = writer(runId, owner, fence);
+            const saved = runSessionEffectsSync(db, askResponseEffects(row, view(row), expected));
+            return view(saved);
           });
         },
         adoptResponse(expected) {
           return transaction(() => {
-            const row = writer(runId, owner, fence),
-              state = originalResponseState(row, expected, 'awaiting-response'),
-              fact = responseFacts(row, state);
-            if (!fact?.receipt) return null;
-            if (fact.adoption) fail('INVALID_ORDINARY_RESPONSE');
-            const history = interaction ? interactionFacts(row, state) : [];
-            const snapshot = state.snapshot;
-            snapshot.phase = 'result-committed';
-            snapshot.result = interaction ? interactionResult(fact) : responseResult(fact);
-            fact.adoption = {
-              adoptedAt: now(),
-              checkpointHash: interaction ? interactionAdoptionHash(fact) : adoptionHash(fact)
-            };
-            if (interaction)
-              validateInteractionFacts(
-                history.map((f) => (f.questionId === fact.questionId ? fact : f)),
-                { ...state, snapshot }
-              );
-            else validateResponseFact(fact, { ...state, snapshot });
-            db.change(
-              `UPDATE ${interaction ? 'human_interactions' : 'ordinary_responses'} SET fact=$1 WHERE run_id=$2 AND question_id=$3`,
-              json(fact),
-              runId,
-              fact.questionId
-            );
-            db.change(
-              'UPDATE runs SET snapshot=$1 WHERE run_id=$2',
-              encodeCheckpoint(snapshot),
-              runId
-            );
-            return view(getRun(runId));
+            const row = writer(runId, owner, fence);
+            const saved = runSessionEffectsSync(db, adoptResponseEffects(row, view(row), expected));
+            return saved ? view(saved) : null;
           });
         },
         bindProtectedSource(source, resultRef) {
@@ -4229,7 +4327,10 @@ async function openSessionOwner(
           ? {
               response: store.response,
               responseStatus: store.responseStatus,
-              responseHistory: store.responseHistory
+              responseHistory: store.responseHistory,
+              ...(store.responseHistoryAsync
+                ? { responseHistoryAsync: store.responseHistoryAsync }
+                : {})
             }
           : {}),
         ...(scheduled

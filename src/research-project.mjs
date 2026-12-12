@@ -3269,7 +3269,9 @@ export async function listResearchInteractions({ projectDir, runId, limit = 50, 
     try {
       let history;
       try {
-        history = store.responseHistory(taskId);
+        history = store.responseHistoryAsync
+          ? await store.responseHistoryAsync(taskId)
+          : store.responseHistory(taskId);
       } catch (error) {
         if (error.code !== 'UNKNOWN_RUN') throw error;
         warnings.push({ runId: taskId, code: 'INTERACTION_RUN_NOT_MATERIALIZED' });
@@ -3313,7 +3315,9 @@ export async function inspectResearchInteraction({ projectDir, runId, questionId
     readOnly: true
   });
   try {
-    const history = store.responseHistory(runId),
+    const history = store.responseHistoryAsync
+        ? await store.responseHistoryAsync(runId)
+        : store.responseHistory(runId),
       fact = history.find((f) => f.questionId === questionId);
     if (!fact) fail('UNKNOWN_QUESTION');
     return fact;
