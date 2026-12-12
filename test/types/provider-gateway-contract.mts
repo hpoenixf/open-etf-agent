@@ -50,3 +50,29 @@ void chat.next({ messages: [{ role: 'tool', result: {} }], tools: [] });
 // @ts-expect-error wire usage is unverified data
 const usage: number = answer.usage;
 void [results, usage];
+
+import {
+  createOpenAIResponsesGateway,
+  validateOpenAIReasoning
+} from '../../src/openai-responses-gateway.mjs';
+import { createGeminiFreeGateway } from '../../src/gemini-free-gateway.mjs';
+import { createFixtureGateway } from '../../src/fixture-gateway.mjs';
+import type { ReasoningItem } from '../../src/providers/contracts.mts';
+declare const opaque: unknown;
+validateOpenAIReasoning(opaque);
+const validated: readonly ReasoningItem[] = opaque;
+declare const direct: ReturnType<typeof createOpenAIResponsesGateway>;
+const continuation: Promise<Proposal> = direct.next({
+  ...request,
+  reasoningByCall: { first: validated }
+});
+// @ts-expect-error native reasoning continuation may not contain plaintext history
+const invalid: ReasoningItem['summary'] = ['text'];
+// @ts-expect-error only pinned model IDs are allowed
+createGeminiFreeGateway({ model: 'unregistered' });
+declare const free: ReturnType<typeof createGeminiFreeGateway>;
+const textOnly: Promise<Extract<Proposal, { kind: 'final' }>> = free.next(request);
+const fixture: Promise<Proposal> = createFixtureGateway('T3').next({
+  messages: [{ role: 'user' }]
+});
+void [invalid, continuation, textOnly, fixture];
