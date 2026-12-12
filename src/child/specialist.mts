@@ -3,6 +3,7 @@ import type { Gateway } from '../runtime/contracts.mts';
 import type { Call, Claim } from '../session/contracts.mts';
 import type { HostSnapshot, ToolExtension, DispatchContext } from '../tools/host-contract.mts';
 import type { ChildRun } from './execution-readback.mts';
+import type { ChildMethod } from './runner.mts';
 import { childBindings } from './execution-readback.mts';
 
 type ScopeInput = {
@@ -29,22 +30,6 @@ type GroupProof = {
   callIds: string[];
   ownerCallId: string;
 };
-// Legacy method parser validates and freezes this descriptor before it crosses the boundary.
-type SourceMethod = Readonly<{
-  schemaVersion: 'child-method@1' | 'child-method@2';
-  id: string;
-  version: string;
-  text: string;
-  contentSha256: string;
-  allowedTools: readonly ('read_page' | 'read_result')[];
-  limits: Readonly<{ maxRounds: number; maxTools: number; timeoutMs: number }>;
-  input: Readonly<{
-    maxQuestionBytes: number;
-    maxDocuments: number;
-    mode?: 'independent-evidence';
-  }>;
-  output: Readonly<{ maxSummaryBytes?: number }>;
-}>;
 type Selected = ReturnType<typeof scope>;
 type PromptInput = {
   question: string;
@@ -132,7 +117,7 @@ function scope({ question, documents, documentCatalog, method }: ScopeInput) {
     !documents.every((d: unknown): d is string => typeof d === 'string' && allowed.includes(d))
   )
     fail('INVALID_SPECIALIST_SCOPE');
-  const normalized: SourceMethod | undefined =
+  const normalized: ChildMethod | undefined =
     method === undefined ? undefined : normalizeChildMethod(method);
   if (normalized && documents.length > normalized.input.maxDocuments)
     fail('INVALID_CHILD_METHOD_INPUT');
@@ -145,7 +130,7 @@ function scope({ question, documents, documentCatalog, method }: ScopeInput) {
 }
 function args(
   value: unknown,
-  method: SourceMethod | undefined
+  method: ChildMethod | undefined
 ): asserts value is { question: string } {
   if (
     !object(value) ||
@@ -163,8 +148,7 @@ function profile(selected: Selected) {
         task: 'method-' + sha256(canonical(method)).slice(0, 48),
         limits: method.limits,
         tools: method.allowedTools,
-        prompt: (input: PromptInput) =>
-          childMethodQuestion({ ...input, method, projection: undefined })
+        prompt: (input: PromptInput) => childMethodQuestion({ ...input, method })
       }
     : {
         task: TASK,
@@ -205,7 +189,7 @@ function authority(parent: Row, selected: Selected) {
     fail('SPECIALIST_BINDING_MISMATCH');
   return expected;
 }
-function originalCall(parent: Row, callId: string, method: SourceMethod | undefined) {
+function originalCall(parent: Row, callId: string, method: ChildMethod | undefined) {
   const calls = parent.snapshot.messages
     .flatMap((m) => m.calls || [])
     .filter((c) => c.id === callId);
@@ -492,10 +476,7 @@ export function createSpecialistChildBinding({
         await runMethodChild({
           ...dispatch,
           method: selected.method,
-          documentCatalog: selected.documentCatalog,
-          projection: undefined,
-          hostProjection: undefined,
-          contextBytes: undefined
+          documentCatalog: selected.documentCatalog
         });
       else
         await runSourceCheckingChild({
