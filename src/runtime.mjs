@@ -1562,6 +1562,9 @@ async function drive(
         let proof;
         if (
           !assessment &&
+          // The Daily Worker only notifies for an acknowledged first
+          // publication; do not turn an unknown write into send eligibility.
+          !(dailyBudget && asyncPublication) &&
           !boundChild &&
           !protectedMode &&
           noResponsePublication() &&
