@@ -91,16 +91,22 @@ const index = createKnowledgeIndex({
   version: KNOWLEDGE_VERSION
 });
 const knowledge = createKnowledgeTool(index);
+const readRun = () => (store.inspectAsync ? store.inspectAsync(runId) : store.inspect(runId));
+const readParts = async () =>
+  store.readResearchDeliveryContextAsync
+    ? (await store.readResearchDeliveryContextAsync(runId)).parts
+    : store.researchDeliveryParts(runId);
 const delivery = createResearchDeliveryTool({
   store,
   runId,
+  nativeSession: !!store.inspectAsync,
   getClaim: () => claim,
   onDelivery({ receipt }) {
     if (pause === 'part-committed' && receipt.ordinal === 1)
       barrier('barrier', { phase: 'part-committed', receipt });
   }
 });
-const chart = openAgentChart({ readRun: () => store.inspect(runId) });
+const chart = openAgentChart({ readRun });
 const external = {
   name: 'external_lookup',
   description: 'Synthetic external read used to demonstrate an unknown post-dispatch result.',
@@ -153,7 +159,7 @@ const rawGateway = {
       JSON.stringify({ modelOrdinal: reservation.modelOrdinal, inputHash: reservation.inputHash }) +
         '\n'
     );
-    const state = store.inspect(runId).snapshot,
+    const state = (await readRun()).snapshot,
       prior = state.messages.filter((message) => message.role === 'tool');
     const get = (id) => prior.find((message) => message.callId === id)?.result.value;
     if (!get('search')) return tool('search', 'knowledge_query', { query: 'export formats' });
@@ -344,12 +350,12 @@ const options = {
     onClaim(value) {
       claim = value;
     },
-    onCheckpoint(value) {
+    async onCheckpoint(value) {
       if (
         pause === 'first-consumed' &&
         value.phase === 'result-consumed' &&
         value.cursor === 1 &&
-        store.researchDeliveryParts(runId).length === 1
+        (await readParts()).length === 1
       )
         barrier('barrier', { phase: 'first-consumed' });
     },
@@ -364,27 +370,24 @@ try {
   else if (action === 'cancel')
     emit({
       kind: 'cancelled',
-      run: store.cancel(runId),
-      parts: store.researchDeliveryParts(runId)
+      run: store.cancelAsync ? await store.cancelAsync(runId) : store.cancel(runId),
+      parts: await readParts()
     });
   else if (action === 'inspect')
     emit({
       kind: 'observed',
-      run: store.inspect(runId),
-      parts: store.researchDeliveryParts(runId),
+      run: await readRun(),
+      parts: await readParts(),
       tickets: (await admission.snapshot()).requests
     });
   else if (action === 'resume') {
-    const policy = classifyResearchRecovery(
-      store.inspect(runId),
-      store.researchDeliveryParts(runId)
-    );
+    const policy = classifyResearchRecovery(await readRun(), await readParts());
     if (!policy.canResume)
       emit({
         kind: 'refused',
         policy,
-        run: store.inspect(runId),
-        parts: store.researchDeliveryParts(runId),
+        run: await readRun(),
+        parts: await readParts(),
         tickets: (await admission.snapshot()).requests
       });
     else {
@@ -392,7 +395,7 @@ try {
       emit({
         kind: 'completed',
         result,
-        parts: store.researchDeliveryParts(runId),
+        parts: await readParts(),
         tickets: (await admission.snapshot()).requests
       });
     }
@@ -401,7 +404,7 @@ try {
     emit({
       kind: 'completed',
       result,
-      parts: store.researchDeliveryParts(runId),
+      parts: await readParts(),
       tickets: (await admission.snapshot()).requests
     });
   } else throw new Error('INVALID_FIXTURE_ACTION');

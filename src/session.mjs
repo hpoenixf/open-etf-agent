@@ -91,7 +91,6 @@ import {
 import { validateTaskTime } from './temporal.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { localRows } from './local-runtime-rows.mjs';
-import { openPostgresRows } from './postgres-rows.mjs';
 import { bindPostgresSession } from './postgres-owner-binding.mjs';
 import { lstatSync, realpathSync, openSync, closeSync, readSync } from 'node:fs';
 import { join } from 'node:path';
@@ -853,7 +852,7 @@ function hasProtectedSemantics(value) {
   return Object.values(value).some(hasProtectedSemantics);
 }
 
-// Synchronous short transactions own facts only. No tool/model callback enters a transaction.
+// SQLite uses short synchronous transactions. PostgreSQL is always asynchronous.
 export function openSession(options) {
   return openSessionOwner(options);
 }
@@ -862,11 +861,10 @@ export function openSession(options) {
 // Missing coverage fails closed; it never opens a compatibility Writer.
 export function openNativePostgresSession(options) {
   if (!options?.postgres) fail('POSTGRES_CONFIG');
-  return openSessionOwner(options, undefined, true);
+  return openSessionOwner(options);
 }
 
-// Used only by callers that have retired competing synchronous writes in this
-// process. Opening the legacy writable owner would take the same lock synchronously.
+// Mutate the existing owner only; cancellation must never materialize a missing run.
 export function cancelExistingPostgresSession({ directory, profile, postgres, runId, reference }) {
   if (postgres === undefined) fail('POSTGRES_CONFIG');
   if (!identifier(runId)) fail('INVALID_RUN_ID');
@@ -930,8 +928,7 @@ async function openSessionOwner(
     existingOnly = false,
     postgres
   } = {},
-  operation,
-  nativeOnly = false
+  operation
 ) {
   if (
     typeof readOnly !== 'boolean' ||
@@ -1665,21 +1662,21 @@ async function openSessionOwner(
         fail('UNSUPPORTED_SESSION_SCHEMA');
       metadata = await validatePostgresContents(tx, tables, version);
     };
-    if (nativeOnly) {
-      await preparePostgresOwner(postgres, ownerOptions, inspect);
-      const forbid = () => fail('POSTGRES_SYNC_SESSION_DISABLED');
-      db = Object.freeze({
-        ...metadata,
-        transaction: forbid,
-        consistentRead: forbid,
-        row: forbid,
-        rows: forbid,
-        scan: forbid,
-        change: forbid,
-        exec: forbid,
-        close() {}
-      });
-    } else db = await openPostgresRows(postgres, ownerOptions, inspect);
+    await preparePostgresOwner(postgres, ownerOptions, inspect);
+    // Metadata only. PostgreSQL operations always acquire a scoped native
+    // transaction; a missed SQLite code path fails before issuing any SQL.
+    const forbid = () => fail('POSTGRES_SYNC_SESSION_DISABLED');
+    db = Object.freeze({
+      ...metadata,
+      transaction: forbid,
+      consistentRead: forbid,
+      row: forbid,
+      rows: forbid,
+      scan: forbid,
+      change: forbid,
+      exec: forbid,
+      close() {}
+    });
     transaction = db.transaction;
   } else {
     ({ db, transaction } = await openLocal());
@@ -3079,6 +3076,7 @@ async function openSessionOwner(
     );
   }
   const store = {
+    ...(postgres ? { checkpointAccess: 'postgres-async@1' } : {}),
     dispatchKnowledgeQuery: (token, callId, stage) =>
       knowledgeQueries.dispatch(token, callId, stage),
     completeKnowledgeQuery: (token, callId, encoded) =>
@@ -3300,8 +3298,7 @@ async function openSessionOwner(
           },
           createAsync(input) {
             if (scheduled) fail('SCHEDULE_MATERIALIZATION_REQUIRED');
-            // A child shares its parent's Session lock. Queue the whole transaction
-            // so a legacy heartbeat cannot block the event loop needed for COMMIT.
+            // A child shares its parent's Session turn through its COMMIT.
             return withPostgresDispatchSessionTurn(postgres, () =>
               withPostgresSessionOperation(false, async (tx) => {
                 const row = await runSessionEffectsAsync(tx, insertRunEffects(input));
@@ -3496,6 +3493,32 @@ async function openSessionOwner(
       );
     },
     ...(postgres !== undefined && (!scheduled || !readOnly) ? { confirmPublicationAsync } : {}),
+    ...(postgres
+      ? {
+          publicationRevisionsAsync(runId) {
+            return withExistingPostgresRun(
+              runId,
+              async (tx, row) => publicationFactsAsync(tx, row, await asyncView(tx, row)),
+              true
+            );
+          },
+          async publicationAsync(runId, revision) {
+            if (
+              revision !== undefined &&
+              (!Number.isSafeInteger(revision) || revision < 1 || revision > 3)
+            )
+              fail('INVALID_PUBLICATION_REVISION');
+            const versions = await store.publicationRevisionsAsync(runId);
+            return revision === undefined
+              ? (versions.at(-1) ?? null)
+              : (versions.find((v) => v.receipt.revision === revision) ?? null);
+          },
+          async publicationEventAsync(runId) {
+            const latest = await store.publicationAsync(runId);
+            return latest ? committedPublicationEvent(latest) : null;
+          }
+        }
+      : {}),
     listChildren(parentRunId) {
       return transaction(() => {
         getRun(parentRunId);
@@ -4364,6 +4387,56 @@ async function openSessionOwner(
         ];
         return structuredClone(fact);
       }
+      async function commitPostgresPublication(proposed, expectedRevision) {
+        initialPublicationAck = undefined;
+        let candidate;
+        try {
+          const committed = await withClaimedPostgresWriter(
+            runId,
+            owner,
+            fence,
+            true,
+            async (tx, row) => {
+              if (scheduled) await assertScheduledWorkRun(tx, row, scheduleReference);
+              const state = await asyncView(tx, row);
+              publicationScope(row, state);
+              const prepared = validatePublication(proposed);
+              if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
+              if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
+                fail('PUBLICATION_SCOPE_MISMATCH');
+              let protectedOutput = null;
+              if (protectedProfile) {
+                const deps = await runSessionEffectsAsync(tx, currentDependenciesEffects(db, row));
+                if (!deps.length) fail('PROTECTED_DEPENDENCY_REQUIRED');
+                protectedOutput = await runSessionEffectsAsync(tx, requiredReportEffects(db, row));
+              }
+              const versions = await publicationFactsAsync(tx, row, state);
+              const {
+                operations = [],
+                receipt,
+                idempotent
+              } = planPublication(row, prepared, expectedRevision, versions, protectedOutput);
+              for (const [sql, args, requireOne] of operations) {
+                const changed = (await tx.query(sql, args)).rowCount;
+                if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
+              }
+              const result = { receipt: structuredClone(receipt), idempotent };
+              if (expectedRevision === undefined)
+                candidate = publicationWitness(row, proposed, result, () => state, true);
+              return result;
+            }
+          );
+          if (candidate) initialPublicationAck = candidate;
+          return committed;
+        } catch (error) {
+          // A statement error before the full write plan leaves no
+          // witness. Never retry; only an exact committed row can
+          // recover an unknown COMMIT.
+          if (error?.code === 'POSTGRES_ACK_UNKNOWN' && candidate)
+            initialPublicationAck = candidate;
+          throw error;
+        }
+      }
       return Object.freeze({
         dispatchKnowledgeQuery: (callId, stage) =>
           knowledgeQueries.dispatch({ runId, owner, fence }, callId, stage),
@@ -4394,7 +4467,9 @@ async function openSessionOwner(
         owner,
         fence,
         get leaseUntil() {
-          return store.inspect(runId).leaseUntil;
+          // SQLite exposes this legacy convenience getter. PostgreSQL leases
+          // are authoritative only in a freshly awaited fenced read.
+          return postgres ? undefined : store.inspect(runId).leaseUntil;
         },
         read() {
           return transaction(() => {
@@ -4410,13 +4485,6 @@ async function openSessionOwner(
             return until;
           });
         },
-        ...(postgres !== undefined && !scheduled
-          ? {
-              renewAfterDispatch() {
-                return withPostgresDispatchSessionTurn(postgres, () => this.renew());
-              }
-            }
-          : {}),
         rejectProposalGroup(snapshot) {
           const encoded = encodeCheckpoint(snapshot);
           return transaction(() => {
@@ -4771,59 +4839,16 @@ async function openSessionOwner(
         ...(postgres !== undefined && (!scheduled || scheduleReference)
           ? {
               async publishAsync(proposed) {
-                initialPublicationAck = undefined;
-                let candidate;
-                try {
-                  const committed = await withClaimedPostgresWriter(
-                    runId,
-                    owner,
-                    fence,
-                    true,
-                    async (tx, row) => {
-                      if (scheduled) await assertScheduledWorkRun(tx, row, scheduleReference);
-                      const state = await asyncView(tx, row);
-                      publicationScope(row, state);
-                      const prepared = validatePublication(proposed);
-                      if (prepared.content.assessment) verifyReportDeliveryState(state, prepared);
-                      if (prepared.runId !== row.run_id || prepared.rootId !== row.root_id)
-                        fail('PUBLICATION_SCOPE_MISMATCH');
-                      let protectedOutput = null;
-                      if (protectedProfile) {
-                        const deps = await runSessionEffectsAsync(
-                          tx,
-                          currentDependenciesEffects(db, row)
-                        );
-                        if (!deps.length) fail('PROTECTED_DEPENDENCY_REQUIRED');
-                        protectedOutput = await runSessionEffectsAsync(
-                          tx,
-                          requiredReportEffects(db, row)
-                        );
-                      }
-                      const versions = await publicationFactsAsync(tx, row, state);
-                      const {
-                        operations = [],
-                        receipt,
-                        idempotent
-                      } = planPublication(row, prepared, undefined, versions, protectedOutput);
-                      for (const [sql, args, requireOne] of operations) {
-                        const changed = (await tx.query(sql, args)).rowCount;
-                        if (requireOne && changed !== 1) fail('PUBLICATION_IDENTITY_UNAVAILABLE');
-                      }
-                      const result = { receipt: structuredClone(receipt), idempotent };
-                      candidate = publicationWitness(row, proposed, result, () => state, true);
-                      return result;
-                    }
-                  );
-                  if (candidate) initialPublicationAck = candidate;
-                  return committed;
-                } catch (error) {
-                  // A statement error before the full write plan leaves no
-                  // witness. Never retry; only an exact committed row can
-                  // recover an unknown COMMIT.
-                  if (error?.code === 'POSTGRES_ACK_UNKNOWN' && candidate)
-                    initialPublicationAck = candidate;
-                  throw error;
-                }
+                return commitPostgresPublication(proposed);
+              },
+              async replacePublicationAsync(proposed, expectedRevision) {
+                if (
+                  !Number.isSafeInteger(expectedRevision) ||
+                  expectedRevision < 1 ||
+                  expectedRevision > 3
+                )
+                  fail('INVALID_PUBLICATION_REVISION');
+                return commitPostgresPublication(proposed, expectedRevision);
               },
               async confirmInitialPublicationAsync(prepared) {
                 const witness = initialPublicationAck;
@@ -4971,6 +4996,13 @@ async function openSessionOwner(
         publicationEvent: store.publicationEvent,
         confirmPublication: store.confirmPublication,
         ...(store.confirmPublicationAsync ? { confirmPublicationAsync } : {}),
+        ...(postgres
+          ? {
+              publicationRevisionsAsync: store.publicationRevisionsAsync,
+              publicationAsync: store.publicationAsync,
+              publicationEventAsync: store.publicationEventAsync
+            }
+          : {}),
         inspect: store.inspect,
         ...(postgres
           ? {

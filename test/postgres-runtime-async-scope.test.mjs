@@ -451,7 +451,7 @@ test(
       const result = await run(protectedOptions(store, resolve(directory, 'runs'), gateway()));
       assert.equal(result.status, 'completed');
       runId = result.runId;
-      original = store.inspect(runId);
+      original = await store.inspectAsync(runId);
     } finally {
       store.close();
     }
@@ -552,7 +552,7 @@ test(
       workspace: scopeId(),
       namespace: 'cancellation-parity'
     };
-    const syncBinding = { ...asyncBinding, workspace: scopeId() };
+    const directBinding = { ...asyncBinding, workspace: scopeId() };
     const definition = {
       question: 'Synthetic cancellation parity.',
       grantId: 'cancel-parity-grant',
@@ -574,12 +574,12 @@ test(
     };
     const opts = { directory, clock: () => 100, leaseMs: 30000 };
     const ready = { schemaVersion: 'runtime-checkpoint@1', phase: 'ready' };
-    for (const postgres of [asyncBinding, syncBinding]) {
+    for (const postgres of [asyncBinding, directBinding]) {
       const owner = await openSession({ ...opts, postgres });
       try {
-        const create = (postgres === asyncBinding ? owner.createAsync : owner.create).bind(owner);
+        const create = owner.createAsync.bind(owner);
         await create({ runId: 'parent', directory, definition, snapshot: ready });
-        const parent = owner.claim('parent', 'setup-parent');
+        const parent = await owner.claimAsync('parent', 'setup-parent');
         await create({
           runId: 'child',
           parentRunId: 'parent',
@@ -619,11 +619,10 @@ test(
             admission.close();
           }
         }
-        parent.release();
-        owner
-          .claim('child', 'fixture-worker')
-          .reserve('model', { ...ready, phase: 'model-reserved' });
-        if (postgres === syncBinding) owner.cancel('child');
+        await parent.releaseAsync();
+        const childClaim = await owner.claimAsync('child', 'fixture-worker');
+        await childClaim.reserveAsync('model', { ...ready, phase: 'model-reserved' });
+        if (postgres === directBinding) await owner.cancelAsync('child');
       } finally {
         owner.close();
       }
@@ -641,13 +640,13 @@ test(
     const read = async (postgres) => {
       const owner = await openSession({ ...opts, postgres, readOnly: true });
       try {
-        return ['parent', 'child'].map((id) => owner.inspect(id));
+        return await Promise.all(['parent', 'child'].map((id) => owner.inspectAsync(id)));
       } finally {
         owner.close();
       }
     };
     const actual = await read(asyncBinding);
-    assert.deepEqual(actual, await read(syncBinding));
+    assert.deepEqual(actual, await read(directBinding));
     assert.deepEqual(actual[1], settled);
     assert.equal(actual[1].snapshot.gatewayOutcome, 'unknown');
     assert.deepEqual(actual[1].rootUsage, { model: 1, tool: 0 });
@@ -692,7 +691,7 @@ test(
       };
       const snapshot = { schemaVersion: 'runtime-checkpoint@1', phase: 'ready' };
       for (const owner of [store, other])
-        owner.create({ runId: 'root', directory, definition, snapshot });
+        await owner.createAsync({ runId: 'root', directory, definition, snapshot });
       const prepared = preparePublication({
         runId: 'root',
         rootId: 'root',
@@ -733,7 +732,7 @@ test(
       pending = store.claimAsync('root', 'worker');
       void pending.catch(() => {});
       assert.equal(await observeBlock(), true, 'async claim must wait inside PostgreSQL');
-      assert.equal(other.inspect('root').status, 'active');
+      assert.equal((await other.inspectAsync('root')).status, 'active');
       assert.equal(await blocked(), true, 'independent Session can read before claim is granted');
       assert.deepEqual(await readPersisted(), { snapshot, leaseUntil: 0 });
       await locker.query('ROLLBACK');
@@ -749,19 +748,19 @@ test(
       void pending.catch(() => {});
       await observeBlock();
       assert.equal(await blocked(), true, 'async checkpoint must wait inside PostgreSQL');
-      assert.equal(other.inspect('root').status, 'active');
+      assert.equal((await other.inspectAsync('root')).status, 'active');
       assert.equal(await blocked(), true, 'independent history read finished before release');
       assert.deepEqual(await readPersisted(), { snapshot, leaseUntil: 30100 });
       await locker.query('ROLLBACK');
       assert.deepEqual((await pending).snapshot, nextSnapshot);
       assert.deepEqual(await readPersisted(), { snapshot: nextSnapshot, leaseUntil: 30100 });
-      assert.deepEqual(await claim.readAsync(), claim.read());
+      assert.deepEqual(await claim.readAsync(), await store.inspectAsync('root'));
 
       await lock();
       pending = claim.publishAsync(prepared);
       void pending.catch(() => {});
       assert.equal(await observeBlock(), true, 'fenced publication waits in PostgreSQL');
-      assert.equal(other.inspect('root').status, 'active');
+      assert.equal((await other.inspectAsync('root')).status, 'active');
       assert.equal(
         await blocked(),
         true,
@@ -780,14 +779,27 @@ test(
       const published = await pending;
       assert.equal(published.idempotent, false);
       const saved = await store.confirmPublicationAsync(published.receipt);
-      assert.deepEqual(saved, store.confirmPublication(published.receipt));
+      assert.deepEqual(saved, await store.publicationAsync('root', 1));
       assert.equal(saved.content.text, prepared.content.text);
       assert.deepEqual(await claim.publishAsync(prepared), { ...published, idempotent: true });
       const altered = { ...published.receipt, bindingHash: '0'.repeat(64) };
       await assert.rejects(store.confirmPublicationAsync(altered), {
         code: 'PUBLICATION_IDENTITY_UNAVAILABLE'
       });
-      assert.equal(store.publicationRevisions('root').length, 1);
+      assert.equal((await store.publicationRevisionsAsync('root')).length, 1);
+      const correction = preparePublication({
+        runId: 'root',
+        rootId: 'root',
+        text: 'Corrected synthetic body.'
+      });
+      const replaced = await claim.replacePublicationAsync(correction, 1);
+      assert.equal(replaced.receipt.revision, 2);
+      await assert.rejects(claim.replacePublicationAsync(prepared, 1), {
+        code: 'PUBLICATION_REVISION_MISMATCH'
+      });
+      assert.deepEqual((await store.publicationAsync('root')).receipt, replaced.receipt);
+      assert.deepEqual(await store.publicationAsync('root', 1), saved);
+      assert.equal((await store.publicationRevisionsAsync('root')).length, 2);
       assert.equal(await claim.confirmInitialPublicationAsync(prepared), null);
 
       // The same claim renews under a real lock without stopping another Session.
@@ -801,33 +813,33 @@ test(
       const renewalLimit = Date.now() + 3000;
       while (!(await blocked()) && Date.now() < renewalLimit) await delay(15);
       assert.equal(await blocked(), true, 'async renewal must wait inside PostgreSQL');
-      assert.equal(other.inspect('root').status, 'active');
+      assert.equal((await other.inspectAsync('root')).status, 'active');
       assert.equal(await blocked(), true, 'independent history is readable during renewal');
       await locker.query('ROLLBACK');
       assert.equal(await pending, 30210);
       assert.deepEqual(await readPersisted(), { snapshot: nextSnapshot, leaseUntil: 30210 });
       clock = 30150;
-      assert.throws(() => store.claim('root', 'contender'), { code: 'LEASE_BUSY' });
-      assert.deepEqual(await claim.readAsync(), claim.read());
+      await assert.rejects(store.claimAsync('root', 'contender'), { code: 'LEASE_BUSY' });
+      assert.deepEqual(await claim.readAsync(), await store.inspectAsync('root'));
       clock = 30210;
-      const successor = store.claim('root', 'successor');
+      const successor = await store.claimAsync('root', 'successor');
       await assert.rejects(claim.readAsync(), { code: 'STALE_WRITER' });
       await assert.rejects(claim.renewAsync(), { code: 'STALE_WRITER' });
       await assert.rejects(claim.releaseAsync(), { code: 'STALE_WRITER' });
-      assert.deepEqual(await successor.readAsync(), successor.read());
+      assert.deepEqual(await successor.readAsync(), await store.inspectAsync('root'));
       const cancelled = await cancelExistingPostgresSession({ directory, postgres, runId: 'root' });
       await assert.rejects(claim.publishAsync(prepared), { code: 'RUN_CANCELLED' });
       assert.deepEqual(await store.confirmPublicationAsync(published.receipt), saved);
       await assert.rejects(claim.checkpointAsync(snapshot), { code: 'RUN_CANCELLED' });
       await assert.rejects(claim.readAsync(), { code: 'RUN_CANCELLED' });
       await assert.rejects(claim.renewAsync(), { code: 'RUN_CANCELLED' });
-      assert.deepEqual(store.inspect('root'), cancelled);
+      assert.deepEqual(await store.inspectAsync('root'), cancelled);
       assert.deepEqual(cancelled.rootUsage, { model: 0, tool: 0 });
       const terminal = { ...snapshot, phase: 'terminal', status: 'failed', code: 'TEST_FAILURE' };
       await assert.rejects(successor.finishAsync(terminal), { code: 'RUN_CANCELLED' });
       const finishRun = 'finish-root';
-      store.create({ runId: finishRun, directory, definition, snapshot });
-      const finishing = store.claim(finishRun, 'finisher');
+      await store.createAsync({ runId: finishRun, directory, definition, snapshot });
+      const finishing = await store.claimAsync(finishRun, 'finisher');
       await locker.query('BEGIN');
       await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
         scope.readBigInt64BE().toString()
@@ -837,7 +849,7 @@ test(
       const finishLimit = Date.now() + 3000;
       while (!(await blocked()) && Date.now() < finishLimit) await delay(15);
       assert.equal(await blocked(), true, 'async terminal write must wait inside PostgreSQL');
-      assert.equal(other.inspect('root').status, 'active');
+      assert.equal((await other.inspectAsync('root')).status, 'active');
       assert.equal(await blocked(), true, 'independent read completed before terminal write');
       await locker.query('ROLLBACK');
       const result = await pending;
@@ -845,12 +857,12 @@ test(
       assert.equal(result.rootStatus, 'failed');
       assert.equal(result.owner, null);
       assert.equal(result.leaseUntil, 0);
-      assert.deepEqual(store.inspect(finishRun), result);
+      assert.deepEqual(await store.inspectAsync(finishRun), result);
       await assert.rejects(finishing.finishAsync(terminal), { code: 'RUN_TERMINAL' });
       assert.equal(await finishing.releaseAsync(), false);
       const reserveRun = 'reserve-root';
-      store.create({ runId: reserveRun, directory, definition, snapshot });
-      const reserving = store.claim(reserveRun, 'reserver');
+      await store.createAsync({ runId: reserveRun, directory, definition, snapshot });
+      const reserving = await store.claimAsync(reserveRun, 'reserver');
       const reserved = { ...snapshot, phase: 'model-reserved', rounds: 1 };
       await locker.query('BEGIN');
       await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
@@ -868,19 +880,19 @@ test(
       const reservedView = await pending;
       assert.deepEqual(reservedView.snapshot, reserved);
       assert.deepEqual(reservedView.rootUsage, { model: 1, tool: 0 });
-      assert.deepEqual(store.inspect(reserveRun), reservedView);
+      assert.deepEqual(await store.inspectAsync(reserveRun), reservedView);
       const full = await reserving.reserveAsync('model');
       assert.deepEqual(full.rootUsage, { model: 2, tool: 0 });
       const exhausted = await reserving.reserveAsync('model');
       await assert.rejects(reserving.reserveAsync('model', snapshot), {
         code: 'ROOT_BUDGET_EXHAUSTED'
       });
-      assert.deepEqual(store.inspect(reserveRun), exhausted);
+      assert.deepEqual(await store.inspectAsync(reserveRun), exhausted);
       await reserving.releaseAsync();
 
       const releaseRun = 'release-root';
-      store.create({ runId: releaseRun, directory, definition, snapshot });
-      const releasing = store.claim(releaseRun, 'releaser');
+      await store.createAsync({ runId: releaseRun, directory, definition, snapshot });
+      const releasing = await store.claimAsync(releaseRun, 'releaser');
       await locker.query('BEGIN');
       await locker.query('SELECT pg_advisory_xact_lock($1::bigint)', [
         scope.readBigInt64BE().toString()
@@ -890,11 +902,11 @@ test(
       const releaseLimit = Date.now() + 3000;
       while (!(await blocked()) && Date.now() < releaseLimit) await delay(15);
       assert.equal(await blocked(), true, 'async release waits without blocking independent reads');
-      assert.equal(other.inspect('root').status, 'active');
+      assert.equal((await other.inspectAsync('root')).status, 'active');
       await locker.query('ROLLBACK');
       assert.equal(await pending, true);
       assert.equal(await releasing.releaseAsync(), false);
-      const released = store.inspect(releaseRun);
+      const released = await store.inspectAsync(releaseRun);
       assert.equal(released.owner, null);
       assert.equal(released.leaseUntil, 0);
       assert.deepEqual(released.snapshot, snapshot);
@@ -1012,7 +1024,7 @@ test(
       const result = await pending;
       assert.equal(result.status, 'completed', result.code);
       assert.equal(result.answer, 'Report saved.');
-      assert.deepEqual(store.inspect(result.runId).rootUsage, { model: 4, tool: 3 });
+      assert.deepEqual((await store.inspectAsync(result.runId)).rootUsage, { model: 4, tool: 3 });
     } finally {
       await locker.query('ROLLBACK').catch(() => {});
       modelMayReturn.resolve();

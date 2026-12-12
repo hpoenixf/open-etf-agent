@@ -450,7 +450,9 @@ async function drive(
   )
     throw failure('SCHEDULE_SCOPE_UNSUPPORTED');
   const protectedMode = documentProtection === true;
-  const protectedAsync = protectedMode && durable?.checkpointAccess === 'postgres-async@1';
+  const asyncCheckpoint =
+    (durable?.checkpointAccess ?? durable?.store?.checkpointAccess) === 'postgres-async@1';
+  const protectedAsync = protectedMode && asyncCheckpoint;
   if (
     typeof documentProtection !== 'boolean' ||
     (!protectedMode && durable?.store.schemaVersion === 4)
@@ -838,7 +840,6 @@ async function drive(
         canonical
       );
     }
-    const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
     const nativeClaim = asyncCheckpoint
       ? (durable.store.schemaVersion === 5
           ? (durable.store.claimScheduledWorkAsync ?? durable.store.claimFreshScheduleAsync)
@@ -1304,10 +1305,11 @@ async function drive(
     if (claim)
       heartbeat = setInterval(
         () => {
-          if (asyncCheckpoint || typeof claim.renewAfterDispatch === 'function') {
+          if (asyncCheckpoint) {
             // Never queue another lease writer while the previous one waits.
             if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = (asyncCheckpoint ? claim.renewAsync() : claim.renewAfterDispatch())
+              pendingRenewal = claim
+                .renewAsync()
                 .catch(reportRenewalFailure)
                 .finally(() => {
                   pendingRenewal = undefined;
@@ -3228,7 +3230,7 @@ async function drive(
           }
         }
       }
-      if (asyncCheckpoint || typeof claim?.renewAfterDispatch === 'function') {
+      if (asyncCheckpoint) {
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);

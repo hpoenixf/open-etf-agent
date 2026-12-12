@@ -8,7 +8,11 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openSession } from '../src/session.mjs';
 import { createSharedAdmission } from '../src/admission.mjs';
-import { openPostgresRows } from '../src/postgres-rows.mjs';
+import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
+import {
+  preparePostgresOwner,
+  withExistingPostgresSession
+} from '../src/postgres-async-transaction.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = {
@@ -93,14 +97,14 @@ test('distinct PostgreSQL processes compete for the final root debit', realDatab
   });
   t.after(() => store.close());
   const rootDefinition = definition();
-  store.create({
+  await store.createAsync({
     runId: 'root',
     directory: f.directory,
     definition: rootDefinition,
     snapshot: ready
   });
-  const parent = store.claim('root', 'setup');
-  store.create({
+  const parent = await store.claimAsync('root', 'setup');
+  await store.createAsync({
     runId: 'child',
     parentRunId: 'root',
     parentClaim: { owner: parent.owner, fence: parent.fence },
@@ -108,13 +112,13 @@ test('distinct PostgreSQL processes compete for the final root debit', realDatab
     definition: { ...rootDefinition, config: { taskId: 'child' } },
     snapshot: ready
   });
-  parent.release();
+  await parent.releaseAsync();
   const contenders = ['root', 'child'].map((id) => f.launch('budget', id));
   assert.deepEqual(await Promise.all(contenders.map((p) => p.next())), ['ready', 'ready']);
   for (const p of contenders) p.proceed();
   const decisions = await Promise.all(contenders.map((p) => p.next()));
   assert.deepEqual(decisions.sort(), ['ROOT_BUDGET_EXHAUSTED', 'reserved']);
-  assert.deepEqual(store.inspect('root').rootUsage, { model: 1, tool: 0 });
+  assert.deepEqual((await store.inspectAsync('root')).rootUsage, { model: 1, tool: 0 });
 });
 
 test(
@@ -228,7 +232,7 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         readOnly: true
       });
       try {
-        const run = cold.inspect('abandoned');
+        const run = await cold.inspectAsync('abandoned');
         assert.equal(run.status, 'cancelled');
         assert.equal(run.rootUsage.model, 1);
         assert.equal((await owner.snapshot()).requests.length, 1);
@@ -241,40 +245,37 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
 }
 
 test(
-  'a fresh owner can read after its PostgreSQL connection dies while old handles remain open',
+  'a fresh transaction can read after its PostgreSQL connection dies',
   realDatabase,
   async (t) => {
     const { Client } = await import('pg');
     const f = await fixture(t);
     const binding = f.postgres('reader-reopen');
-    const old = await openPostgresRows(binding, { kind: 'session', profileVersion: 2 });
-    t.after(() => old.close());
-    const pid = old.row('SELECT pg_backend_pid() AS pid').pid;
-    const other = new Client({ connectionString });
-    await other.connect();
-    try {
-      // Terminate only this fixture's own backend, using the same low-privilege role.
-      assert.equal(
-        (await other.query('SELECT pg_terminate_backend($1, 3000) AS stopped', [pid])).rows[0]
-          .stopped,
-        true
-      );
-    } finally {
-      await other.end();
-    }
-    assert.throws(
-      () => old.row('SELECT 1'),
+    await preparePostgresOwner(binding, { kind: 'session', profileVersion: 2 });
+    let pid;
+    await assert.rejects(
+      withExistingPostgresSession(binding, { profileVersion: 2 }, async (tx) => {
+        pid = (await tx.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+        const other = new Client({ connectionString });
+        await other.connect();
+        try {
+          // Terminate only this fixture's own backend, using the same low-privilege role.
+          assert.equal(
+            (await other.query('SELECT pg_terminate_backend($1, 3000) AS stopped', [pid])).rows[0]
+              .stopped,
+            true
+          );
+        } finally {
+          await other.end();
+        }
+        await tx.query('SELECT 1');
+      }),
       (err) => ['POSTGRES_UNAVAILABLE', 'POSTGRES_ACK_UNKNOWN'].includes(err.code)
     );
-    const fresh = await openPostgresRows(binding, { kind: 'session', readOnly: true });
-    try {
-      assert.notEqual(fresh.row('SELECT pg_backend_pid() AS pid').pid, pid);
-      assert.equal(fresh.row('SELECT count(*) AS n FROM owner_bindings').n, 1);
-      old.close();
-      assert.equal(fresh.row('SELECT count(*) AS n FROM owner_bindings').n, 1);
-    } finally {
-      fresh.close();
-    }
+    await withExistingPostgresSession(binding, { profileVersion: 2 }, async (tx) => {
+      assert.notEqual((await tx.query('SELECT pg_backend_pid() AS pid')).rows[0].pid, pid);
+      assert.equal((await tx.query('SELECT count(*) AS n FROM owner_bindings')).rows[0].n, 1);
+    });
   }
 );
 
@@ -304,16 +305,8 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         owner.close();
         await control.end();
       });
-      const scopeOf = async (binding, kind) => {
-        const rows = await openPostgresRows(binding, { kind, existingOnly: true, readOnly: true });
-        try {
-          return rows.row('SELECT open_etf_runtime.scope_key() AS scope').scope;
-        } finally {
-          rows.close();
-        }
-      };
-      const sessionScope = await scopeOf(f.postgres('runs'), 'session');
-      const routeScope = await scopeOf(f.postgres('fixture-route'), 'admission');
+      const sessionScope = postgresOwnerScope(f.postgres('runs'), 'session');
+      const routeScope = postgresOwnerScope(f.postgres('fixture-route'), 'admission');
       const stop = f.launch('capacity', 'fault-injection');
       assert.equal(await stop.next(), 'dispatched');
       const [ticket] = (await owner.snapshot()).requests;
@@ -329,7 +322,7 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         'cancel'
       ]);
       assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
-      assert.equal(session.inspect('fault-injection').status, 'active');
+      assert.equal((await session.inspectAsync('fault-injection')).status, 'active');
       const unchanged = await owner.inspect(ticket.ticketId);
       assert.equal(unchanged.state, 'dispatched');
       assert.equal(unchanged.expiryStop, undefined);
@@ -342,7 +335,7 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
         'release'
       ]);
       assert.deepEqual(await recover(), { code: 'POSTGRES_SQL_P0001' });
-      assert.equal(session.inspect('fault-injection').status, 'cancelled');
+      assert.equal((await session.inspectAsync('fault-injection')).status, 'cancelled');
       const held = await owner.inspect(ticket.ticketId);
       assert.equal(held.state, 'unknown');
       assert.equal(held.expiryStop.originalTicketSha256, ticket.ticketSha256);
@@ -359,7 +352,7 @@ for (const recoveryMode of ['recovery', 'native-recovery']) {
       );
       assert.equal((await owner.snapshot()).occupied, 0);
       assert.equal((await owner.snapshot()).requests.length, 1);
-      assert.equal(session.inspect('fault-injection').rootUsage.model, 1);
+      assert.equal((await session.inspectAsync('fault-injection')).rootUsage.model, 1);
       stop.proceed();
       await stop.next();
     }
@@ -382,16 +375,8 @@ test(
       owner.close();
       store.close();
     });
-    const scopeOf = async (namespace, kind) => {
-      const metadata = await openPostgresRows(f.postgres(namespace), { kind, readOnly: true });
-      try {
-        return metadata.row('SELECT open_etf_runtime.scope_key() AS scope').scope;
-      } finally {
-        metadata.close();
-      }
-    };
-    const routeScope = await scopeOf('fixture-route', 'admission');
-    const sessionScope = await scopeOf('runs', 'session');
+    const routeScope = postgresOwnerScope(f.postgres('fixture-route'), 'admission');
+    const sessionScope = postgresOwnerScope(f.postgres('runs'), 'session');
     const actor = f.launch('gate', 'dispatch-fence');
     assert.equal(await actor.next(), 'before-dispatch');
     const [ticket] = (await owner.snapshot()).requests;
@@ -458,7 +443,7 @@ test(
 
     const cancelled = f.launch('gate', 'cancel-before-dispatch');
     assert.equal(await cancelled.next(), 'before-dispatch');
-    assert.equal(store.cancel('cancel-before-dispatch').status, 'cancelled');
+    assert.equal((await store.cancelAsync('cancel-before-dispatch')).status, 'cancelled');
     cancelled.proceed();
     const outcome = await cancelled.next();
     assert.notEqual(outcome, 'dispatched');

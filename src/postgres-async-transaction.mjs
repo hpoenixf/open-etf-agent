@@ -277,8 +277,8 @@ export async function runPostgresDispatchProof(
   });
 }
 
-// Transitional, process-local ordering for the native final proof and its
-// legacy same-run cancel/heartbeat writers. Never hold this queue across a
+// Process-local ordering for the native final proof and same-run cancel,
+// response and Child transactions. Never hold this queue across a
 // provider call. PostgreSQL still owns ordering and fences across processes.
 const dispatchSessionTurns = new Map();
 export function withPostgresDispatchSessionTurn(session, operation) {

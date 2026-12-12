@@ -226,8 +226,8 @@ test(
     const completed = await run(options);
     assert.equal(completed.status, 'completed');
     const before = {
-      run: store.inspect(runId),
-      publication: store.publication(runId),
+      run: await store.inspectAsync(runId),
+      publication: await store.publicationAsync(runId),
       tickets: (await admission.snapshot()).requests
     };
     assert.deepEqual(before.run.rootUsage, { model: 1, tool: 0 });
@@ -262,13 +262,13 @@ test(
     });
     assert.equal(
       deliveryCanonical({
-        run: store.inspect(runId),
-        publication: store.publication(runId),
+        run: await store.inspectAsync(runId),
+        publication: await store.publicationAsync(runId),
         tickets: (await admission.snapshot()).requests
       }),
       deliveryCanonical(before)
     );
-    assert.deepEqual(store.researchDeliveryParts(runId), []);
+    assert.deepEqual((await store.readResearchDeliveryContextAsync(runId)).parts, []);
     admission.close();
     store.close();
     await admin.query(
@@ -279,7 +279,10 @@ test(
       postgres: binding(directory)
     });
     try {
-      assert.equal(deliveryCanonical(store.inspect(runId)), deliveryCanonical(before.run));
+      assert.equal(
+        deliveryCanonical(await store.inspectAsync(runId)),
+        deliveryCanonical(before.run)
+      );
       await assert.rejects(submitRun({ ...blocked, durable: { ...blocked.durable, store } }), {
         code: 'DELIVERY_SCHEMA_NOT_INSTALLED'
       });
@@ -316,7 +319,10 @@ test(
       postgres: binding(directory)
     });
     try {
-      assert.equal(deliveryCanonical(store.inspect(runId)), deliveryCanonical(before.run));
+      assert.equal(
+        deliveryCanonical(await store.inspectAsync(runId)),
+        deliveryCanonical(before.run)
+      );
     } finally {
       store.close();
     }

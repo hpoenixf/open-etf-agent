@@ -11,7 +11,7 @@ import { postgresOwnerScope } from '../src/postgres-owner-scope.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 test(
-  'child creation holds the Session turn through commit while its legacy parent heartbeat and other Session remain responsive',
+  'child creation holds the Session turn through commit while its native parent heartbeat and other Session remain responsive',
   {
     skip: !connectionString && 'requires a disposable PostgreSQL role',
     timeout: 30000
@@ -51,9 +51,9 @@ test(
     };
     const snapshot = { schemaVersion: 'runtime-checkpoint@1', phase: 'ready' };
     const input = { directory, definition, snapshot };
-    owner.create({ ...input, runId: 'parent' });
-    other.create({ ...input, runId: 'other' });
-    const parent = owner.claim('parent', 'worker');
+    await owner.createAsync({ ...input, runId: 'parent' });
+    await other.createAsync({ ...input, runId: 'other' });
+    const parent = await owner.claimAsync('parent', 'worker');
     const childInput = {
       ...input,
       runId: 'child',
@@ -104,7 +104,7 @@ test(
       let otherState, stillWaiting, waitCount;
       try {
         const start = performance.now();
-        renewing = outcome(parent.renewAfterDispatch());
+        renewing = outcome(parent.renewAsync());
         otherState = await outcome(other.inspectAsync('other'));
         stillWaiting = await isWaiting();
         waitCount = waits.mock.callCount();
@@ -139,7 +139,7 @@ test(
       assert.deepEqual(await owner.inspectAsync('child'), created.value);
       // A rejected create must release the turn and must not create another child.
       await assert.rejects(owner.createAsync(childInput), { code: 'RUN_EXISTS' });
-      assert.equal(await parent.renewAfterDispatch(), 30200);
+      assert.equal(await parent.renewAsync(), 30200);
     } finally {
       await blocker.query('ROLLBACK');
       await child;
