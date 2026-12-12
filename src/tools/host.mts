@@ -1526,9 +1526,9 @@ export async function createToolHost({
       !value || value.runId !== runIdentity.runId || value.grantId !== runIdentity.grantId
         ? null
         : { ...value, hostDefinitionsHash: definitionsHash };
-    return isNativeSerialChildProofOwner(owner)
-      ? Promise.resolve(proof).then(verify)
-      : verify(proof);
+    if (isNativeSerialChildProofOwner(owner)) return Promise.resolve(proof).then(verify);
+    if (proof instanceof Promise) recoveryFail('Asynchronous Child input proof required');
+    return verify(proof);
   }
   function verifyChildInputRejection(call: Call, result: ReplayResult) {
     try {
