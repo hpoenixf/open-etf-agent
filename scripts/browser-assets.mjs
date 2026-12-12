@@ -6,6 +6,7 @@ import ts from 'typescript';
 const browserAssets = new Map(
   [
     'brand-mark',
+    'financial-chart-view',
     'answer-image',
     'markdown',
     'owner-memory',

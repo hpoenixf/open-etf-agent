@@ -23,6 +23,7 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
   assert.deepEqual([...browserTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
     'answer-image.mts',
     'brand-mark.mts',
+    'financial-chart-view.mts',
     'guest.mts',
     'markdown.mts',
     'owner-memory.mts',
@@ -32,6 +33,7 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
   for (const name of [
     'answer-image',
     'brand-mark',
+    'financial-chart-view',
     'guest',
     'markdown',
     'owner-memory',
