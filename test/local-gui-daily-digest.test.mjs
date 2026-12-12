@@ -302,7 +302,7 @@ test('composed digest verifies original publication and cold-recovers provider a
   const guiJs = await fetch(site.origin + '/gui.mjs').then((r) => r.text());
   assert.match(
     guiJs,
-    /await select\(existing\.id,!pending&&anchor\.conversationId===existing\.id\?anchor\.messageId/
+    /await select\(existing\.id,\s*!pending\s*&&\s*anchor\.conversationId\s*===\s*existing\.id\s*\?\s*anchor\.messageId/
   );
   await site.close();
   const cold = await launch(opts);

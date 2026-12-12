@@ -25,6 +25,7 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
     'brand-mark.mts',
     'financial-chart-view.mts',
     'guest.mts',
+    'gui.mts',
     'markdown.mts',
     'owner-memory.mts',
     'public-pdf-navigation.mts',
@@ -35,6 +36,7 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
     'brand-mark',
     'financial-chart-view',
     'guest',
+    'gui',
     'markdown',
     'owner-memory',
     'schedule-management-page',
@@ -51,7 +53,7 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
       /Stale browser asset/
     );
   }
-  assert.throws(() => renderBrowserAsset('gui', ''), /Unknown typed browser asset/);
+  assert.throws(() => renderBrowserAsset('unknown', ''), /Unknown typed browser asset/);
 });
 
 test('generated modules keep the brand, image, and Markdown JavaScript public exports', () => {

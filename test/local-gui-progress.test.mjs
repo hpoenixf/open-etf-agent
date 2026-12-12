@@ -207,6 +207,6 @@ test('active progress responds during a genuine in-flight fake model call, then 
     /hidden reasoning|script|private question|inference-fixture|final answer/
   );
   const guiJs = await g.get('/gui.mjs').then((r) => r.text());
-  assert.match(guiJs, /make\('summary','研究进度'\)/);
+  assert.match(guiJs, /make\('summary',\s*'研究进度'\)/);
   assert.match(guiJs, /e\.textContent = text/);
 });

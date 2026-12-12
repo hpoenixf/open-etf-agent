@@ -12,7 +12,8 @@ const browserAssets = new Map(
     'owner-memory',
     'schedule-management-page',
     'public-pdf-navigation',
-    'guest'
+    'guest',
+    'gui'
   ].map((name) => [
     name,
     {
