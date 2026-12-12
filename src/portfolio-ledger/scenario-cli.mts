@@ -59,11 +59,11 @@ try {
       );
     else {
       const [compositions, riskFactors, scenarios] = await Promise.all(
-        sourceKeys.map((key) => readPrivatePortfolioJson(values[key]))
+        sourceKeys.map((key) => readPrivatePortfolioJson(values[key] ?? invalid()))
       );
       const statement = values['csv-stdin']
         ? await readCsvStatement(process.stdin, values['as-of']!, values['total-cny']!)
-        : await readPrivatePortfolioJson(values.statement);
+        : await readPrivatePortfolioJson(values.statement ?? invalid());
       input = { statement, compositions, riskFactors, scenarios };
     }
     const report = analyzePortfolioScenarios(input);

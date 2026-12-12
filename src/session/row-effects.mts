@@ -1,22 +1,22 @@
 // Interpret the same ordered Session statements over SQLite/synchronous PG or
 // on one already-authorized async PostgreSQL transaction.
 type Row = Readonly<Record<string, unknown>>;
-type Effect =
+export type Effect =
   | [method: 'row', sql: string, ...params: unknown[]]
   | [method: 'rows', sql: string, ...params: unknown[]]
   | [method: 'scan', sql: string, ...params: unknown[]]
   | [method: 'change', sql: string, ...params: unknown[]];
-type EffectResult = Row | Iterable<Row> | number | bigint | null | undefined;
+export type EffectResult = Row | Iterable<Row> | number | bigint | null | undefined;
 type Effects<T> = Pick<Generator<Effect, T, EffectResult>, 'next'>;
 
-interface SyncRows {
+export interface SyncRows {
   row(sql: string, ...params: unknown[]): Row | undefined;
   rows(sql: string, ...params: unknown[]): Row[];
   scan(sql: string, ...params: unknown[]): Iterable<Row>;
   change(sql: string, ...params: unknown[]): number | bigint;
 }
 
-interface AsyncTransaction {
+export interface AsyncTransaction {
   query(sql: string, params: unknown[]): Promise<{ rows: Row[]; rowCount: number | null }>;
 }
 

@@ -134,7 +134,7 @@ function boot({ realSelect = false } = {}) {
     Event: globalThis.Event,
     location: { hash: '' }
   });
-  const start = src.lastIndexOf('\ntry {\n  initWorkbench();');
+  const start = src.search(/\ntry \{\n\s+initWorkbench\(\);/);
   assert.ok(start > 0);
   runInContext(src.slice(0, start).replace(/^import[^\n]*\n/gm, ''), context);
   const run = (code) => runInContext(code, context);

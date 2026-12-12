@@ -1,0 +1,1995 @@
+import {
+  ownerCaptureBinding,
+  readConversationMemoryCard,
+  confirmSuggestedConversationMemory
+} from '../owner-memory/conversation-capture.mjs';
+import { ownerToolCatalog } from '../gui-tool-catalog.mjs';
+import { isResearchSkillChoice } from '../financial-analysis-methods.mjs';
+import {
+  INPUT_CHART_SKILL,
+  INPUT_CHART_AUTO,
+  hasSuppliedChartData
+} from '../financial-chart-input.mjs';
+import { dailyBriefLabel } from '../conversation-daily-context.mjs';
+import {
+  CHART_COMPUTE_DATE_MODE,
+  CHART_PDF_COMPUTE_CANONICAL,
+  linkedChartComputeMode,
+  chartComputeAvailable
+} from '../financial-chart-compute.mjs';
+import { AGENT_CHART_SKILL, agentChartChoice } from '../financial-chart-agent.mjs';
+import { OWNER_CHART_SKILL, OWNER_CHART_AUTO } from '../financial-chart-owner.mjs';
+import {
+  readResearchIntent,
+  isAutoResearchProfile,
+  isDeepResearchProfile,
+  readDeepResearchProgress
+} from '../research-intent.mjs';
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import type { Dirent } from 'node:fs';
+import type { SQLOutputValue } from 'node:sqlite';
+import { createServer } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  createConversation,
+  verifyConversationTarget,
+  inspectConversationMessage,
+  readConversationTurn,
+  readDailyConversationBaseline,
+  readConversationMessage,
+  readConversationDisplayPage,
+  readConversationDisplayTurns,
+  readConversationInput,
+  readConversationHistoryEntry,
+  readConversationMemoryCapture,
+  titleForConversationInput,
+  submitConversationMessage,
+  workConversationMessage,
+  cancelConversationMessage,
+  readConversationBody,
+  readConversationSources
+} from '../conversation.mjs';
+import {
+  createResearchProject,
+  dailyWatchConfigVersion,
+  inspectResearchProject,
+  inspectResearchTask,
+  maintainOwnerGuiAdmission,
+  readProjectJson,
+  supportsOwnerFreeform,
+  updateResearchProject,
+  validateResearchConfig
+} from '../research-project.mjs';
+import {
+  importProjectSources,
+  importUploadedPdf,
+  PROJECT_SOURCE_LIMITS
+} from '../project-sources.mjs';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage-files.mjs';
+import {
+  OWNER_LINKED_PDF_REVISION,
+  OWNER_LINKED_PDF_LOCAL_MISS,
+  OWNER_LINKED_PDF_INDEXED_CELLS,
+  prepareOwnerSearch
+} from '../gui-owner-web.mjs';
+import { prepareOwnerDailyDigest } from '../gui-daily-digest-delivery.mjs';
+import { prepareScheduledSmtp } from '../scheduled-smtp.mjs';
+import {
+  createScheduledReportEmailHook,
+  inspectScheduledEmailDelivery,
+  prepareFullWatchEmail
+} from '../scheduled-report-email.mjs';
+import { openGuiDailyWatch, DAILY_TIME_ZONE } from '../gui-daily-watch.mjs';
+import { createSkillCatalog } from '../skills.mjs';
+import { offerReasoningEffort } from '../gateway.mjs';
+import { readGuiResearchProgress, readGuiReasoningEffort } from '../gui-progress.mjs';
+import { createGoHealth } from '../go-health.mjs';
+import { prepareGuiLiveConfig } from '../gui-live-config.mjs';
+import { prepareOwnerLangfuse } from '../gui-langfuse.mjs';
+import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
+import { projectPostgres } from '../project-persistence.mjs';
+import { acquirePostgresScheduledWorker } from '../postgres-scheduled-worker.mjs';
+
+type Config = ReturnType<typeof validateResearchConfig>;
+type PublicSource = { id: string; title: string; documentId: string };
+type WorkspaceRole = 'combined' | 'web' | 'scheduled-worker';
+type HostEndpoint = {
+  handle: (request: Request) => Response | null | undefined | Promise<Response | null | undefined>;
+  available: (request: IncomingMessage) => boolean | Promise<boolean>;
+};
+type ConversationBinding = Parameters<typeof ownerCaptureBinding>[0];
+type ConversationInput = Awaited<ReturnType<typeof readConversationInput>>;
+type CaptureInput = {
+  text: string;
+  sourceManifestSha256: string | null;
+  approveGeminiPublic?: boolean;
+  geminiPublicSha256?: string;
+};
+type RunView = {
+  status: string;
+  definition?: { config?: { researchControl?: string; researchProfile?: string } };
+  snapshot?: {
+    messages?: Parameters<typeof readResearchIntent>[0];
+    proposal?: unknown;
+  };
+};
+type Outlook = {
+  kind?: string;
+  publicationStatus?: string | null;
+  answer?: { text?: string; warning?: string };
+  publication?: { content?: { text?: string } };
+  report?: { text: string; sha256: string } | null;
+  deliveryWarning?: string;
+  revision?: {
+    revisionId: string;
+    sources?: readonly {
+      sourceId: string;
+      text: string;
+      sha256: string;
+      page?: number;
+      pdf?: boolean;
+    }[];
+  } | null;
+};
+type MailReceipt = { status: string };
+type MailJob = {
+  projectDir: string;
+  watchId: string;
+  date: string;
+  conversationId: string;
+  messageId: string;
+  runId: string;
+  scheduledAt: string;
+  briefLabel?: string;
+  signal: AbortSignal;
+};
+type ScheduleReadOptions = {
+  emailVersion?: string | null;
+  configVersion?: string | null;
+  digestVersion?: string | null;
+  fullWatchEmail?: boolean;
+};
+// The JavaScript adapter infers the defaulted digestVersion parameter as null-only.
+type DailyWatch = Omit<
+  Awaited<ReturnType<typeof openGuiDailyWatch>>,
+  'list' | 'save' | 'settlement'
+> & {
+  list(options?: ScheduleReadOptions): unknown;
+  settlement(
+    occurrence: { watchId: SQLOutputValue; date: string },
+    status: string,
+    runId?: string | null
+  ): void;
+  save(value: unknown, id?: string, options?: ScheduleReadOptions): unknown;
+};
+type WebSubmission = {
+  projectDir: string;
+  conversationId: string;
+  messageId: string;
+  text: string;
+  sourceManifestSha256: string | null;
+  dailyResearch?: {
+    watchId: string;
+    date: string;
+    revision: number;
+    baseline: Record<string, unknown> | null;
+  };
+  dailyBrief?: { skill: unknown; asOf: string };
+  chartSkill?: string;
+  researchDepth?: string;
+  reasoningEffort?: string;
+  ownerLinkedPdfRevision?: string;
+  skillId?: string;
+  approveGeminiPublic?: true;
+  ownerMemoryCapture?: ConversationBinding;
+  authorization?: {
+    providerApproved: true;
+    dataApproved: true;
+    costApproved: true;
+    openAIApproved?: true;
+  };
+};
+type SubmittedTurn = { runId: string; status: string; messageId: string };
+function submitWebTurn(binding: WebSubmission): Promise<SubmittedTurn> {
+  return submitConversationMessage({
+    authorization: undefined,
+    dailyResearch: undefined,
+    dailyBrief: undefined,
+    chartSkill: undefined,
+    researchDepth: undefined,
+    reasoningEffort: undefined,
+    ownerLinkedPdfRevision: undefined,
+    skillId: undefined,
+    approveGeminiPublic: undefined,
+    enableOwnerClarification: undefined,
+    ownerMemoryCapture: undefined,
+    ...binding
+  });
+}
+
+type FixtureTurn = { role: string; result?: { value?: { sourceId?: string; text?: string } } };
+type WorkspaceOptions = {
+  projectDir?: string;
+  origin?: string;
+  liveConfig?: unknown;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+  ownerWebTransport?: Parameters<typeof workConversationMessage>[0]['ownerWebTransport'];
+  ownerWindFetch?: Parameters<typeof workConversationMessage>[0]['ownerWindFetch'];
+  dailyClock?: () => number;
+  onDailyCompleted?: (job: MailJob) => Promise<MailReceipt | undefined>;
+  smtpOptions?: Parameters<typeof prepareScheduledSmtp>[1];
+  ownerDailyDigest?: ReturnType<typeof prepareOwnerDailyDigest>;
+  langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
+  afterConversationWork?: (binding: { conversationId: string; messageId: string }) => unknown;
+  ownerMemoryManagement?: HostEndpoint;
+  resolveOwnerMemoryCapture?: (binding: {
+    req: IncomingMessage;
+    conversationId: string;
+    messageId: string;
+    ownerText: string;
+    projectId: string;
+  }) => ConversationBinding | Promise<ConversationBinding>;
+  scheduleManagement?: HostEndpoint;
+  processRole?: WorkspaceRole;
+};
+type HistoryRow = { id: string; title?: string | null; lastActivity?: bigint | null };
+type Paging = { before?: string; through?: string };
+function errorCode(error: unknown): string {
+  return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : '';
+}
+
+const routeId = '[A-Za-z0-9_-]{1,48}';
+const idPattern = new RegExp('^' + routeId + '$');
+const conversationPath = new RegExp('^/api/conversations/(' + routeId + ')$');
+const pagedConversationPath = new RegExp(
+  '^/api/conversations/(' + routeId + ')\\?turns=50(?:&(before|through)=(' + routeId + '))?$'
+);
+const pdfPath = new RegExp('^/api/conversations/(' + routeId + ')/pdf$');
+const pdfId = /^[a-f0-9]{64}$/;
+const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
+const progressPath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/progress$'
+);
+const reportPath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/report[.]md$'
+);
+const bodyPath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/body$'
+);
+const sourcesPath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/sources$'
+);
+const actionPath = new RegExp(
+  '^/api/conversations/(' +
+    routeId +
+    ')/messages(?:/(' +
+    routeId +
+    ')/(work|cancel|confirm-memory))?$'
+);
+const config = {
+  schemaVersion: 'research-project@1',
+  gateway: { mode: 'fixture', provider: 'fixture', protocol: 'fixture@1', model: 'gui-local-demo' },
+  capabilities: ['report']
+};
+const validatedConfig = validateResearchConfig({ ...config, contextBytes: 1048576 });
+const seedFiles = [
+  ['etf-fees.md', 'ETF 费率样例'],
+  ['etf-tracking.md', 'ETF 跟踪样例']
+];
+const uiRoot = new URL('../gui/', import.meta.url);
+const assets = new Map([
+  ['/', ['index.html', 'text/html']],
+  ['/gui.mjs', ['gui.mjs', 'text/javascript']],
+  ['/schedule-management-page.mjs', ['schedule-management-page.mjs', 'text/javascript']],
+  ['/schedule-management-page.css', ['schedule-management-page.css', 'text/css']],
+  ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
+  ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
+  ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
+  ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']],
+  ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']],
+  ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']],
+  ['/gui.css', ['gui.css', 'text/css']],
+  ['/financial-chart-view.mjs', ['financial-chart-view.mjs', 'text/javascript']]
+]);
+
+class RequestError extends Error {
+  readonly status: number;
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+  }
+}
+function reject(status: number, code: string): never {
+  throw new RequestError(status, code);
+}
+function exact(input: unknown, keys: readonly string[]): input is Record<string, unknown> {
+  return (
+    input !== null &&
+    typeof input === 'object' &&
+    !Array.isArray(input) &&
+    Object.keys(input).sort().join() === [...keys].sort().join()
+  );
+}
+async function readBody(req: IncomingMessage, limit: number) {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) reject(413, 'INPUT_TOO_LARGE');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+async function inputFor(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+  if (req.headers['content-type']?.split(';', 1)[0].trim() !== 'application/json')
+    reject(415, 'JSON_REQUIRED');
+  const bytes = await readBody(req, 18432);
+  try {
+    const input: unknown = JSON.parse(bytes.toString('utf8'));
+    return input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : null;
+  } catch {
+    reject(400, 'INVALID_JSON');
+  }
+}
+const readableDelivery = (output: ReturnType<typeof projectedOutput> | null) =>
+  Boolean(output?.answer || output?.report?.text);
+function projectedOutput(output: Outlook) {
+  const answer = output.answer ?? output.publication?.content;
+  return {
+    kind: output.kind,
+    publicationStatus: output.publicationStatus ?? null,
+    answer: answer?.text ?? null,
+    report: output.report
+      ? {
+          text: output.report.text,
+          sha256: output.report.sha256,
+          revisionId: output.revision?.revisionId
+        }
+      : null,
+    sources:
+      output.revision?.sources?.map(({ sourceId, text, sha256, page, pdf }) => ({
+        sourceId,
+        text,
+        sha256,
+        ...(pdf ? { pdfPage: page } : {})
+      })) ?? [],
+    warning: output.deliveryWarning ?? output.answer?.warning ?? null
+  };
+}
+function demoGateway(source: PublicSource | undefined) {
+  const proposed = (name: string, args: Record<string, unknown>) => ({
+    kind: 'calls',
+    calls: [{ id: name, name, arguments: args }]
+  });
+  return {
+    mode: 'fixture',
+    async next({ messages }: { messages: readonly FixtureTurn[] }) {
+      const results = messages.filter((m) => m.role === 'tool').map((m) => m.result?.value);
+      if (!results.length)
+        return proposed('read_page', { documentId: source!.documentId, page: 1 });
+      if (!results[0]?.sourceId || typeof results[0].text !== 'string')
+        throw new Error('Fixture source unavailable');
+      if (results.length === 1)
+        return proposed('save_report', {
+          text: [
+            '# 离线演练报告',
+            '',
+            '这份演练报告由固定脚本生成，不是模型对问题的分析。',
+            '',
+            results[0].text.trim(),
+            '',
+            '来源：[1]'
+          ].join('\n'),
+          sourceIds: [results[0].sourceId]
+        });
+      return { kind: 'final', text: '演练报告已保存。' };
+    }
+  };
+}
+async function guiProject(
+  projectDir: string,
+  expectedConfig: Config,
+  live: unknown,
+  freeform: boolean
+) {
+  let project;
+  try {
+    project = await inspectResearchProject({ projectDir });
+  } catch (e) {
+    if (errorCode(e) !== 'ENOENT') throw e;
+    project = await createResearchProject({ directory: projectDir, config: expectedConfig });
+  }
+  if (!isDeepStrictEqual(project.config, expectedConfig)) {
+    const {
+      ownerConnectivity: oldConnectivity,
+      ownerOpenAIResponses: oldOpenAI,
+      ownerGeminiFree: oldGemini,
+      ...oldBase
+    } = project.config;
+    const {
+      ownerConnectivity: nextConnectivity,
+      ownerOpenAIResponses: nextOpenAI,
+      ownerGeminiFree: nextGemini,
+      ...nextBase
+    } = expectedConfig;
+    // Only the trusted launch config can change connectivity on this existing
+    // owner project. Other changes still fail closed. Old Run definitions
+    // retain their original profile and historical readback.
+    if (
+      !freeform ||
+      !isDeepStrictEqual(oldBase, nextBase) ||
+      (!nextConnectivity &&
+        !oldConnectivity &&
+        !oldOpenAI &&
+        !nextOpenAI &&
+        !oldGemini &&
+        !nextGemini)
+    ) {
+      reject(400, live ? 'GUI_LIVE_PROJECT_REQUIRED' : 'GUI_DEMO_PROJECT_REQUIRED');
+    }
+    project = await updateResearchProject({
+      projectDir,
+      config: expectedConfig,
+      expectedConfigSha256: project.configSha256
+    });
+  }
+  projectDir = await safeDirectory(projectDir);
+  const sources = freeform
+    ? []
+    : await Promise.all(
+        seedFiles.map(async ([name, title]) => {
+          const { manifestSha256, catalog } = await importProjectSources({
+            projectDir,
+            files: [fileURLToPath(new URL(name, uiRoot))]
+          });
+          if (!catalog) reject(500, 'GUI_FIXTURE_CATALOG_UNAVAILABLE');
+          return { id: manifestSha256, title, documentId: catalog.documents[0].id };
+        })
+      );
+  return { projectDir, sources, projectId: project.projectId, persistence: project.persistence };
+}
+
+// Trusted server composition only. An account host must authenticate and
+// resolve its Project before mounting this listener-free handler.
+export async function createLocalGuiWorkspace({
+  projectDir: configuredProjectDir,
+  origin: mountOrigin,
+  liveConfig,
+  env = process.env,
+  fetchImpl,
+  ownerWebTransport,
+  ownerWindFetch,
+  dailyClock,
+  onDailyCompleted,
+  smtpOptions,
+  ownerDailyDigest,
+  langfuseOptions,
+  afterConversationWork,
+  ownerMemoryManagement,
+  resolveOwnerMemoryCapture,
+  scheduleManagement,
+  processRole = 'combined'
+}: WorkspaceOptions = {}) {
+  if (!['combined', 'web', 'scheduled-worker'].includes(processRole))
+    reject(400, 'INVALID_GUI_PROCESS_ROLE');
+  if (typeof configuredProjectDir !== 'string') reject(400, 'GUI_PROJECT_REQUIRED');
+  const consumesDaily = processRole !== 'web';
+  if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
+    reject(500, 'INVALID_OWNER_MEMORY_CAPTURE_HOST');
+  if (
+    ownerMemoryManagement !== undefined &&
+    (!ownerMemoryManagement ||
+      typeof ownerMemoryManagement.handle !== 'function' ||
+      typeof ownerMemoryManagement.available !== 'function')
+  ) {
+    reject(500, 'INVALID_OWNER_MEMORY_HOST');
+  }
+  if (
+    scheduleManagement !== undefined &&
+    (!scheduleManagement ||
+      typeof scheduleManagement.handle !== 'function' ||
+      typeof scheduleManagement.available !== 'function')
+  ) {
+    reject(500, 'INVALID_SCHEDULE_MANAGEMENT_HOST');
+  }
+  const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig, env);
+  const mode = live ? 'live-research' : 'offline-demo';
+  const goHealth =
+    live?.openAIKey || live?.geminiFreeKey ? createGoHealth({ fetchImpl }) : undefined;
+  const telemetry = live ? prepareOwnerLangfuse(env, langfuseOptions) : null;
+  let telemetryLoop: ReturnType<typeof setInterval> | undefined;
+  const expectedConfig = live?.config ?? validatedConfig;
+  const wrongProject = live ? 'GUI_LIVE_PROJECT_REQUIRED' : 'GUI_DEMO_PROJECT_REQUIRED';
+  const freeform = supportsOwnerFreeform(expectedConfig);
+  const admissionMode = env.ETF_GUI_CONCURRENT_ADMISSION;
+  if (admissionMode !== undefined && !['0', '1'].includes(admissionMode))
+    reject(500, 'GUI_ADMISSION_MODE_INVALID');
+  if (admissionMode === '1' && !freeform) reject(500, 'GUI_ADMISSION_MODE_UNSUPPORTED');
+  const ownerAdmission = admissionMode === '1',
+    workerCapacity = ownerAdmission ? 5 : 1;
+  const needsConsent = live && !freeform;
+  const reasoningEffort = offerReasoningEffort(expectedConfig);
+  const connectivity = expectedConfig.ownerConnectivity ?? {};
+  const chartAvailable = freeform;
+  const agentChart = chartAvailable && Boolean(live) && env.ETF_GUI_AGENT_FINANCIAL_CHART === '1';
+  const chartCompute = agentChart && env.ETF_GUI_CHART_COMPUTE === '1' && chartComputeAvailable();
+  const chartAuto =
+    chartAvailable && connectivity.wind === true && env.ETF_GUI_FINANCIAL_CHART_AUTO === '1';
+  const ownerSearchSettings = Object.fromEntries(
+    [connectivity.search, ...(connectivity.searchAlternates ?? [])]
+      .filter(Boolean)
+      .map((provider) => [provider, prepareOwnerSearch(provider, env)])
+  );
+  const ownerWindSettings = connectivity.wind
+    ? (await import('../gui-owner-wind.mjs')).prepareOwnerWind(true, env)
+    : undefined;
+  const demo = await guiProject(configuredProjectDir, expectedConfig, live, freeform);
+  const projectDir = demo.projectDir;
+  const assetsByPath = new Map(
+    await Promise.all(
+      [...assets].map(
+        async ([route, [name, type]]) =>
+          [route, { bytes: await readFile(new URL(name, uiRoot)), type }] as const
+      )
+    )
+  );
+  const hostSignal = new AbortController();
+  const dailyProject = freeform ? await inspectResearchProject({ projectDir }) : null;
+  const dailyConfigVersion = dailyProject ? dailyWatchConfigVersion(dailyProject) : null;
+  const labeledDailyBriefOnly = env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE === 'labeled';
+  const dailyBriefSkill =
+    freeform &&
+    env.ETF_GUI_DAILY_AUTORUN === '1' &&
+    env.ETF_GUI_DAILY_WATCH_SKILL === 'daily-watch-brief'
+      ? await (
+          await createSkillCatalog({
+            root: fileURLToPath(new URL('../owner-skills/', import.meta.url)),
+            maxBytes: 3000
+          })
+        ).read('daily-watch-brief')
+      : undefined;
+  const daily: DailyWatch | null = freeform
+    ? ((await openGuiDailyWatch(projectDir, { now: dailyClock })) as DailyWatch)
+    : null;
+  let smtp: ReturnType<typeof prepareScheduledSmtp> | undefined,
+    digestProfile: ReturnType<typeof prepareOwnerDailyDigest> | null,
+    fullWatch: ReturnType<typeof prepareFullWatchEmail> | undefined;
+  try {
+    digestProfile = daily ? (ownerDailyDigest ?? prepareOwnerDailyDigest(env, smtpOptions)) : null;
+    smtp = daily && !digestProfile ? prepareScheduledSmtp(env, smtpOptions) : null;
+    const watchContent = env.ETF_DAILY_WATCH_EMAIL_CONTENT ?? 'text';
+    if (!['text', 'full-report'].includes(watchContent)) reject(500, 'WATCH_FULL_EMAIL_MODE');
+    if (daily && watchContent === 'full-report') {
+      if (digestProfile || !smtp || onDailyCompleted) reject(500, 'WATCH_FULL_EMAIL_MODE');
+      fullWatch = prepareFullWatchEmail({
+        recipient: smtp.resolveDestination(),
+        origin: env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN
+      });
+    }
+  } catch (error) {
+    daily?.close();
+    throw error;
+  }
+  const ownerMailbox = fullWatch?.destination ?? smtp?.resolveDestination();
+  // Bind owner confirmation to the provider's recipient+revision identity.
+  const emailVersion = ownerMailbox?.version ?? (onDailyCompleted ? 'injected-owner-mail@1' : null);
+  const deliveryHook: ((job: MailJob) => Promise<MailReceipt | undefined>) | undefined =
+    onDailyCompleted ??
+    (smtp && daily
+      ? (createScheduledReportEmailHook({
+          resolveConfirmedDestination: ({ watchId, date }: { watchId: string; date: string }) =>
+            daily.emailConfirmed(watchId, date, emailVersion, { fullWatchEmail: !!fullWatch })
+              ? ownerMailbox
+              : null,
+          transport: smtp.transport,
+          fullReportOrigin: fullWatch?.ownerOrigin,
+          readPublishedParts: undefined
+        }) as (job: MailJob) => Promise<MailReceipt>)
+      : undefined);
+  const emailConsentToken = deliveryHook ? randomUUID() : null;
+  const emailPreview = ownerMailbox?.address.replace(/^(.).*@/, '$1***@');
+  const digestVersion = digestProfile?.version ?? null;
+  const digestConsentToken = digestProfile ? randomUUID() : null;
+  const dailyAutorun = !!daily && env.ETF_GUI_DAILY_AUTORUN === '1';
+  if (processRole === 'scheduled-worker' && !dailyAutorun && !digestProfile) {
+    daily?.close();
+    reject(400, 'SCHEDULED_WORKER_NOT_CONFIGURED');
+  }
+  let dailyFence: Awaited<ReturnType<typeof acquirePostgresScheduledWorker>> | undefined;
+  try {
+    const postgres =
+      consumesDaily && (dailyAutorun || digestProfile) ? projectPostgres(dailyProject) : null;
+    if (postgres) dailyFence = await acquirePostgresScheduledWorker(postgres);
+  } catch (error) {
+    daily?.close();
+    throw error;
+  }
+  const holdsDailyFence = async () => !dailyFence || (await dailyFence.held());
+  let dailyLoop: ReturnType<typeof setInterval> | undefined,
+    dailyFlight: Promise<void> | null = null,
+    digestFlight: Promise<void> | null = null;
+  const publicSources = demo.sources.map(({ id, title }) => ({ id, title }));
+  let origin = mountOrigin;
+  // Explicit owner-only launch opt-in. A conversation remains single-worker so
+  // admission does not capture a racing/incomplete predecessor as history.
+  const working = new Map<string, Promise<unknown>>(),
+    submitting = new Set<string>(),
+    cancelling = new Map<
+      string,
+      { messageId: string; promise: ReturnType<typeof cancelConversationMessage> }
+    >();
+  // Offline PostgreSQL worker checkpoints and cancellation can wait without
+  // blocking the Web process. Keep the legacy path during submit and for live work.
+  const asyncOfflineCancel = !live && !freeform && demo.persistence === 'postgres@1';
+  const hasConversationSubmission = (id: string) =>
+    [...submitting].some((key) => key.split('/')[0] === id);
+  const cancelMessage = (conversationId: string, messageId: string) => {
+    const existing = cancelling.get(conversationId);
+    if (existing) {
+      if (existing.messageId !== messageId) reject(409, 'GUI_WORKER_BUSY');
+      return existing.promise;
+    }
+    if (!asyncOfflineCancel || hasConversationSubmission(conversationId))
+      return cancelConversationMessage({ projectDir, conversationId, messageId });
+    const promise = cancelConversationMessage({
+      projectDir,
+      conversationId,
+      messageId,
+      preferAsyncSession: true
+    }).finally(() => cancelling.delete(conversationId));
+    cancelling.set(conversationId, { messageId, promise });
+    return promise;
+  };
+  let admissionLoop: ReturnType<typeof setInterval> | undefined,
+    admissionFlight: Promise<unknown> | null = null;
+  const sweepAdmission = () => {
+    if (!ownerAdmission || hostSignal.signal.aborted) return;
+    if (!admissionFlight)
+      admissionFlight = maintainOwnerGuiAdmission({ projectDir })
+        .catch(() => {
+          /* Keep unavailable evidence held. */
+        })
+        .finally(() => {
+          admissionFlight = null;
+        });
+    return admissionFlight;
+  };
+  const used = () => new Set([...working.keys(), ...submitting]).size;
+  const reserve = (key: string) => {
+    if (
+      cancelling.has(key.split('/')[0]) ||
+      submitting.has(key) ||
+      [...working.keys(), ...submitting].some(
+        (other) => other !== key && other.split('/')[0] === key.split('/')[0]
+      ) ||
+      (!working.has(key) && used() >= workerCapacity)
+    )
+      reject(409, 'GUI_WORKER_BUSY');
+    submitting.add(key);
+  };
+  function observedResearchRoute(
+    input: Pick<ConversationInput, 'researchDepth'>,
+    run: RunView | null
+  ) {
+    if (!run) return null;
+    if (
+      input.researchDepth === 'auto' &&
+      run.definition?.config?.researchControl === 'research-control@1' &&
+      isDeepResearchProfile(run.definition.config.researchProfile)
+    )
+      return 'deep';
+    if (
+      input.researchDepth === 'auto' &&
+      isAutoResearchProfile(run.definition?.config?.researchProfile)
+    ) {
+      const adopted = readResearchIntent(run.snapshot?.messages ?? []);
+      return adopted !== 'direct' ? adopted : run.status === 'completed' ? 'direct' : null;
+    }
+    const mode = input.researchDepth,
+      profile = run.definition?.config?.researchProfile;
+    if (!(
+      (mode === 'deep' && isDeepResearchProfile(profile)) ||
+      (mode === 'standard' && profile === 'standard-research@1')
+    ))
+      return null;
+    return run.status === 'completed' ||
+      run.snapshot?.proposal ||
+      run.snapshot?.messages?.some((m) => m.role === 'assistant' && m.calls?.length)
+      ? mode
+      : null;
+  }
+  function setOrigin(value: string) {
+    if (origin !== undefined) throw new Error('GUI_ORIGIN_ALREADY_SET');
+    origin = value;
+  }
+  const workKey = (conversationId: string, messageId: string) => conversationId + '/' + messageId;
+  const sourceFor = (id: unknown) => demo.sources.find((s) => s.id === id);
+
+  async function list({ titles = false } = {}) {
+    let entries: Dirent[];
+    try {
+      entries = await readdir(join(projectDir, 'conversations'), { withFileTypes: true });
+    } catch (e) {
+      if (errorCode(e) === 'ENOENT') return [];
+      throw e;
+    }
+    if (entries.length > 128) reject(409, 'GUI_HISTORY_LIMIT');
+    const rows: HistoryRow[] = entries
+      .filter((e) => e.isDirectory() && idPattern.test(e.name))
+      .map((e) => ({ id: e.name }));
+    if (!titles) return rows;
+    // Keep concurrent reads bounded. Unreadable rows stay below dated rows.
+    for (let i = 0; i < rows.length; i += 4)
+      await Promise.all(
+        rows.slice(i, i + 4).map(async (row) => {
+          try {
+            Object.assign(
+              row,
+              await readConversationHistoryEntry({ projectDir, conversationId: row.id })
+            );
+          } catch {
+            row.title = null;
+            row.lastActivity = null;
+          }
+        })
+      );
+    const activity = (row: HistoryRow) => row.lastActivity ?? -1n;
+    return rows
+      .sort((a, b) =>
+        activity(a) > activity(b) ? -1 : activity(a) < activity(b) ? 1 : a.id.localeCompare(b.id)
+      )
+      .map(({ id, title }) => ({ id, title }));
+  }
+  async function captureAuthority(
+    req: IncomingMessage,
+    conversationId: string,
+    messageId: string,
+    input: CaptureInput
+  ) {
+    if (
+      !resolveOwnerMemoryCapture ||
+      !live ||
+      !freeform ||
+      processRole === 'scheduled-worker' ||
+      input.sourceManifestSha256 !== null ||
+      input.approveGeminiPublic ||
+      input.geminiPublicSha256
+    )
+      return undefined;
+    try {
+      const grant = await resolveOwnerMemoryCapture({
+        req,
+        conversationId,
+        messageId,
+        ownerText: input.text,
+        projectId: demo.projectId
+      });
+      return ownerCaptureBinding(grant) ? grant : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  async function detail(conversationId: string, req: IncomingMessage, paging?: Paging) {
+    const messages = [];
+    const isWorking = (messageId?: string) =>
+      messageId !== undefined && working.has(workKey(conversationId, messageId));
+    const options = { projectDir, conversationId, isWorking };
+    const page =
+      paging &&
+      (await readConversationDisplayPage({
+        ...options,
+        before: paging.before,
+        through: paging.through
+      }));
+    for await (const m of page?.turns ?? readConversationDisplayTurns(options)) {
+      const { input, run, chartViews, workerWasRunning } = m;
+      let output: ReturnType<typeof projectedOutput> | null = null,
+        error = m.outputError;
+      if (m.output) {
+        try {
+          output = projectedOutput(m.output);
+        } catch {
+          error = 'OUTPUT_READ_FAILED';
+        }
+      }
+      const status = run?.status ?? 'admission-pending';
+      const effectiveResearchIntent = observedResearchRoute(input, run);
+      const deepProgress = readDeepResearchProgress(
+        run?.definition?.config?.researchProfile,
+        run?.snapshot,
+        { deliveryReadback: status === 'completed' && readableDelivery(output) }
+      );
+      const effort = await readGuiReasoningEffort(projectDir, run, input.reasoningEffort);
+      let memoryCapture;
+      if (m.input.ownerMemoryCaptureBinding && run?.status === 'completed') {
+        try {
+          const grant = await captureAuthority(req, conversationId, m.messageId, m.input);
+          if (grant)
+            memoryCapture = await readConversationMemoryCard(
+              grant,
+              m.input.ownerMemoryCaptureBinding,
+              run.snapshot
+            );
+        } catch {}
+      }
+      messages.push({
+        ...(memoryCapture ? { memoryCapture } : {}),
+        id: m.messageId,
+        runId: m.runId,
+        status,
+        phase: run?.snapshot?.phase ?? null,
+        // Durable output may already be readable while the worker still owns
+        // this conversation's submission slot. Keep the composer waiting for that slot.
+        code: run?.snapshot?.code ?? null,
+        working: isWorking(m.messageId) || (status === 'active' && workerWasRunning),
+        question: input.text,
+        sourceId: input.sourceManifestSha256,
+        ...(effort ? { reasoningEffort: effort } : {}),
+        ...(chartViews.length ? { chartViews } : {}),
+        ...(typeof input.researchDepth === 'string' ? { researchDepth: input.researchDepth } : {}),
+        ...(effectiveResearchIntent ? { effectiveResearchIntent } : {}),
+        ...(deepProgress ? { deepProgress } : {}),
+        ...(['research', 'deep'].includes(effectiveResearchIntent) && output
+          ? { evidenceAssessment: 'unreviewed' }
+          : {}),
+        ...(freeform && input.sourceManifestSha256
+          ? { attachment: await pdfAttachment(conversationId, input.sourceManifestSha256) }
+          : {}),
+        output,
+        error
+      });
+    }
+    return {
+      id: conversationId,
+      title: titleForConversationInput(page ? page.firstQuestion : messages[0]?.question),
+      messages,
+      ...(page ? { older: page.older } : {})
+    };
+  }
+  let uploading = false;
+  const pdfDirectory = (conversationId: string) =>
+    join(projectDir!, 'conversations', conversationId, 'pdf-uploads');
+  async function pdfAttachment(conversationId: string, id: unknown) {
+    if (typeof id !== 'string' || !pdfId.test(id)) return null;
+    try {
+      const {
+        id: storedId,
+        name,
+        pages
+      } = await readProjectJson(join(pdfDirectory(conversationId), id + '.json'), 4096);
+      if (
+        storedId !== id ||
+        typeof name !== 'string' ||
+        !Number.isSafeInteger(pages) ||
+        pages < 1 ||
+        pages > 16
+      )
+        reject(500, 'GUI_PDF_METADATA_INVALID');
+      return { id, name, pages };
+    } catch (e) {
+      if (errorCode(e) === 'ENOENT') return null;
+      throw e;
+    }
+  }
+  function begin(
+    conversationId: string,
+    messageId: string,
+    sourceId: string | null,
+    ownerMemoryCapture?: ConversationBinding
+  ) {
+    const key = workKey(conversationId, messageId);
+    if (working.has(key)) return;
+    if (
+      hostSignal.signal.aborted ||
+      cancelling.has(conversationId) ||
+      working.size >= workerCapacity ||
+      [...working.keys()].some((other) => other.split('/')[0] === conversationId)
+    )
+      reject(409, 'GUI_WORKER_BUSY');
+    const source = sourceFor(sourceId);
+    if (!freeform && !source) reject(409, 'GUI_SOURCE_UNKNOWN');
+    const trace = telemetry?.start();
+    const perform = () =>
+      workConversationMessage({
+        projectDir,
+        conversationId,
+        messageId,
+        ownerMemoryCapture,
+        ...(live
+          ? {
+              apiKey: live.apiKey,
+              openAIKey: live.openAIKey,
+              geminiFreeKey: live.geminiFreeKey,
+              goHealth,
+              fetchImpl,
+              ownerWebTransport,
+              ownerWindSettings,
+              ownerSearchSettings,
+              ownerWindFetch,
+              ownerAdmission,
+              observeGuiRun: trace?.observe
+            }
+          : {
+              gateway: demoGateway(source),
+              ...(asyncOfflineCancel ? { checkpointAccess: 'postgres-async@1' } : {})
+            }),
+        hostSignal: hostSignal.signal
+      });
+    const start = Promise.resolve().then(perform);
+    // Trusted in-process fixture hook; normal workers take the original path.
+    const p = (
+      afterConversationWork
+        ? start.then(() => afterConversationWork({ conversationId, messageId }))
+        : start
+    ).catch(() => {
+      /* Lifecycle and original execution evidence remain in Project. */
+    });
+    if (trace)
+      void p
+        .then(async () => {
+          const turn = await inspectConversationMessage({ projectDir, conversationId, messageId });
+          if (!turn?.runId) return;
+          const { run, definition } = await inspectResearchTask({ projectDir, runId: turn.runId });
+          if (!['completed', 'failed', 'cancelled'].includes(run?.status)) return;
+          // Use the same narrow persisted-body boundary as the GUI, never the bulk
+          // History read, and never treat provider completion as delivery.
+          let delivery = 'unavailable';
+          try {
+            const exact = await readConversationBody({ projectDir, conversationId, messageId });
+            if (exact.body?.text) delivery = 'publication';
+            else {
+              const { output } = await readConversationMessage({
+                projectDir,
+                conversationId,
+                messageId
+              });
+              delivery =
+                output && 'kind' in output && output.kind === 'report' ? 'report' : 'not-created';
+            }
+          } catch (error) {
+            if (errorCode(error) === 'PROJECT_REPORT_NOT_READY') delivery = 'not-created';
+          }
+          trace.finish(projectDir, {
+            runId: run.runId,
+            status: run.status,
+            code: run.snapshot.code,
+            delivery,
+            admittedAt: run.definition?.deadlineAt - run.definition?.limits?.timeoutMs,
+            modelUsed: run.rootUsage.model,
+            toolUsed: run.rootUsage.tool,
+            modelLimit: definition.config.limits.model,
+            toolLimit: definition.config.limits.tool
+          });
+        })
+        .catch(() => {});
+    working.set(key, p);
+    p.finally(() => {
+      if (working.get(key) === p) working.delete(key);
+    });
+    return p;
+  }
+  async function sweepDailyEmail() {
+    if (!daily || (!digestProfile && !deliveryHook) || hostSignal.signal.aborted) return;
+    for (const previous of daily.pendingEmail()) {
+      // Rechecks and durable provider-attempt identity belong to the email
+      // outbox. Running this projection again cannot restart research.
+      if (hostSignal.signal.aborted) return;
+      try {
+        const delivery = await inspectScheduledEmailDelivery({
+          directory: join(projectDir, 'scheduled-email'),
+          occurrenceId: previous.watchId + ':' + previous.date
+        });
+        if (['accepted', 'unknown', 'not-dispatched'].includes(delivery.status)) {
+          daily.emailSettlement(previous, delivery.status);
+          continue;
+        }
+        if (digestProfile) {
+          daily.emailSettlement(previous, 'not-dispatched');
+          continue;
+        }
+        if (
+          !daily.emailConfirmed(previous.watchId, previous.date, emailVersion, {
+            fullWatchEmail: !!fullWatch
+          })
+        ) {
+          daily.emailSettlement(previous, 'not-dispatched');
+          continue;
+        }
+        if (!(await holdsDailyFence()) || hostSignal.signal.aborted) return;
+        if (!deliveryHook) continue;
+        // The scheduler owns this occurrence and validates its persisted binding.
+        const result = await deliveryHook({
+          projectDir,
+          ...previous,
+          watchId: previous.watchId as string,
+          date: previous.date,
+          signal: hostSignal.signal
+        });
+        if (result?.status === 'not-started') continue;
+        daily.emailSettlement(
+          previous,
+          result?.status === 'not-configured' ? 'not-dispatched' : (result?.status ?? 'unknown')
+        );
+      } catch (error) {
+        if (errorCode(error) === 'EMAIL_REPORT_NOT_VERIFIED')
+          daily.emailSettlement(previous, 'unavailable');
+        if (errorCode(error) === 'EMAIL_OCCURRENCE_BINDING_CHANGED')
+          daily.emailSettlement(previous, 'unknown');
+        // Other storage failures retain the same pending outbox identity.
+      }
+    }
+  }
+  async function sweepDigest() {
+    if (!daily || !consumesDaily || !digestProfile || digestFlight || hostSignal.signal.aborted)
+      return;
+    const work = (async () => {
+      if (!(await holdsDailyFence())) return;
+      for (const previous of daily.digest.pending()) {
+        // A killed sender might have durable acceptance in the outbox.
+        // Settle the owner view if known, never replay a claimed day.
+        try {
+          const recovered = await digestProfile.inspect?.({
+            projectDir,
+            ownerId: demo.projectId,
+            date: previous.date
+          });
+          if (['accepted', 'unknown', 'not-dispatched', 'unavailable'].includes(recovered?.status))
+            daily.digest.settle(previous.date, recovered.status);
+        } catch {
+          /* Hold ambiguous original identity. */
+        }
+      }
+      await sweepDailyEmail(); // Observe old per-watch receipts; never send them in digest mode.
+      if (!(await holdsDailyFence()) || hostSignal.signal.aborted) return;
+      const slot = daily.digest.claim(digestVersion, dailyConfigVersion, dailyAutorun);
+      if (!slot) return;
+      try {
+        const result = await digestProfile.deliver({
+          projectDir,
+          ownerId: demo.projectId,
+          ...slot,
+          signal: hostSignal.signal,
+          confirmed: () =>
+            !hostSignal.signal.aborted && daily.digest.confirmed(slot.date, digestVersion)
+        });
+        daily.digest.settle(
+          slot.date,
+          ['accepted', 'not-dispatched', 'unknown', 'unavailable', 'empty'].includes(result?.status)
+            ? result.status
+            : result?.status === 'not-configured'
+              ? 'not-dispatched'
+              : 'unknown'
+        );
+      } catch (error) {
+        if (errorCode(error) === 'DIGEST_ROWS_INVALID')
+          daily.digest.settle(slot.date, 'unavailable');
+        // In absence of positive settlement, no new dispatch.
+      }
+    })();
+    digestFlight = work;
+    try {
+      await work;
+    } finally {
+      if (digestFlight === work) digestFlight = null;
+    }
+  }
+  async function sweepDaily() {
+    if (!daily || !consumesDaily || !dailyAutorun || dailyFlight || hostSignal.signal.aborted)
+      return;
+    const work = (async () => {
+      if (!(await holdsDailyFence())) return;
+      for (const previous of daily.pending()) {
+        let runId = previous.runId;
+        try {
+          if (!runId) {
+            // Crash after original Conversation admission but before our index
+            // recorded its ID: recover observation only, never restart work.
+            const turn = await inspectConversationMessage({
+              projectDir,
+              conversationId: previous.conversationId,
+              messageId: previous.messageId
+            });
+            if (['completed', 'failed', 'cancelled'].includes(turn.status))
+              daily.settlement(previous, turn.status, turn.runId);
+            else daily.settlement(previous, 'submitted', turn.runId);
+            continue;
+          }
+          const { run } = await inspectResearchTask({ projectDir, runId });
+          if (['completed', 'failed', 'cancelled'].includes(run.status))
+            daily.settlement(previous, run.status, run.runId);
+        } catch {
+          /* Missing or unreadable original evidence remains held/unknown. */
+        }
+      }
+      await sweepDailyEmail();
+      if (
+        used() ||
+        hostSignal.signal.aborted ||
+        !isDeepStrictEqual((await inspectResearchProject({ projectDir })).config, expectedConfig) ||
+        used() ||
+        hostSignal.signal.aborted
+      )
+        return;
+      if (!(await holdsDailyFence()) || used() || hostSignal.signal.aborted) return;
+      const occurrence = daily.claim(dailyConfigVersion, {
+        perWatchEmail: !digestProfile,
+        fullWatchEmail: !!fullWatch,
+        emailVersion
+      });
+      if (!occurrence) return;
+      const { conversationId, messageId, question } = occurrence;
+      const dailyKey = workKey(conversationId, messageId);
+      reserve(dailyKey);
+      let runId, runWork;
+      try {
+        await createConversation({ projectDir, conversationId });
+        let baseline = null;
+        // Morning and evening briefs use fresh evidence only.
+        for (const candidate of dailyBriefLabel(question)
+          ? []
+          : daily.baselineCandidates(occurrence)) {
+          try {
+            const previous = await readDailyConversationBaseline({
+              projectDir,
+              conversationId: candidate.conversationId,
+              messageId: candidate.messageId,
+              watchId: occurrence.watchId,
+              date: candidate.date,
+              revision: occurrence.revision,
+              text: question,
+              configSha256: dailyConfigVersion
+            });
+            if (previous.runId !== candidate.runId) continue;
+            const { text: _historicalText, ...ref } = previous;
+            baseline = ref;
+            break;
+          } catch {
+            // Missing or unreadable historical evidence is not authority.
+            // Skip it; still answer today's question using current evidence.
+          }
+        }
+        daily.freezeBaseline(occurrence, baseline);
+        if (!(await holdsDailyFence()) || hostSignal.signal.aborted) {
+          daily.settlement(occurrence, 'unknown');
+          return;
+        }
+        const turn = await submitWebTurn({
+          projectDir,
+          conversationId,
+          messageId,
+          text: question as string,
+          sourceManifestSha256: null,
+          dailyResearch: {
+            watchId: occurrence.watchId as string,
+            date: occurrence.date,
+            revision: occurrence.revision as number,
+            baseline
+          },
+          dailyBrief:
+            dailyBriefSkill && (!labeledDailyBriefOnly || dailyBriefLabel(question))
+              ? { skill: dailyBriefSkill, asOf: new Date((dailyClock ?? Date.now)()).toISOString() }
+              : undefined,
+          authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+        });
+        runId = turn.runId;
+        daily.settlement(occurrence, 'submitted', runId);
+        if (turn.status === 'active' && !hostSignal.signal.aborted)
+          runWork = begin(conversationId, messageId, null);
+      } catch {
+        daily.settlement(occurrence, 'unknown', runId);
+        return;
+      } finally {
+        submitting.delete(dailyKey);
+      }
+      await runWork;
+      const { run } = await inspectResearchTask({ projectDir, runId });
+      if (!['completed', 'failed', 'cancelled'].includes(run.status)) {
+        daily.settlement(occurrence, 'unknown', runId);
+        return;
+      }
+      daily.settlement(occurrence, run.status, runId);
+      await sweepDailyEmail();
+    })();
+    dailyFlight = work;
+    try {
+      await work;
+    } finally {
+      if (dailyFlight === work) dailyFlight = null;
+    }
+  }
+  async function memoryAvailable(req: IncomingMessage) {
+    if (!live || !ownerMemoryManagement || processRole === 'scheduled-worker') return false;
+    try {
+      return (await ownerMemoryManagement.available(req)) === true;
+    } catch {
+      return false;
+    }
+  }
+  async function scheduleManagementAvailable(req: IncomingMessage) {
+    if (!live || !scheduleManagement || processRole === 'scheduled-worker') return false;
+    try {
+      return (await scheduleManagement.available(req)) === true;
+    } catch {
+      return false;
+    }
+  }
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const headers = {
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy':
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      'referrer-policy': 'no-referrer',
+      'cross-origin-resource-policy': 'same-origin'
+    };
+    const send = (
+      status: number,
+      content: unknown,
+      type?: string,
+      extraHeaders: OutgoingHttpHeaders = {}
+    ) => {
+      const bytes = Buffer.isBuffer(content) ? content : Buffer.from(JSON.stringify(content));
+      res.writeHead(status, {
+        ...headers,
+        'content-type': type ?? 'application/json; charset=utf-8',
+        'content-length': bytes.length,
+        ...extraHeaders
+      });
+      res.end(req.method === 'HEAD' ? undefined : bytes);
+    };
+    try {
+      if (
+        !origin ||
+        req.headers.host !== new URL(origin).host ||
+        (req.headers.origin && req.headers.origin !== origin)
+      )
+        reject(403, 'GUI_ORIGIN_REQUIRED');
+      const target = req.url!;
+      const pathname = target.split('?', 1)[0];
+      if (pathname === '/api/schedule-management') {
+        if (!scheduleManagement || !(await scheduleManagementAvailable(req)))
+          reject(404, 'NOT_FOUND');
+        if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
+        const requestHeaders = new Headers();
+        for (const [name, value] of Object.entries(req.headers)) {
+          for (const part of Array.isArray(value) ? value : [value]) {
+            if (part !== undefined) requestHeaders.append(name, part);
+          }
+        }
+        const result = await scheduleManagement.handle(
+          new Request(new URL(target, origin), { headers: requestHeaders })
+        );
+        if (!result) reject(404, 'NOT_FOUND');
+        return send(
+          result.status,
+          Buffer.from(await result.arrayBuffer()),
+          result.headers.get('content-type') ?? 'application/json; charset=utf-8',
+          { 'cache-control': 'private, no-store', vary: 'Cookie' }
+        );
+      }
+      const memoryPath =
+        pathname === '/api/owner/memories' || pathname.startsWith('/api/owner/memories/');
+      if (memoryPath) {
+        if (!ownerMemoryManagement || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
+        if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(req.method ?? ''))
+          reject(405, 'METHOD_NOT_ALLOWED');
+        if (req.method !== 'GET' && req.headers.origin !== origin)
+          reject(403, 'GUI_ORIGIN_REQUIRED');
+        const requestHeaders = new Headers();
+        for (const [name, value] of Object.entries(req.headers)) {
+          for (const part of Array.isArray(value) ? value : [value]) {
+            if (part !== undefined) requestHeaders.append(name, part);
+          }
+        }
+        const body =
+          req.method === 'GET'
+            ? undefined
+            : new Uint8Array(await readBody(req, OWNER_MEMORY_JSON_LIMIT));
+        const result = await ownerMemoryManagement.handle(
+          new Request(new URL(target, origin), {
+            method: req.method,
+            headers: requestHeaders,
+            body
+          })
+        );
+        if (!result) reject(404, 'NOT_FOUND');
+        const privacy = { 'cache-control': 'private, no-store', vary: 'Cookie' };
+        if (result.status === 204) {
+          res.writeHead(204, { ...headers, ...privacy });
+          return res.end();
+        }
+        return send(
+          result.status,
+          Buffer.from(await result.arrayBuffer()),
+          result.headers.get('content-type') ?? 'application/json; charset=utf-8',
+          privacy
+        );
+      }
+      if (!['GET', 'HEAD', 'POST'].includes(req.method ?? '')) reject(405, 'METHOD_NOT_ALLOWED');
+      if (
+        req.method === 'POST' &&
+        (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
+      )
+        reject(403, 'GUI_ORIGIN_REQUIRED');
+      if (req.method !== 'POST') {
+        const asset = assetsByPath.get(target);
+        if (asset) return send(200, asset.bytes, asset.type + '; charset=utf-8');
+        if (req.url === '/api/workspace')
+          return send(200, {
+            schemaVersion: 'local-gui@1',
+            mode,
+            reasoningEffort,
+            turnPagination: true,
+            ...(live?.geminiFreeKey ? { geminiFreePublicFallback: true } : {}),
+            ...(freeform
+              ? {
+                  toolCatalog: ownerToolCatalog({
+                    connectivity,
+                    chartAvailable,
+                    chartAuto: chartAuto || agentChart,
+                    dailyBrief: Boolean(dailyBriefSkill)
+                  })
+                }
+              : {}),
+            ...(live
+              ? {
+                  liveNotice: {
+                    ...(ownerAdmission ? { maxConcurrentRuns: workerCapacity } : {}),
+                    maxModelCallsPerRun: expectedConfig.limits.model,
+                    ...(freeform
+                      ? {
+                          freeform: true,
+                          connectivity: {
+                            web: connectivity.web === true,
+                            ...(connectivity.linkedPdf === true ? { linkedPdf: true } : {}),
+                            search: !!connectivity.search,
+                            ...(connectivity.search ? { searchProvider: connectivity.search } : {}),
+                            ...(connectivity.searchAlternates
+                              ? { searchAlternates: connectivity.searchAlternates }
+                              : {}),
+                            wind: connectivity.wind === true
+                          }
+                        }
+                      : {})
+                  }
+                }
+              : {}),
+            capabilities: [
+              'conversations',
+              'progress',
+              'reports',
+              'sources',
+              'read-web-sources',
+              ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
+              ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
+              ...(freeform
+                ? ['pdf-attachment', 'daily-watch', 'deep-research', 'research-intent']
+                : []),
+              ...(chartAvailable ? ['financial-chart-skill'] : []),
+              ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])
+            ],
+            projectId: demo.projectId,
+            conversations: await list({ titles: true }),
+            sources: publicSources
+          });
+        if (req.url === '/api/daily-watch' && daily)
+          return send(200, {
+            timeZone: DAILY_TIME_ZONE,
+            autorun: dailyAutorun,
+            emailAvailable: !digestProfile && !!deliveryHook,
+            ...(!digestProfile && emailConsentToken ? { emailConsentToken } : {}),
+            ...(!digestProfile && emailPreview ? { emailPreview } : {}),
+            ...(fullWatch ? { emailContentMode: 'full-report' } : {}),
+            digest: {
+              available: !!digestProfile,
+              ...daily.digest.describe(digestVersion),
+              ...(digestProfile
+                ? {
+                    consentToken: digestConsentToken,
+                    recipientPreview: digestProfile.recipientPreview,
+                    contentMode: digestProfile.contentMode ?? 'links-only'
+                  }
+                : {})
+            },
+            items: daily.list({ emailVersion, configVersion: dailyConfigVersion, digestVersion })
+          });
+        const progressMatch = progressPath.exec(target);
+        if (progressMatch) {
+          const [, conversationId, messageId] = progressMatch;
+          const turn = await readConversationTurn({ projectDir, conversationId, messageId });
+          if (!turn) reject(404, 'NOT_FOUND');
+          const { input } = turn,
+            run = turn.task?.run ?? null;
+          const timeline = await readGuiResearchProgress(projectDir, run);
+          const researchIntent = observedResearchRoute(input, run);
+          let deepProgress = readDeepResearchProgress(
+            run?.definition?.config?.researchProfile,
+            run?.snapshot
+          );
+          if (deepProgress?.phase === 'delivery-unverified') {
+            try {
+              const view = await readConversationMessage({ projectDir, conversationId, messageId });
+              if (readableDelivery(projectedOutput(view.output)))
+                deepProgress = readDeepResearchProgress(
+                  run.definition.config.researchProfile,
+                  run.snapshot,
+                  { deliveryReadback: true }
+                );
+            } catch {
+              /* A terminal Run by itself does not prove readable delivery. */
+            }
+          }
+          return send(200, {
+            ...timeline,
+            ...(researchIntent && researchIntent !== 'direct' ? { researchIntent } : {}),
+            ...(deepProgress ? { deepProgress } : {})
+          });
+        }
+        const bodyMatch = bodyPath.exec(target);
+        if (bodyMatch) {
+          const [, conversationId, messageId] = bodyMatch;
+          let result;
+          try {
+            result = await readConversationBody({ projectDir, conversationId, messageId });
+          } catch (error) {
+            if (
+              ['ENOENT', 'UNKNOWN_RUN', 'CONVERSATION_PROJECT_MISMATCH'].includes(errorCode(error))
+            )
+              return send(404, { error: 'NOT_FOUND' });
+            return send(503, { error: 'BODY_READ_UNAVAILABLE' });
+          }
+          if (!result.body)
+            return send(409, { error: 'BODY_NOT_PUBLISHED', status: result.status });
+          return send(200, result);
+        }
+        const sourcesMatch = sourcesPath.exec(target);
+        if (sourcesMatch) {
+          const [, conversationId, messageId] = sourcesMatch;
+          let result;
+          try {
+            result = await readConversationSources({ projectDir, conversationId, messageId });
+          } catch (error) {
+            if (
+              ['ENOENT', 'UNKNOWN_RUN', 'CONVERSATION_PROJECT_MISMATCH'].includes(errorCode(error))
+            )
+              return send(404, { error: 'NOT_FOUND' });
+            return send(503, { error: 'SOURCES_READ_UNAVAILABLE' });
+          }
+          if (!result.published)
+            return send(409, { error: 'BODY_NOT_PUBLISHED', status: result.status });
+          return send(200, result.view);
+        }
+        const reportMatch = reportPath.exec(target);
+        if (reportMatch) {
+          const [, conversationId, messageId] = reportMatch;
+          const { output } = await readConversationMessage({
+            projectDir,
+            conversationId,
+            messageId
+          });
+          if (!output.report) reject(404, 'NOT_FOUND');
+          return send(200, Buffer.from(output.report.text), 'text/markdown; charset=utf-8', {
+            'content-disposition': 'attachment; filename="etf-report-' + messageId + '.md"'
+          });
+        }
+        const pageMatch = pagedConversationPath.exec(target);
+        if (pageMatch) {
+          try {
+            return send(
+              200,
+              await detail(pageMatch[1], req, pageMatch[2] ? { [pageMatch[2]]: pageMatch[3] } : {})
+            );
+          } catch (error) {
+            if (errorCode(error) === 'CONVERSATION_CURSOR_NOT_FOUND') reject(404, 'NOT_FOUND');
+            if (
+              typeof errorCode(error) === 'string' &&
+              errorCode(error).startsWith('CONVERSATION_INDEX_')
+            )
+              reject(503, 'GUI_HISTORY_UNAVAILABLE');
+            throw error;
+          }
+        }
+        const match = conversationPath.exec(target);
+        if (match) return send(200, await detail(match[1], req));
+        reject(404, 'NOT_FOUND');
+      }
+      if (req.url === '/api/daily-digest' && daily) {
+        const input = await inputFor(req);
+        if (
+          input?.enabled === true &&
+          (!digestProfile || input.consentToken !== digestConsentToken)
+        )
+          reject(409, 'GUI_DIGEST_RECONFIRM');
+        if (input && Object.hasOwn(input, 'consentToken')) delete input.consentToken;
+        return send(200, daily.digest.save(input, digestVersion));
+      }
+      const dailyMatch = dailyPath.exec(target);
+      if (dailyMatch && daily) {
+        const input = await inputFor(req);
+        if (
+          input?.digestEnabled === true &&
+          (!digestProfile || input.digestConsentToken !== digestConsentToken)
+        )
+          reject(409, 'GUI_DIGEST_RECONFIRM');
+        if (input && Object.hasOwn(input, 'digestConsentToken')) delete input.digestConsentToken;
+        if (input?.emailEnabled === true && (digestProfile || !deliveryHook))
+          reject(400, 'GUI_DAILY_EMAIL_NOT_CONFIGURED');
+        if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)
+          reject(409, 'GUI_DAILY_EMAIL_RECONFIRM');
+        if (input && Object.hasOwn(input, 'emailConsentToken')) delete input.emailConsentToken;
+        return send(
+          dailyMatch[1] ? 200 : 201,
+          daily.save(input, dailyMatch[1], {
+            emailVersion,
+            configVersion: dailyConfigVersion,
+            digestVersion,
+            fullWatchEmail: !!fullWatch
+          })
+        );
+      }
+      if (req.url === '/api/conversations') {
+        if (!exact(await inputFor(req), [])) reject(400, 'INVALID_CONVERSATION');
+        if ((await list()).length >= 128) reject(409, 'GUI_HISTORY_LIMIT');
+        // The opaque ID is not a history sort key.
+        const conversationId =
+          'c' + Date.now() + '-' + randomUUID().replaceAll('-', '').slice(0, 24);
+        await createConversation({ projectDir, conversationId });
+        return send(201, { id: conversationId });
+      }
+      const pdfMatch = pdfPath.exec(target);
+      if (pdfMatch) {
+        if (!freeform) reject(404, 'NOT_FOUND');
+        if (
+          req.headers['content-type'] !== 'application/pdf' ||
+          req.headers['content-encoding'] !== undefined
+        )
+          reject(415, 'GUI_PDF_CONTENT_TYPE');
+        if (Number(req.headers['content-length']) > PROJECT_SOURCE_LIMITS.originalBytes)
+          reject(413, 'INPUT_TOO_LARGE');
+        if (uploading) reject(409, 'GUI_PDF_UPLOAD_BUSY');
+        uploading = true;
+        try {
+          const [, conversationId] = pdfMatch;
+          await verifyConversationTarget({ projectDir, conversationId });
+          let name;
+          try {
+            name = decodeURIComponent(req.headers['x-pdf-name']?.toString() ?? '');
+          } catch {
+            reject(400, 'GUI_PDF_NAME_INVALID');
+          }
+          const directory = await ensureSafeDirectory(pdfDirectory(conversationId));
+          const bytes = await readBody(req, PROJECT_SOURCE_LIMITS.originalBytes);
+          const source = await importUploadedPdf({
+            projectDir,
+            bytes,
+            name,
+            signal: hostSignal.signal
+          });
+          try {
+            await publishImmutable(
+              directory,
+              source.id + '.json',
+              Buffer.from(JSON.stringify(source)),
+              hostSignal.signal
+            );
+          } catch (e) {
+            if (
+              errorCode(e) !== 'EEXIST' ||
+              !isDeepStrictEqual(await pdfAttachment(conversationId, source.id), source)
+            )
+              throw e;
+          }
+          return send(201, source);
+        } finally {
+          uploading = false;
+        }
+      }
+      const match = actionPath.exec(target);
+      if (!match) reject(404, 'NOT_FOUND');
+      const [, conversationId, messageId, action] = match;
+      if (action === 'confirm-memory') {
+        if (req.headers.origin !== origin) reject(403, 'GUI_ORIGIN_REQUIRED');
+        const input = await inputFor(req);
+        if (
+          !exact(input, ['callId']) ||
+          typeof input.callId !== 'string' ||
+          input.callId.length > 200
+        )
+          reject(400, 'INVALID_ACTION');
+        const evidence = await readConversationMemoryCapture({
+          projectDir,
+          conversationId,
+          messageId
+        });
+        const grant =
+          evidence && (await captureAuthority(req, conversationId, messageId, evidence.input));
+        if (!grant) reject(404, 'NOT_FOUND');
+        const result = await confirmSuggestedConversationMemory(
+          grant,
+          evidence.binding,
+          evidence.snapshot,
+          input.callId
+        );
+        if (!result) reject(404, 'NOT_FOUND');
+        return send(200, result, undefined, {
+          'cache-control': 'private, no-store',
+          vary: 'Cookie'
+        });
+      }
+      if (!action) {
+        const input = await inputFor(req);
+        if (needsConsent && input?.approveLive !== true) reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
+        if (
+          !exact(
+            input,
+            freeform
+              ? [
+                  'messageId',
+                  'question',
+                  ...(Object.hasOwn(input ?? {}, 'approveGeminiPublic')
+                    ? ['approveGeminiPublic']
+                    : []),
+                  ...(Object.hasOwn(input ?? {}, 'attachmentId')
+                    ? ['attachmentId']
+                    : Object.hasOwn(input ?? {}, 'chartSkill')
+                      ? ['chartSkill']
+                      : []),
+                  ...(Object.hasOwn(input ?? {}, 'researchDepth') ? ['researchDepth'] : []),
+                  ...(Object.hasOwn(input ?? {}, 'reasoningEffort') ? ['reasoningEffort'] : []),
+                  ...(Object.hasOwn(input ?? {}, 'skillId') ? ['skillId'] : [])
+                ]
+              : needsConsent
+                ? ['messageId', 'question', 'sourceId', 'approveLive']
+                : ['messageId', 'question', 'sourceId']
+          ) ||
+          typeof input.messageId !== 'string' ||
+          !idPattern.test(input.messageId) ||
+          typeof input.question !== 'string' ||
+          !input.question.trim() ||
+          (Object.hasOwn(input, 'researchDepth') &&
+            (typeof input.researchDepth !== 'string' ||
+              !['auto', 'standard', 'deep'].includes(input.researchDepth))) ||
+          Buffer.byteLength(input.question) > 12000 ||
+          (!freeform && !sourceFor(input.sourceId))
+        )
+          reject(400, 'INVALID_MESSAGE');
+        if (
+          Object.hasOwn(input, 'reasoningEffort') &&
+          (typeof input.reasoningEffort !== 'string' ||
+            !reasoningEffort.options.includes(input.reasoningEffort))
+        )
+          reject(400, 'GUI_REASONING_EFFORT_UNSUPPORTED');
+        if (
+          Object.hasOwn(input, 'chartSkill') &&
+          (!chartAvailable || input.chartSkill !== OWNER_CHART_SKILL)
+        )
+          reject(400, 'GUI_CHART_SKILL_UNAVAILABLE');
+        if (Object.hasOwn(input, 'skillId') && (!freeform || !isResearchSkillChoice(input.skillId)))
+          reject(400, 'GUI_RESEARCH_SKILL_UNAVAILABLE');
+        if (
+          Object.hasOwn(input, 'approveGeminiPublic') &&
+          (!live?.geminiFreeKey ||
+            input.approveGeminiPublic !== true ||
+            input.attachmentId !== undefined ||
+            input.chartSkill !== undefined ||
+            input.skillId !== undefined)
+        )
+          reject(400, 'GUI_GEMINI_PUBLIC_SCOPE');
+        const inputKey = workKey(conversationId, input.messageId);
+        reserve(inputKey);
+        try {
+          if (
+            !isDeepStrictEqual(
+              (await inspectResearchProject({ projectDir })).config,
+              expectedConfig
+            )
+          )
+            reject(409, wrongProject);
+          // A live replay acknowledges the same accepted intent. It does not restart work.
+          let retry = false,
+            priorInput;
+          if (live) {
+            try {
+              priorInput = await readConversationInput({
+                projectDir,
+                conversationId,
+                messageId: input.messageId
+              });
+              retry = true;
+            } catch (error) {
+              if (errorCode(error) !== 'ENOENT') throw error;
+            }
+          }
+          const attachment =
+            freeform && Object.hasOwn(input, 'attachmentId')
+              ? await pdfAttachment(conversationId, input.attachmentId)
+              : null;
+          if (freeform && Object.hasOwn(input, 'attachmentId') && !attachment)
+            reject(400, 'GUI_PDF_ATTACHMENT_UNKNOWN');
+          const sourceId = freeform ? (attachment?.id ?? null) : sourceFor(input.sourceId)!.id;
+          // Auto follows the launch policy only at initial admission. An exact
+          // old replay cannot retroactively acquire the changed auto policy.
+          const supplied = !attachment && freeform && hasSuppliedChartData(input.question);
+          const explicit = input.chartSkill === OWNER_CHART_SKILL;
+          const priorExplicit = agentChartChoice(priorInput?.chartSkill)
+            ? explicit
+            : [OWNER_CHART_SKILL, INPUT_CHART_SKILL].includes(priorInput?.chartSkill);
+          const chartSkill = input.approveGeminiPublic
+            ? undefined
+            : retry && explicit === priorExplicit
+              ? priorInput?.chartSkill
+              : supplied
+                ? explicit
+                  ? INPUT_CHART_SKILL
+                  : INPUT_CHART_AUTO
+                : freeform && !attachment && agentChart
+                  ? chartCompute
+                    ? env.ETF_GUI_PDF_CHART_CHAIN === '1' && connectivity.linkedPdf === true
+                      ? CHART_PDF_COMPUTE_CANONICAL
+                      : CHART_COMPUTE_DATE_MODE
+                    : AGENT_CHART_SKILL
+                  : explicit
+                    ? connectivity.wind
+                      ? OWNER_CHART_SKILL
+                      : undefined
+                    : freeform && !attachment && input.researchDepth !== 'standard' && chartAuto
+                      ? OWNER_CHART_AUTO
+                      : undefined;
+          const ownerMemoryCapture =
+            retry && !priorInput?.ownerMemoryCaptureBinding
+              ? undefined
+              : await captureAuthority(req, conversationId, input.messageId, {
+                  text: input.question,
+                  sourceManifestSha256: sourceId,
+                  approveGeminiPublic: input.approveGeminiPublic === true ? true : undefined
+                });
+          if (
+            retry &&
+            priorInput?.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture)
+          )
+            reject(409, 'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
+          const m = await submitWebTurn({
+            projectDir,
+            conversationId,
+            messageId: input.messageId,
+            ownerMemoryCapture,
+            text: input.question,
+            sourceManifestSha256: sourceId,
+            skillId: typeof input.skillId === 'string' ? input.skillId : undefined,
+            approveGeminiPublic: input.approveGeminiPublic === true ? true : undefined,
+            ownerLinkedPdfRevision: retry
+              ? priorInput?.ownerLinkedPdfRevision
+              : live &&
+                  freeform &&
+                  !attachment &&
+                  !input.approveGeminiPublic &&
+                  connectivity.linkedPdf === true
+                ? linkedChartComputeMode(chartSkill)
+                  ? OWNER_LINKED_PDF_INDEXED_CELLS
+                  : agentChartChoice(chartSkill)
+                    ? OWNER_LINKED_PDF_LOCAL_MISS
+                    : OWNER_LINKED_PDF_REVISION
+                : undefined,
+            ...(chartSkill ? { chartSkill } : {}),
+            ...(typeof input.researchDepth === 'string'
+              ? { researchDepth: input.researchDepth }
+              : {}),
+            ...(typeof input.reasoningEffort === 'string'
+              ? { reasoningEffort: input.reasoningEffort }
+              : {}),
+            ...(live
+              ? {
+                  authorization: {
+                    providerApproved: true,
+                    dataApproved: true,
+                    costApproved: true,
+                    ...(goHealth && !attachment ? { openAIApproved: true } : {})
+                  }
+                }
+              : {})
+          });
+          if (m.status === 'active' && !retry)
+            begin(conversationId, input.messageId, sourceId, ownerMemoryCapture);
+          return send(202, { id: m.messageId, runId: m.runId, status: m.status });
+        } finally {
+          submitting.delete(inputKey);
+        }
+      }
+      const actionInput = await inputFor(req);
+      if (needsConsent && action === 'work' && actionInput?.approveLive !== true)
+        reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
+      if (!exact(actionInput, needsConsent && action === 'work' ? ['approveLive'] : []))
+        reject(400, 'INVALID_ACTION');
+      const turn = await readConversationTurn({ projectDir, conversationId, messageId });
+      if (!turn?.task) reject(404, 'NOT_FOUND');
+      const { run, definition } = turn.task;
+      if (action === 'cancel') {
+        const result = await cancelMessage(conversationId, messageId);
+        return send(200, { status: result.status ?? 'cancel-requested' });
+      }
+      if (run.status !== 'active') reject(409, 'RUN_NOT_ACTIVE');
+      const retryKey = workKey(conversationId, messageId);
+      reserve(retryKey);
+      try {
+        if (!isDeepStrictEqual(definition.config, expectedConfig)) reject(409, wrongProject);
+        if (
+          freeform &&
+          definition.sourceManifestSha256 !== null &&
+          !(await pdfAttachment(conversationId, definition.sourceManifestSha256))
+        )
+          reject(409, 'GUI_LIVE_LEGACY_RETRY_DISABLED');
+        let ownerMemoryCapture;
+        if (definition.ownerMemoryCaptureBinding) {
+          const input = await readConversationInput({ projectDir, conversationId, messageId });
+          ownerMemoryCapture = await captureAuthority(req, conversationId, messageId, input);
+          if (ownerCaptureBinding(ownerMemoryCapture) !== definition.ownerMemoryCaptureBinding)
+            reject(409, 'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
+        }
+        begin(
+          conversationId,
+          messageId,
+          definition.sourceManifestSha256 as string | null,
+          ownerMemoryCapture
+        );
+        return send(202, { id: messageId });
+      } finally {
+        submitting.delete(retryKey);
+      }
+    } catch (e) {
+      const safeCode = errorCode(e);
+      // Watch and digest adapters also throw HTTP-status-bearing errors.
+      const declaredStatus =
+        e instanceof Error &&
+        'status' in e &&
+        typeof e.status === 'number' &&
+        Number.isInteger(e.status) &&
+        e.status >= 400 &&
+        e.status <= 599
+          ? e.status
+          : undefined;
+      const code =
+        declaredStatus && e instanceof Error
+          ? e.message
+          : safeCode && /^[A-Z0-9_]+$/.test(safeCode)
+            ? safeCode
+            : 'GUI_REQUEST_FAILED';
+      const status =
+        declaredStatus ??
+        (code === 'ENOENT' || code === 'UNKNOWN_RUN'
+          ? 404
+          : code.includes('ID_CONFLICT')
+            ? 409
+            : code === 'CONVERSATION_GEMINI_PUBLIC_SCOPE'
+              ? 400
+              : code === 'PDF_LIMIT_BYTES' ||
+                  code === 'PDF_LIMIT_PAGES' ||
+                  code === 'PDF_LIMIT_TEXT'
+                ? 413
+                : code === 'PROJECT_SOURCE_INVALID_INPUT' ||
+                    code === 'PDF_ENCRYPTED' ||
+                    code === 'PDF_PARSE_FAILED' ||
+                    code === 'PDF_INVALID_FORMAT' ||
+                    code === 'PDF_NO_TEXT_LAYER' ||
+                    code === 'PDF_TIMEOUT'
+                  ? 422
+                  : 500);
+      if (!res.headersSent && !res.destroyed) send(status, { error: code });
+    }
+  }
+  if (ownerAdmission) {
+    await sweepAdmission();
+    admissionLoop = setInterval(sweepAdmission, 5000);
+    admissionLoop.unref?.();
+  }
+  const sweepTelemetry = telemetry?.sweep;
+  if (sweepTelemetry) {
+    // Initialize the telemetry horizon before this workspace can admit new runs.
+    await sweepTelemetry(projectDir).catch(() => {});
+    telemetryLoop = setInterval(() => {
+      void sweepTelemetry(projectDir).catch(() => {});
+    }, 3600000);
+    telemetryLoop.unref();
+  }
+  if (consumesDaily && (dailyAutorun || digestProfile)) {
+    dailyLoop = setInterval(() => {
+      void sweepDaily().catch(() => {});
+      void sweepDigest().catch(() => {});
+    }, 15_000);
+    dailyLoop.unref();
+  }
+  let closing: Promise<unknown> | undefined;
+  return {
+    handle,
+    setOrigin,
+    mode,
+    sweepDaily,
+    sweepDigest,
+    leadershipLost: dailyFence?.leadershipLost,
+    async close() {
+      if (!closing) {
+        clearInterval(dailyLoop);
+        clearInterval(telemetryLoop);
+        clearInterval(admissionLoop);
+        hostSignal.abort();
+        closing = Promise.allSettled([
+          ...working.values(),
+          dailyFlight,
+          digestFlight,
+          admissionFlight
+        ]).then(async () => {
+          try {
+            daily?.close();
+          } finally {
+            await dailyFence?.close();
+          }
+        });
+      }
+      await closing;
+    }
+  };
+}
+// The split worker reuses the original scheduler, completion path and mail ledger.
+export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) {
+  const workspace = await createLocalGuiWorkspace({
+    ...options,
+    origin: undefined,
+    processRole: 'scheduled-worker'
+  });
+  return {
+    mode: workspace.mode,
+    sweepDaily: workspace.sweepDaily,
+    sweepDigest: workspace.sweepDigest,
+    leadershipLost: workspace.leadershipLost,
+    close: workspace.close
+  };
+}
+export async function startLocalGui(options: WorkspaceOptions & { port?: number } = {}) {
+  if (options.processRole === 'scheduled-worker') reject(400, 'INVALID_GUI_PROCESS_ROLE');
+  const { port = 0 } = options;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) reject(400, 'INVALID_GUI_PORT');
+  const workspace = await createLocalGuiWorkspace({ ...options, origin: undefined });
+  const server = createServer({ maxHeaderSize: 8192 }, workspace.handle);
+  server.requestTimeout = 10000;
+  server.headersTimeout = 8000;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+  } catch (e) {
+    await workspace.close();
+    throw e;
+  }
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    await workspace.close();
+    throw Error('GUI_ADDRESS_UNAVAILABLE');
+  }
+  const origin = 'http://127.0.0.1:' + address.port;
+  workspace.setOrigin(origin);
+  let closing: Promise<unknown> | undefined;
+  return {
+    origin,
+    mode: workspace.mode,
+    sweepDaily: workspace.sweepDaily,
+    sweepDigest: workspace.sweepDigest,
+    leadershipLost: workspace.leadershipLost,
+    async close() {
+      closing ??= Promise.all([
+        new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))),
+        workspace.close()
+      ]);
+      await closing;
+    }
+  };
+}

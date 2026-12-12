@@ -1,3 +1,4 @@
+import type { ResponseFact } from './contracts.mts';
 import { validateInteractionFacts } from '../human-interaction.mjs';
 import { validateResponseAbsence, validateResponseFact } from '../human-response.mjs';
 
@@ -49,7 +50,7 @@ export function validateStoredResponse(
   slot: ResponseRow | undefined,
   state: SessionResponseState,
   parse: ParseStoredFact
-): unknown {
+): ResponseFact | null {
   if (!slot) {
     validateResponseAbsence(state.snapshot);
     return null;
@@ -59,14 +60,14 @@ export function validateStoredResponse(
   if (typeof fact !== 'object' || fact === null || !questionMatches(slot, fact)) {
     refuse('INVALID_ORDINARY_RESPONSE');
   }
-  return fact;
+  return fact as ResponseFact;
 }
 
 export function validateStoredInteractions(
   slots: readonly InteractionRow[],
   state: SessionResponseState,
   parse: ParseStoredFact
-): object[] {
+): ResponseFact[] {
   const facts = slots.map((slot) => {
     const fact = parse(slot.fact);
     if (
@@ -81,7 +82,7 @@ export function validateStoredInteractions(
     return fact;
   });
   validateInteractionFacts(facts, state);
-  return facts;
+  return facts as ResponseFact[];
 }
 
 // Called inside the same qualified Session transaction as the Run and Root reads.
