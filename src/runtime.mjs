@@ -925,8 +925,13 @@ async function drive(
         throw failure('RUN_BINDINGS_MISMATCH');
     }
     const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
-    if (asyncCheckpoint && typeof durable.store.claimAsync !== 'function')
-      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+    const nativeClaim = asyncCheckpoint
+      ? (durable.store.schemaVersion === 5
+          ? durable.store.claimFreshScheduleAsync
+          : durable.store.claimAsync
+        )?.bind(durable.store)
+      : undefined;
+    if (asyncCheckpoint && !nativeClaim) throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
 
     if (submitting) {
       const original = (saved) => {
@@ -1176,7 +1181,7 @@ async function drive(
         };
       }
       claim = asyncCheckpoint
-        ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+        ? await nativeClaim(runId, durable.owner ?? randomUUID())
         : durable.store.claim(runId, durable.owner ?? randomUUID());
     } else {
       const root = await ensureSafeDirectory(outputRoot);
@@ -1205,7 +1210,7 @@ async function drive(
           : durable.store.create(input);
         deadlineAt = created.definition.deadlineAt;
         claim = asyncCheckpoint
-          ? await durable.store.claimAsync(runId, durable.owner ?? randomUUID())
+          ? await nativeClaim(runId, durable.owner ?? randomUUID())
           : durable.store.claim(runId, durable.owner ?? randomUUID());
       }
     }

@@ -2850,6 +2850,16 @@ export async function workResearchTask({
       });
       if (!occurrence.runId || (requireFreshSchedule && occurrence.materializedNow !== true))
         return occurrence;
+      // Only this sweep's acknowledged materialization can opt into the
+      // native one-shot worker; manual and specialized routes are unchanged.
+      const { capabilities, gateway } = definition.config;
+      if (
+        requireFreshSchedule &&
+        typeof opened.store.inspectScheduleAsync === 'function' &&
+        gateway.mode === 'live' &&
+        capabilities.every((c) => ['report', 'schedule', 'task-time'].includes(c))
+      )
+        opened.options.durable.checkpointAccess = 'postgres-async@1';
     }
     return await workRun(opened.options);
   } finally {
