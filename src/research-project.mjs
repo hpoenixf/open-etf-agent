@@ -1135,6 +1135,22 @@ export function supportsOwnerFreeform(config) {
     config.allowedTools === undefined
   );
 }
+// One explicit Child profile has native same-owner read/receipt/cancel support.
+function usesNativeChildCheckpoint(definition) {
+  const { config } = definition;
+  return (
+    config.childExecution?.schemaVersion === 'child-execution@2' &&
+    config.capabilities.length === 2 &&
+    config.capabilities.includes('child') &&
+    config.capabilities.includes('report') &&
+    config.researchDelivery === undefined &&
+    definition.sourceManifestSha256 !== null &&
+    !definition.schedule &&
+    definition.reportDelivery === undefined &&
+    definition.dailyBriefBudget === undefined
+  );
+}
+
 // Storage selection follows the ordinary live report profile, not the presence
 // of a source. Existing consent, source authority and tool selection are unchanged.
 function usesDefaultNativeCheckpoint(definition) {
@@ -1145,6 +1161,7 @@ function usesDefaultNativeCheckpoint(definition) {
     definition.dailyBriefBudget !== undefined
   )
     return false;
+  if (usesNativeChildCheckpoint(definition)) return true;
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
   return (
     config.gateway.mode === 'live' &&
@@ -2039,7 +2056,12 @@ async function assemble(
         ...(config.childExecution ? { onCheckpoint } : {})
       };
       if (config.childExecution?.schemaVersion === 'child-execution@2')
-        extensions.push(...createAsyncChildExecutionBindings(childOptions));
+        extensions.push(
+          ...createAsyncChildExecutionBindings({
+            ...childOptions,
+            ...(nativeDefault && usesNativeChildCheckpoint(definition) ? { checkpointAccess } : {})
+          })
+        );
       else
         extensions.push(
           (config.childExecution ? createChildExecutionBinding : createSpecialistChildBinding)(
@@ -3380,6 +3402,9 @@ export async function inspectResearchChildren({ projectDir, runId }) {
       documents: sources.catalog.documents.map((doc) => doc.id),
       documentCatalog: sources.catalog,
       execution: d.config.childExecution,
+      ...(usesNativeChildCheckpoint(d) && store.inspectAsync
+        ? { checkpointAccess: 'postgres-async@1' }
+        : {}),
       ...(d.childInputProjection === undefined ? {} : { projection: d.childInputProjection })
     });
   } finally {
@@ -3393,7 +3418,10 @@ export async function cancelResearchChild({ projectDir, runId, childRunId }) {
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
   const store = await openProjectSession(projectDir, runId);
   try {
-    store.cancelChild(runId, childRunId);
+    if (usesNativeChildCheckpoint(d) && store.inspectAsync) {
+      if (!store.cancelChildAsync) fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+      await store.cancelChildAsync(runId, childRunId);
+    } else store.cancelChild(runId, childRunId);
   } finally {
     store.close();
   }

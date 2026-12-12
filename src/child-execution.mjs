@@ -266,7 +266,9 @@ function validateChild(parent, child, call, chosen) {
     fail('CHILD_EXECUTION_IDENTITY_MISMATCH');
 }
 function executionRows(store, parent, selected) {
-  const rows = store.listChildren(parent.runId);
+  return projectExecutionRows(store.listChildren(parent.runId), parent, selected);
+}
+function projectExecutionRows(rows, parent, selected) {
   if (rows.length > selected.execution.maxChildren) fail('CHILD_EXECUTION_LIMIT_CHANGED');
   return rows.map((child) => {
     const candidates = parent.snapshot.messages
@@ -403,12 +405,17 @@ export async function readChildExecutionHandoff({ store, parentRunId, callId, ..
   return handoff(parent, child, call, chosen, selected);
 }
 // Read-only projection of original facts. No status table, budget or worker is created here.
-export async function inspectChildExecutions({ store, parentRunId, ...input }) {
-  const selected = scope(input),
-    parent = store.inspect(parentRunId);
+export async function inspectChildExecutions({ store, parentRunId, checkpointAccess, ...input }) {
+  const selected = scope(input);
+  const native = checkpointAccess === 'postgres-async@1';
+  if (native && !store.listChildrenAsync) fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+  const parent = native ? await store.inspectAsync(parentRunId) : store.inspect(parentRunId);
+  const rows = native
+    ? projectExecutionRows(await store.listChildrenAsync(parentRunId), parent, selected)
+    : executionRows(store, parent, selected);
   parentAuthority(parent, selected);
   const items = [];
-  for (const { child, call, chosen } of executionRows(store, parent, selected)) {
+  for (const { child, call, chosen } of rows) {
     const asyncMode = selected.execution.schemaVersion === 'child-execution@2';
     const consumed = parent.snapshot.messages.filter(
       (m) =>
@@ -434,7 +441,12 @@ export async function inspectChildExecutions({ store, parentRunId, ...input }) {
       for (const r of [...consumed.map((m) => m.result), ...(committed ? [committed] : [])])
         if (
           asyncMode
-            ? canonical(store.childOperation(parent.runId, r.callId)?.value) !== canonical(r.value)
+            ? canonical(
+                (native
+                  ? await store.childOperationAsync(parent.runId, r.callId)
+                  : store.childOperation(parent.runId, r.callId)
+                )?.value
+              ) !== canonical(r.value)
             : canonical(r.value?.child) !== canonical(result.child) ||
               canonical(r.value?.sources) !== canonical(result.sources)
         )
@@ -959,28 +971,59 @@ export function createAsyncChildExecutionBindings({
   outputRoot,
   gatewayFactory,
   onCheckpoint,
+  checkpointAccess,
   ...input
 }) {
   const selected = scope(input);
   if (
     selected.execution.schemaVersion !== 'child-execution@2' ||
     typeof parentClaim !== 'function' ||
-    typeof gatewayFactory !== 'function'
+    typeof gatewayFactory !== 'function' ||
+    (checkpointAccess !== undefined && checkpointAccess !== 'postgres-async@1')
   )
     fail('INVALID_ASYNC_CHILD_EXECUTION');
+  const native = checkpointAccess === 'postgres-async@1';
+  if (
+    native &&
+    [
+      'inspectAsync',
+      'readChildParentClaimAsync',
+      'listChildrenAsync',
+      'childOperationAsync',
+      'commitChildOperationAsync',
+      'cancelChildAsync'
+    ].some((name) => typeof store[name] !== 'function')
+  )
+    fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+  const inspect = (id) => (native ? store.inspectAsync(id) : store.inspect(id));
+  const children = (id) => (native ? store.listChildrenAsync(id) : store.listChildren(id));
+  const rowsFor = async (saved) =>
+    projectExecutionRows(await children(saved.runId), saved, selected);
+  const operation = (id, callId) =>
+    native ? store.childOperationAsync(id, callId) : store.childOperation(id, callId);
+  const commitOperation = (token, input) =>
+    native
+      ? store.commitChildOperationAsync(token, input)
+      : store.commitChildOperation(token, input);
+  const cancelChild = (saved, childId, token) =>
+    native
+      ? store.cancelChildAsync(saved.runId, childId, token)
+      : store.cancelChild(saved.runId, childId);
   const jobs = new Map();
   let closing = false,
     effectsStopped = true;
-  function parent(writable = false) {
+  async function parent(writable = false) {
     const token = parentClaim(),
       id = token?.runId ?? parentRunId;
     if (!id) fail('CHILD_EXECUTION_PARENT_REQUIRED');
-    const saved = writable ? store.readClaim(token) : store.inspect(id);
+    const saved = writable
+      ? await (native ? store.readChildParentClaimAsync(token) : store.readClaim(token))
+      : await inspect(id);
     parentAuthority(saved, selected);
     return { saved, token };
   }
-  function current(name, args, callId, writable = false) {
-    const { saved, token } = parent(writable),
+  async function current(name, args, callId, writable = false) {
+    const { saved, token } = await parent(writable),
       p = saved.snapshot.proposal,
       call = p?.calls?.[saved.snapshot.cursor];
     if (
@@ -994,7 +1037,7 @@ export function createAsyncChildExecutionBindings({
       fail('ASYNC_CHILD_SINGLE_CALL_REQUIRED');
     return { saved, token, call };
   }
-  function target(saved, args) {
+  async function target(saved, args) {
     if (
       !exact(
         args,
@@ -1005,7 +1048,7 @@ export function createAsyncChildExecutionBindings({
         (!Number.isSafeInteger(args.waitMs) || args.waitMs < 0 || args.waitMs > 1000))
     )
       fail('INVALID_ASYNC_CHILD_ARGUMENTS');
-    const rows = executionRows(store, saved, selected),
+    const rows = await rowsFor(saved),
       row = rows.find((r) => r.child.runId === args.childRunId);
     if (!row) fail('CHILD_EXECUTION_NOT_FOUND');
     return row;
@@ -1023,7 +1066,10 @@ export function createAsyncChildExecutionBindings({
     const key = taskId(call.id);
     if (jobs.has(key)) return jobs.get(key).admitted;
     if (closing) fail('ASYNC_CHILD_OWNER_CLOSED');
-    parent(true);
+    await parent(true);
+    // Claim read may yield. Recheck before synchronously registering this job.
+    if (jobs.has(key)) return jobs.get(key).admitted;
+    if (closing) fail('ASYNC_CHILD_OWNER_CLOSED');
     if (existing?.status !== 'active' && existing) return existing;
     if (existing?.owner && existing.leaseUntil > Date.now()) return existing;
     const gateway = gatewayFactory();
@@ -1055,6 +1101,7 @@ export function createAsyncChildExecutionBindings({
       signal: controller.signal,
       durable: {
         store,
+        ...(native ? { checkpointAccess } : {}),
         ...(existing ? { runId: existing.runId } : {}),
         parentRunId: saved.runId,
         parentClaim: token,
@@ -1065,9 +1112,14 @@ export function createAsyncChildExecutionBindings({
         deadlineAt:
           existing?.definition.deadlineAt ??
           Math.min(saved.definition.deadlineAt, Date.now() + chosen.method.limits.timeoutMs),
-        onClaim: (claim) => {
+        onClaim: async (claim) => {
           job.runId = claim.runId;
-          resolveAdmission(store.inspect(claim.runId));
+          try {
+            resolveAdmission(await inspect(claim.runId));
+          } catch (error) {
+            rejectAdmission(error);
+            throw error;
+          }
         },
         onCheckpoint
       }
@@ -1095,19 +1147,19 @@ export function createAsyncChildExecutionBindings({
     return admitted;
   }
   async function observe(context, args, signal) {
-    let row = target(context.saved, args),
+    let row = await target(context.saved, args),
       end = Date.now() + (args.waitMs ?? 0);
     if (row.child.status === 'active')
       await start(context.saved, context.token, row.call, row.chosen, row.child);
     while (row.child.status === 'active' && Date.now() < end) {
       signal?.throwIfAborted();
-      parent(true);
+      await parent(true);
       await waitForLease(Math.max(1, Math.min(25, end - Date.now())), undefined, { signal });
-      row = target(context.saved, args);
+      row = await target(context.saved, args);
       if (row.child.status === 'active' && !jobs.has(taskId(row.call.id)))
         await start(context.saved, context.token, row.call, row.chosen, row.child);
     }
-    row = target(context.saved, args);
+    row = await target(context.saved, args);
     const c = row.child;
     const result =
       c.status === 'cancelled' || (['completed', 'failed'].includes(c.status) && !unknown(c))
@@ -1176,14 +1228,14 @@ export function createAsyncChildExecutionBindings({
   ];
   const bindings = definitions.map((def) => {
     async function execute(args, { callId, signal }) {
-      const context = current(def.name, args, callId, true);
-      const prior = store.childOperation(context.saved.runId, callId);
+      const context = await current(def.name, args, callId, true);
+      const prior = await operation(context.saved.runId, callId);
       if (prior) return prior.value;
       let row, value;
       if (def.name === 'spawn_child') {
         const chosen = select(args, selected);
         requestedScope(context.saved, chosen);
-        const rows = executionRows(store, context.saved, selected);
+        const rows = await rowsFor(context.saved);
         row = rows.find((r) => r.call.id === callId);
         if (!row) {
           if (rows.length >= selected.execution.maxChildren) fail('CHILD_EXECUTION_LIMIT');
@@ -1197,14 +1249,14 @@ export function createAsyncChildExecutionBindings({
         }
         value = { sources: [], childControl: { ...control('spawn', row), status: 'admitted' } };
       } else {
-        row = target(context.saved, args);
+        row = await target(context.saved, args);
         if (def.name === 'cancel_child') {
           if (Object.hasOwn(args, 'waitMs')) fail('INVALID_ASYNC_CHILD_ARGUMENTS');
-          store.cancelChild(context.saved.runId, row.child.runId);
+          await cancelChild(context.saved, row.child.runId, context.token);
           jobs
             .get(taskId(row.call.id))
             ?.controller.abort(Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }));
-          row = target(context.saved, args);
+          row = await target(context.saved, args);
           value = {
             sources: [],
             childControl: {
@@ -1218,24 +1270,26 @@ export function createAsyncChildExecutionBindings({
           };
         } else value = await observe(context, args, signal);
       }
-      parent(true);
-      return store.commitChildOperation(context.token, {
-        call: context.call,
-        childRunId: row.child.runId,
-        value
-      }).value;
+      await parent(true);
+      return (
+        await commitOperation(context.token, {
+          call: context.call,
+          childRunId: row.child.runId,
+          value
+        })
+      ).value;
     }
     return {
       ...def,
       sourceResults: true,
       recoveryVersion: 'async-child-operation@1',
-      validate(args) {
-        const { saved } = current(def.name, args);
+      async validate(args) {
+        const { saved } = await current(def.name, args);
         if (def.name === 'spawn_child') {
           const chosen = select(args, selected);
           requestedScope(saved, chosen);
         } else {
-          target(saved, args);
+          await target(saved, args);
           if (def.name === 'cancel_child' && Object.hasOwn(args, 'waitMs'))
             fail('INVALID_ASYNC_CHILD_ARGUMENTS');
         }
@@ -1244,8 +1298,8 @@ export function createAsyncChildExecutionBindings({
       reconcile: execute,
       async verifyResult(value, { call } = {}) {
         if (!call || call.name !== def.name) fail('ASYNC_CHILD_RECEIPT_MISMATCH');
-        const { saved } = parent();
-        const receipt = store.childOperation(saved.runId, call.id);
+        const { saved } = await parent();
+        const receipt = await operation(saved.runId, call.id);
         if (
           !receipt ||
           canonical(receipt.call) !== canonical(call) ||
@@ -1257,15 +1311,15 @@ export function createAsyncChildExecutionBindings({
   });
   const settle = async ({ phase, signal, interrupted } = {}) => {
     if (phase === 'before-final') {
-      const { saved, token } = parent();
-      for (const row of executionRows(store, saved, selected))
+      const { saved, token } = await parent();
+      for (const row of await rowsFor(saved))
         if (row.child.status === 'active')
           await start(saved, token, row.call, row.chosen, row.child);
-      while (store.listChildren(saved.runId).some((c) => c.status === 'active')) {
+      while ((await children(saved.runId)).some((c) => c.status === 'active')) {
         signal?.throwIfAborted();
-        parent(true);
+        await parent(true);
         await waitForLease(25, undefined, { signal });
-        for (const row of executionRows(store, saved, selected))
+        for (const row of await rowsFor(saved))
           if (row.child.status === 'active' && !jobs.has(taskId(row.call.id)))
             await start(saved, token, row.call, row.chosen, row.child);
       }
@@ -1274,10 +1328,10 @@ export function createAsyncChildExecutionBindings({
     closing = true;
     try {
       if (parentClaim()?.runId ?? parentRunId) {
-        const { saved } = parent();
+        const { saved } = await parent();
         if (!interrupted)
-          for (const child of store.listChildren(saved.runId))
-            if (child.status === 'active') store.cancelChild(saved.runId, child.runId);
+          for (const child of await children(saved.runId))
+            if (child.status === 'active') await cancelChild(saved, child.runId, parentClaim());
       }
     } finally {
       const pending = [...jobs.values()];
