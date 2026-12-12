@@ -548,7 +548,7 @@ export async function compactWorkingView({
     if (reserveSummary !== undefined) {
       if (typeof reserveSummary !== 'function') throw new Error('Invalid summary reservation');
       reservation = await reserveSummary(summaryInput);
-    } else rootBudget.claim('model');
+    } else await rootBudget.claim('model');
   } catch (error) {
     if (errorCode(error) !== 'ROOT_BUDGET_EXHAUSTED' && reserveSummary !== undefined) throw error;
     return fallback('budget-exhausted');

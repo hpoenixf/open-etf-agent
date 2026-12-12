@@ -406,8 +406,8 @@ export function openOwnerWeb({
     (typeof readRun !== 'function' || typeof projectId !== 'string' || !projectId)
   )
     fail('WEB_PAGE_RUN_REQUIRED');
-  const attemptFor = (callId, url, binding) => {
-    const current = readRun();
+  const attemptFor = async (callId, url, binding) => {
+    const current = await readRun();
     if (current?.runId !== runId || !Array.isArray(current.snapshot?.messages))
       fail('WEB_PAGE_RUN_REQUIRED');
     return previousOriginalRead(current.snapshot.messages, callId, url, binding);
@@ -498,9 +498,9 @@ export function openOwnerWeb({
       pageProjection(stored.acquired, stored.url, callId, page, allowPublicNavigation),
       attempt
     );
-  const matchesPageProjection = (stored, callId, value, allowPublicNavigation) => {
+  const matchesPageProjection = async (stored, callId, value, allowPublicNavigation) => {
     const binding = withOutcomes
-      ? attemptFor(callId, stored.url, { tool: OWNER_WEB_PAGE })
+      ? await attemptFor(callId, stored.url, { tool: OWNER_WEB_PAGE })
       : { attempt: 1 };
     if (!binding.attempt) return false;
     return (allowPublicNavigation === undefined ? [true, false] : [allowPublicNavigation]).some(
@@ -624,7 +624,7 @@ export function openOwnerWeb({
     if (withOutcomes) {
       const { url, refusal } = pageInput(args);
       if (refusal) return webPageOutcome(refusal);
-      const binding = attemptFor(context.callId, url, { tool: OWNER_WEB_PAGE });
+      const binding = await attemptFor(context.callId, url, { tool: OWNER_WEB_PAGE });
       if (binding.blocked)
         return heldOriginalRead('public-web-page-unavailable@1', url, binding.blocked);
       const result = await storedPage(args, context);
@@ -670,7 +670,7 @@ export function openOwnerWeb({
       const { url, refusal } = pageInput(args);
       if (refusal) return webPageOutcome(refusal);
       const binding = withOutcomes
-        ? attemptFor(callId, url, { tool: OWNER_WEB_PAGE })
+        ? await attemptFor(callId, url, { tool: OWNER_WEB_PAGE })
         : { attempt: 1 };
       if (binding.blocked)
         return heldOriginalRead('public-web-page-unavailable@1', url, binding.blocked);
@@ -770,7 +770,7 @@ export function openOwnerWeb({
       if (
         !stored ||
         !(stored.acquired
-          ? matchesPageProjection(stored, call.id, value)
+          ? await matchesPageProjection(stored, call.id, value)
           : isDeepStrictEqual(stored, value))
       )
         fail('WEB_PAGE_EVIDENCE_CHANGED');
@@ -795,8 +795,8 @@ export function openOwnerWeb({
       )
         fail('WEB_CONTINUATION_CURSOR_INVALID');
     };
-    function earlierReceipts(callId, requireCurrent = false, cellOnly = false) {
-      const run = readRun();
+    async function earlierReceipts(callId, requireCurrent = false, cellOnly = false) {
+      const run = await readRun();
       if (run?.runId !== runId || !Array.isArray(run.snapshot?.messages))
         fail('WEB_PAGE_RUN_REQUIRED');
       const receipts = new Map(),
@@ -856,7 +856,7 @@ export function openOwnerWeb({
           networkAttempted: false,
           automaticReplayAllowed: false
         });
-      const receipts = earlierReceipts(callId);
+      const receipts = await earlierReceipts(callId);
       const candidates = [...receipts.values()].filter(
         (row) => row.value.nextCursor === args.cursor
       );
@@ -879,9 +879,9 @@ export function openOwnerWeb({
       if (!resolved?.acquired) fail('WEB_PAGE_EVIDENCE_MISSING');
       const { acquired, url } = resolved;
       if (
-        !matchesPageProjection(resolved, first.call.id, first.value) ||
+        !(await matchesPageProjection(resolved, first.call.id, first.value)) ||
         !(previousValue.page === 1
-          ? matchesPageProjection(resolved, first.call.id, previousValue)
+          ? await matchesPageProjection(resolved, first.call.id, previousValue)
           : isDeepStrictEqual(
               previousValue,
               projectOriginalPage(resolved, first.call.id, { page: previousValue.page, attempt: 0 })
@@ -937,7 +937,7 @@ export function openOwnerWeb({
           tableRevision: withCells ? LINKED_PDF_NATIVE_TABLES : undefined,
           boundedRead: withOutcomes,
           async resolveConsumedHtml(linkId) {
-            const matches = [...earlierReceipts(callId, true).values()].filter(
+            const matches = [...(await earlierReceipts(callId, true)).values()].filter(
               ({ call, value }) =>
                 call.name === OWNER_WEB_PAGE &&
                 value.pdfLinks?.schemaVersion === 'web-pdf-link-inventory@1' &&
@@ -948,8 +948,16 @@ export function openOwnerWeb({
             for (const { call, value } of matches) {
               const stored = await storedPage(call.arguments, { callId: call.id, signal });
               if (!stored?.acquired) return null;
-              const useLegacyInventory = !matchesPageProjection(stored, call.id, value, true);
-              if (useLegacyInventory && !matchesPageProjection(stored, call.id, value, false))
+              const useLegacyInventory = !(await matchesPageProjection(
+                stored,
+                call.id,
+                value,
+                true
+              ));
+              if (
+                useLegacyInventory &&
+                !(await matchesPageProjection(stored, call.id, value, false))
+              )
                 return null;
               const document = stored.acquired.catalog.documents[0],
                 web = document.web;
@@ -993,7 +1001,7 @@ export function openOwnerWeb({
           // re-derive that receipt from retained original bytes as usual.
           const ids = new Set();
           if (linkId.startsWith('https://')) {
-            for (const { call, value } of earlierReceipts(callId, true).values()) {
+            for (const { call, value } of (await earlierReceipts(callId, true)).values()) {
               if (
                 call.name !== OWNER_WEB_PAGE ||
                 value.pdfLinks?.schemaVersion !== 'web-pdf-link-inventory@1' ||
@@ -1019,7 +1027,7 @@ export function openOwnerWeb({
         try {
           const url = withOutcomes ? await owner.target(linkId) : undefined;
           const binding = withOutcomes
-            ? attemptFor(callId, url, { tool: OWNER_WEB_LINKED_PDF, linkId: args.linkId })
+            ? await attemptFor(callId, url, { tool: OWNER_WEB_LINKED_PDF, linkId: args.linkId })
             : { attempt: 1 };
           if (binding.blocked)
             return heldOriginalRead('web-pdf-unavailable@1', url, binding.blocked);
@@ -1138,7 +1146,7 @@ export function openOwnerWeb({
         ...(withCells
           ? {
               async resolveCell(ref, callId) {
-                const matching = [...earlierReceipts(callId, true, true).values()].filter(
+                const matching = [...(await earlierReceipts(callId, true, true)).values()].filter(
                   ({ value }) => 'PDF:' + value.sourceRef === ref
                 );
                 if (matching.length !== 1) return null;

@@ -36,7 +36,7 @@ try {
         billing: ticket.localRelease?.billingOutcome ?? null
       }))
     });
-  } else if (mode === 'recovery') {
+  } else if (mode === 'recovery' || mode === 'native-recovery') {
     admission = await createSharedAdmission({
       directory,
       routeId: 'fixture-route',
@@ -46,9 +46,18 @@ try {
     process.send('ready');
     const [ticket] = await once(process, 'message');
     const originalClock = Date.now;
+    const originalWait = Atomics.wait;
     try {
       Date.now = () => ticket.createdAt + 7200001;
-      const result = admission.recoverExpiredOwner({
+      if (mode === 'native-recovery')
+        Atomics.wait = () => {
+          throw new Error('native expiry used the sync bridge');
+        };
+      const recover =
+        mode === 'native-recovery'
+          ? admission.recoverExpiredOwnerAsync
+          : admission.recoverExpiredOwner;
+      const result = await recover({
         session,
         ticketId: ticket.ticketId,
         expectedTicketSha256: ticket.ticketSha256
@@ -62,6 +71,7 @@ try {
       process.send({ code: error.code });
     } finally {
       Date.now = originalClock;
+      Atomics.wait = originalWait;
     }
   } else if (mode === 'budget') {
     const claim = session.claim(runId, 'writer-' + runId);
