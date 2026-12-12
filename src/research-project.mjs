@@ -1180,6 +1180,25 @@ function usesNativeScheduleWork(definition) {
   );
 }
 
+function usesNativeSerialChildCheckpoint(definition) {
+  const { config } = definition;
+  return (
+    config.gateway.mode === 'live' &&
+    config.childExecution?.schemaVersion === 'child-execution@1' &&
+    config.capabilities.length === 2 &&
+    config.capabilities.includes('report') &&
+    config.capabilities.includes('child') &&
+    config.researchDelivery === undefined &&
+    [undefined, 'host-context@1'].includes(definition.childInputProjection) &&
+    definition.sourceManifestSha256 !== null &&
+    !definition.schedule &&
+    definition.reportDelivery === undefined &&
+    definition.dailyBriefBudget === undefined
+  );
+}
+function usesNativeBoundChildCheckpoint(definition) {
+  return usesNativeChildCheckpoint(definition) || usesNativeSerialChildCheckpoint(definition);
+}
 function usesNativeSpecialistCheckpoint(definition) {
   const { config } = definition;
   return (
@@ -1198,7 +1217,7 @@ function usesNativeSpecialistCheckpoint(definition) {
 function usesDefaultNativeCheckpoint(definition) {
   const { config } = definition;
   if (definition.schedule) return false;
-  if (usesNativeChildCheckpoint(definition) || usesNativeSpecialistCheckpoint(definition))
+  if (usesNativeBoundChildCheckpoint(definition) || usesNativeSpecialistCheckpoint(definition))
     return true;
   if (definition.sourceManifestSha256 === null) return supportsOwnerFreeform(config);
   return (
@@ -2113,7 +2132,12 @@ async function assemble(
       else
         extensions.push(
           config.childExecution
-            ? createChildExecutionBinding(childOptions)
+            ? createChildExecutionBinding({
+                ...childOptions,
+                ...(nativeDefault && usesNativeSerialChildCheckpoint(definition)
+                  ? { checkpointAccess }
+                  : {})
+              })
             : createSpecialistChildBinding({
                 ...childOptions,
                 ...(nativeDefault && usesNativeSpecialistCheckpoint(definition)
@@ -3454,7 +3478,14 @@ export async function inspectResearchChildren({ projectDir, runId }) {
   const d = await readTask(projectDir, runId);
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
   const sources = await loadProjectSources({ projectDir, manifestSha256: d.sourceManifestSha256 }),
-    store = await openProjectSession(projectDir, runId, { readOnly: true });
+    store = await openProjectSession(
+      projectDir,
+      runId,
+      { readOnly: true },
+      {
+        nativeOnly: usesNativeBoundChildCheckpoint(d)
+      }
+    );
   try {
     return await inspectChildExecutions({
       store,
@@ -3463,7 +3494,7 @@ export async function inspectResearchChildren({ projectDir, runId }) {
       documents: sources.catalog.documents.map((doc) => doc.id),
       documentCatalog: sources.catalog,
       execution: d.config.childExecution,
-      ...(usesNativeChildCheckpoint(d) && store.inspectAsync
+      ...(usesNativeBoundChildCheckpoint(d) && store.inspectAsync
         ? { checkpointAccess: 'postgres-async@1' }
         : {}),
       ...(d.childInputProjection === undefined ? {} : { projection: d.childInputProjection })
@@ -3477,9 +3508,16 @@ export async function inspectResearchChildren({ projectDir, runId }) {
 export async function cancelResearchChild({ projectDir, runId, childRunId }) {
   const d = await readTask(projectDir, runId);
   if (!d.config.childExecution) fail('PROJECT_CHILD_EXECUTION_REQUIRED');
-  const store = await openProjectSession(projectDir, runId);
+  const store = await openProjectSession(
+    projectDir,
+    runId,
+    {},
+    {
+      nativeOnly: usesNativeBoundChildCheckpoint(d)
+    }
+  );
   try {
-    if (usesNativeChildCheckpoint(d) && store.inspectAsync) {
+    if (usesNativeBoundChildCheckpoint(d) && store.inspectAsync) {
       if (!store.cancelChildAsync) fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
       await store.cancelChildAsync(runId, childRunId);
     } else store.cancelChild(runId, childRunId);

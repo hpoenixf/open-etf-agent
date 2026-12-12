@@ -913,17 +913,28 @@ async function drive(
     async function verifyNativeCorrectionHistory(host) {
       // Obtain scoped facts asynchronously; the decision itself remains
       // synchronous and cannot accidentally accept a Promise as proof.
-      const verified = new Map();
+      const verified = new Map(),
+        corrected = new Map();
       for (let i = 1; i < state.messages.length; i++) {
         const group = state.messages[i];
         if (group.role !== 'assistant') continue;
         const paired = group.calls.map((_call, j) => state.messages[i + 1 + j]?.result);
         if (paired.some((r) => r?.validation?.schemaVersion === 'specialist-group-refusal@1'))
           verified.set(group.calls, await host.verifyGroupRejectionsAsync(group.calls, paired));
+        else if (
+          host.nativeSerialChildProofs &&
+          group.calls.length === 1 &&
+          paired[0]?.validation?.schemaVersion === 'child-execution-input-validation@1'
+        )
+          corrected.set(paired[0], await host.correctionEligible(group.calls[0], paired[0]));
       }
       return verifyCorrectionHistory({
         verifyGroupRejections: (calls) => verified.get(calls) === true,
-        correctionEligible: host.correctionEligible
+        correctionEligible: (call, result) =>
+          host.nativeSerialChildProofs &&
+          result?.validation?.schemaVersion === 'child-execution-input-validation@1'
+            ? corrected.get(result) === true
+            : host.correctionEligible(call, result)
       });
     }
     function boundToOriginal(saved) {

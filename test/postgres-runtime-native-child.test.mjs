@@ -47,7 +47,7 @@ async function until(fn, message) {
 
 const specialistURL = 'https://specialist-fixture.invalid/v1/chat/completions';
 const specialistKey = 'SYNTHETIC_SPECIALIST_FIXTURE_KEY';
-async function workspace(t, { specialist = false } = {}) {
+async function workspace(t, { specialist = false, serial = false } = {}) {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/pg-child-native-'));
   const old = {
@@ -70,29 +70,30 @@ async function workspace(t, { specialist = false } = {}) {
     directory: projectDir,
     config: {
       schemaVersion: 'research-project@1',
-      gateway: specialist
-        ? {
-            mode: 'live',
-            provider: 'deterministic-specialist',
-            protocol: 'chat-completions',
-            endpoint: specialistURL,
-            apiKeyEnv: specialistKey,
-            model: 'fixture-only'
-          }
-        : {
-            mode: 'fixture',
-            provider: 'synthetic',
-            protocol: 'fixture@1',
-            model: 'no-provider'
-          },
+      gateway:
+        specialist || serial
+          ? {
+              mode: 'live',
+              provider: 'deterministic-specialist',
+              protocol: 'chat-completions',
+              endpoint: specialistURL,
+              apiKeyEnv: specialistKey,
+              model: 'fixture-only'
+            }
+          : {
+              mode: 'fixture',
+              provider: 'synthetic',
+              protocol: 'fixture@1',
+              model: 'no-provider'
+            },
       capabilities: ['report', 'child'],
       ...(specialist
         ? {}
         : {
             childExecution: {
-              schemaVersion: 'child-execution@2',
+              schemaVersion: serial ? 'child-execution@1' : 'child-execution@2',
               maxChildren: 2,
-              maxConcurrent: 2,
+              ...(serial ? {} : { maxConcurrent: 2 }),
               methods: [CLAIM_COMPARISON_METHOD]
             }
           })
@@ -106,7 +107,7 @@ async function workspace(t, { specialist = false } = {}) {
       runId,
       question: 'Inspect synthetic evidence.',
       sourceManifestSha256: sources.manifestSha256,
-      ...(specialist
+      ...(specialist || serial
         ? { authorization: { providerApproved: true, dataApproved: true, costApproved: true } }
         : {})
     });
@@ -715,3 +716,187 @@ for (const mode of ['completed', 'unknown-child', 'lost-publication-ack']) {
     }
   });
 }
+
+test(
+  'legacy delegate_child cold-checks one native input correction and original Child under a real lock',
+  enabled,
+  async (t) => {
+    const { create, documentId } = await workspace(t, { serial: true });
+    const target = await create('serial-delegate');
+    const independent = await create('other-original-scope');
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('delegate_child entered the sync bridge')
+    );
+    const abort = new AbortController();
+    const method = {
+      methodId: 'claim-comparison',
+      question: 'Inspect original synthetic observation.'
+    };
+    let parentCalls = 0,
+      childCalls = 0;
+    const adapter = async (url, wire) => {
+      assert.equal(String(url), specialistURL);
+      const req = JSON.parse(wire.body);
+      const tools = req.tools.map((entry) => entry.function.name);
+      const results = req.messages
+        .filter((m) => m.role === 'tool')
+        .map((m) => JSON.parse(m.content));
+      if (!tools.includes('delegate_child')) {
+        childCalls++;
+        return response(
+          results.length
+            ? final('Synthetic observation: 20 units.')
+            : call('page', 'read_page', { documentId, page: 1 })
+        );
+      }
+      parentCalls++;
+      if (!results.length) return response(call('malformed', 'delegate_child', method));
+      if (results.length === 1) {
+        assert.equal(results[0].status, 'rejected');
+        assert.equal(results[0].error, 'CHILD_ARGUMENT_REQUIRED');
+        assert.equal(results[0].validation?.schemaVersion, 'child-execution-input-validation@1');
+        return response(call('fixed', 'delegate_child', { ...method, documents: [documentId] }));
+      }
+      if (results.length === 2)
+        return response(
+          call('save', 'save_report', {
+            text: 'Original synthetic result: 20 units. [1]',
+            sourceIds: results[1].value.sources.map((source) => source.sourceId)
+          })
+        );
+      return response(final('Confirmed original report.'));
+    };
+    const start = await workResearchTask({
+      ...target,
+      apiKey: 'fixture-only',
+      fetchImpl: adapter,
+      hostSignal: abort.signal,
+      onCheckpoint({ phase, runId }) {
+        if (phase === 'result-consumed' && runId === target.runId) abort.abort();
+      }
+    });
+    assert.equal(start.workerStatus, 'interrupted');
+    assert.equal(start.run.snapshot.corrections, 1);
+    assert.deepEqual(start.run.rootUsage, { model: 1, tool: 0 });
+    assert.equal((await inspectResearchChildren(target)).items.length, 0);
+    assert.equal(childCalls, 0);
+    const prior = await inspectResearchCapacity(target);
+    const lockKey = '-' + randomBytes(6).readUIntBE(0, 6);
+    const holder = await externalLock(t, lockKey);
+    const observer = new pg.Client({ connectionString });
+    await observer.connect();
+    let created = 0;
+    const query = pg.Client.prototype.query;
+    t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+      if (
+        typeof sql === 'string' &&
+        sql.startsWith('INSERT INTO runs(') &&
+        args[0]?.[2] === target.runId
+      ) {
+        created++;
+        return query
+          .call(this, POSTGRES_SCOPE_LOCK, [lockKey])
+          .then(() => query.call(this, sql, ...args));
+      }
+      return query.call(this, sql, ...args);
+    });
+    const second = workResearchTask({ ...target, apiKey: 'fixture-only', fetchImpl: adapter });
+    void second.catch(() => {});
+    try {
+      await until(
+        () => blocked(observer, holder.pid),
+        'serial delegate_child never entered its native child INSERT'
+      );
+      assert.equal((await inspectResearchTask(independent)).run.runId, independent.runId);
+      assert.equal(await blocked(observer, holder.pid), true);
+      assert.equal((await inspectResearchChildren(target)).items.length, 0);
+      await holder.release();
+      const done = await second;
+      assert.equal(done.run.status, 'completed', done.run.snapshot.code);
+      assert.equal(done.run.snapshot.corrections, 1);
+      const graph = await inspectResearchChildren(target);
+      assert.equal(graph.items.length, 1);
+      assert.equal(graph.items[0].consumption, 'consumed');
+      assert.deepEqual(graph.items[0].documents, [documentId]);
+      const ledger = await inspectResearchCapacity(target);
+      assert.deepEqual(ledger.requests.slice(0, 1), prior.requests);
+      assert.equal(ledger.requests.length, 6);
+      assert.equal(parentCalls, 4);
+      assert.equal(childCalls, 2);
+      assert.equal(created, 1);
+      assert.deepEqual(done.run.rootUsage, { model: 6, tool: 3 });
+      assert.deepEqual((await coldSpecialist(target)).output, await readResearchOutput(target));
+      assert.deepEqual(await inspectResearchCapacity(target), ledger);
+      assert.equal(bridge.mock.callCount(), 0);
+    } finally {
+      await holder.release();
+      await observer.end();
+      await second.catch(() => {});
+    }
+  }
+);
+
+test(
+  'legacy delegate_child recovers the original unknown physical attempt without a second execution',
+  enabled,
+  async (t) => {
+    const { create, documentId } = await workspace(t, { serial: true });
+    const target = await create('serial-unknown-child');
+    const bridge = t.mock.method(Atomics, 'wait', () =>
+      assert.fail('serial unknown used the sync bridge')
+    );
+    const abort = new AbortController();
+    let parentCalls = 0,
+      childCalls = 0;
+    const original = await workResearchTask({
+      ...target,
+      apiKey: 'fixture-only',
+      hostSignal: abort.signal,
+      async fetchImpl(url, wire) {
+        assert.equal(String(url), specialistURL);
+        const tools = JSON.parse(wire.body).tools.map(({ function: tool }) => tool.name);
+        if (tools.includes('delegate_child')) {
+          parentCalls++;
+          assert.equal(parentCalls, 1);
+          return response(
+            call('delegate', 'delegate_child', {
+              methodId: 'claim-comparison',
+              question: 'Inspect original synthetic source.',
+              documents: [documentId]
+            })
+          );
+        }
+        childCalls++;
+        abort.abort();
+        throw new Error('synthetic physical Child provider outcome unknown');
+      }
+    });
+    assert.equal(original.workerStatus, 'interrupted');
+    assert.deepEqual(original.run.rootUsage, { model: 2, tool: 1 });
+    const before = await inspectResearchChildren(target);
+    assert.equal(before.items.length, 1);
+    const [child] = before.items;
+    assert.equal(child.gatewayOutcome, 'unknown');
+    const saved = await inspectResearchCapacity(target);
+    assert.deepEqual(
+      saved.requests.map(({ runId, state, localRelease }) => [runId, state, Boolean(localRelease)]),
+      [
+        [target.runId, 'completed', false],
+        [child.runId, 'unknown', false]
+      ]
+    );
+    const cold = await coldSpecialist(target);
+    assert.equal(cold.run.status, 'failed');
+    assert.equal(cold.output.report, null);
+    assert.deepEqual(cold.run.rootUsage, original.run.rootUsage);
+    const recovered = await inspectResearchChildren(target);
+    assert.equal(recovered.items.length, 1);
+    assert.equal(recovered.items[0].runId, child.runId);
+    assert.equal(recovered.items[0].gatewayOutcome, 'unknown');
+    assert.deepEqual(await inspectResearchCapacity(target), saved);
+    assert.deepEqual(await coldSpecialist(target), cold);
+    assert.equal(parentCalls, 1);
+    assert.equal(childCalls, 1);
+    assert.equal(bridge.mock.callCount(), 0);
+  }
+);

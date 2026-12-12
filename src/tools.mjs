@@ -12,7 +12,8 @@ import {
 import {
   childExecutionGroupRefusal,
   childExecutionHistoricalGroup,
-  childExecutionInputRefusal
+  childExecutionInputRefusal,
+  isNativeSerialChildProofOwner
 } from './child-execution.mjs';
 import { RESPONSE_TOOL, RESPONSE_PROFILE, validateResponseCall } from './human-response.mjs';
 import { openPdfInput, normalizePdfSnapshot } from './pdf-input.mjs';
@@ -1510,9 +1511,13 @@ export async function createToolHost({
         allowedTools,
         allowedDocuments
       });
-    if (!proof || proof.runId !== runIdentity.runId || proof.grantId !== runIdentity.grantId)
-      return null;
-    return { ...proof, hostDefinitionsHash: definitionsHash };
+    const verify = (value) =>
+      !value || value.runId !== runIdentity.runId || value.grantId !== runIdentity.grantId
+        ? null
+        : { ...value, hostDefinitionsHash: definitionsHash };
+    return isNativeSerialChildProofOwner(owner)
+      ? Promise.resolve(proof).then(verify)
+      : verify(proof);
   }
   function verifyChildInputRejection(call, result) {
     try {
@@ -1520,19 +1525,22 @@ export async function createToolHost({
     } catch {
       recoveryFail('Child input rejection shape mismatch');
     }
+    const checked = (expected) => {
+      if (
+        !expected ||
+        canonical(expected) !== canonical(result.validation) ||
+        result.callId !== call.id ||
+        result.status !== 'rejected' ||
+        result.dispatched !== false ||
+        result.error !== expected.code ||
+        !Number.isFinite(result.durationMs) ||
+        result.durationMs < 0
+      )
+        recoveryFail('Child input rejection owner mismatch');
+      return true;
+    };
     const expected = childInputProof(call, { historical: true, result });
-    if (
-      !expected ||
-      canonical(expected) !== canonical(result.validation) ||
-      result.callId !== call.id ||
-      result.status !== 'rejected' ||
-      result.dispatched !== false ||
-      result.error !== expected.code ||
-      !Number.isFinite(result.durationMs) ||
-      result.durationMs < 0
-    )
-      recoveryFail('Child input rejection owner mismatch');
-    return true;
+    return hasNativeSerialChild ? Promise.resolve(expected).then(checked) : checked(expected);
   }
   const verifyLocalRejection = (call, result) =>
     result.validation?.schemaVersion === ORIGINAL_READ_CORRECTION
@@ -1546,7 +1554,11 @@ export async function createToolHost({
             : result.validation?.schemaVersion === 'builtin-report-input-validation@1'
               ? verifyReportRejection(call, result)
               : verifyCalculationRejection(call, result);
-  const hasNativeGroupProof = [...originalGroupOwners.values()].some(isNativeSpecialistProofOwner);
+  const hasNativeSerialChild = [...originalGroupOwners.values()].some(
+    isNativeSerialChildProofOwner
+  );
+  const hasNativeGroupProof =
+    hasNativeSerialChild || [...originalGroupOwners.values()].some(isNativeSpecialistProofOwner);
   function canProveGroup(calls) {
     return (
       !hooks &&
@@ -1606,6 +1618,7 @@ export async function createToolHost({
         recoveryFail('Group refusal proof mismatch');
       return true;
     },
+    ...(hasNativeSerialChild ? { nativeSerialChildProofs: true } : {}),
     ...(hasNativeGroupProof
       ? {
           rejectProposalGroupAsync: (calls) => groupRefusalsAsync(calls, false),
@@ -1987,7 +2000,12 @@ export async function createToolHost({
         return;
       }
       if (result?.validation !== undefined) {
-        verifyLocalRejection(call, result);
+        if (
+          hasNativeSerialChild &&
+          result.validation.schemaVersion === 'child-execution-input-validation@1'
+        )
+          await verifyLocalRejection(call, result);
+        else verifyLocalRejection(call, result);
         if (result.validation.schemaVersion === 'builtin-report-reference-validation@1')
           await results.verifyReferenceBasis(result.validation.basis);
         if (result.validation.schemaVersion === ORIGINAL_READ_CORRECTION)
@@ -2266,7 +2284,9 @@ export async function createToolHost({
             : null;
         const validation =
           originalReadProof ??
-          childInputProof(call, { error }) ??
+          (hasNativeSerialChild
+            ? await childInputProof(call, { error })
+            : childInputProof(call, { error })) ??
           (!hooks &&
           !protection &&
           call?.name === 'create_csv' &&

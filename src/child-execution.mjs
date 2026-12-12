@@ -39,6 +39,8 @@ export async function settleAsyncChildExecutions(bindings, options) {
   return { effectsStopped };
 }
 // Read-only lookup of this factory's original validator, never a registration API.
+const nativeSerialProofOwners = new WeakSet();
+export const isNativeSerialChildProofOwner = (binding) => nativeSerialProofOwners.has(binding);
 export function childExecutionInputRefusal(binding, call, context) {
   return inputOwners.get(binding)?.(call, context) ?? null;
 }
@@ -394,12 +396,32 @@ async function handoff(parent, child, call, chosen, selected) {
     }
   };
 }
-export async function readChildExecutionHandoff({ store, parentRunId, callId, ...input }) {
-  const selected = scope(input),
-    parent = store.inspect(parentRunId);
+function selectedChild(store, parentRunId, task, children) {
+  if (!children) return store.findChild(parentRunId, task);
+  const matching = children.filter((child) => child.definition.config.taskId === task);
+  if (matching.length > 1) fail('CORRUPT_CHILD_RELATION');
+  return matching[0] ?? null;
+}
+export async function readChildExecutionHandoff({
+  store,
+  parentRunId,
+  callId,
+  checkpointAccess,
+  ...input
+}) {
+  const selected = scope(input);
+  if (
+    checkpointAccess !== undefined &&
+    (checkpointAccess !== 'postgres-async@1' ||
+      typeof store.readChildParentContextAsync !== 'function')
+  )
+    fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+  const { parent, children } = checkpointAccess
+    ? await store.readChildParentContextAsync(parentRunId)
+    : { parent: store.inspect(parentRunId) };
   parentAuthority(parent, selected);
   const { call, chosen } = originalCall(parent, callId, selected),
-    child = store.findChild(parentRunId, taskId(call.id));
+    child = selectedChild(store, parentRunId, taskId(call.id), children);
   if (!child) fail('CHILD_EXECUTION_NOT_FOUND');
   validateChild(parent, child, call, chosen);
   return handoff(parent, child, call, chosen, selected);
@@ -518,6 +540,7 @@ export function createChildExecutionBinding({
   outputRoot,
   gatewayFactory,
   onCheckpoint,
+  checkpointAccess,
   ...input
 }) {
   const selected = scope(input),
@@ -526,45 +549,60 @@ export function createChildExecutionBinding({
     fail('ASYNC_CHILD_FACTORY_REQUIRED');
   if (typeof parentClaim !== 'function' || typeof gatewayFactory !== 'function')
     fail('INVALID_CHILD_EXECUTION_ADAPTER');
+  const native = checkpointAccess === 'postgres-async@1';
+  if (
+    (checkpointAccess !== undefined && !native) ||
+    (native &&
+      ['inspectAsync', 'readChildParentClaimAsync', 'readChildParentContextAsync'].some(
+        (name) => typeof store[name] !== 'function'
+      ))
+  )
+    fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
+  const using = (value, effect) => (native ? Promise.resolve(value).then(effect) : effect(value));
   function parent() {
     const token = parentClaim(),
       id = token?.runId ?? parentRunId;
     if (!id) fail('CHILD_EXECUTION_PARENT_REQUIRED');
-    const saved = store.inspect(id);
-    parentAuthority(saved, selected);
-    return { saved, token };
+    const readable = ({ parent: saved, children }) => {
+      parentAuthority(saved, selected);
+      return { saved, token, children };
+    };
+    return native
+      ? store.readChildParentContextAsync(id).then(readable)
+      : readable({ parent: store.inspect(id) });
   }
   function current(value, callId) {
-    const { saved, token } = parent(),
-      p = saved.snapshot.proposal;
-    if (
-      !p ||
-      p.kind !== 'calls' ||
-      p.calls.length !== 1 ||
-      saved.snapshot.cursor !== 0 ||
-      p.calls[0].name !==
-        (selected.execution.schemaVersion === 'child-execution@2'
-          ? 'spawn_child'
-          : 'delegate_child') ||
-      (callId !== undefined && p.calls[0].id !== callId) ||
-      canonical(p.calls[0].arguments) !== canonical(value)
-    )
-      fail('SPECIALIST_SINGLE_CALL_REQUIRED');
-    let chosen;
-    try {
-      chosen = select(value, selected);
-    } catch (error) {
-      if (error.code === 'INVALID_CHILD_EXECUTION_ARGUMENTS' && inputShapeIssue(value, selected))
-        inputErrors.set(error, canonical(p.calls[0]));
-      throw error;
-    }
-    requestedScope(saved, chosen);
-    if (
-      chosen.projection === undefined &&
-      Buffer.byteLength(childMethodQuestion({ ...chosen, callId: p.calls[0].id })) > 16000
-    )
-      fail('CHILD_EXECUTION_INPUT_LIMIT');
-    return { saved, token, call: p.calls[0], chosen };
+    return using(parent(), ({ saved, token, children }) => {
+      const p = saved.snapshot.proposal;
+      if (
+        !p ||
+        p.kind !== 'calls' ||
+        p.calls.length !== 1 ||
+        saved.snapshot.cursor !== 0 ||
+        p.calls[0].name !==
+          (selected.execution.schemaVersion === 'child-execution@2'
+            ? 'spawn_child'
+            : 'delegate_child') ||
+        (callId !== undefined && p.calls[0].id !== callId) ||
+        canonical(p.calls[0].arguments) !== canonical(value)
+      )
+        fail('SPECIALIST_SINGLE_CALL_REQUIRED');
+      let chosen;
+      try {
+        chosen = select(value, selected);
+      } catch (error) {
+        if (error.code === 'INVALID_CHILD_EXECUTION_ARGUMENTS' && inputShapeIssue(value, selected))
+          inputErrors.set(error, canonical(p.calls[0]));
+        throw error;
+      }
+      requestedScope(saved, chosen);
+      if (
+        chosen.projection === undefined &&
+        Buffer.byteLength(childMethodQuestion({ ...chosen, callId: p.calls[0].id })) > 16000
+      )
+        fail('CHILD_EXECUTION_INPUT_LIMIT');
+      return { saved, token, children, call: p.calls[0], chosen };
+    });
   }
   function writable(saved, token) {
     if (
@@ -577,65 +615,81 @@ export function createChildExecutionBinding({
       fail('STALE_CHILD_EXECUTION_PARENT');
     // Session's original writer check rejects expired leases, cancellation and a
     // replaced fence. Captured parent facts are not authority after an await.
-    const fresh = store.readClaim(token);
-    parentAuthority(fresh, selected);
-    if (
-      fresh.runId !== saved.runId ||
-      canonical(fresh.snapshot.proposal) !== canonical(saved.snapshot.proposal) ||
-      fresh.snapshot.cursor !== saved.snapshot.cursor ||
-      fresh.snapshot.phase !== saved.snapshot.phase
-    )
-      fail('STALE_CHILD_EXECUTION_PARENT');
-    if (Date.now() >= fresh.definition.deadlineAt) fail('TIMEOUT');
-    return fresh;
+    const live = native ? store.readChildParentClaimAsync(token) : store.readClaim(token);
+    return using(live, (fresh) => {
+      parentAuthority(fresh, selected);
+      if (
+        fresh.runId !== saved.runId ||
+        canonical(fresh.snapshot.proposal) !== canonical(saved.snapshot.proposal) ||
+        fresh.snapshot.cursor !== saved.snapshot.cursor ||
+        fresh.snapshot.phase !== saved.snapshot.phase
+      )
+        fail('STALE_CHILD_EXECUTION_PARENT');
+      if (Date.now() >= fresh.definition.deadlineAt) fail('TIMEOUT');
+      return fresh;
+    });
   }
   function admit(saved, call) {
-    const rows = executionRows(store, saved, selected);
-    if (rows.some((r) => r.call.id === call.id)) fail('CHILD_EXECUTION_ALREADY_ADMITTED');
-    if (
-      rows.some(
-        (r) =>
-          !['completed', 'failed', 'cancelled'].includes(r.child.status) ||
-          r.child.snapshot.phase !== 'terminal' ||
-          (r.child.status !== 'cancelled' && unknown(r.child))
+    const original = native
+      ? store.readChildParentContextAsync(saved.runId).then(({ parent: current, children }) => {
+          parentAuthority(current, selected);
+          if (
+            current.fence !== saved.fence ||
+            current.owner !== saved.owner ||
+            canonical(current.snapshot) !== canonical(saved.snapshot)
+          )
+            fail('STALE_CHILD_EXECUTION_PARENT');
+          return projectExecutionRows(children, current, selected);
+        })
+      : executionRows(store, saved, selected);
+    return using(original, (rows) => {
+      if (rows.some((r) => r.call.id === call.id)) fail('CHILD_EXECUTION_ALREADY_ADMITTED');
+      if (
+        rows.some(
+          (r) =>
+            !['completed', 'failed', 'cancelled'].includes(r.child.status) ||
+            r.child.snapshot.phase !== 'terminal' ||
+            (r.child.status !== 'cancelled' && unknown(r.child))
+        )
       )
-    )
-      fail('CHILD_EXECUTION_UNSETTLED');
-    return rows;
+        fail('CHILD_EXECUTION_UNSETTLED');
+      return rows;
+    });
   }
   // This is a successful local observation of the original owner's exhausted
   // slots, not a Child admission, handoff, source acquisition or retry permission.
   function capacity(saved, call, chosen) {
     requestedScope(saved, chosen);
-    const rows = admit(saved, call);
-    if (rows.length !== selected.execution.maxChildren) return null;
-    return {
-      sources: [],
-      childAdmission: {
-        schemaVersion: 'child-execution-admission@1',
-        admitted: false,
-        reason: 'execution-limit',
-        parentRunId: saved.runId,
-        rootId: saved.rootId,
-        callId: call.id,
-        taskId: taskId(call.id),
-        requestHash: sha256(canonical(call)),
-        binding: childExecutionBinding(selected),
-        methodId: chosen.method.id,
-        documents: chosen.documents,
-        maxChildren: selected.execution.maxChildren,
-        currentChildren: rows.map(({ child, call }) => ({
-          runId: child.runId,
+    return using(admit(saved, call), (rows) => {
+      if (rows.length !== selected.execution.maxChildren) return null;
+      return {
+        sources: [],
+        childAdmission: {
+          schemaVersion: 'child-execution-admission@1',
+          admitted: false,
+          reason: 'execution-limit',
+          parentRunId: saved.runId,
+          rootId: saved.rootId,
           callId: call.id,
-          taskId: child.definition.config.taskId,
-          status: child.status,
-          code: child.snapshot.code
-        }))
-      }
-    };
+          taskId: taskId(call.id),
+          requestHash: sha256(canonical(call)),
+          binding: childExecutionBinding(selected),
+          methodId: chosen.method.id,
+          documents: chosen.documents,
+          maxChildren: selected.execution.maxChildren,
+          currentChildren: rows.map(({ child, call }) => ({
+            runId: child.runId,
+            callId: call.id,
+            taskId: child.definition.config.taskId,
+            status: child.status,
+            code: child.snapshot.code
+          }))
+        }
+      };
+    });
   }
   async function drive({ saved, token, call, chosen }, signal, existing) {
-    saved = writable(saved, token);
+    saved = await writable(saved, token);
     signal?.throwIfAborted();
     const gateway = gatewayFactory();
     if (
@@ -658,6 +712,7 @@ export function createChildExecutionBinding({
       signal,
       durable: {
         store,
+        ...(native ? { checkpointAccess } : {}),
         ...(existing ? { runId: existing.runId } : {}),
         parentRunId: saved.runId,
         parentClaim: token,
@@ -676,7 +731,8 @@ export function createChildExecutionBinding({
       store,
       parentRunId: saved.runId,
       ...selected,
-      callId: call.id
+      callId: call.id,
+      checkpointAccess
     });
   }
   const binding = {
@@ -736,21 +792,20 @@ export function createChildExecutionBinding({
     sourceResults: true,
     recoveryVersion: 'child-execution-handoff@1',
     validate(value) {
-      const { saved, call } = current(value);
-      admit(saved, call);
+      return using(current(value), ({ saved, call }) => using(admit(saved, call), () => undefined));
     },
     async execute(value, { callId, signal }) {
-      const context = current(value, callId);
-      context.saved = writable(context.saved, context.token);
+      const context = await current(value, callId);
+      context.saved = await writable(context.saved, context.token);
       signal?.throwIfAborted();
-      const exhausted = capacity(context.saved, context.call, context.chosen);
+      const exhausted = await capacity(context.saved, context.call, context.chosen);
       return exhausted ?? drive(context, signal);
     },
     async reconcile(value, { callId, signal }) {
-      const context = current(value, callId);
-      let child = store.findChild(context.saved.runId, taskId(callId));
+      const context = await current(value, callId);
+      let child = selectedChild(store, context.saved.runId, taskId(callId), context.children);
       if (!child) {
-        context.saved = writable(context.saved, context.token);
+        context.saved = await writable(context.saved, context.token);
         signal?.throwIfAborted();
         return capacity(context.saved, context.call, context.chosen);
       }
@@ -763,23 +818,24 @@ export function createChildExecutionBinding({
         await waitForLease(Math.min(50, Math.max(1, child.leaseUntil - Date.now())), undefined, {
           signal
         });
-        child = store.inspect(child.runId);
+        child = native ? await store.inspectAsync(child.runId) : store.inspect(child.runId);
         validateChild(context.saved, child, context.call, context.chosen);
       }
-      context.saved = writable(context.saved, context.token);
+      context.saved = await writable(context.saved, context.token);
       if (child.status !== 'active')
         return readChildExecutionHandoff({
           store,
           parentRunId: context.saved.runId,
           ...selected,
-          callId
+          callId,
+          checkpointAccess
         });
       // Re-enter the original Runtime, never dispatch from this adapter. Its sealed
       // checkpoint alone decides safe continuation versus unknown non-replay.
       return drive(context, signal, child);
     },
     async verifyResult(value, context) {
-      const { saved } = parent();
+      const { saved } = await parent();
       if (context !== undefined) {
         const call = context?.call;
         if (!call || call.name !== binding.name) fail('CHILD_EXECUTION_HANDOFF_CHANGED');
@@ -793,7 +849,7 @@ export function createChildExecutionBinding({
         if (!call || call.name !== binding.name) fail('CHILD_EXECUTION_ADMISSION_CHANGED');
         const original = originalCall(saved, call.id, selected);
         if (canonical(original.call) !== canonical(call)) fail('CHILD_EXECUTION_ADMISSION_CHANGED');
-        const expected = capacity(saved, original.call, original.chosen);
+        const expected = await capacity(saved, original.call, original.chosen);
         if (!expected || canonical(value) !== canonical(expected))
           fail('CHILD_EXECUTION_ADMISSION_CHANGED');
         return;
@@ -802,7 +858,8 @@ export function createChildExecutionBinding({
         store,
         parentRunId: saved.runId,
         ...selected,
-        callId: value?.child?.callId
+        callId: value?.child?.callId,
+        checkpointAccess
       });
       if (
         canonical(value.child) !== canonical(expected.child) ||
@@ -826,10 +883,19 @@ export function createChildExecutionBinding({
       recoveryVersion: binding.recoveryVersion
     });
   const originalDefinition = definition();
+  if (native) nativeSerialProofOwners.add(binding);
+  const recoverInputProof = (operation) => {
+    try {
+      const result = operation();
+      return native && result?.then ? result.catch(() => null) : result;
+    } catch {
+      return null;
+    }
+  };
   inputOwners.set(
     binding,
-    (call, { error, result, allowedTools, allowedDocuments, historical = false } = {}) => {
-      try {
+    (call, { error, result, allowedTools, allowedDocuments, historical = false } = {}) =>
+      recoverInputProof(() => {
         if (
           !isDeepStrictEqual(originalFunctions, [
             binding.validate,
@@ -849,89 +915,89 @@ export function createChildExecutionBinding({
           return null;
         const issue = inputShapeIssue(call.arguments, selected);
         if (!issue) return null;
-        const { saved, token } = parent(),
-          groups = saved.snapshot.messages.filter(
+        return using(parent(), ({ saved, token }) => {
+          const groups = saved.snapshot.messages.filter(
             (m) => m.role === 'assistant' && m.calls?.some((c) => c.id === call.id)
           );
-        if (
-          groups.length !== 1 ||
-          groups[0].calls.length !== 1 ||
-          canonical(groups[0].calls[0]) !== canonical(call) ||
-          canonical(saved.definition.config.allowedTools ?? null) !==
-            canonical(allowedTools ?? null) ||
-          canonical(saved.definition.config.allowedDocuments ?? null) !==
-            canonical(allowedDocuments ?? null)
-        )
-          return null;
-        // Even malformed input cannot turn a known scope refusal into a correction.
-        const methods = selected.execution.methods.filter(
-          (m) => typeof call.arguments.methodId !== 'string' || m.id === call.arguments.methodId
-        );
-        const docs = Array.isArray(call.arguments.documents)
-          ? call.arguments.documents.filter((id) => typeof id === 'string')
-          : typeof call.arguments.documents === 'string'
-            ? [call.arguments.documents]
-            : selected.documents;
-        for (const method of methods) requestedScope(saved, { method, documents: docs });
-        const proof = {
-          schemaVersion: 'child-execution-input-validation@1',
-          ...issue,
-          repairable: true,
-          requestHash: sha256(canonical(call)),
-          runId: saved.runId,
-          rootId: saved.rootId,
-          grantId: saved.definition.grantId,
-          ownerBinding: childExecutionBinding(selected),
-          scopeHash: sha256(
-            canonical({
-              allowedTools: allowedTools ?? null,
-              allowedDocuments: allowedDocuments ?? null
-            })
-          )
-        };
-        if (historical) {
-          const pairs = saved.snapshot.messages
-            .filter((m) => m.role === 'tool' && m.callId === call.id)
-            .map((m) => m.result);
-          if (saved.snapshot.result?.callId === call.id) pairs.push(saved.snapshot.result);
-          // Never retrofit a proof to an old refusal, or accept a substituted receipt.
           if (
-            pairs.length !== 1 ||
-            canonical(pairs[0]) !== canonical(result) ||
-            pairs[0].validation?.schemaVersion !== proof.schemaVersion
+            groups.length !== 1 ||
+            groups[0].calls.length !== 1 ||
+            canonical(groups[0].calls[0]) !== canonical(call) ||
+            canonical(saved.definition.config.allowedTools ?? null) !==
+              canonical(allowedTools ?? null) ||
+            canonical(saved.definition.config.allowedDocuments ?? null) !==
+              canonical(allowedDocuments ?? null)
           )
             return null;
-          const { hostDefinitionsHash, ...storedProof } = pairs[0].validation;
-          if (canonical(storedProof) !== canonical(proof)) return null;
-        } else {
-          if (inputErrors.get(error) !== canonical(call)) return null;
-          const fresh = writable(saved, token),
-            s = fresh.snapshot;
-          if (
-            s.phase !== 'proposal-sealed' ||
-            s.cursor !== 0 ||
-            s.inFlight ||
-            s.partialEffects.length ||
-            s.unknownEffects.length ||
-            s.gatewayOutcome !== 'settled' ||
-            canonical(s.proposal?.calls) !== canonical([call])
-          )
-            return null;
-          admit(fresh, call);
-        }
-        return proof;
-      } catch {
-        return null;
-      }
-    }
+          // Even malformed input cannot turn a known scope refusal into a correction.
+          const methods = selected.execution.methods.filter(
+            (m) => typeof call.arguments.methodId !== 'string' || m.id === call.arguments.methodId
+          );
+          const docs = Array.isArray(call.arguments.documents)
+            ? call.arguments.documents.filter((id) => typeof id === 'string')
+            : typeof call.arguments.documents === 'string'
+              ? [call.arguments.documents]
+              : selected.documents;
+          for (const method of methods) requestedScope(saved, { method, documents: docs });
+          const proof = {
+            schemaVersion: 'child-execution-input-validation@1',
+            ...issue,
+            repairable: true,
+            requestHash: sha256(canonical(call)),
+            runId: saved.runId,
+            rootId: saved.rootId,
+            grantId: saved.definition.grantId,
+            ownerBinding: childExecutionBinding(selected),
+            scopeHash: sha256(
+              canonical({
+                allowedTools: allowedTools ?? null,
+                allowedDocuments: allowedDocuments ?? null
+              })
+            )
+          };
+          if (historical) {
+            const pairs = saved.snapshot.messages
+              .filter((m) => m.role === 'tool' && m.callId === call.id)
+              .map((m) => m.result);
+            if (saved.snapshot.result?.callId === call.id) pairs.push(saved.snapshot.result);
+            // Never retrofit a proof to an old refusal, or accept a substituted receipt.
+            if (
+              pairs.length !== 1 ||
+              canonical(pairs[0]) !== canonical(result) ||
+              pairs[0].validation?.schemaVersion !== proof.schemaVersion
+            )
+              return null;
+            const { hostDefinitionsHash, ...storedProof } = pairs[0].validation;
+            if (canonical(storedProof) !== canonical(proof)) return null;
+          } else {
+            if (inputErrors.get(error) !== canonical(call)) return null;
+            return using(writable(saved, token), (fresh) => {
+              const s = fresh.snapshot;
+              if (
+                s.phase !== 'proposal-sealed' ||
+                s.cursor !== 0 ||
+                s.inFlight ||
+                s.partialEffects.length ||
+                s.unknownEffects.length ||
+                s.gatewayOutcome !== 'settled' ||
+                canonical(s.proposal?.calls) !== canonical([call])
+              )
+                return null;
+              return using(admit(fresh, call), () => proof);
+            });
+          }
+          return proof;
+        });
+      })
   );
-  groupHistoryOwners.set(binding, (callId) => {
-    const { saved } = parent();
-    const groups = saved.snapshot.messages.filter(
-      (m) => m.role === 'assistant' && m.calls?.some((c) => c.id === callId)
-    );
-    return groups.length === 1 ? groups[0].calls : null;
-  });
+  groupHistoryOwners.set(binding, (callId) =>
+    using(parent(), ({ saved }) => {
+      const groups = saved.snapshot.messages.filter(
+        (m) => m.role === 'assistant' && m.calls?.some((c) => c.id === callId)
+      );
+      return groups.length === 1 ? groups[0].calls : null;
+    })
+  );
   groupOwners.set(binding, (calls, historical) => {
     if (
       !Array.isArray(calls) ||
@@ -939,25 +1005,27 @@ export function createChildExecutionBinding({
       calls.filter((c) => c.name === binding.name).length !== 1
     )
       return null;
-    const { saved, token } = parent(),
-      call = calls.find((c) => c.name === binding.name);
-    if (!historical) {
-      writable(saved, token);
-      if (
-        saved.snapshot.phase !== 'proposal-sealed' ||
-        saved.snapshot.cursor !== 0 ||
-        canonical(saved.snapshot.proposal.calls) !== canonical(calls)
-      )
-        fail('STALE_CHILD_EXECUTION_PARENT');
-    }
-    return {
-      schemaVersion: 'specialist-group-refusal@1',
-      runId: saved.runId,
-      ownerBinding: childExecutionBinding(selected),
-      groupHash: sha256(canonical(calls)),
-      callIds: calls.map((c) => c.id),
-      ownerCallId: call.id
-    };
+    const call = calls.find((c) => c.name === binding.name);
+    return using(parent(), ({ saved, token }) =>
+      using(historical ? saved : writable(saved, token), () => {
+        if (!historical) {
+          if (
+            saved.snapshot.phase !== 'proposal-sealed' ||
+            saved.snapshot.cursor !== 0 ||
+            canonical(saved.snapshot.proposal.calls) !== canonical(calls)
+          )
+            fail('STALE_CHILD_EXECUTION_PARENT');
+        }
+        return {
+          schemaVersion: 'specialist-group-refusal@1',
+          runId: saved.runId,
+          ownerBinding: childExecutionBinding(selected),
+          groupHash: sha256(canonical(calls)),
+          callIds: calls.map((c) => c.id),
+          ownerCallId: call.id
+        };
+      })
+    );
   });
   return binding;
 }
