@@ -63,6 +63,11 @@ import {
 import { PUBLICATION_BINDING, preparePublication } from './publication.mjs';
 import { validateProposal } from './runtime/proposal.mts';
 import { checkedRuntimeJournal, validateRuntimeJournal } from './runtime/checkpoint-journal.mts';
+import {
+  assertSameRecoveredRun,
+  createModelReservationAuthority,
+  verifyRecoveredCorrectionHistory
+} from './runtime/recovery-proof.mts';
 import { bounded, observeCommittedPublication } from './runtime/observation.mts';
 import {
   projectProviderProtocolDiagnostic,
@@ -84,27 +89,11 @@ import {
 export { cancelRuntimeCheckpoint, validateGatewayOutcomeCheckpoint };
 
 const failure = (code) => Object.assign(new Error(code), { code });
-const modelReservations = new WeakSet();
+const modelReservations = createModelReservationAuthority();
+const modelReservation = modelReservations.mint;
 // Only this Runtime's successful durable reserve operation mints a receipt.
 export function projectModelReservation(receipt) {
-  return receipt && modelReservations.has(receipt) ? { ...receipt } : null;
-}
-function modelReservation(view) {
-  const receipt = Object.freeze({
-    rootId: view.rootId,
-    runId: view.runId,
-    owner: view.owner,
-    fence: view.fence,
-    modelOrdinal: view.rootUsage.model,
-    round: view.snapshot.rounds,
-    ...(view.snapshot.purpose === 'compaction' ? { purpose: 'compaction' } : {}),
-    inputHash:
-      view.snapshot.purpose === 'compaction'
-        ? view.snapshot.summaryRequest.hash
-        : view.snapshot.working.hash
-  });
-  modelReservations.add(receipt);
-  return receipt;
+  return modelReservations.project(receipt);
 }
 const canonical = (value) =>
   JSON.stringify(value, (_, v) =>
@@ -774,71 +763,18 @@ async function drive(
     const noResponsePublication = () =>
       !ordinaryResponse || (ownerClarification && state.responseQuestion === undefined);
     function verifyCorrectionHistory(host) {
-      let count = 0,
-        partial = false;
-      for (let i = 1; i < state.messages.length; i++) {
-        const group = state.messages[i];
-        if (group.role !== 'assistant') continue;
-        const paired = group.calls.map((c, j) => state.messages[i + 1 + j]?.result);
-        if (paired.some((r) => r?.validation?.schemaVersion === 'specialist-group-refusal@1')) {
-          if (partial || !host.verifyGroupRejections(group.calls, paired))
-            throw failure('RECOVERY_CORRECTION_MISMATCH');
-          count++;
-          continue;
-        }
-
-        for (let j = 0; j < group.calls.length; j++) {
-          const message = state.messages[i + 1 + j];
-          if (message?.role !== 'tool') break;
-          const result = message.result;
-          if (
-            (result.partialPaths || []).some((path) =>
-              ['report.md', 'manifest.json'].includes(path)
-            ) ||
-            result.artifactEffects ||
-            result.memoryEffect
-          )
-            partial = true;
-          if (
-            !partial &&
-            group.calls.length === 1 &&
-            message.callId === group.calls[0].id &&
-            host.correctionEligible(group.calls[0], result)
-          ) {
-            count++;
-            const next = state.messages[i + 2];
-            if (
-              result.validation.schemaVersion === ORIGINAL_READ_CORRECTION &&
-              next &&
-              !matchesOriginalReadCorrection(
-                { kind: 'calls', calls: next.calls },
-                result.validation.resultRef
-              )
-            )
-              throw failure('RECOVERY_CORRECTION_MISMATCH');
-          }
-        }
-      }
-      if (
-        !Number.isSafeInteger(state.corrections ?? 0) ||
-        (state.corrections ?? 0) !== Math.min(count, 1) ||
-        (count > 1 && state.failureCode !== 'CORRECTION_LIMIT')
-      )
-        throw failure('RECOVERY_CORRECTION_MISMATCH');
+      verifyRecoveredCorrectionHistory(state, host);
     }
     function boundToOriginal(saved) {
       if (!submitting && saved.snapshot.host != null)
         assertHostSnapshotVersion(saved.snapshot.host, protectionFor(saved));
       validateRuntimeCheckpoint(saved.snapshot, saved.definition);
       validateControlObservations(saved.snapshot, saved.runId);
-      if (
-        canonical(saved.definition.bindings) !== canonical(durable.bindings) ||
-        saved.definition.grantId !== durable.grantId ||
-        saved.definition.question !== question ||
-        canonical(saved.definition.limits) !== canonical(budget) ||
-        canonical(saved.definition.config) !== canonical(config)
-      )
-        throw failure('RUN_BINDINGS_MISMATCH');
+      assertSameRecoveredRun(
+        saved.definition,
+        { bindings: durable.bindings, grantId: durable.grantId, question, limits: budget, config },
+        canonical
+      );
     }
     const asyncCheckpoint = durable?.checkpointAccess === 'postgres-async@1';
     if (asyncCheckpoint && typeof durable.store.claimAsync !== 'function')
