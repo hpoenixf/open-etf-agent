@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { safeDirectory } from './storage-files.mjs';
+import { postgresOwnerScope } from './postgres-owner-scope.mjs';
+import { withPostgresRuntimeScope } from './postgres-async-transaction.mjs';
 
 const FILE = '.display-turn-order.sqlite';
 const APP_ID = 0x4f544944;
@@ -10,7 +12,12 @@ const messageFilename = /^[A-Za-z0-9_-]{1,48}\.json$/u;
 const failed = (code: string) => Object.assign(new Error(code), { code });
 const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
 
-type Scope = { directory: string; projectId: string; conversationId: string };
+type Scope = {
+  directory: string;
+  projectId: string;
+  conversationId: string;
+  postgres?: { workspace: string; connectionString: string };
+};
 type Turn = { name: string; written: bigint };
 type WindowOptions = {
   limit: number;
@@ -146,23 +153,193 @@ async function readNativeTurn(directory: string, name: string): Promise<Turn | u
   }
 }
 
-async function rebuildIfNeeded(db: DatabaseSync, directory: string): Promise<number> {
-  const initial = await directoryStamp(directory);
-  if (currentStamp(db) === initial) return 0;
-  db.exec('DELETE FROM turns');
-  const insert = db.prepare('INSERT INTO turns VALUES(?,?)');
+async function scanTurns(
+  directory: string,
+  initial: string,
+  receive: (turn: Turn) => void
+): Promise<number> {
   const directoryEntries = await opendir(directory);
   let enumerated = 0;
   for await (const entry of directoryEntries) {
     enumerated++;
     if (!entry.isFile() || !messageFilename.test(entry.name)) continue;
     const turn = await readNativeTurn(directory, entry.name);
-    if (turn) insert.run(turn.name, turn.written);
+    if (turn) receive(turn);
   }
   if ((await directoryStamp(directory)) !== initial)
     throw failed('CONVERSATION_INDEX_SOURCE_CHANGED');
+  return enumerated;
+}
+
+async function rebuildIfNeeded(db: DatabaseSync, directory: string): Promise<number> {
+  const initial = await directoryStamp(directory);
+  if (currentStamp(db) === initial) return 0;
+  db.exec('DELETE FROM turns');
+  const insert = db.prepare('INSERT INTO turns VALUES(?,?)');
+  const enumerated = await scanTurns(directory, initial, (turn) =>
+    insert.run(turn.name, turn.written)
+  );
   saveStamp(db, initial);
   return enumerated;
+}
+
+// PostgreSQL projects promise not to create local databases. Cache only
+// ordering metadata from their original immutable intent files, never bodies
+// or authorization. With a cold process (or an external publisher), rebuild at
+// most once for a stable directory identity; a hot page is a binary seek.
+type MemoryOrder = { stamp: string; rows: Turn[]; byName: Map<string, Turn> };
+const postgresOrder = new Map<string, MemoryOrder>();
+type Rebuild = {
+  stamp: string;
+  result: Promise<{ order: MemoryOrder; enumeratedEntries: number }>;
+};
+const postgresRebuilds = new Map<string, Rebuild>();
+const MAX_CACHE_CONVERSATIONS = 16;
+const MAX_CACHE_KEYS = 50_000;
+let cachedKeys = 0;
+
+function compareTurns(a: Turn, b: Turn) {
+  return a.written < b.written
+    ? -1
+    : a.written > b.written
+      ? 1
+      : a.name < b.name
+        ? -1
+        : a.name > b.name
+          ? 1
+          : 0;
+}
+
+function lowerBound(rows: readonly Turn[], cursor: Turn, inclusive = false) {
+  let left = 0;
+  let right = rows.length;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    const comparison = compareTurns(rows[mid]!, cursor);
+    if (comparison < 0 || (inclusive && comparison === 0)) left = mid + 1;
+    else right = mid;
+  }
+  return left;
+}
+
+function forgetMemoryOrder(key: string) {
+  const prior = postgresOrder.get(key);
+  if (!prior) return;
+  cachedKeys -= prior.rows.length;
+  postgresOrder.delete(key);
+}
+
+function rememberMemoryOrder(key: string, order: MemoryOrder) {
+  forgetMemoryOrder(key);
+  if (order.rows.length > MAX_CACHE_KEYS) return;
+  while (
+    postgresOrder.size >= MAX_CACHE_CONVERSATIONS ||
+    cachedKeys + order.rows.length > MAX_CACHE_KEYS
+  ) {
+    const oldest = postgresOrder.keys().next();
+    if (oldest.done) break;
+    forgetMemoryOrder(oldest.value);
+  }
+  cachedKeys += order.rows.length;
+  postgresOrder.set(key, order);
+}
+
+async function memoryLocation(scope: Scope) {
+  if (scope.postgres?.workspace !== scope.projectId) throw failed('CONVERSATION_INDEX_SCOPE');
+  const root = await safeDirectory(scope.directory);
+  const directory = await safeDirectory(join(root, 'messages'));
+  return { directory, key: JSON.stringify([root, scope.projectId, scope.conversationId]) };
+}
+
+async function memoryOrder(directory: string, key: string, stamp: string) {
+  const cached = postgresOrder.get(key);
+  if (cached?.stamp === stamp) {
+    rememberMemoryOrder(key, cached);
+    return { order: cached, enumeratedEntries: 0 };
+  }
+  const current = postgresRebuilds.get(key);
+  if (current?.stamp === stamp)
+    return { order: (await current.result).order, enumeratedEntries: 0 };
+  const rebuild = {
+    stamp,
+    result: (async () => {
+      const rows: Turn[] = [];
+      const enumeratedEntries = await scanTurns(directory, stamp, (turn) => rows.push(turn));
+      rows.sort(compareTurns);
+      const order = { stamp, rows, byName: new Map(rows.map((turn) => [turn.name, turn])) };
+      return { order, enumeratedEntries };
+    })()
+  };
+  postgresRebuilds.set(key, rebuild);
+  try {
+    const result = await rebuild.result;
+    if (postgresRebuilds.get(key) === rebuild) rememberMemoryOrder(key, result.order);
+    return result;
+  } finally {
+    if (postgresRebuilds.get(key) === rebuild) postgresRebuilds.delete(key);
+  }
+}
+
+async function readPostgresWindow(scope: Scope, options: WindowOptions): Promise<IndexWindow> {
+  const { directory, key } = await memoryLocation(scope);
+  const { order, enumeratedEntries } = await memoryOrder(
+    directory,
+    key,
+    await directoryStamp(directory)
+  );
+  const { limit, before, through, exclude } = options;
+  const cursorName = before ?? through;
+  const cursor = cursorName ? order.byName.get(cursorName) : undefined;
+  if (cursorName && !cursor) throw failed('CONVERSATION_CURSOR_NOT_FOUND');
+  const { rows } = order;
+  const boundary = cursor ? lowerBound(rows, cursor, through !== undefined) : rows.length;
+  const first = rows[0];
+  const last = rows.at(-1);
+  const newestFirst: Turn[] = [];
+  for (let i = boundary - 1; i >= 0 && newestFirst.length <= limit; i--) {
+    const entry = rows[i]!;
+    if (entry.name !== exclude) newestFirst.push(entry);
+  }
+  if (cursor && (await readNativeTurn(directory, cursor.name))?.written !== cursor.written)
+    throw failed('CONVERSATION_CURSOR_NOT_FOUND');
+  return {
+    first,
+    last,
+    newestFirst: newestFirst.slice(0, limit),
+    hasOlder: newestFirst.length > limit,
+    examined: { enumeratedEntries, windowKeys: newestFirst.length }
+  };
+}
+
+async function publishPostgresTurn(scope: Scope, name: string, publish: () => Promise<void>) {
+  const { directory, key } = await memoryLocation(scope);
+  const postgres = scope.postgres!;
+  const coordination = postgresOwnerScope(
+    { workspace: postgres.workspace, namespace: scope.conversationId },
+    'conversation-turn-order'
+  );
+  // All upgraded PG publishers share this existing native lock. Only the
+  // immutable filesystem publication is inside; no scan, model or Session
+  // call can retain the lock. If ACK is lost, the original can be read back
+  // and a later read derives the cache from the changed directory stamp.
+  await withPostgresRuntimeScope(postgres.connectionString, { scope: coordination }, async () => {
+    const stamp = await directoryStamp(directory);
+    await publish();
+    const before = postgresOrder.get(key);
+    if (before?.stamp !== stamp) return;
+    const turn = await readNativeTurn(directory, name);
+    if (!turn) throw failed('CONVERSATION_INDEX_SOURCE_CHANGED');
+    const currentStamp = await directoryStamp(directory);
+    // Another reader may already have rebuilt while our file was written.
+    if (postgresOrder.get(key) !== before) return;
+    forgetMemoryOrder(key);
+    const old = before.byName.get(name);
+    if (old) before.rows.splice(lowerBound(before.rows, old), 1);
+    before.rows.splice(lowerBound(before.rows, turn), 0, turn);
+    before.byName.set(name, turn);
+    before.stamp = currentStamp;
+    rememberMemoryOrder(key, before);
+  });
 }
 
 function readsBigInt(statement: StatementSync) {
@@ -195,6 +372,7 @@ export async function readTurnIndex(scope: Scope, options: WindowOptions): Promi
     throw failed('CONVERSATION_INDEX_WINDOW');
   for (let attempt = 0; ; attempt++) {
     try {
+      if (scope.postgres) return await readPostgresWindow(scope, options);
       return await withIndex(scope, async (db, directory) => {
         const enumeratedEntries = await rebuildIfNeeded(db, directory);
         const requested = before ?? through;
@@ -247,6 +425,7 @@ export async function readTurnIndex(scope: Scope, options: WindowOptions): Promi
 // the previous fingerprint, so the next reader reconstructs from original files.
 export async function publishIndexedTurn(scope: Scope, name: string, publish: () => Promise<void>) {
   if (!messageFilename.test(name)) throw failed('CONVERSATION_INDEX_WINDOW');
+  if (scope.postgres) return publishPostgresTurn(scope, name, publish);
   await withIndex(scope, async (db, directory) => {
     const prior = await directoryStamp(directory);
     const synchronized = currentStamp(db) === prior;
