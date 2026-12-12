@@ -202,6 +202,7 @@ export function createOpenAIResponsesGateway({
   finalOnlyMaxInputBytes = maxInputBytes,
   ownerIdleTimeout = false,
   fetchImpl = globalThis.fetch,
+  projectRequestMessages,
   observeTransport
 } = {}) {
   if (
@@ -211,6 +212,7 @@ export function createOpenAIResponsesGateway({
   )
     fail('OPENAI_RESPONSES_BLOCKED');
   if (
+    (projectRequestMessages !== undefined && typeof projectRequestMessages !== 'function') ||
     typeof apiKey !== 'string' ||
     !apiKey ||
     /[\r\n]/.test(apiKey) ||
@@ -247,7 +249,11 @@ export function createOpenAIResponsesGateway({
         return await runProviderIdleTransport(
           async (signal, progress) => {
             signal?.throwIfAborted();
-            const body = encode({ messages, tools, reasoningByCall, finalOnly }, maxOutputTokens);
+            const projected = projectRequestMessages?.({ messages, reservation }) ?? messages;
+            const body = encode(
+              { messages: projected, tools, reasoningByCall, finalOnly },
+              maxOutputTokens
+            );
             if (body.includes(apiKey)) fail('OPENAI_RESPONSES_CREDENTIAL_ECHO');
             if (
               Buffer.byteLength(body) >

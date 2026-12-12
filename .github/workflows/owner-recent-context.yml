@@ -1,0 +1,38 @@
+name: Recent context PostgreSQL trial
+on:
+  push:
+    branches: [wip/dot-owner-recent-context-trial]
+  pull_request:
+    paths:
+      - 'src/recent-context/**'
+      - 'test/owner-recent-context*.test.mjs'
+      - '.github/workflows/owner-recent-context.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-pg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.11.1'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Qualify synthetic recap with a private PostgreSQL instance
+        run: |
+          set -euo pipefail
+          umask 077
+          base="$(mktemp -d "$RUNNER_TEMP/recap.XXXXXXXX")"
+          b="$(pg_config --bindir)"
+          sock="$base/recap-pg-socket"
+          mkdir "$sock"
+          "$b/initdb" -D "$base/data" --encoding=UTF8 --locale=C --auth-local=peer --auth-host=reject
+          "$b/pg_ctl" -D "$base/data" -l "$base/pg.log" -o "-k $sock -h '' -p 55491 -c unix_socket_permissions=0700" -w start
+          trap '"$b/pg_ctl" -D "$base/data" -m fast -w stop' EXIT
+          export OPEN_RECENT_CONTEXT_TEST_SOCKET="$sock"
+          npm run typecheck
+          node --test test/owner-recent-context*.test.mjs

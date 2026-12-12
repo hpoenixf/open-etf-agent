@@ -14,7 +14,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
+  createConversation, inspectConversation, inspectConversationMessage, readDailyConversationBaseline, readConversationMessage, readConversationDisplayPage, readConversationDisplayTurns, readConversationInput, readConversationHistoryEntry, readConversationMemoryCapture, titleForConversationInput, submitConversationMessage,
   workConversationMessage, cancelConversationMessage,
   readConversationBody, readConversationSources,
 } from './conversation.mjs';
@@ -35,10 +35,12 @@ import { prepareOwnerLangfuse } from './gui-langfuse.mjs';
 import { OWNER_MEMORY_JSON_LIMIT } from './owner-memory/http.mjs';
 import { projectPostgres } from './project-persistence.mjs';
 import { acquirePostgresScheduledWorker } from './postgres-scheduled-worker.mjs';
+import { isOwnerReferenceRehearsal } from './recent-context/application-rehearsal.mjs';
 
 const routeId = '[A-Za-z0-9_-]{1,48}';
 const idPattern = new RegExp('^'+routeId+'$');
 const conversationPath = new RegExp('^/api/conversations/('+routeId+')$');
+const pagedConversationPath = new RegExp('^/api/conversations/('+routeId+')\\?turns=50(?:&(before|through)=('+routeId+'))?$');
 const pdfPath = new RegExp('^/api/conversations/('+routeId+')/pdf$');
 const pdfId = /^[a-f0-9]{64}$/;
 const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
@@ -140,11 +142,12 @@ const loopbackListener = Symbol('loopback-gui-listener');
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, resolveOwnerMemoryCapture, scheduleManagement, processRole = 'combined' } = {}, listenerScope) {
+export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin, liveConfig, env = process.env, fetchImpl, ownerWebTransport, ownerWindFetch, dailyClock, onDailyCompleted, smtpOptions, ownerDailyDigest, langfuseOptions, afterConversationWork, ownerMemoryManagement, resolveOwnerMemoryCapture, scheduleManagement, ownerReferenceRehearsal, processRole = 'combined' } = {}, listenerScope) {
   if(!['combined','web','scheduled-worker'].includes(processRole))reject(400,'INVALID_GUI_PROCESS_ROLE');
   const consumesDaily=processRole!=='web';
   if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
     reject(500,'INVALID_OWNER_MEMORY_CAPTURE_HOST');
+  if(ownerReferenceRehearsal!==undefined&&(!isOwnerReferenceRehearsal(ownerReferenceRehearsal)||processRole!=='web'))reject(500,'INVALID_OWNER_REFERENCE_REHEARSAL');
   if (ownerMemoryManagement !== undefined && (!ownerMemoryManagement ||
     typeof ownerMemoryManagement.handle !== 'function' ||
     typeof ownerMemoryManagement.available !== 'function')) {
@@ -179,6 +182,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
   const chartAuto=chartAvailable&&connectivity.wind===true&&env.ETF_GUI_FINANCIAL_CHART_AUTO==='1';
   const ownerSearchSettings=Object.fromEntries([connectivity.search,...(connectivity.searchAlternates??[])].filter(Boolean).map(provider=>[provider,prepareOwnerSearch(provider,env)]));
   const ownerWindSettings=connectivity.wind?((await import('./gui-owner-wind.mjs')).prepareOwnerWind(true,env)):undefined;
+  if(ownerReferenceRehearsal!==undefined){
+    if(!ownerAdmission||!freeform||!live?.openAIKey)reject(500,'INVALID_OWNER_REFERENCE_REHEARSAL');
+    const boundProject=await inspectResearchProject({projectDir});
+    if(ownerReferenceRehearsal.workspaceId!==boundProject.projectId||
+      !isDeepStrictEqual(boundProject.config,expectedConfig))reject(500,'INVALID_OWNER_REFERENCE_REHEARSAL');
+  }
   const demo = await guiProject(projectDir, expectedConfig, live, freeform);
   projectDir = demo.projectDir;
   const assetsByPath = new Map(await Promise.all([...assets].map(async ([route, [name,type]]) =>
@@ -302,10 +311,12 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
       return ownerCaptureBinding(grant) ? grant : undefined;
     } catch { return undefined; }
   }
-  async function detail(conversationId, req) {
+  async function detail(conversationId, req, paging) {
     const messages = [];
     const isWorking=messageId=>working.has(workKey(conversationId,messageId));
-    for await (const m of readConversationDisplayTurns({projectDir,conversationId,isWorking})){
+    const options={projectDir,conversationId,isWorking};
+    const page=paging&&await readConversationDisplayPage({...options,...paging});
+    for await (const m of page?.turns??readConversationDisplayTurns(options)){
       const {input,run,chartViews,workerWasRunning}=m;
       let output=null,error=m.outputError;
       if(m.output){
@@ -332,7 +343,8 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         question: input.text, sourceId: input.sourceManifestSha256, ...(effort?{reasoningEffort:effort}:{}), ...(chartViews.length?{chartViews}:{}), ...(input.researchDepth===undefined?{}:{researchDepth:input.researchDepth}), ...(effectiveResearchIntent?{effectiveResearchIntent}:{}), ...(deepProgress?{deepProgress}:{}), ...(['research','deep'].includes(effectiveResearchIntent)&&output?{evidenceAssessment:'unreviewed'}:{}), ...(supportsPdfAttachment&&input.sourceManifestSha256?{attachment:await pdfAttachment(conversationId,input.sourceManifestSha256)}:{}), output, error,
       });
     }
-    return { id: conversationId, title: titleForConversationInput(messages[0]?.question), messages };
+    return { id: conversationId, title: titleForConversationInput(page?page.firstQuestion:messages[0]?.question), messages,
+      ...(page?{older:page.older}:{}) };
   }
   let uploading=false;
   const pdfDirectory=conversationId=>join(projectDir,'conversations',conversationId,'pdf-uploads');
@@ -351,8 +363,10 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
     const source = sourceFor(sourceId);
     if (!freeform&&!source&&!(localPdfEvidence&&attachedPdf)) reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace=telemetry?.start();
+    const referenceRehearsal=ownerReferenceRehearsal?.bind(demo.projectId,conversationId,messageId);
     const perform = () =>
       workConversationMessage({ projectDir, conversationId, messageId, ownerMemoryCapture,
+        ...(referenceRehearsal?{referenceRehearsal}:{}),
         ...(live?{apiKey:live.apiKey,openAIKey:live.openAIKey,geminiFreeKey:live.geminiFreeKey,goHealth,fetchImpl,ownerWebTransport,ownerWindSettings,ownerSearchSettings,ownerWindFetch,ownerAdmission,observeGuiRun:trace?.observe}:{gateway:demoGateway(source),...(asyncOfflineCancel?{checkpointAccess:'postgres-async@1'}:{})}), hostSignal: hostSignal.signal });
     const start = Promise.resolve().then(perform);
     // Trusted in-process fixture hook; normal workers take the original path.
@@ -564,6 +578,7 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
         if (asset) return send(200, asset.bytes, asset.type+'; charset=utf-8');
         if (req.url === '/api/workspace') return send(200, {
           schemaVersion: 'local-gui@1', mode, reasoningEffort,
+          turnPagination:true,
           ...(live?.geminiFreeKey?{geminiFreePublicFallback:true}:{}),
           ...(freeform?{toolCatalog:ownerToolCatalog({connectivity,chartAvailable,chartAuto:chartAuto||agentChart,dailyBrief:Boolean(dailyBriefSkill)})}:{}),
           ...(live?{liveNotice:{...(ownerAdmission?{maxConcurrentRuns:workerCapacity}:{}),maxModelCallsPerRun:expectedConfig.limits.model,...(freeform?{freeform:true,connectivity:{web:connectivity.web===true,...(connectivity.linkedPdf===true?{linkedPdf:true}:{}),search:!!connectivity.search,...(connectivity.search?{searchProvider:connectivity.search}:{}),...(connectivity.searchAlternates?{searchAlternates:connectivity.searchAlternates}:{}),wind:connectivity.wind===true}}:{})}}:{}),
@@ -625,6 +640,15 @@ export async function createLocalGuiWorkspace({ projectDir, origin: mountOrigin,
           return send(200,Buffer.from(output.report.text), 'text/markdown; charset=utf-8', {
             'content-disposition': 'attachment; filename="etf-report-'+messageId+'.md"',
           });
+        }
+        const pageMatch=pagedConversationPath.exec(req.url);
+        if(pageMatch){
+          try{return send(200,await detail(pageMatch[1],req,pageMatch[2]?{[pageMatch[2]]:pageMatch[3]}:{}));}
+          catch(error){
+            if(error.code==='CONVERSATION_CURSOR_NOT_FOUND')reject(404,'NOT_FOUND');
+            if(typeof error.code==='string'&&error.code.startsWith('CONVERSATION_INDEX_'))reject(503,'GUI_HISTORY_UNAVAILABLE');
+            throw error;
+          }
         }
         const match = conversationPath.exec(req.url);
         if (match) return send(200, await detail(match[1],req));

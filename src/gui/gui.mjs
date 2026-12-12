@@ -6,6 +6,8 @@ import { renderMarkdown } from './markdown.mjs';
 import {mountOwnerMemory} from './owner-memory.mjs';
 const byId = id => document.getElementById(id);
 const state = { workspace: null, conversation: null, detail: null, poll: null, submitting: false, sending:false, sendAcknowledged:false, loading:null, loadFailed:false, pending: null, failures: 0, selection:0, refreshSequence:0, appliedRefresh:0, progress:new Map(), readSources:new Map(), stopping:new Map() };
+const freshTurnHistory=anchor=>({anchor,before:undefined,opened:false,loading:false,retry:false});
+let turnHistory=freshTurnHistory(undefined);
 const statusLabels = {
   'admission-pending':'接收待确认', 'completed':'已完成', 'failed':'未完成', 'cancelled':'已取消',
   'active':'等待执行', 'fenced':'已暂停', 'unknown':'结果未知',
@@ -594,12 +596,7 @@ function showAnswerCharts(response,views,blocks=[]){
   }
   return finish;
 }
-function render() {
-  const t = byId('transcript'), pane=byId('reading-pane');
-  const savedTop=pane.scrollTop;
-  t.replaceChildren();
-  chartQueue=[];
-  for (const m of state.detail?.messages ?? []) {
+function renderTurn(m,settleCharts=false) {
     const article = make('article',undefined,'turn');
     article.dataset.turnId=m.id;
     const prompt = make('section',undefined,'turn-prompt');
@@ -747,17 +744,68 @@ function render() {
           if (liveMode() && !ownerMode() && !confirmLive(Boolean(m.attachment))) return;
           await api('/api/conversations/'+conversationId+'/messages/'+m.id+'/work',
             liveMode()&&!ownerMode()?{approveLive:true}:{});
-          if(state.conversation===conversationId)await refresh();
+          if(state.conversation===conversationId){
+            if(state.workspace.turnPagination===true&&!state.detail?.messages.slice(-50).some(item=>item.id===m.id)){
+              await select(conversationId,m.id);
+              return;
+            }
+            await refresh();
+          }
         } catch(e) { if(state.conversation===conversationId)failed(e); }
       });
       response.append(b);
     }
     article.append(prompt,response);
-    t.append(article);
-  }
-  byId('intro').hidden = Boolean(state.loading||state.loadFailed||(state.detail?.messages.length ?? 0)>0);
-  pane.scrollTop=savedTop;
+    if(settleCharts)finishCharts();
+    return article;
+}
+function render() {
+  const t=byId('transcript'), pane=byId('reading-pane');
+  const savedTop=pane.scrollTop;
+  const atEnd=t.childElementCount>0&&pane.scrollHeight-pane.clientHeight-savedTop<=96;
+  t.replaceChildren();
+  chartQueue=[];
+  for(const item of state.detail?.messages??[])t.append(renderTurn(item));
+  byId('intro').hidden=Boolean(state.loading||state.loadFailed||(state.detail?.messages.length??0)>0);
+  pane.scrollTop=atEnd?pane.scrollHeight:savedTop;
+  syncTurnHistory();
   controls();
+}
+function syncTurnHistory(){
+  const {anchor,before,opened,loading,retry}=turnHistory;
+  const bar=byId('turn-history'), button=byId('turn-history-load'), status=byId('turn-history-status');
+  bar.hidden=!before&&!opened;
+  byId('turn-history-latest').hidden=state.workspace?.turnPagination!==true||!anchor;
+  button.hidden=!before;
+  button.disabled=loading;
+  button.textContent=retry?'重试加载更早的对话':'加载更早的对话';
+  status.textContent=loading?'正在加载更早的对话…':retry?'暂时无法加载，当前对话仍可阅读。':opened&&!before?'已到这段对话的开头。':'';
+}
+async function loadOlderTurns(){
+  const history=turnHistory, selection=state.selection, conversation=state.conversation;
+  if(!history.before||history.loading||state.loading||scheduleMode()||byId('main').dataset.ownerMemory==='true')return;
+  const current=()=>turnHistory===history&&state.selection===selection;
+  const cursor=history.before;
+  history.loading=true;history.retry=false;history.opened=true;syncTurnHistory();
+  try{
+    const page=await api('/api/conversations/'+encodeURIComponent(conversation)+'?turns=50&before='+encodeURIComponent(cursor),undefined,15000);
+    if(!current())return;
+    if(page.id!==conversation||!Array.isArray(page.messages)||page.older===cursor||
+       page.older!==null&&page.messages[0]?.id!==page.older)throw Error('INVALID_TURN_PAGE');
+    const transcript=byId('transcript'), pane=byId('reading-pane'), anchor=transcript.children[0];
+    const currentMessages=state.detail.messages, known=new Set(currentMessages.map(item=>item.id));
+    const older=page.messages.filter(item=>!known.has(item.id));
+    const nodes=older.map(item=>renderTurn(item,true));
+    const top=anchor?.getBoundingClientRect().top;
+    transcript.prepend(...nodes);
+    state.detail={...state.detail,messages:[...older,...currentMessages]};
+    history.before=page.older;
+    history.loading=false;
+    syncTurnHistory();
+    if(top!==undefined)pane.scrollTop+=anchor.getBoundingClientRect().top-top;
+    controls();
+  }catch{if(current())history.retry=true;}
+  finally{history.loading=false;if(current())syncTurnHistory();}
 }
 function scheduleRefresh() {
   clearTimeout(state.poll);
@@ -772,7 +820,9 @@ async function refresh() {
   const seq=++state.refreshSequence;
   const stale=()=>state.selection!==selection||seq<state.appliedRefresh;
   let detail;
-  try{detail=await api('/api/conversations/'+selected,undefined,15000);}
+  const paged=state.workspace.turnPagination===true;
+  const pageQuery=paged?'?turns=50'+(turnHistory.anchor?'&through='+encodeURIComponent(turnHistory.anchor):''):'';
+  try{detail=await api('/api/conversations/'+selected+pageQuery,undefined,15000);}
   catch(error){if(!stale())throw error;return;}
   if(stale())return;
   state.appliedRefresh=seq;
@@ -784,6 +834,12 @@ async function refresh() {
   }
   state.failures = 0;
   const old = JSON.stringify(state.detail);
+  if(paged){
+    if(turnHistory.before===undefined)turnHistory.before=detail.older;
+    const newestIds=new Set(detail.messages.map(item=>item.id));
+    const older=(state.detail?.messages??[]).filter(item=>!newestIds.has(item.id));
+    detail.messages=[...older,...detail.messages];
+  }
   state.detail = detail;
   const row = state.workspace.conversations.find(c=>c.id===selected);
   const title = detail.title;
@@ -808,6 +864,7 @@ async function select(id,messageId) {
   if (state.pending && state.pending.conversationId !== id) return;
   memoryView.hide();
   const changed=state.conversation!==id;
+  const differentAnchor=messageId!==turnHistory.anchor;
   if (changed) {
     state.progress.clear();
     state.readSources.clear();
@@ -820,6 +877,10 @@ async function select(id,messageId) {
   }
   clearTimeout(state.poll);
   const selection=++state.selection; state.conversation=id;
+  if(changed||differentAnchor){
+    turnHistory=freshTurnHistory(messageId);
+    state.detail=null;
+  }
   state.loading=state.sendAcknowledged?'sent':'open'; state.loadFailed=false;
   restoreDraft();
   location.hash=id+(messageId?'~'+messageId:'');
@@ -829,7 +890,11 @@ async function select(id,messageId) {
   try {
     await refresh();
     if(state.selection!==selection)return false;
-    focusTurn(messageId);
+    if(messageId)focusTurn(messageId);
+    else if(state.workspace.turnPagination===true&&(changed||differentAnchor)){
+      const pane=byId('reading-pane');
+      pane.scrollTop=pane.scrollHeight;
+    }
     return true;
   } catch {
     if(state.selection!==selection)return false;
@@ -1069,6 +1134,11 @@ byId('desktop-evidence').addEventListener('keydown',event=>{
   preserveReadingAnchor(()=>setEvidenceOpen(false));
   byId('evidence-toggle').focus();
 });
+byId('turn-history-load').addEventListener('click',()=>void loadOlderTurns());
+byId('turn-history-latest').addEventListener('click',()=>{if(state.conversation)void select(state.conversation).catch(failed);});
+byId('reading-pane').addEventListener('scroll',()=>{
+  if(!turnHistory.retry&&byId('reading-pane').scrollTop<=96)void loadOlderTurns();
+},{passive:true});
 byId('history-search').addEventListener('input',()=>{if(state.workspace){refreshHistory();controls();}});
 byId('question').addEventListener('input',()=>{if(!state.pending){saveDraft();controls();}});
 byId('pdf-file').addEventListener('change',()=>{
