@@ -3,9 +3,14 @@ type RuntimeCheckpoint = {
   phase: string;
   inFlight?: Dispatch | null;
   unknownEffects?: unknown;
-  gatewayOutcome?: string;
-  status?: string;
-  code?: string | null;
+  gatewayOutcome?: unknown;
+};
+
+export type CancelledRuntimeCheckpoint = {
+  readonly phase: 'terminal';
+  readonly status: 'cancelled';
+  readonly code: 'CANCELLED';
+  readonly gatewayOutcome?: unknown;
 };
 
 function effectCallId(effect: unknown): unknown {
@@ -27,17 +32,34 @@ export function retainUnknownDispatch(state: RuntimeCheckpoint, dispatch = state
       dispatched: true
     });
 }
-export function cancelRuntimeCheckpoint(state: RuntimeCheckpoint) {
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isCancellationInput(value: unknown): value is RuntimeCheckpoint {
+  if (!record(value) || typeof value.phase !== 'string') return false;
+  const dispatch = value.inFlight;
+  return (
+    dispatch === undefined ||
+    dispatch === null ||
+    (record(dispatch) && typeof dispatch.callId === 'string')
+  );
+}
+
+export function cancelRuntimeCheckpoint(state: unknown): CancelledRuntimeCheckpoint {
+  if (!isCancellationInput(state)) throw failure('INVALID_RUNTIME_CHECKPOINT');
   const cancelled = structuredClone(state);
   retainUnknownDispatch(cancelled);
   // Terminal uncertainty is owned by unknownEffects. Keep the complete dispatch
   // there, not a second large inFlight copy that cannot be resumed after cancel.
   delete cancelled.inFlight;
   if (cancelled.phase === 'model-reserved') cancelled.gatewayOutcome = 'unknown';
-  cancelled.phase = 'terminal';
-  cancelled.status = 'cancelled';
-  cancelled.code = 'CANCELLED';
-  return cancelled;
+  return Object.assign(cancelled, {
+    phase: 'terminal',
+    status: 'cancelled',
+    code: 'CANCELLED'
+  } as const);
 }
 
 // Optional additive checkpoint fact. Absence is a legacy record, never a newly

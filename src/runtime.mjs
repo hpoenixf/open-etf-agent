@@ -26,6 +26,7 @@ import {
   ORIGINAL_READ_CORRECTION,
   matchesOriginalReadCorrection
 } from './run-control.mjs';
+import { projectReservationCancellation } from './runtime/run-control.mts';
 import {
   validateSchedule,
   scheduleRunId,
@@ -3272,7 +3273,7 @@ async function drive(
         semanticStatus: 'unreviewed'
       };
       if (cancellationReservation) {
-        let proof;
+        let sameFencePersistedCancellation = false;
         try {
           const prior = cancellationReservation,
             current = inspectPostgresRun
@@ -3291,19 +3292,11 @@ async function drive(
             canonical(current.rootUsage) === canonical(prior.rootUsage) &&
             canonical(current.snapshot) === canonical(cancelRuntimeCheckpoint(prior.snapshot))
           )
-            proof = { kind: 'same-fence-persisted-cancellation' };
+            sameFencePersistedCancellation = true;
         } catch {
           /* No exact readback does not establish cancellation. */
         }
-        const decision = decideRunControl({ kind: 'operator-cancel-at-model-reservation', proof });
-        // The earlier durable reservation is the no-redispatch barrier. Do not
-        // publish a late answer, write a competing terminal row or release a claim.
-        return {
-          ...outcome,
-          status: decision.status,
-          code: decision.reason,
-          gatewayOutcome: 'unknown'
-        };
+        return projectReservationCancellation(outcome, sameFencePersistedCancellation);
       }
       if (
         postPublicationCheckpointDeadline &&
