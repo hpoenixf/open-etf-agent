@@ -756,8 +756,8 @@ linkedShape.properties.dataset.properties.series.items = {
   ]
 };
 export function openAgentChart({ readRun, dateSafe = false, linkedCells = false, operatorText }) {
-  const project = (args, callId) => {
-    const r = readRun(),
+  const project = async (args, callId) => {
+    const r = await readRun(),
       ms = r.snapshot.messages;
     const at = ms.findIndex((m) => m.role === 'assistant' && m.calls?.some((c) => c.id === callId));
     return makeProjection(args, r, callId, at < 0 ? [] : ms.slice(0, at), {

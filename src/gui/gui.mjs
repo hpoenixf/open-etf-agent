@@ -6,6 +6,8 @@ import { renderMarkdown } from './markdown.mjs';
 import {mountOwnerMemory} from './owner-memory.mjs';
 const byId = id => document.getElementById(id);
 const state = { workspace: null, conversation: null, detail: null, poll: null, submitting: false, sending:false, sendAcknowledged:false, loading:null, loadFailed:false, pending: null, failures: 0, selection:0, refreshSequence:0, appliedRefresh:0, progress:new Map(), readSources:new Map(), stopping:new Map() };
+const freshTurnHistory=anchor=>({anchor,before:undefined,opened:false,loading:false,retry:false});
+let turnHistory=freshTurnHistory(undefined);
 const statusLabels = {
   'admission-pending':'接收待确认', 'completed':'已完成', 'failed':'未完成', 'cancelled':'已取消',
   'active':'等待执行', 'fenced':'已暂停', 'unknown':'结果未知',
@@ -117,16 +119,16 @@ function restoreDraft() {
 }
 function clearMatchingDraft({conversationId,input}) {
   const saved = readDraft(conversationId);
-  if (saved?.question !== input.question || saved?.chartSkill !== input.chartSkill || (saved?.skillId??'auto')!==(input.skillId??'auto') || saved?.reasoningEffort !== input.reasoningEffort || ownerMode() && (saved?.researchDepth??'auto')!==(input?.researchDepth??'auto') || !ownerMode() && saved?.sourceId !== input.sourceId) return;
+  if (saved?.question !== input.question || saved?.chartSkill !== input.chartSkill || (saved?.skillId??'auto')!==(input.skillId??'auto') || saved?.reasoningEffort !== input.reasoningEffort || ownerMode() && (saved?.researchDepth??'auto')!==(input?.researchDepth??'auto') || !ownerMode() && !input.attachmentId && saved?.sourceId !== input.sourceId) return;
   try { window.localStorage.removeItem(draftKey(conversationId)); }
   catch { /* Browser storage is optional. */ }
 }
 function fallbackTitle(id) { return '会话 · '+id.slice(-6); }
 const liveMode = () => state.workspace?.mode === 'live-research';
 const ownerMode = () => liveMode() && state.workspace?.liveNotice?.freeform === true;
-function confirmLive() {
+function confirmLive(withAttachment = false) {
   const budget = state.workspace.liveNotice.maxModelCallsPerRun;
-  return window.confirm('将向启动时配置的真实模型发送本次问题，并提供所选演练资料。'
+  return window.confirm('将向启动时配置的真实模型发送本次问题，并提供'+(withAttachment?'所附 PDF 的文本摘录。':'所选演练资料。')
     + '该任务最多调用模型 '+budget+' 次，费用由提供方计收。请勿输入敏感或未经授权的信息。确定继续？');
 }
 function isUnknownRun(message) { return /UNKNOWN|MISSING/.test(message.code ?? ''); }
@@ -594,12 +596,7 @@ function showAnswerCharts(response,views,blocks=[]){
   }
   return finish;
 }
-function render() {
-  const t = byId('transcript'), pane=byId('reading-pane');
-  const savedTop=pane.scrollTop;
-  t.replaceChildren();
-  chartQueue=[];
-  for (const m of state.detail?.messages ?? []) {
+function renderTurn(m,settleCharts=false) {
     const article = make('article',undefined,'turn');
     article.dataset.turnId=m.id;
     const prompt = make('section',undefined,'turn-prompt');
@@ -744,20 +741,71 @@ function render() {
       b.type='button'; b.addEventListener('click',async()=> {
         if(state.conversation!==conversationId)return;
         try {
-          if (liveMode() && !ownerMode() && !confirmLive()) return;
+          if (liveMode() && !ownerMode() && !confirmLive(Boolean(m.attachment))) return;
           await api('/api/conversations/'+conversationId+'/messages/'+m.id+'/work',
             liveMode()&&!ownerMode()?{approveLive:true}:{});
-          if(state.conversation===conversationId)await refresh();
+          if(state.conversation===conversationId){
+            if(state.workspace.turnPagination===true&&!state.detail?.messages.slice(-50).some(item=>item.id===m.id)){
+              await select(conversationId,m.id);
+              return;
+            }
+            await refresh();
+          }
         } catch(e) { if(state.conversation===conversationId)failed(e); }
       });
       response.append(b);
     }
     article.append(prompt,response);
-    t.append(article);
-  }
-  byId('intro').hidden = Boolean(state.loading||state.loadFailed||(state.detail?.messages.length ?? 0)>0);
-  pane.scrollTop=savedTop;
+    if(settleCharts)finishCharts();
+    return article;
+}
+function render() {
+  const t=byId('transcript'), pane=byId('reading-pane');
+  const savedTop=pane.scrollTop;
+  const atEnd=t.childElementCount>0&&pane.scrollHeight-pane.clientHeight-savedTop<=96;
+  t.replaceChildren();
+  chartQueue=[];
+  for(const item of state.detail?.messages??[])t.append(renderTurn(item));
+  byId('intro').hidden=Boolean(state.loading||state.loadFailed||(state.detail?.messages.length??0)>0);
+  pane.scrollTop=atEnd?pane.scrollHeight:savedTop;
+  syncTurnHistory();
   controls();
+}
+function syncTurnHistory(){
+  const {anchor,before,opened,loading,retry}=turnHistory;
+  const bar=byId('turn-history'), button=byId('turn-history-load'), status=byId('turn-history-status');
+  bar.hidden=!before&&!opened;
+  byId('turn-history-latest').hidden=state.workspace?.turnPagination!==true||!anchor;
+  button.hidden=!before;
+  button.disabled=loading;
+  button.textContent=retry?'重试加载更早的对话':'加载更早的对话';
+  status.textContent=loading?'正在加载更早的对话…':retry?'暂时无法加载，当前对话仍可阅读。':opened&&!before?'已到这段对话的开头。':'';
+}
+async function loadOlderTurns(){
+  const history=turnHistory, selection=state.selection, conversation=state.conversation;
+  if(!history.before||history.loading||state.loading||scheduleMode()||byId('main').dataset.ownerMemory==='true')return;
+  const current=()=>turnHistory===history&&state.selection===selection;
+  const cursor=history.before;
+  history.loading=true;history.retry=false;history.opened=true;syncTurnHistory();
+  try{
+    const page=await api('/api/conversations/'+encodeURIComponent(conversation)+'?turns=50&before='+encodeURIComponent(cursor),undefined,15000);
+    if(!current())return;
+    if(page.id!==conversation||!Array.isArray(page.messages)||page.older===cursor||
+       page.older!==null&&page.messages[0]?.id!==page.older)throw Error('INVALID_TURN_PAGE');
+    const transcript=byId('transcript'), pane=byId('reading-pane'), anchor=transcript.children[0];
+    const currentMessages=state.detail.messages, known=new Set(currentMessages.map(item=>item.id));
+    const older=page.messages.filter(item=>!known.has(item.id));
+    const nodes=older.map(item=>renderTurn(item,true));
+    const top=anchor?.getBoundingClientRect().top;
+    transcript.prepend(...nodes);
+    state.detail={...state.detail,messages:[...older,...currentMessages]};
+    history.before=page.older;
+    history.loading=false;
+    syncTurnHistory();
+    if(top!==undefined)pane.scrollTop+=anchor.getBoundingClientRect().top-top;
+    controls();
+  }catch{if(current())history.retry=true;}
+  finally{history.loading=false;if(current())syncTurnHistory();}
 }
 function scheduleRefresh() {
   clearTimeout(state.poll);
@@ -772,7 +820,9 @@ async function refresh() {
   const seq=++state.refreshSequence;
   const stale=()=>state.selection!==selection||seq<state.appliedRefresh;
   let detail;
-  try{detail=await api('/api/conversations/'+selected,undefined,15000);}
+  const paged=state.workspace.turnPagination===true;
+  const pageQuery=paged?'?turns=50'+(turnHistory.anchor?'&through='+encodeURIComponent(turnHistory.anchor):''):'';
+  try{detail=await api('/api/conversations/'+selected+pageQuery,undefined,15000);}
   catch(error){if(!stale())throw error;return;}
   if(stale())return;
   state.appliedRefresh=seq;
@@ -784,6 +834,12 @@ async function refresh() {
   }
   state.failures = 0;
   const old = JSON.stringify(state.detail);
+  if(paged){
+    if(turnHistory.before===undefined)turnHistory.before=detail.older;
+    const newestIds=new Set(detail.messages.map(item=>item.id));
+    const older=(state.detail?.messages??[]).filter(item=>!newestIds.has(item.id));
+    detail.messages=[...older,...detail.messages];
+  }
   state.detail = detail;
   const row = state.workspace.conversations.find(c=>c.id===selected);
   const title = detail.title;
@@ -808,6 +864,7 @@ async function select(id,messageId) {
   if (state.pending && state.pending.conversationId !== id) return;
   memoryView.hide();
   const changed=state.conversation!==id;
+  const differentAnchor=messageId!==turnHistory.anchor;
   if (changed) {
     state.progress.clear();
     state.readSources.clear();
@@ -820,6 +877,10 @@ async function select(id,messageId) {
   }
   clearTimeout(state.poll);
   const selection=++state.selection; state.conversation=id;
+  if(changed||differentAnchor){
+    turnHistory=freshTurnHistory(messageId);
+    state.detail=null;
+  }
   state.loading=state.sendAcknowledged?'sent':'open'; state.loadFailed=false;
   restoreDraft();
   location.hash=id+(messageId?'~'+messageId:'');
@@ -829,7 +890,11 @@ async function select(id,messageId) {
   try {
     await refresh();
     if(state.selection!==selection)return false;
-    focusTurn(messageId);
+    if(messageId)focusTurn(messageId);
+    else if(state.workspace.turnPagination===true&&(changed||differentAnchor)){
+      const pane=byId('reading-pane');
+      pane.scrollTop=pane.scrollHeight;
+    }
     return true;
   } catch {
     if(state.selection!==selection)return false;
@@ -843,6 +908,7 @@ async function load() {
   if(workspace.projectId!==state.workspace?.projectId)state.readSources.clear();
   state.workspace = workspace;
   configureEffortPicker();
+  byId('pdf-picker').hidden=!workspace.capabilities.includes('pdf-attachment');
   updateSettingsLabel();
   if (ownerMode()) {
     const badge=byId('mode-badge');
@@ -857,7 +923,6 @@ async function load() {
     byId('mode-note').textContent=(capabilities.length?'已启用：'+capabilities.join('、')+'。当前事实以实际来源为准。':'不联网检索新闻或行情。')
       +' 普通问题可能连同本会话近期问答的摘录发给配置的模型；跨越 PDF 附件轮次不沿用历史。新建会话可从空白开始。';
     byId('source-picker').hidden=true;
-    byId('pdf-picker').hidden=!state.workspace.capabilities.includes('pdf-attachment');
     byId('research-depth-picker').hidden=!state.workspace.capabilities.includes('deep-research');
     updateSettingsLabel();
     configureToolCatalog();
@@ -867,7 +932,8 @@ async function load() {
     const badge=byId('mode-badge');
     badge.textContent='真实模型 · 仅本机';
     badge.title='显式提交后会向已配置的提供方发送数据并可能计费';
-    byId('mode-intro').textContent='选择一份合成资料，明确同意后用所配置的模型生成可回读报告。';
+    byId('mode-intro').textContent=(byId('pdf-picker').hidden?'选择一份合成资料':'选择一份合成资料，或添加带文字层的 PDF')
+      +'，明确同意后用所配置的模型生成可回读报告。';
     byId('mode-note').textContent='真实模型，可能计费。每次提交前须同意发送本次问题与所选资料。';
   }
   const s = byId('source'), old=s.value;
@@ -1068,6 +1134,11 @@ byId('desktop-evidence').addEventListener('keydown',event=>{
   preserveReadingAnchor(()=>setEvidenceOpen(false));
   byId('evidence-toggle').focus();
 });
+byId('turn-history-load').addEventListener('click',()=>void loadOlderTurns());
+byId('turn-history-latest').addEventListener('click',()=>{if(state.conversation)void select(state.conversation).catch(failed);});
+byId('reading-pane').addEventListener('scroll',()=>{
+  if(!turnHistory.retry&&byId('reading-pane').scrollTop<=96)void loadOlderTurns();
+},{passive:true});
 byId('history-search').addEventListener('input',()=>{if(state.workspace){refreshHistory();controls();}});
 byId('question').addEventListener('input',()=>{if(!state.pending){saveDraft();controls();}});
 byId('pdf-file').addEventListener('change',()=>{
@@ -1154,12 +1225,12 @@ byId('composer').addEventListener('submit',async e=>{
   if (state.submitting || state.loading || state.loadFailed || state.detail?.messages.some(m=>m.working)) return;
   const q=byId('question');
   if (!q.value.trim() && !state.pending) return;
-  if (liveMode() && !ownerMode() && !confirmLive()) return;
+  const file=!state.pending&&!byId('pdf-picker').hidden?byId('pdf-file').files[0]:null;
+  if (liveMode() && !ownerMode() && !confirmLive(Boolean(file||state.pending?.input.attachmentId))) return;
   try {
     message(); state.submitting=true; state.sending=true; controls();
     closeComposerOptions();
     const original = formDraft();
-    const file=!state.pending&&!byId('pdf-picker').hidden?byId('pdf-file').files[0]:null;
     const chartSkill=!state.pending?original.chartSkill:undefined;
     if(file&&chartSkill){message('请在图表 Skill 和 PDF 附件之间选择一种。');return;}
     if (!state.conversation) await create(original);
@@ -1174,7 +1245,7 @@ byId('composer').addEventListener('submit',async e=>{
       attachment=payload.id;
     }
     state.pending ??= { conversationId:state.conversation,
-      input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:{sourceId:original.sourceId})} };
+      input:{messageId:'m'+Date.now()+'-'+crypto.randomUUID().replaceAll('-','').slice(0,24),question:original.question,...(ownerMode()?{...(attachment?{attachmentId:attachment}:chartSkill?{chartSkill}:{}),researchDepth:original.researchDepth,...(original.skillId?{skillId:original.skillId}:{}),...effortField(original.reasoningEffort)}:attachment?{attachmentId:attachment}:{sourceId:original.sourceId})} };
     sessionStorage.setItem(pendingKey(),JSON.stringify(state.pending));
     const {conversationId,input}=state.pending;
     await api('/api/conversations/'+conversationId+'/messages',liveMode()&&!ownerMode()?{...input,approveLive:true}:input,25000);

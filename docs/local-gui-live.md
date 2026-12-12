@@ -2,7 +2,7 @@
 
 Without `--live-config`, neither the original GUI startup nor its bundled offline demo dispatch a provider request. This alternative is an explicit, single-operator mode. It uses the existing Chat Completions Research Project, Conversation, Worker and Admission identities; it does not introduce another model client or request ledger.
 
-Use a **new, separate Project directory**. It cannot adopt an offline Project, and the offline launcher refuses a live Project. Restart with the same Project directory, configuration and port. The built-in listener does not provide authentication or public ingress; keep it on loopback. The owner profile can import a selected text PDF per question; this is not a general upload service. It does not support web crawling, guest access or account sharing.
+Use a **new, separate Project directory**. It cannot adopt an offline Project, and the offline launcher refuses a live Project. Restart with the same Project directory, configuration and port. The built-in listener does not provide authentication or public ingress; keep it on loopback. The owner profile can import a selected text PDF per question; this is not a general upload service. It does not support web crawling, guest access or account sharing. For the opt-in source-bound PDF path with your own provider, see below.
 
 1. Select a provider and model that explicitly allow your research workload and regional usage. Independently verify the account's spend settings and data retention. The model must support Chat Completions function tools.
 2. Create an operator-only configuration file outside version control. Set **non-secret metadata only**. Inject the credential as the dedicated server-side `ETF_GUI_PROVIDER_KEY` environment variable from your approved secrets store. Do not pass its value in the file, browser, command line, git or tickets.
@@ -28,6 +28,26 @@ npm run gui -- --project ./test-output/local-gui-real --port 4179 --live-config 
 ```
 
 The host prints its **loopback-only** origin. Opening the interface, starting a conversation and reading History do not dispatch. In the source-bound preview, the UI asks you to authorize the selected source, question and provider. In the Go owner profile, clicking Send submits immediately to the configured provider and may use its allowance. A repeated submission acknowledges only its original message and never resumes it by itself. An interrupted active Run only resumes through a separate explicit action; Admission retains the original accounting records and cannot guarantee that a provider will not charge. A request ceiling is **not** a dollar guarantee. No real-request evidence is implied by mocked transport tests.
+
+## Use your own provider with one text PDF
+
+Use a fresh Project directory and add the top-level field `"pdfEvidence": "source-bound@1"` to the configuration above. Run `npm run workspace -- --project ./my-pdf-workspace --live-config /path/to/config.json`. The provider must implement HTTPS Chat Completions with function tools. The setting cannot be combined with OpenCode Go owner settings, external connectivity, fallback providers, or the dedicated Web/worker roles. Use the loopback listener from your own trusted browser; **do not proxy or expose it**.
+
+To extract the public synthetic PDF fixture to a new file in your checkout:
+
+```sh
+node --input-type=module -e 'import { readFileSync, writeFileSync } from "node:fs"; const { documents } = JSON.parse(readFileSync("fixtures/local-pdf.json")); writeFileSync("synthetic-sample.pdf", Buffer.from(documents.text.base64, "base64"), { flag: "wx" });'
+```
+
+In the composer, attach the text-layer PDF, ask about a specific page, and confirm sending the question and PDF text excerpts to your chosen provider. Uploading parses and stores the file locally; it does not dispatch a model call. The existing run limits and provider/data/cost authorization remain in force. Open the citation to inspect the page evidence. Reopen the conversation to read the same saved report without another model call.
+
+| Where you started | What you can do |
+| --- | --- |
+| No-key local workspace | Use the bundled synthetic documents. No PDF upload or model call. |
+| Own-provider loopback workspace | Use the bundled sources, or opt in to a single text PDF per turn. No freeform mode, external search, deep research, or automatic delivery from this setting. |
+| Authenticated hosted workspace | Capabilities are configured separately by the host. This loopback option does not activate features for accounts or guests. |
+
+This is a source-bound preview, not a generic PDF ingestion or OCR service. An injected deterministic Chat Completions adapter verifies upload, page reading, citation and restart; it does not qualify a real provider model, account or retention policy.
 
 ## OpenCode Go profile for the account owner
 

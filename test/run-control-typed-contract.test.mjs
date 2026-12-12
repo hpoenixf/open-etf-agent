@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as compatible from '../src/run-control.mjs';
 import * as typed from '../src/runtime/run-control.mts';
+import { createCancelledCheckpointEncoder } from '../src/session/checkpoint-profile.mts';
 
 test('existing Run Control import exposes the typed implementation and no new public names', () => {
-  assert.deepEqual(Object.keys(compatible), Object.keys(typed));
+  assert.deepEqual(Object.keys(compatible), [
+    'ORIGINAL_READ_CORRECTION',
+    'controlErrorCode',
+    'decideRunControl',
+    'matchesOriginalReadCorrection',
+    'validateControlObservations'
+  ]);
   for (const key of Object.keys(compatible)) assert.equal(compatible[key], typed[key]);
   assert.equal(typed.ORIGINAL_READ_CORRECTION, 'builtin-original-read-validation@1');
 });
@@ -60,4 +67,65 @@ test('a persisted local cleanup observation is not public-success proof', () => 
     status: 'unconfirmed',
     reason: 'CANCEL_COMMIT_UNCONFIRMED'
   });
+});
+
+for (const proved of [false, true]) {
+  test(
+    'the Runtime cancellation projection preserves the outcome; readback confirms=' + proved,
+    () => {
+      const proof = proved ? { kind: 'same-fence-persisted-cancellation' } : undefined;
+      const previous = { status: 'active', code: null, gatewayOutcome: 'settled', answer: '' };
+      const decision = typed.decideRunControl({
+        kind: 'operator-cancel-at-model-reservation',
+        proof
+      });
+      assert.deepEqual(typed.projectReservationCancellation(previous, proved), {
+        ...previous,
+        status: decision.status,
+        code: decision.reason,
+        gatewayOutcome: 'unknown'
+      });
+      assert.equal(previous.status, 'active');
+    }
+  );
+}
+
+test('the Session cancellation codec keeps a persisted dispatch exactly once', () => {
+  const checkpoint = { schemaVersion: 'runtime-checkpoint@1', phase: 'tool-dispatched' };
+  const encode = createCancelledCheckpointEncoder({
+    maximumBytes: 1024,
+    parse(bytes, maximum) {
+      assert.equal(maximum, 1024);
+      assert.equal(typeof bytes, 'string');
+      return JSON.parse(bytes);
+    },
+    encode(next, terminal) {
+      assert.equal(terminal, true);
+      return JSON.stringify(next);
+    }
+  });
+  const call = { id: 'q1', name: 'knowledge_query', arguments: { query: 'fixture' } };
+  for (const dispatch of [
+    { callId: 'call-a', name: 'fixture', details: { fixture: true } },
+    { original: call, effective: call }
+  ]) {
+    const expected = { ...dispatch, status: 'unknown', dispatched: true };
+    for (const unknownEffects of [undefined, [expected]]) {
+      assert.deepEqual(
+        JSON.parse(encode(JSON.stringify({ ...checkpoint, inFlight: dispatch, unknownEffects }))),
+        {
+          schemaVersion: checkpoint.schemaVersion,
+          phase: 'terminal',
+          status: 'cancelled',
+          code: 'CANCELLED',
+          unknownEffects: [expected]
+        }
+      );
+    }
+  }
+  assert.throws(
+    () =>
+      encode(JSON.stringify({ ...checkpoint, inFlight: { effective: call }, unknownEffects: {} })),
+    { code: 'INVALID_RUNTIME_CHECKPOINT' }
+  );
 });
