@@ -187,7 +187,7 @@ export function dueWatch(
         row.email_confirmed_at_ms <= instant));
   return { date, instant, conversationId, messageId, emailAllowed };
 }
-export function pendingWatchEmail(row: OccurrenceRow) {
+export function watchEmail(row: OccurrenceRow) {
   const label = /^(?:【(早报|晚报)】|(早报|晚报)(?:[：:]|\r?\n|$))/u.exec(row.question);
   return {
     ...occurrence(row),
@@ -471,6 +471,19 @@ export async function openGuiDailyWatch(
             binding.consentAt <= binding.instant))
       );
     },
+    acceptedBrief(id: string, date: string, version: string) {
+      const row = queryOne<OccurrenceRow>(
+        db.prepare(`SELECT o.* FROM occurrence o JOIN watch w ON w.id=o.watch_id
+          WHERE o.watch_id=? AND o.day=? AND o.status='completed' AND o.email_state='accepted'
+          AND w.enabled=1 AND w.email_enabled=1 AND o.email_version=? AND w.email_version=o.email_version
+          AND w.after_ms<=o.instant AND w.question_revision=o.question_revision
+          AND (w.email_confirmed_at_ms IS NULL OR w.email_confirmed_at_ms<=o.instant)`),
+        id,
+        date,
+        version
+      );
+      return row ? watchEmail(row) : null;
+    },
     pendingEmail: () =>
       (
         db
@@ -478,7 +491,7 @@ export async function openGuiDailyWatch(
             "SELECT * FROM occurrence WHERE status='completed' AND email_state='pending' ORDER BY day LIMIT 8"
           )
           .all() as OccurrenceRow[]
-      ).map(pendingWatchEmail),
+      ).map(watchEmail),
     emailSettlement({ watchId: id, date }: Binding, state: string) {
       if (!['accepted', 'not-dispatched', 'unknown', 'unavailable'].includes(state))
         reject(500, 'GUI_DAILY_EMAIL_SETTLEMENT_INVALID');

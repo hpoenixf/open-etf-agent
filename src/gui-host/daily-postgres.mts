@@ -13,7 +13,7 @@ import {
   dailySlot,
   dueWatch,
   occurrence,
-  pendingWatchEmail,
+  watchEmail,
   reject,
   show,
   statusMap,
@@ -294,13 +294,27 @@ export async function openPostgresDailyWatch(
         );
         return result.rowCount === 1;
       }),
+    acceptedBrief: (id: string, date: string, version: string) =>
+      perform(true, async (tx) => {
+        const [row] = (
+          await tx.query<OccurrenceRow>(
+            `SELECT o.* FROM daily_occurrence o JOIN daily_watch w ON w.id=o.watch_id
+          WHERE o.watch_id=$1 AND o.day=$2 AND o.status='completed' AND o.email_state='accepted'
+          AND NOT o.imported AND w.enabled=1 AND w.email_enabled=1 AND o.email_version=$3
+          AND w.email_version=o.email_version AND w.after_ms<=o.instant AND w.question_revision=o.question_revision
+          AND (w.email_confirmed_at_ms IS NULL OR w.email_confirmed_at_ms<=o.instant)`,
+            [id, date, version]
+          )
+        ).rows;
+        return row ? watchEmail(row) : null;
+      }),
     pendingEmail: () =>
       perform(true, async (tx) =>
         (
           await tx.query<OccurrenceRow & { imported: boolean }>(
             "SELECT * FROM daily_occurrence WHERE status='completed' AND email_state='pending' ORDER BY day,watch_id LIMIT 8"
           )
-        ).rows.map((row) => ({ ...pendingWatchEmail(row), holdDelivery: row.imported }))
+        ).rows.map((row) => ({ ...watchEmail(row), holdDelivery: row.imported }))
       ),
     emailSettlement: ({ watchId, date }: Binding, state: string) =>
       perform(false, async (tx) => {

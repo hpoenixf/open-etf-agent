@@ -80,11 +80,13 @@ import { prepareOwnerDailyDigest } from '../gui-daily-digest-delivery.mjs';
 import { prepareScheduledSmtp } from '../scheduled-smtp.mjs';
 import {
   createScheduledReportEmailHook,
+  deliverDailyBriefCopy,
+  type DailyBriefCopyPolicy,
   inspectScheduledEmailDelivery,
   prepareFullWatchEmail
 } from '../scheduled-report-email.mjs';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
-import { openGuiDailyWatch, DAILY_TIME_ZONE } from '../gui-daily-watch.mjs';
+import { openGuiDailyWatch, DAILY_TIME_ZONE, dailySlot } from '../gui-daily-watch.mjs';
 import { createSkillCatalog } from '../skills.mjs';
 import { offerReasoningEffort } from '../gateway.mjs';
 import { readGuiResearchProgress, readGuiReasoningEffort } from '../gui-progress.mjs';
@@ -204,6 +206,7 @@ type WorkspaceOptions = {
   ownerWindFetch?: Parameters<typeof workConversationMessage>[0]['ownerWindFetch'];
   dailyClock?: () => number;
   onDailyCompleted?: (job: MailJob) => Promise<MailReceipt | undefined>;
+  dailyBriefCopy?: DailyBriefCopyPolicy;
   smtpOptions?: Parameters<typeof prepareScheduledSmtp>[1];
   ownerDailyDigest?: ReturnType<typeof prepareOwnerDailyDigest>;
   langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
@@ -463,6 +466,7 @@ export async function createLocalGuiWorkspace({
   ownerWindFetch,
   dailyClock,
   onDailyCompleted,
+  dailyBriefCopy,
   smtpOptions,
   ownerDailyDigest,
   langfuseOptions,
@@ -1053,6 +1057,56 @@ export async function createLocalGuiWorkspace({
           await daily.emailSettlement(previous, 'unknown');
         // Other storage failures retain the same pending outbox identity.
       }
+    }
+  }
+  // The primary settlement never awaits a copy. Only the dedicated Worker
+  // observes today's explicitly selected slots; no historical scan or catch-up.
+  let copyFlight: Promise<void> | undefined;
+  async function sweepDailyBriefCopies() {
+    if (
+      processRole !== 'scheduled-worker' ||
+      !dailyAutorun ||
+      !daily ||
+      !emailVersion ||
+      !dailyBriefCopy ||
+      !deliveryHook ||
+      digestProfile ||
+      hostSignal.signal.aborted
+    )
+      return;
+    if (copyFlight) return copyFlight;
+    const now = dailyClock ?? Date.now;
+    const work = (async () => {
+      const { date } = dailySlot(now(), '00:00');
+      for (const watchId of dailyBriefCopy.watchIds) {
+        if (hostSignal.signal.aborted || !(await holdsDailyFence())) return;
+        try {
+          const slot = await daily.acceptedBrief(watchId, date, emailVersion);
+          if (!slot?.briefLabel || !slot.runId || Date.parse(slot.scheduledAt) > now()) continue;
+          await deliverDailyBriefCopy(
+            { projectDir, ...slot, signal: hostSignal.signal },
+            dailyBriefCopy,
+            async () => {
+              const current = await daily.acceptedBrief(watchId, date, emailVersion);
+              return (
+                isDeepStrictEqual(current, slot) &&
+                (await holdsDailyFence()) &&
+                dailySlot(now(), '00:00').date === date &&
+                Date.parse(slot.scheduledAt) <= now()
+              );
+            }
+          );
+        } catch {
+          // A failed copy must not settle the original or prevent another slot.
+          process.emitWarning('Daily brief copy held.', { code: 'DAILY_BRIEF_COPY_HELD' });
+        }
+      }
+    })();
+    copyFlight = work;
+    try {
+      await work;
+    } finally {
+      copyFlight = undefined;
     }
   }
   async function sweepDigest() {
@@ -1956,6 +2010,7 @@ export async function createLocalGuiWorkspace({
     dailyLoop = setInterval(() => {
       void sweepDaily().catch(() => {});
       void sweepDigest().catch(() => {});
+      if (dailyBriefCopy) void sweepDailyBriefCopies().catch(() => {});
     }, 15_000);
     dailyLoop.unref();
   }
@@ -1965,6 +2020,7 @@ export async function createLocalGuiWorkspace({
     setOrigin,
     mode,
     sweepDaily,
+    sweepDailyBriefCopies,
     sweepDigest,
     leadershipLost: dailyFence?.leadershipLost,
     async close() {
@@ -1976,6 +2032,7 @@ export async function createLocalGuiWorkspace({
         closing = Promise.allSettled([
           ...working.values(),
           dailyFlight,
+          copyFlight,
           digestFlight,
           admissionFlight
         ]).then(async () => {
@@ -2000,6 +2057,7 @@ export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) 
   return {
     mode: workspace.mode,
     sweepDaily: workspace.sweepDaily,
+    sweepDailyBriefCopies: workspace.sweepDailyBriefCopies,
     sweepDigest: workspace.sweepDigest,
     leadershipLost: workspace.leadershipLost,
     close: workspace.close
