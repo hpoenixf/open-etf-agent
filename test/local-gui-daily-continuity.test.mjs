@@ -403,6 +403,36 @@ test(
       (await get(api)).items.filter((x) => x.history[0]?.status === 'completed').length,
       3
     );
+
+    // A valid prior-day publication is available to every unchanged Watch.
+    // Only the ordinary watch may pin it to today's occurrence or prompt.
+    for (const [time, question, usesBaseline] of [
+      ['09:00', morning, false],
+      ['09:30', ordinary, true],
+      ['20:07', evening, false]
+    ]) {
+      now = Date.parse('2027-01-02T' + time + ':00+08:00');
+      await gui.sweepDaily();
+      const { history } = (await get(api)).items.find((item) => item.question === question);
+      assert.deepEqual(
+        history.map(({ date, status }) => [date, status]),
+        [
+          ['2027-01-02', 'completed'],
+          ['2027-01-01', 'completed']
+        ]
+      );
+      const prompt = prompts.at(-1);
+      assert.ok(prompt.startsWith(question + '\n'));
+      if (usesBaseline) {
+        assert.equal(history[0].baseline.runId, history[1].runId);
+        assert.match(prompt, /Prior report:/);
+        assert.match(prompt, /已保存的样例正文/);
+      } else {
+        assert.equal(history[0].baseline, null);
+        assert.doesNotMatch(prompt, /Prior baseline:|Prior report:|已保存的样例正文/);
+      }
+    }
+    assert.equal(prompts.length, 6);
   }
 );
 

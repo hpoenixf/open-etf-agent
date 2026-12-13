@@ -34,7 +34,7 @@ test('briefs skip prior report lookup at both host and admission boundaries', ()
   const read = (p) => readFileSync(new URL('../src/' + p, import.meta.url), 'utf8');
   strictAssert.match(
     read('gui-host/server.mts'),
-    /dailyBriefLabel\(question\)\s*\?\s*\[\]\s*:\s*daily\.baselineCandidates\(occurrence\)/
+    /dailyBriefLabel\(question\)\s*\?\s*\[\]\s*:\s*await\s+daily\.baselineCandidates\(occurrence\)/
   );
   strictAssert.match(
     read('conversation/service.mts'),
