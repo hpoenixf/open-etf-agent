@@ -1,15 +1,11 @@
 import { createActionConfirmations } from '../action-confirmation.mjs';
 
+import type { Scope as Key, Port } from '../schedule/draft-confirm.mts';
 type Session = Readonly<{ role: string; workspaceId: string }>;
-type Key = Readonly<{ workspaceId: string; conversationId: string; draftId: string }>;
-type Once = Readonly<{
-  kind: 'once';
-  state: 'draft';
-  scheduledAt: string;
-  question: string;
-  timeZone: string;
-  emailEnabled: false;
-}>;
+type Once = Extract<
+  ReturnType<typeof import('../schedule/draft.mts').previewScheduleDraft>,
+  { kind: 'once' }
+>;
 type Card = Readonly<{ preview: Once; definitionRevision: number; maxLatenessMs: number }>;
 type Draft = Readonly<{
   workspaceId: string;
@@ -18,23 +14,10 @@ type Draft = Readonly<{
   revision: string;
   card: Card;
 }>;
-type NativeRequest = Key &
-  Readonly<{
-    confirmOnce: true;
-    question: string;
-    schedule: {
-      scheduleId: string;
-      definitionRevision: number;
-      scheduledInstant: string;
-      timeZone: string;
-      maxLatenessMs: number;
-    };
-  }>;
 type ConfirmInput = {
   session: Session;
   confirmation: { confirm: true; conversationId: string; draftId: string; revision: number };
 };
-type Port<Result> = (request: NativeRequest) => Promise<Result>;
 type Host<Result> = {
   directory: string;
   session: Session;
