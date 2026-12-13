@@ -8,8 +8,8 @@ import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
-} from '../src/postgres-owner-scope.mjs';
-import { submitRun } from '../src/runtime.mjs';
+} from '../src/postgres/owner-scope.mts';
+import { run, submitRun } from '../src/runtime.mjs';
 import { openSession } from '../src/session.mjs';
 import { workRun } from '../src/worker.mjs';
 
@@ -31,7 +31,7 @@ test(
     t.after(() => locker.end());
 
     let modelCalls = 0;
-    let reads = 0;
+    const reads = [];
     const store = {
       ...session,
       async inspectWorkerCompletionAsync(runId, includePublication) {
@@ -47,7 +47,9 @@ test(
           const saved = await session.inspectWorkerCompletionAsync(runId, includePublication);
           assert.equal(saved.run.status, 'completed');
           assert.equal(guard.mock.callCount(), 0);
-          reads++;
+          assert.equal(runId, 'work');
+          assert.equal(includePublication, true);
+          reads.push(structuredClone(saved));
           t.diagnostic(
             'Read committed status and receipt with Session lock held (ms): ' +
               Math.round(performance.now() - start)
@@ -89,9 +91,29 @@ test(
         }
       }
     };
+    assert.equal(store.checkpointAccess, 'postgres-async@1');
     await submitRun(options);
     const finished = await workRun(options);
+    const original = { run: finished.run, publication: finished.publication };
+    assert.deepEqual(reads.splice(0), [original], 'fresh worker reads one committed receipt');
+
+    // Session now selects native checkpoint access by default. On a terminal
+    // re-entry Runtime compares the stored fence, snapshot and receipt before
+    // returning. Worker then reads its own result, even for a settled run.
+    // Probe Runtime alone to account for that read without replaying a charge.
+    const resumed = await run(options);
+    assert.equal(resumed.runId, finished.run.runId);
+    assert.deepEqual(resumed.rootUsage, finished.run.rootUsage);
+    assert.deepEqual(resumed.publication, finished.publication);
+    assert.deepEqual(reads.splice(0), [original], 'terminal Runtime validates one original');
     const repeated = await workRun(options);
+    assert.deepEqual(
+      reads.splice(0),
+      [original, original],
+      'terminal proof and worker readback agree'
+    );
+    assert.equal(repeated.run.fence, finished.run.fence);
+    assert.deepEqual(repeated.run.rootUsage, finished.run.rootUsage);
     assert.equal(finished.workerStatus, 'settled');
     assert.deepEqual(finished.run.rootUsage, { model: 1, tool: 0 });
     assert.equal(finished.publication?.revision, 1);
@@ -100,6 +122,6 @@ test(
     const saved = await session.confirmPublicationAsync(finished.publication);
     assert.equal(saved.content.text, 'Original bounded PostgreSQL answer.');
     assert.equal(modelCalls, 1);
-    assert.equal(reads, 2);
+    assert.equal((await session.publicationRevisionsAsync('work')).length, 1);
   }
 );

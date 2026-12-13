@@ -10,7 +10,7 @@ if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mo
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
-test_files=(test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs)
+test_files=(test/postgres-default-cancellation.test.mjs test/v118-driver-commit-ack.test.mjs test/v118-role-immutability.test.mjs test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs)
 required=("$schema" "${test_files[@]}")
 if [[ "$mode" == --restore-project ]]; then
   required=("$schema" scripts/acceptance/v118-project-restore.sh scripts/acceptance/v118-project-restore.mjs)
@@ -224,7 +224,7 @@ JS
 readiness() {
   test_node --input-type=module - "$1" <<'JS'
 import assert from 'node:assert/strict';
-import {verifyPostgresRuntime} from './src/postgres-rows.mjs';
+import {verifyPostgresRuntime} from './src/postgres/async-transaction.mts';
 const check = () => verifyPostgresRuntime(process.env.OPEN_ETF_TEST_POSTGRES_URL);
 if (process.argv[2] === 'ready') {
   assert.equal(await check(), undefined);

@@ -12,9 +12,9 @@ import {
   runPostgresDispatchProof,
   withPostgresDispatchProof,
   withPostgresDispatchSessionTurn
-} from '../src/postgres-async-transaction.mjs';
+} from '../src/postgres/async-transaction.mts';
 
-import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres-owner-scope.mjs';
+import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres/owner-scope.mts';
 
 const scope = 'a'.repeat(64);
 const valid = { scope };

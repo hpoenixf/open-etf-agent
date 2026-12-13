@@ -25,7 +25,7 @@ try {
       postgres: binding('fixture-route'),
       readOnly: true
     });
-    const snapshot = admission.snapshot();
+    const snapshot = await admission.snapshot();
     process.send({
       capacity: snapshot.capacity,
       occupied: snapshot.occupied,
@@ -49,10 +49,9 @@ try {
     const originalWait = Atomics.wait;
     try {
       Date.now = () => ticket.createdAt + 7200001;
-      if (mode === 'native-recovery')
-        Atomics.wait = () => {
-          throw new Error('native expiry used the sync bridge');
-        };
+      Atomics.wait = () => {
+        throw new Error('PostgreSQL expiry used the sync bridge');
+      };
       const recover =
         mode === 'native-recovery'
           ? admission.recoverExpiredOwnerAsync
@@ -74,17 +73,20 @@ try {
       Atomics.wait = originalWait;
     }
   } else if (mode === 'budget') {
-    const claim = session.claim(runId, 'writer-' + runId);
+    const claim = await session.claimAsync(runId, 'writer-' + runId);
     process.send('ready');
     await once(process, 'message');
     let result;
     try {
-      claim.reserve('model', { schemaVersion: 'runtime-checkpoint@1', phase: 'model-reserved' });
+      await claim.reserveAsync('model', {
+        schemaVersion: 'runtime-checkpoint@1',
+        phase: 'model-reserved'
+      });
       result = 'reserved';
     } catch (error) {
       result = error.code;
     }
-    claim.release();
+    await claim.releaseAsync();
     process.send(result);
   } else {
     admission = await createSharedAdmission({

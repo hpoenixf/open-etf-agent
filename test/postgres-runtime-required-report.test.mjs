@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
+import { EventEmitter, once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,7 +12,7 @@ import {
   inspectResearchTask,
   workResearchTask
 } from '../src/research-project.mjs';
-import { POSTGRES_SCOPE_LOCK } from '../src/postgres-owner-scope.mjs';
+import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
@@ -216,6 +217,7 @@ for (const [mode, publicationCommitted] of cases) {
       const bridge = t.mock.method(Atomics, 'wait', () => {
         assert.fail('required-report publication/readback used the sync bridge');
       });
+      const publication = new EventEmitter();
       const query = pg.Client.prototype.query;
       const finishing = new WeakSet(),
         publishing = new WeakSet();
@@ -223,9 +225,9 @@ for (const [mode, publicationCommitted] of cases) {
         if (typeof sql === 'string' && sql.startsWith('INSERT INTO publication_versions(')) {
           publicationInserts++;
           publishing.add(this);
-          return query
-            .call(this, POSTGRES_SCOPE_LOCK, [key])
-            .then(() => query.call(this, sql, ...args));
+          const waiting = query.call(this, POSTGRES_SCOPE_LOCK, [key]);
+          publication.emit('insert-attempted');
+          return waiting.then(() => query.call(this, sql, ...args));
         }
         if (sql === terminalSql) {
           terminalUpdates++;
@@ -249,7 +251,13 @@ for (const [mode, publicationCommitted] of cases) {
       });
       let submitted;
       try {
-        submitted = await send(target + '/messages', 202, targetInput);
+        // The lock-observation window measures PostgreSQL after the real insert
+        // arrives. A missing insert still fails at this test's overall deadline.
+        const insertAttempt = once(publication, 'insert-attempted', { signal: t.signal });
+        [submitted] = await Promise.all([
+          send(target + '/messages', 202, targetInput),
+          insertAttempt
+        ]);
         const blocked = async () =>
           (
             await blocker.query(

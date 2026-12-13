@@ -3,8 +3,8 @@ import test from 'node:test';
 import {
   postgresRuntimeClientOptions,
   qualifyPostgresRuntimeClient
-} from '../src/postgres-runtime-client.mjs';
-import { requiredTables, optionalTables, mutableTables } from '../src/postgres-schema.mjs';
+} from '../src/postgres/runtime-client.mts';
+import { requiredTables, optionalTables, mutableTables } from '../src/postgres/schema.mts';
 
 const permitted = { rowCount: 1, rows: [{ version: 1 }] };
 const schema = { rows: requiredTables.map((relname) => ({ relname })) };

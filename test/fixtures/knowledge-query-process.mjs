@@ -1,19 +1,45 @@
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openSession } from '../../src/session.mjs';
+import { openSession, openNativePostgresSession } from '../../src/session.mjs';
+import workers from 'node:worker_threads';
+import { syncBuiltinESMExports } from 'node:module';
 import { submitRun } from '../../src/runtime.mjs';
 import { workRun } from '../../src/worker.mjs';
 import { createDynamicKnowledgeTool } from '../../src/knowledge-query-tool.mjs';
 import { sha256 } from '../../src/source.mjs';
-const [directory, action, runId, pause = '', tick] = process.argv.slice(2),
+const [directory, action, runId, pause = '', tick, workspace] = process.argv.slice(2),
   leaseTick = Number(tick);
 if (!['submit', 'work'].includes(action) || !Number.isSafeInteger(leaseTick))
   throw Error('INVALID_QUERY_PROCESS_FIXTURE');
-const store = await openSession({
+if (workspace) {
+  const Worker = workers.Worker;
+  workers.Worker = class extends Worker {
+    constructor(source, ...args) {
+      if (String(source).endsWith('/postgres-client-worker.mjs'))
+        throw Error('POSTGRES_BRIDGE_WORKER_CONSTRUCTED');
+      super(source, ...args);
+    }
+  };
+  syncBuiltinESMExports();
+  Atomics.wait = () => {
+    throw Error('BLOCKING_ATOMICS_WAIT_USED');
+  };
+}
+const store = await (workspace ? openNativePostgresSession : openSession)({
   directory,
   profile: 'local-knowledge-query@1',
   clock: () => leaseTick,
-  leaseMs: 100
+  leaseMs: 100,
+  ...(workspace
+    ? {
+        postgres: {
+          workspace,
+          namespace: runId,
+          connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL
+        },
+        existingOnly: action === 'work'
+      }
+    : {})
 });
 let token;
 const send = (x) => process.send?.({ ...x, pid: process.pid });
@@ -51,6 +77,7 @@ const dynamic = createDynamicKnowledgeTool({
   store,
   runId,
   getClaim: () => token,
+  nativeSession: Boolean(workspace),
   backendFactory: () => {
     return {
       identity: { model: 'synthetic-local', manifestSha256: 'a'.repeat(64) },
@@ -123,6 +150,7 @@ const options = {
   durable: {
     store,
     runId,
+    ...(workspace ? { checkpointAccess: 'postgres-async@1' } : {}),
     grantId: 'query-process-fixture',
     rootLimits: { model: 8, tool: 8 },
     bindings: {

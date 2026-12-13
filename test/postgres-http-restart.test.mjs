@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres-owner-scope.mjs';
+import { postgresOwnerScope, postgresScopeLockKey } from '../src/postgres/owner-scope.mts';
 
 const exec = promisify(execFile);
 const serverCli = fileURLToPath(new URL('../src/gui-cli.mjs', import.meta.url));
@@ -29,15 +29,18 @@ async function start(
   // Add a wait only to the offline fixture's model, not to application,
   // transaction, or HTTP code. The real CLI and runtime still claim the Run.
   const guiModule = new URL('../src/gui-server.mjs', import.meta.url).href;
+  // Keep the public entry point; inject barriers only into its implementation,
+  // not into the re-export shim or a database/HTTP transport.
+  const guiImplementation = new URL('../src/gui-host/server.mts', import.meta.url).href;
   const loader = `
     import { registerHooks } from 'node:module';
     registerHooks({ load(url, context, nextLoad) {
       const loaded = nextLoad(url, context);
-      if (url !== ${JSON.stringify(guiModule)}) return loaded;
+      if (url !== ${JSON.stringify(guiImplementation)}) return loaded;
       const source = typeof loaded.source === 'string' ? loaded.source : Buffer.from(loaded.source).toString();
-      const boundary = 'async next({ messages }) {';
+      const boundary = 'const results = messages.filter(';
       if (source.split(boundary).length !== 2) throw new Error('offline fixture boundary changed');
-      return { ...loaded, source: source.replace(boundary, boundary + 'await pauseFixture();') + \`
+      return { ...loaded, source: source.replace(boundary, 'await pauseFixture();' + boundary) + \`
         import { mkdir, mkdtemp, stat } from 'node:fs/promises';
         import { setTimeout as sleep } from 'node:timers/promises';
         async function pauseFixture() {
@@ -63,13 +66,13 @@ async function start(
     import { join } from 'node:path';
     import { setTimeout as sleep } from 'node:timers/promises';
     import assert from 'node:assert/strict';
-    const admissionModule = ${JSON.stringify(new URL('../src/admission.mjs', import.meta.url).href)};
+    const admissionModule = ${JSON.stringify(new URL('../src/admission/owner.mts', import.meta.url).href)};
     if (${pauseFinalDispatch}) registerHooks({ load(url, context, nextLoad) {
       const loaded = nextLoad(url, context);
-      if (url !== admissionModule && url !== ${JSON.stringify(guiModule)}) return loaded;
+      if (url !== admissionModule && url !== ${JSON.stringify(guiImplementation)}) return loaded;
       const source = typeof loaded.source === 'string' ? loaded.source : Buffer.from(loaded.source).toString();
       if (url !== admissionModule) {
-        const cancel = '        const result = await cancelMessage(conversationId,messageId);';
+        const cancel = '        const result = await cancelMessage(conversationId, messageId);';
         if (source.split(cancel).length !== 2) throw new Error('cancel fixture boundary changed');
         return { ...loaded, source: source.replace(cancel, '        await globalThis.observeOwnerCancel(messageId);\\n' + cancel) };
       }
