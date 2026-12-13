@@ -44,3 +44,23 @@ local.save({ text: 'synthetic' });
 openMemoryConsumer({ temporary: true });
 // @ts-expect-error only temporary mode may omit the directory
 openMemoryConsumer({ temporary: false });
+
+import {
+  openConversationMemoryGrant,
+  bindOwnerCaptureTool,
+  readConversationMemoryCard
+} from '../../src/owner-memory/conversation-capture.mjs';
+declare const host: Parameters<typeof openConversationMemoryGrant>[0];
+const grant = openConversationMemoryGrant(host);
+const card = await readConversationMemoryCard(grant, untrusted, untrusted);
+if (card?.status === 'saved') {
+  const id: string = card.id;
+  const version: number = card.version;
+} else if (card?.status === 'confirmation-required') {
+  const callId: string = card.callId;
+  // @ts-expect-error a suggestion is not an acknowledged write
+  card.id;
+}
+bindOwnerCaptureTool(grant, untrusted, async (callId) => !!callId);
+// @ts-expect-error guest text cannot be submitted as authenticated owner scope
+openConversationMemoryGrant({ ...host, scope: { ...host.scope, role: 'guest' } });
