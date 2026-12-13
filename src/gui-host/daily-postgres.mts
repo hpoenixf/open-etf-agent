@@ -1,5 +1,6 @@
 // A project-level ledger shared by Web, Worker and combined. A scheduler's
 // advisory lease is NOT evidence of an occurrence or of mail delivery.
+import { snapshot, type WatchGuard, type WatchDefinition } from '../home-recommendations/watch.mts';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -103,7 +104,16 @@ export async function openPostgresDailyWatch(
       return work(tx);
     });
   }
+  const definitions = async (tx: Tx) =>
+    snapshot(
+      (
+        await tx.query<WatchDefinition>(
+          'SELECT id,question,local_time,enabled,question_revision FROM daily_watch'
+        )
+      ).rows
+    );
   return {
+    scheduleSnapshot: () => perform(true, definitions),
     close() {
       /* Each operation closes its connection. */
     },
@@ -130,7 +140,8 @@ export async function openPostgresDailyWatch(
         digestVersion = null,
         configVersion = null,
         fullWatchEmail = false
-      }: ReadOptions = {}
+      }: ReadOptions = {},
+      guard?: WatchGuard
     ) =>
       perform(false, async (tx) => {
         const data = watchInput(value),
@@ -164,6 +175,15 @@ export async function openPostgresDailyWatch(
             reject(409, 'GUI_DAILY_ID_CONFLICT');
           return show(old);
         }
+        // The native daily writer already holds POSTGRES_SCOPE_LOCK. Check
+        // after exact replay detection and before any insert, in the same transaction.
+        if (
+          guard &&
+          (id !== undefined ||
+            !data.requestId ||
+            (await definitions(tx)).scheduleSetHash !== guard.expectedHash)
+        )
+          reject(409, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
         const changed =
           !old ||
           old.question !== data.question ||

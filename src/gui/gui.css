@@ -336,3 +336,12 @@ dialog::backdrop{background:#14282480}
 }
 .workspace-memory-receipt p { margin: 0.4rem 0; overflow-wrap: anywhere; }
 .workspace-memory-receipt button { margin-block-start: 0.25rem; }
+
+#home-recommendations{margin-block-start:1.25rem}
+#home-recommendations header{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+#home-recommendations header small{margin-inline-end:auto}
+#home-recommendations header button{font-size:.8125rem;background:transparent;border-color:transparent;color:var(--primary)}
+.home-feed-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem .65rem;align-items:baseline;width:100%;margin-block:.55rem;padding:.8rem 1rem;white-space:normal;overflow-wrap:anywhere;text-align:start;background:var(--paper);border-color:var(--line);border-radius:.85rem;color:var(--ink);font-weight:400}
+.home-feed-card:hover:not(:disabled){background:var(--accent)}
+.home-feed-card small{color:var(--primary);font-size:.8rem}
+.home-feed-card span{grid-column:1/-1;line-height:1.55;white-space:pre-wrap;color:var(--muted)}

@@ -194,6 +194,7 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
     '/vendor/marked-16.4.2.mjs',
     '/financial-chart-view.mjs',
     '/owner-memory.mjs',
+    '/home-recommendations.mjs',
     '/schedule-management-page.mjs'
   ]) {
     const asset = await send(app, path, { cookie: a });

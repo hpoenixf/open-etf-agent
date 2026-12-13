@@ -1,3 +1,4 @@
+import { bindHome, type HomeOptions } from '../home-recommendations/host.mts';
 import type { StoredSource } from '../artifacts/result-store.mts';
 import {
   ownerCaptureBinding,
@@ -208,6 +209,7 @@ type WorkspaceOptions = {
   ownerDailyDigest?: ReturnType<typeof prepareOwnerDailyDigest>;
   langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
   afterConversationWork?: (binding: { conversationId: string; messageId: string }) => unknown;
+  homeRecommendations?: HomeOptions;
   ownerMemoryManagement?: HostEndpoint;
   resolveOwnerMemoryCapture?: (binding: {
     req: IncomingMessage;
@@ -276,6 +278,7 @@ const assets = new Map([
   ['/gui.mjs', ['gui.mjs', 'text/javascript']],
   ['/schedule-management-page.mjs', ['schedule-management-page.mjs', 'text/javascript']],
   ['/schedule-management-page.css', ['schedule-management-page.css', 'text/css']],
+  ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']],
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
@@ -467,6 +470,7 @@ export async function createLocalGuiWorkspace({
   ownerDailyDigest,
   langfuseOptions,
   afterConversationWork,
+  homeRecommendations,
   ownerMemoryManagement,
   resolveOwnerMemoryCapture,
   scheduleManagement,
@@ -476,6 +480,13 @@ export async function createLocalGuiWorkspace({
     reject(400, 'INVALID_GUI_PROCESS_ROLE');
   if (typeof configuredProjectDir !== 'string') reject(400, 'GUI_PROJECT_REQUIRED');
   const consumesDaily = processRole !== 'web';
+  if (
+    homeRecommendations &&
+    (processRole !== 'web' ||
+      !homeRecommendations.store ||
+      typeof homeRecommendations.resolveSession !== 'function')
+  )
+    reject(500, 'INVALID_HOME_RECOMMENDATION_HOST');
   if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
     reject(500, 'INVALID_OWNER_MEMORY_CAPTURE_HOST');
   if (
@@ -556,6 +567,10 @@ export async function createLocalGuiWorkspace({
     : dailyDatabase
       ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
       : await openGuiDailyWatch(projectDir, { now: dailyClock });
+  const home =
+    homeRecommendations && daily && live
+      ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
+      : undefined;
   let smtp: ReturnType<typeof prepareScheduledSmtp> | undefined,
     digestProfile: ReturnType<typeof prepareOwnerDailyDigest> | null,
     fullWatch: ReturnType<typeof prepareFullWatchEmail> | undefined;
@@ -1298,6 +1313,25 @@ export async function createLocalGuiWorkspace({
         reject(403, 'GUI_ORIGIN_REQUIRED');
       const target = req.url!;
       const pathname = target.split('?', 1)[0];
+      if (
+        pathname === '/api/home-recommendations' ||
+        pathname === '/api/home-recommendations/consume'
+      ) {
+        if (!home) reject(404, 'NOT_FOUND');
+        if (req.method !== 'GET' && req.method !== 'POST') reject(405, 'METHOD_NOT_ALLOWED');
+        const result = await home.handle(
+          req,
+          origin,
+          req.method === 'POST' ? await readBody(req, 512) : undefined
+        );
+        if (!result) reject(404, 'NOT_FOUND');
+        return send(
+          result.status,
+          Buffer.from(await result.arrayBuffer()),
+          'application/json; charset=utf-8',
+          { 'cache-control': 'private, no-store', vary: 'Cookie' }
+        );
+      }
       if (pathname === '/api/schedule-management') {
         if (!scheduleManagement || !(await scheduleManagementAvailable(req)))
           reject(404, 'NOT_FOUND');
@@ -1412,6 +1446,9 @@ export async function createLocalGuiWorkspace({
               'reports',
               'sources',
               'read-web-sources',
+              ...((await home?.available(req, origin))
+                ? ['home-recommendations', 'home-recommendations-schedule']
+                : []),
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
               ...(freeform
@@ -1573,14 +1610,27 @@ export async function createLocalGuiWorkspace({
         if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)
           reject(409, 'GUI_DAILY_EMAIL_RECONFIRM');
         if (input && Object.hasOwn(input, 'emailConsentToken')) delete input.emailConsentToken;
+        let guard;
+        if (input && Object.hasOwn(input, 'homeRecommendation')) {
+          if (!home || !(await home.available(req, origin))) reject(404, 'NOT_FOUND');
+          if (dailyMatch[1]) reject(400, 'HOME_SCHEDULE_RECOMMENDATION_INVALID');
+          guard = await home.guard(req, origin, input);
+          if (!guard) reject(400, 'HOME_SCHEDULE_RECOMMENDATION_INVALID');
+          delete input.homeRecommendation;
+        }
         return send(
           dailyMatch[1] ? 200 : 201,
-          await daily.save(input, dailyMatch[1], {
-            emailVersion,
-            configVersion: dailyConfigVersion,
-            digestVersion,
-            fullWatchEmail: !!fullWatch
-          })
+          await daily.save(
+            input,
+            dailyMatch[1],
+            {
+              emailVersion,
+              configVersion: dailyConfigVersion,
+              digestVersion,
+              fullWatchEmail: !!fullWatch
+            },
+            guard
+          )
         );
       }
       if (req.url === '/api/conversations') {
