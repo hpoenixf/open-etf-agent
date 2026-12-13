@@ -1,13 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { dailySlot as computeDailySlot } from './daily-watch.mts';
-type DigestConfig = {
+export type DigestConfig = {
   local_time: string;
   enabled: number;
   after_ms: number;
   recipient_version: string | null;
 };
-type DigestDay = { recipient_version: string; status: string; instant: number; rows_json: string };
-type SlotWatch = {
+export type DigestDay = {
+  recipient_version: string;
+  status: string;
+  instant: number;
+  rows_json: string;
+};
+export type SlotWatch = {
   id: string;
   local_time: string;
   enabled: number;
@@ -33,6 +38,53 @@ function fail(status: number, code: string): never {
   throw Object.assign(new Error(code), { status, code });
 }
 
+export function validateDigest(
+  input: unknown,
+  recipientVersion: string | null
+): asserts input is { enabled: boolean; localTime: string } {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    !('enabled' in input) ||
+    !('localTime' in input) ||
+    Array.isArray(input) ||
+    Object.keys(input).sort().join(',') !== 'enabled,localTime' ||
+    typeof input.enabled !== 'boolean' ||
+    typeof input.localTime !== 'string' ||
+    !time.test(input.localTime)
+  )
+    fail(400, 'GUI_DIGEST_INVALID');
+  if (input.enabled && !recipientVersion) fail(409, 'GUI_DIGEST_NOT_CONFIGURED');
+}
+export function digestRow(
+  x: SlotWatch,
+  current: number,
+  dailySlot: typeof computeDailySlot,
+  profileVersion: string | null,
+  autorun: boolean
+) {
+  const start = dailySlot(current, x.local_time).instant;
+  let status = x.status;
+  if (status === 'claimed') status = 'unknown';
+  if (!status)
+    status =
+      !x.enabled || !autorun || x.config_version !== profileVersion || start < x.after_ms
+        ? 'not-run'
+        : start > current
+          ? 'not-run'
+          : 'pending';
+  const row: DigestRow = { watchId: x.id, localTime: x.local_time, status };
+  if (status === 'completed') {
+    if (x.conversation_id && x.message_id && x.run_id)
+      Object.assign(row, {
+        conversationId: x.conversation_id,
+        messageId: x.message_id,
+        runId: x.run_id
+      });
+    else row.status = 'missing';
+  }
+  return row;
+}
 export function openDailyDigestSchedule(
   db: DatabaseSync,
   { now, dailySlot }: { now: () => number; dailySlot: typeof computeDailySlot }
@@ -58,19 +110,7 @@ export function openDailyDigestSchedule(
   return {
     describe,
     save(input: unknown, recipientVersion: string | null) {
-      if (
-        !input ||
-        typeof input !== 'object' ||
-        !('enabled' in input) ||
-        !('localTime' in input) ||
-        Array.isArray(input) ||
-        Object.keys(input).sort().join(',') !== 'enabled,localTime' ||
-        typeof input.enabled !== 'boolean' ||
-        typeof input.localTime !== 'string' ||
-        !time.test(input.localTime)
-      )
-        fail(400, 'GUI_DIGEST_INVALID');
-      if (input.enabled && !recipientVersion) fail(409, 'GUI_DIGEST_NOT_CONFIGURED');
+      validateDigest(input, recipientVersion);
       const old = config(),
         enabled = Number(input.enabled),
         version = input.enabled ? recipientVersion : null;
@@ -133,29 +173,7 @@ export function openDailyDigestSchedule(
      WHERE w.digest_version=? ORDER BY w.local_time,w.rowid`
             )
             .all(date, recipientVersion) as SlotWatch[]
-        ).map((x) => {
-          const start = dailySlot(current, x.local_time).instant;
-          let status = x.status;
-          if (status === 'claimed') status = 'unknown';
-          if (!status)
-            status =
-              !x.enabled || !autorun || x.config_version !== profileVersion || start < x.after_ms
-                ? 'not-run'
-                : start > current
-                  ? 'not-run'
-                  : 'pending';
-          const row: DigestRow = { watchId: x.id, localTime: x.local_time, status };
-          if (status === 'completed') {
-            if (x.conversation_id && x.message_id && x.run_id)
-              Object.assign(row, {
-                conversationId: x.conversation_id,
-                messageId: x.message_id,
-                runId: x.run_id
-              });
-            else row.status = 'missing';
-          }
-          return row;
-        });
+        ).map((x) => digestRow(x, current, dailySlot, profileVersion, autorun));
         db.prepare("INSERT INTO digest_day VALUES(?,?,'claimed',?,?)").run(
           date,
           instant,

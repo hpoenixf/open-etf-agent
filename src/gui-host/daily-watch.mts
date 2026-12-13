@@ -19,8 +19,8 @@ const zone = new Intl.DateTimeFormat('en', {
 const pickDay = (now: number) => clock.format(now);
 const watchId = /^w[0-9a-f]{24}$/;
 const timeInput = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const statusMap = new Set(['submitted', 'completed', 'failed', 'cancelled', 'unknown']);
-function reject(status: number, code: string): never {
+export const statusMap = new Set(['submitted', 'completed', 'failed', 'cancelled', 'unknown']);
+export function reject(status: number, code: string): never {
   throw Object.assign(new Error(code), { status, code });
 }
 
@@ -40,7 +40,7 @@ type WatchInput = {
   emailEnabled?: boolean;
   digestEnabled?: boolean;
 };
-type WatchRow = {
+export type WatchRow = {
   id: string;
   question: string;
   local_time: string;
@@ -53,7 +53,7 @@ type WatchRow = {
   after_ms: number;
   email_confirmed_at_ms: number | null;
 };
-type OccurrenceRow = {
+export type OccurrenceRow = {
   watch_id: string;
   day: string;
   instant: number;
@@ -65,15 +65,20 @@ type OccurrenceRow = {
   email_state: string;
   status: string;
 };
-type Binding = { watchId: string; date: string };
-type BaselineCandidate = { date: string; conversationId: string; messageId: string; runId: string };
-type ReadOptions = {
+export type Binding = { watchId: string; date: string };
+export type BaselineCandidate = {
+  date: string;
+  conversationId: string;
+  messageId: string;
+  runId: string;
+};
+export type ReadOptions = {
   emailVersion?: string | null;
   configVersion?: string | null;
   digestVersion?: string | null;
   fullWatchEmail?: boolean;
 };
-type ClaimOptions = {
+export type ClaimOptions = {
   perWatchEmail?: boolean;
   fullWatchEmail?: boolean;
   emailVersion?: string | null;
@@ -89,7 +94,7 @@ function queryOne<T extends object>(
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
-function watchInput(value: unknown): WatchInput {
+export function watchInput(value: unknown): WatchInput {
   if (
     !record(value) ||
     ![
@@ -123,7 +128,7 @@ function watchInput(value: unknown): WatchInput {
     emailEnabled: value.emailEnabled
   };
 }
-function show(row: WatchRow) {
+export function show(row: WatchRow) {
   return {
     id: row.id,
     question: row.question,
@@ -133,7 +138,7 @@ function show(row: WatchRow) {
     emailEnabled: row.email_enabled === 1
   };
 }
-function occurrence(row: OccurrenceRow) {
+export function occurrence(row: OccurrenceRow) {
   return {
     date: row.day,
     scheduledAt: new Date(row.instant).toISOString(),
@@ -146,6 +151,50 @@ function occurrence(row: OccurrenceRow) {
   };
 }
 
+export function watchView(
+  row: WatchRow,
+  history: OccurrenceRow[],
+  { emailVersion = null, configVersion = null, digestVersion = null }: ReadOptions
+) {
+  return {
+    ...show(row),
+    digestEnabled: row.digest_version != null,
+    digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
+    emailConfirmed: emailVersion !== null && row.email_version === emailVersion,
+    requiresReview: row.enabled === 1 && row.config_version !== configVersion,
+    history: history.map(occurrence)
+  };
+}
+export function dueWatch(
+  row: WatchRow,
+  time: number,
+  configVersion: string | null,
+  { perWatchEmail = true, fullWatchEmail = false, emailVersion = null }: ClaimOptions
+) {
+  const { date, instant } = dailySlot(time, row.local_time);
+  // No catch-up for earlier calendar days or when first enabling/editing a
+  // watch after the slot. Keep one occurrence identity even after edits.
+  if (instant > time || instant < row.after_ms || row.config_version !== configVersion) return null;
+  const conversationId = 'daily-' + row.id + '-' + date.slice(0, 4),
+    messageId = 'day-' + date;
+  const emailAllowed =
+    perWatchEmail &&
+    row.email_enabled &&
+    (!fullWatchEmail ||
+      (emailVersion !== null &&
+        row.email_version === emailVersion &&
+        row.email_confirmed_at_ms !== null &&
+        row.email_confirmed_at_ms <= instant));
+  return { date, instant, conversationId, messageId, emailAllowed };
+}
+export function pendingWatchEmail(row: OccurrenceRow) {
+  const label = /^(?:【(早报|晚报)】|(早报|晚报)(?:[：:]|\r?\n|$))/u.exec(row.question);
+  return {
+    ...occurrence(row),
+    watchId: row.watch_id,
+    ...(label ? { briefLabel: label[1] ?? label[2] } : {})
+  };
+}
 export async function openGuiDailyWatch(
   projectDir: string,
   { now = Date.now }: { now?: () => number } = {}
@@ -208,14 +257,13 @@ export async function openGuiDailyWatch(
   return {
     digest: openDailyDigestSchedule(db, { now, dailySlot }),
     list: ({ emailVersion = null, configVersion = null, digestVersion = null }: ReadOptions = {}) =>
-      (db.prepare('SELECT * FROM watch ORDER BY rowid').all() as WatchRow[]).map((row) => ({
-        ...show(row),
-        digestEnabled: row.digest_version != null,
-        digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
-        emailConfirmed: emailVersion !== null && row.email_version === emailVersion,
-        requiresReview: row.enabled === 1 && row.config_version !== configVersion,
-        history: (latest.all(row.id) as OccurrenceRow[]).map(occurrence)
-      })),
+      (db.prepare('SELECT * FROM watch ORDER BY rowid').all() as WatchRow[]).map((row) =>
+        watchView(row, latest.all(row.id) as OccurrenceRow[], {
+          emailVersion,
+          configVersion,
+          digestVersion
+        })
+      ),
     save(
       value: unknown,
       id?: string,
@@ -329,21 +377,13 @@ export async function openGuiDailyWatch(
         for (const row of db
           .prepare('SELECT * FROM watch WHERE enabled=1 ORDER BY local_time,rowid')
           .all() as WatchRow[]) {
-          const { date, instant } = dailySlot(time, row.local_time);
-          // No catch-up for earlier calendar days or when first enabling/editing a
-          // watch after the slot. Keep one occurrence identity even after edits.
-          if (instant > time || instant < row.after_ms || row.config_version !== configVersion)
-            continue;
-          const conversationId = 'daily-' + row.id + '-' + date.slice(0, 4),
-            messageId = 'day-' + date;
-          const emailAllowed =
-            perWatchEmail &&
-            row.email_enabled &&
-            (!fullWatchEmail ||
-              (emailVersion !== null &&
-                row.email_version === emailVersion &&
-                row.email_confirmed_at_ms !== null &&
-                row.email_confirmed_at_ms <= instant));
+          const claim = dueWatch(row, time, configVersion, {
+            perWatchEmail,
+            fullWatchEmail,
+            emailVersion
+          });
+          if (!claim) continue;
+          const { date, instant, conversationId, messageId, emailAllowed } = claim;
           const inserted = db
             .prepare(
               "INSERT OR IGNORE INTO occurrence (watch_id,day,instant,question,conversation_id,message_id,run_id,status,email_state,email_version,question_revision) VALUES(?,?,?,?,?,?,NULL,'claimed',?,?,?)"
@@ -438,14 +478,7 @@ export async function openGuiDailyWatch(
             "SELECT * FROM occurrence WHERE status='completed' AND email_state='pending' ORDER BY day LIMIT 8"
           )
           .all() as OccurrenceRow[]
-      ).map((row) => {
-        const label = /^(?:【(早报|晚报)】|(早报|晚报)(?:[：:]|\r?\n|$))/u.exec(row.question);
-        return {
-          ...occurrence(row),
-          watchId: row.watch_id,
-          ...(label ? { briefLabel: label[1] ?? label[2] } : {})
-        };
-      }),
+      ).map(pendingWatchEmail),
     emailSettlement({ watchId: id, date }: Binding, state: string) {
       if (!['accepted', 'not-dispatched', 'unknown', 'unavailable'].includes(state))
         reject(500, 'GUI_DAILY_EMAIL_SETTLEMENT_INVALID');

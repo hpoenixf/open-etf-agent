@@ -6,6 +6,7 @@ type DigestJob = {
   rows: DigestRow[];
   signal: AbortSignal;
   confirmed: () => boolean;
+  confirmCurrent?: () => Promise<boolean>;
 };
 import { createHash } from 'node:crypto';
 import { createDailyDigestHook, inspectDailyDigestEmail } from '../daily-digest-email.mjs';
@@ -57,8 +58,10 @@ export function prepareOwnerDailyDigest(
         mode,
         transport: adapter.transport,
         readOriginal: undefined,
-        resolveConfirmedDestination: (selector: Pick<DigestJob, 'ownerId' | 'date'>) =>
-          selector.ownerId === job.ownerId && selector.date === job.date && job.confirmed()
+        resolveConfirmedDestination: async (selector: Pick<DigestJob, 'ownerId' | 'date'>) =>
+          selector.ownerId === job.ownerId &&
+          selector.date === job.date &&
+          (job.confirmCurrent ? await job.confirmCurrent() : job.confirmed())
             ? recipient
             : null
       });
