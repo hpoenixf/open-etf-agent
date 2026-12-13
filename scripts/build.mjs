@@ -4,11 +4,12 @@ await sync();
 import { mkdir, readdir, copyFile, lstat, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { stripTypeScriptTypes } from 'node:module';
+import { openSyntaxChecker } from './build-syntax.mjs';
 import { safeDirectory } from '../src/tools.mjs';
 import { browserTypeSources, verifyBrowserAssets } from './browser-assets.mjs';
 await verifyBrowserAssets();
 
+const syntax = openSyntaxChecker();
 async function copyTree(folder, targetDirectory) {
   await mkdir(targetDirectory, { recursive: true }); await safeDirectory(targetDirectory);
   for (const filename of await readdir(folder)) {
@@ -21,19 +22,17 @@ async function copyTree(folder, targetDirectory) {
     // Ship the checked generated .mjs, not its browser-only authoring source.
     if (browserTypeSources.has(resolve(source))) continue;
     if (filename.endsWith('.mjs') || filename.endsWith('.mts')) {
-      const typed = filename.endsWith('.mts');
-      // Check the same stripped ESM syntax that the native loader will execute.
-      // Node --check on an .mts path can parse import-free TypeScript as JS.
-      const input = typed ? stripTypeScriptTypes(await readFile(source, 'utf8')) : undefined;
-      const args = typed ? ['--input-type=module', '--check'] : ['--check', source];
-      const checked = spawnSync(process.execPath, args, { input, encoding: 'utf8', timeout: 5000 });
-      if (checked.status !== 0) throw new Error(`Syntax check failed: ${source}`);
+      await syntax.check(source, await readFile(source, 'utf8'));
     }
     await copyFile(source, target);
   }
 }
 await mkdir('dist', { recursive: true }); await safeDirectory('dist');
-for (const folder of ['src', 'fixtures']) await copyTree(folder, join('dist', folder));
+try {
+  for (const folder of ['src', 'fixtures']) await copyTree(folder, join('dist', folder));
+} finally {
+  await syntax.close();
+}
 // The local-only query encoder is an explicit runtime asset, not a model download.
 const workerDirectory=join('dist','scripts');await mkdir(workerDirectory,{recursive:true});await safeDirectory(workerDirectory);
 const workerSource=join('scripts','local-embedding-worker.py'),workerTarget=join(workerDirectory,'local-embedding-worker.py');
