@@ -453,25 +453,32 @@ async function guiProject(
 
 // Trusted server composition only. An account host must authenticate and
 // resolve its Project before mounting this listener-free handler.
-export async function createLocalGuiWorkspace({
-  projectDir: configuredProjectDir,
-  origin: mountOrigin,
-  liveConfig,
-  env = process.env,
-  fetchImpl,
-  ownerWebTransport,
-  ownerWindFetch,
-  dailyClock,
-  onDailyCompleted,
-  smtpOptions,
-  ownerDailyDigest,
-  langfuseOptions,
-  afterConversationWork,
-  ownerMemoryManagement,
-  resolveOwnerMemoryCapture,
-  scheduleManagement,
-  processRole = 'combined'
-}: WorkspaceOptions = {}) {
+export async function createLocalGuiWorkspace(options: WorkspaceOptions = {}) {
+  return openWorkspace('mount', options);
+}
+
+// Only startLocalGui owns a loopback listener. A caller-supplied origin or a
+// host option must never be enough to enable local source-bound uploads.
+async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOptions) {
+  const {
+    projectDir: configuredProjectDir,
+    origin: mountOrigin,
+    liveConfig,
+    env = process.env,
+    fetchImpl,
+    ownerWebTransport,
+    ownerWindFetch,
+    dailyClock,
+    onDailyCompleted,
+    smtpOptions,
+    ownerDailyDigest,
+    langfuseOptions,
+    afterConversationWork,
+    ownerMemoryManagement,
+    resolveOwnerMemoryCapture,
+    scheduleManagement,
+    processRole = 'combined'
+  } = options;
   if (!['combined', 'web', 'scheduled-worker'].includes(processRole))
     reject(400, 'INVALID_GUI_PROCESS_ROLE');
   if (typeof configuredProjectDir !== 'string') reject(400, 'GUI_PROJECT_REQUIRED');
@@ -503,6 +510,17 @@ export async function createLocalGuiWorkspace({
   const expectedConfig = live?.config ?? validatedConfig;
   const wrongProject = live ? 'GUI_LIVE_PROJECT_REQUIRED' : 'GUI_DEMO_PROJECT_REQUIRED';
   const freeform = supportsOwnerFreeform(expectedConfig);
+  const localPdf = live?.config.capabilities.includes('pdf') === true;
+  if (
+    localPdf &&
+    (scope !== 'loopback' ||
+      processRole !== 'combined' ||
+      ownerMemoryManagement ||
+      resolveOwnerMemoryCapture ||
+      scheduleManagement)
+  )
+    reject(400, 'GUI_PDF_EVIDENCE_LOCAL_ONLY');
+  const acceptsPdf = freeform || localPdf;
   const admissionMode = env.ETF_GUI_CONCURRENT_ADMISSION;
   if (admissionMode !== undefined && !['0', '1'].includes(admissionMode))
     reject(500, 'GUI_ADMISSION_MODE_INVALID');
@@ -853,7 +871,7 @@ export async function createLocalGuiWorkspace({
         ...((effectiveResearchIntent === 'research' || effectiveResearchIntent === 'deep') && output
           ? { evidenceAssessment: 'unreviewed' }
           : {}),
-        ...(freeform && input.sourceManifestSha256
+        ...(acceptsPdf && input.sourceManifestSha256 && !sourceFor(input.sourceManifestSha256)
           ? { attachment: await pdfAttachment(conversationId, input.sourceManifestSha256) }
           : {}),
         output,
@@ -905,7 +923,8 @@ export async function createLocalGuiWorkspace({
     conversationId: string,
     messageId: string,
     sourceId: string | null,
-    ownerMemoryCapture?: ConversationBinding
+    ownerMemoryCapture?: ConversationBinding,
+    attachment?: { id: string } | null
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -917,7 +936,8 @@ export async function createLocalGuiWorkspace({
     )
       reject(409, 'GUI_WORKER_BUSY');
     const source = sourceFor(sourceId);
-    if (!freeform && !source) reject(409, 'GUI_SOURCE_UNKNOWN');
+    if (!freeform && !source && !(localPdf && attachment?.id === sourceId))
+      reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace = telemetry?.start();
     const perform = () =>
       workConversationMessage({
@@ -1414,9 +1434,8 @@ export async function createLocalGuiWorkspace({
               'read-web-sources',
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
-              ...(freeform
-                ? ['pdf-attachment', 'daily-watch', 'deep-research', 'research-intent']
-                : []),
+              ...(acceptsPdf ? ['pdf-attachment'] : []),
+              ...(freeform ? ['daily-watch', 'deep-research', 'research-intent'] : []),
               ...(chartAvailable ? ['financial-chart-skill'] : []),
               ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])
             ],
@@ -1594,7 +1613,12 @@ export async function createLocalGuiWorkspace({
       }
       const pdfMatch = pdfPath.exec(target);
       if (pdfMatch) {
-        if (!freeform) reject(404, 'NOT_FOUND');
+        if (!acceptsPdf) reject(404, 'NOT_FOUND');
+        if (
+          localPdf &&
+          !isDeepStrictEqual((await inspectResearchProject({ projectDir })).config, expectedConfig)
+        )
+          reject(409, wrongProject);
         if (
           req.headers['content-type'] !== 'application/pdf' ||
           req.headers['content-encoding'] !== undefined
@@ -1675,6 +1699,8 @@ export async function createLocalGuiWorkspace({
       if (!action) {
         const input = await inputFor(req);
         if (needsConsent && input?.approveLive !== true) reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
+        const hasPdf = acceptsPdf && Object.hasOwn(input ?? {}, 'attachmentId');
+        const seed = sourceFor(input?.sourceId);
         if (
           !exact(
             input,
@@ -1685,7 +1711,7 @@ export async function createLocalGuiWorkspace({
                   ...(Object.hasOwn(input ?? {}, 'approveGeminiPublic')
                     ? ['approveGeminiPublic']
                     : []),
-                  ...(Object.hasOwn(input ?? {}, 'attachmentId')
+                  ...(hasPdf
                     ? ['attachmentId']
                     : Object.hasOwn(input ?? {}, 'chartSkill')
                       ? ['chartSkill']
@@ -1695,7 +1721,7 @@ export async function createLocalGuiWorkspace({
                   ...(Object.hasOwn(input ?? {}, 'skillId') ? ['skillId'] : [])
                 ]
               : needsConsent
-                ? ['messageId', 'question', 'sourceId', 'approveLive']
+                ? ['messageId', 'question', hasPdf ? 'attachmentId' : 'sourceId', 'approveLive']
                 : ['messageId', 'question', 'sourceId']
           ) ||
           typeof input.messageId !== 'string' ||
@@ -1706,7 +1732,7 @@ export async function createLocalGuiWorkspace({
             (typeof input.researchDepth !== 'string' ||
               !['auto', 'standard', 'deep'].includes(input.researchDepth))) ||
           Buffer.byteLength(input.question) > 12000 ||
-          (!freeform && !sourceFor(input.sourceId))
+          (!freeform && !hasPdf && !seed)
         )
           reject(400, 'INVALID_MESSAGE');
         if (
@@ -1756,13 +1782,11 @@ export async function createLocalGuiWorkspace({
               if (errorCode(error) !== 'ENOENT') throw error;
             }
           }
-          const attachment =
-            freeform && Object.hasOwn(input, 'attachmentId')
-              ? await pdfAttachment(conversationId, input.attachmentId)
-              : null;
-          if (freeform && Object.hasOwn(input, 'attachmentId') && !attachment)
-            reject(400, 'GUI_PDF_ATTACHMENT_UNKNOWN');
-          const sourceId = freeform ? (attachment?.id ?? null) : sourceFor(input.sourceId)!.id;
+          const attachment = hasPdf
+            ? await pdfAttachment(conversationId, input.attachmentId)
+            : null;
+          if (hasPdf && !attachment) reject(400, 'GUI_PDF_ATTACHMENT_UNKNOWN');
+          const sourceId = attachment?.id ?? seed?.id ?? null;
           // Auto follows the launch policy only at initial admission. An exact
           // old replay cannot retroactively acquire the changed auto policy.
           const supplied = !attachment && freeform && hasSuppliedChartData(input.question);
@@ -1846,7 +1870,7 @@ export async function createLocalGuiWorkspace({
               : {})
           });
           if (m.status === 'active' && !retry)
-            begin(conversationId, input.messageId, sourceId, ownerMemoryCapture);
+            begin(conversationId, input.messageId, sourceId, ownerMemoryCapture, attachment);
           return send(202, { id: m.messageId, runId: m.runId, status: m.status });
         } finally {
           submitting.delete(inputKey);
@@ -1874,11 +1898,12 @@ export async function createLocalGuiWorkspace({
       reserve(retryKey);
       try {
         if (!isDeepStrictEqual(definition.config, expectedConfig)) reject(409, wrongProject);
-        if (
-          freeform &&
-          definition.sourceManifestSha256 !== null &&
-          !(await pdfAttachment(conversationId, definition.sourceManifestSha256))
-        )
+        const sourceId = definition.sourceManifestSha256;
+        const attachment =
+          acceptsPdf && sourceId !== null && !sourceFor(sourceId)
+            ? await pdfAttachment(conversationId, sourceId)
+            : null;
+        if (freeform && sourceId !== null && !attachment)
           reject(409, 'GUI_LIVE_LEGACY_RETRY_DISABLED');
         let ownerMemoryCapture;
         if (definition.ownerMemoryCaptureBinding) {
@@ -1887,12 +1912,7 @@ export async function createLocalGuiWorkspace({
           if (ownerCaptureBinding(ownerMemoryCapture) !== definition.ownerMemoryCaptureBinding)
             reject(409, 'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
         }
-        begin(
-          conversationId,
-          messageId,
-          definition.sourceManifestSha256 as string | null,
-          ownerMemoryCapture
-        );
+        begin(conversationId, messageId, sourceId as string | null, ownerMemoryCapture, attachment);
         return send(202, { id: messageId });
       } finally {
         submitting.delete(retryKey);
@@ -2009,7 +2029,7 @@ export async function startLocalGui(options: WorkspaceOptions & { port?: number 
   if (options.processRole === 'scheduled-worker') reject(400, 'INVALID_GUI_PROCESS_ROLE');
   const { port = 0 } = options;
   if (!Number.isInteger(port) || port < 0 || port > 65535) reject(400, 'INVALID_GUI_PORT');
-  const workspace = await createLocalGuiWorkspace({ ...options, origin: undefined });
+  const workspace = await openWorkspace('loopback', { ...options, origin: undefined });
   const server = createServer({ maxHeaderSize: 8192 }, workspace.handle);
   server.requestTimeout = 10000;
   server.headersTimeout = 8000;

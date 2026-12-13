@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
+import {
+  createLocalGuiWorkspace,
+  startLocalGui,
+  startLocalScheduledWorker
+} from '../src/gui-server.mjs';
+import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { loadProjectSources } from '../src/project-sources.mjs';
+import { inspectResearchCapacity } from '../src/research-project.mjs';
+import { createHash } from 'node:crypto';
 
 const liveConfig = {
   gateway: {
@@ -31,7 +39,20 @@ const call = (name, args) =>
   );
 const final = (content) => response({ content }, 'stop');
 
-async function launch(t) {
+const bringYourOwn = {
+  gateway: {
+    provider: 'fixture-compatible-adapter',
+    endpoint: 'https://adapter.example.invalid/v1/chat/completions',
+    model: 'fixture-model',
+    apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+  },
+  limits: { model: 4 }
+};
+const localPdf = { ...bringYourOwn, pdfEvidence: 'source-bound@1' };
+const createPath = async (gui) =>
+  '/api/conversations/' + (await gui.post('/api/conversations', {}).then((r) => r.json())).id;
+
+async function launch(t, config = liveConfig, refusal) {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/owner-pdf-'));
   const instances = [];
@@ -44,19 +65,34 @@ async function launch(t) {
   });
   const sent = [];
   const fetchImpl = async (_url, options) => {
+    assert.equal(String(_url), config.gateway.endpoint);
     const body = JSON.parse(options.body);
+    assert.equal(body.model, config.gateway.model);
     sent.push(body);
+    if (refusal) return new Response('upstream-private-detail', { status: refusal });
     const tools = body.tools.map((x) => x.function.name),
       results = body.messages
         .filter((x) => x.role === 'tool')
         .map((x) => JSON.parse(x.content).value);
     if (!tools.includes('read_pdf_page')) {
-      assert.ok(tools.includes('public_web_read'));
-      return final('普通回答');
+      if (config === localPdf) {
+        assert.ok(tools.includes('read_page'));
+        assert.ok(!tools.includes('public_web_read'));
+        if (!results.length) {
+          const source = await readFile(new URL('../src/gui/etf-fees.md', import.meta.url));
+          return call('read_page', {
+            documentId: 'text:' + createHash('sha256').update(source).digest('hex'),
+            page: 1
+          });
+        }
+      } else {
+        assert.ok(tools.includes('public_web_read'));
+        return final('普通回答');
+      }
     }
     assert.ok(tools.includes('save_report'));
     assert.ok(!tools.includes('public_web_read'));
-    if (results.length === 0) return call('read_pdf_page', { page: 1 });
+    if (results.length === 0) return call('read_pdf_page', { page: config === localPdf ? 3 : 1 });
     if (results.length === 1) {
       assert.ok(results[0].sourceId && results[0].text.trim());
       return call('save_report', {
@@ -67,7 +103,12 @@ async function launch(t) {
     return final('已读取附件并保存报告。');
   };
   async function start() {
-    const gui = await startLocalGui({ projectDir, liveConfig, env, fetchImpl });
+    const gui = await startLocalGui({
+      projectDir,
+      liveConfig: config ?? undefined,
+      env,
+      fetchImpl
+    });
     instances.push(gui);
     const get = (path) => fetch(gui.origin + path);
     const post = (path, body) =>
@@ -89,7 +130,7 @@ async function launch(t) {
       });
     return { ...gui, get, post, upload };
   }
-  return { start, sent };
+  return { start, sent, projectDir };
 }
 async function settled(gui, path, msg) {
   for (let i = 0; i < 160; i++) {
@@ -205,44 +246,234 @@ test('owner PDF upload binds one conversation, uses original page evidence and s
   }
 });
 
-test(
-  'mobile browser can attach a PDF, open cited page evidence and revisit history',
-  { skip: !process.env.GUI_PDF_PLAYWRIGHT },
-  async (t) => {
-    const { chromium } = await import(process.env.GUI_PDF_PLAYWRIGHT);
-    const { start, sent } = await launch(t),
-      gui = await start();
-    const browser = await chromium.launch({
-      executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
-      headless: true
+for (const [config, pageNumber] of [
+  [liveConfig, 1],
+  [localPdf, 3]
+])
+  test(
+    'mobile PDF confirmation, citation and cold reopen: ' + config.gateway.provider,
+    { skip: !process.env.GUI_PDF_PLAYWRIGHT },
+    async (t) => {
+      const { chromium } = await import(process.env.GUI_PDF_PLAYWRIGHT);
+      const { start, sent } = await launch(t, config),
+        gui = await start();
+      const browser = await chromium.launch({
+        executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
+        headless: true
+      });
+      t.after(() => browser.close());
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true
+      });
+      page.setDefaultTimeout(10000);
+      await page.goto(gui.origin);
+      await page.locator('#pdf-toggle').click();
+      const attach = page.locator('#pdf-file');
+      await attach.waitFor();
+      await attach.setInputFiles({
+        name: '手机附件.pdf',
+        mimeType: 'application/pdf',
+        buffer: pdf('text')
+      });
+      await page.locator('#question').fill('附件里写了什么？');
+      if (config === localPdf) {
+        const dialog = page.waitForEvent('dialog');
+        const attempt = page.locator('#send').click();
+        const confirmation = await dialog;
+        assert.match(confirmation.message(), /所附 PDF 的文本摘录/);
+        await confirmation.dismiss();
+        await attempt;
+        assert.equal(sent.length, 0);
+        assert.deepEqual((await gui.get('/api/workspace').then((r) => r.json())).conversations, []);
+        page.once('dialog', (d) => d.accept());
+      }
+      await page.locator('#send').click();
+      await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
+      const citation = 'PDF 第 ' + pageNumber + ' 页';
+      const evidence = page.getByRole('button', { name: citation + ' [1]', exact: true }).first();
+      await evidence.click();
+      await page.getByRole('dialog').waitFor();
+      const excerpt = await page.locator('#mobile-evidence pre').innerText();
+      assert.match(excerpt, pageNumber === 1 ? /Edition A/ : /Physical page three/);
+      assert.ok((await page.locator('#mobile-evidence h3').innerText()).includes(citation));
+      await page.locator('#close-evidence').click();
+      const anchor = new URL(page.url()).hash;
+      await gui.close();
+      const restored = await start();
+      await page.goto(restored.origin + '/' + anchor);
+      await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
+      await evidence.click();
+      assert.equal(await page.locator('#mobile-evidence pre').innerText(), excerpt);
+      assert.equal(sent.length, 3);
+    }
+  );
+
+test('source-bound PDF is explicit, single-operator and unavailable through a mounted host', async (t) => {
+  for (const extra of [
+    { pdfEvidence: true },
+    { pdfEvidence: 'source-bound@2' },
+    { gateway: liveConfig.gateway },
+    { connectivity: { web: true } },
+    { goMimoFallback: 'exact-go-model-not-found@1' },
+    { openAIBackup: {} },
+    { geminiFreeBackup: {} },
+    { reasoningEffortProfile: {} }
+  ]) {
+    assert.throws(() => prepareGuiLiveConfig({ ...localPdf, ...extra }, env), {
+      code: 'GUI_PDF_EVIDENCE_CONFIG_INVALID'
     });
-    t.after(() => browser.close());
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      isMobile: true,
-      hasTouch: true
-    });
-    await page.goto(gui.origin);
-    const attach = page.locator('#pdf-file');
-    await attach.waitFor();
-    await attach.setInputFiles({
-      name: '手机附件.pdf',
-      mimeType: 'application/pdf',
-      buffer: pdf('text')
-    });
-    await page.locator('#question').fill('附件里写了什么？');
-    await page.locator('#send').click();
-    await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
-    const evidence = page.getByRole('button', { name: /来源.*1/ }).first();
-    await evidence.click();
-    await page.getByRole('dialog').waitFor();
-    assert.ok((await page.locator('#mobile-evidence pre').innerText()).trim());
-    assert.match(await page.locator('#mobile-evidence h3').innerText(), /PDF 第 1 页/);
-    await page.locator('#close-evidence').click();
-    const detailBefore = page.url();
-    await page.reload();
-    await page.getByText('PDF：手机附件.pdf · 3 页').waitFor();
-    assert.equal(page.url(), detailBefore);
-    assert.equal(sent.length, 3);
   }
-);
+  const options = { liveConfig: localPdf, env, projectDir: 'test-output/pdf-not-mounted' };
+  for (const invoke of [
+    () => createLocalGuiWorkspace({ ...options, origin: 'http://127.0.0.1:7777' }),
+    () => startLocalScheduledWorker(options),
+    () => startLocalGui({ ...options, processRole: 'web' }),
+    () => startLocalGui({ ...options, resolveOwnerMemoryCapture: () => undefined }),
+    () =>
+      startLocalGui({
+        ...options,
+        scheduleManagement: {
+          handle() {},
+          available() {
+            return true;
+          }
+        }
+      })
+  ])
+    await assert.rejects(invoke(), { message: 'GUI_PDF_EVIDENCE_LOCAL_ONLY' });
+  for (const config of [null, bringYourOwn]) {
+    const { start, sent } = await launch(t, config);
+    const gui = await start();
+    const state = await gui.get('/api/workspace').then((r) => r.json());
+    assert.ok(!state.capabilities.includes('pdf-attachment'));
+    const path = await createPath(gui);
+    assert.equal((await gui.upload(path, pdf('text'))).status, 404);
+    assert.equal(sent.length, 0);
+  }
+});
+
+test('own-provider PDF verifies the original and physical page after a blank; consent and conversation scope survive restart', async (t) => {
+  const { start, sent, projectDir } = await launch(t, localPdf),
+    gui = await start();
+  const workspace = await gui.get('/api/workspace').then((r) => r.json());
+  assert.ok(workspace.capabilities.includes('pdf-attachment'));
+  assert.ok(!workspace.liveNotice.freeform);
+  for (const feature of [
+    'deep-research',
+    'daily-watch',
+    'owner-memory',
+    'schedule-management',
+    'financial-chart-skill'
+  ])
+    assert.ok(!workspace.capabilities.includes(feature));
+  const path = await createPath(gui),
+    other = await createPath(gui);
+  assert.equal(
+    (await gui.upload(path, pdf('text'), 'sample.pdf', { origin: 'https://example.invalid' }))
+      .status,
+    403
+  );
+  assert.equal((await gui.upload(path, pdf('blank'))).status, 422);
+  const response = await gui.upload(path, pdf('text'), 'sample.pdf');
+  assert.equal(response.status, 201);
+  const attachment = await response.json();
+  const snapshot = async () =>
+    (await loadProjectSources({ projectDir, manifestSha256: attachment.id })).pdfSnapshot;
+  const original = await snapshot();
+  assert.equal(original.originalSha256, fixture.documents.text.sha256);
+  assert.deepEqual(Buffer.from(original.originalBase64, 'base64'), pdf('text'));
+  assert.equal(original.pages[1], '');
+  assert.match(original.pages[2], /Physical page three/);
+  const message = {
+    messageId: 'physical-three',
+    question: 'What is on page 3?',
+    attachmentId: attachment.id,
+    approveLive: true
+  };
+  for (const fields of [
+    { approveLive: false },
+    { sourceId: workspace.sources[0].id },
+    { attachmentId: undefined },
+    { attachmentId: undefined, sourceId: attachment.id },
+    { researchDepth: 'deep' },
+    { skillId: 'auto' }
+  ])
+    assert.equal((await gui.post(path + '/messages', { ...message, ...fields })).status, 400);
+  const wrong = await gui.post(other + '/messages', message);
+  assert.equal((await wrong.json()).error, 'GUI_PDF_ATTACHMENT_UNKNOWN');
+  assert.equal(sent.length, 0);
+  assert.equal((await gui.post(path + '/messages', message)).status, 202);
+  const turn = await settled(gui, path, message.messageId);
+  assert.equal(turn.status, 'completed', JSON.stringify(turn));
+  assert.deepEqual(turn.attachment, attachment);
+  assert.equal(turn.output.sources.length, 1);
+  const [citation] = turn.output.sources;
+  assert.equal(citation.pdfPage, 3);
+  assert.equal(citation.text, original.pages[2]);
+  assert.equal(citation.sha256, createHash('sha256').update(citation.text).digest('hex'));
+  assert.ok(turn.output.report.text.includes(citation.text.trim() + ' [1]'));
+  assert.equal(sent.length, 3);
+  for (const body of sent) {
+    assert.ok(
+      body.tools.every(({ function: tool }) =>
+        ['read_result', 'read_pdf_page', 'read_pdf_cell', 'save_report'].includes(tool.name)
+      )
+    );
+    assert.doesNotMatch(JSON.stringify(body), /Edition A: 120|JVBERi0x/);
+  }
+  const report = path + '/messages/' + message.messageId + '/report.md';
+  assert.equal(await gui.get(report).then((r) => r.text()), turn.output.report.text);
+  await gui.close();
+  const cold = await start();
+  assert.deepEqual(await snapshot(), original);
+  assert.deepEqual(await settled(cold, path, message.messageId), turn);
+  assert.equal(await cold.get(report).then((r) => r.text()), turn.output.report.text);
+  assert.equal((await cold.post(path + '/messages', message)).status, 202);
+  assert.equal(sent.length, 3);
+  const seed = {
+    messageId: 'next-seed',
+    question: 'Fees?',
+    approveLive: true,
+    sourceId: workspace.sources[0].id
+  };
+  assert.equal((await cold.post(path + '/messages', seed)).status, 202);
+  const next = await settled(cold, path, seed.messageId);
+  assert.equal(next.status, 'completed', JSON.stringify(next));
+  assert.match(next.output.report.text, /0\.20%/);
+  assert.doesNotMatch(JSON.stringify(sent.slice(3)), /Physical page three|sample\.pdf/);
+});
+
+test('a refused PDF request never falls back or silently resends; the unknown receipt remains', async (t) => {
+  const { start, sent, projectDir } = await launch(t, localPdf, 429);
+  const gui = await start(),
+    path = await createPath(gui);
+  const { id } = await gui.upload(path, pdf('text')).then((r) => r.json());
+  const message = {
+    messageId: 'refused',
+    question: 'Read page 1',
+    attachmentId: id,
+    approveLive: true
+  };
+  assert.equal((await gui.post(path + '/messages', message)).status, 202);
+  const turn = await settled(gui, path, message.messageId);
+  assert.equal(turn.status, 'failed');
+  assert.equal(turn.code, 'PROVIDER_HTTP_429');
+  assert.doesNotMatch(JSON.stringify(turn), /upstream-private-detail|fixture-placeholder/);
+  const usage = () => inspectResearchCapacity({ projectDir, runId: turn.runId });
+  const receipt = await usage();
+  assert.equal(receipt.requests.length, 1);
+  assert.equal(receipt.requests[0].state, 'unknown');
+  await gui.close();
+  const cold = await start();
+  assert.deepEqual(await settled(cold, path, message.messageId), turn);
+  assert.equal((await cold.post(path + '/messages', message)).status, 202);
+  assert.equal((await cold.post(path + '/messages/refused/work', {})).status, 400);
+  assert.equal(
+    (await cold.post(path + '/messages/refused/work', { approveLive: true })).status,
+    409
+  );
+  assert.equal(sent.length, 1);
+  assert.deepEqual(await usage(), receipt);
+});

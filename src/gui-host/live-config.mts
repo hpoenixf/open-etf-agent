@@ -22,6 +22,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     !shape(input, [
       'gateway',
       'limits',
+      'pdfEvidence',
       'connectivity',
       'reasoningEffortProfile',
       'goMimoFallback',
@@ -33,10 +34,20 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     !Object.hasOwn(input.limits, 'model')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
+  // A sourced PDF turn is not a freeform profile. No connectivity, backups
+  // or owner-specific options may be inherited from another launch file.
+  const pdfEvidence = Object.hasOwn(input, 'pdfEvidence');
+  if (
+    pdfEvidence &&
+    (input.pdfEvidence !== 'source-bound@1' ||
+      !shape(input, ['gateway', 'limits', 'pdfEvidence']) ||
+      input.gateway.provider === OPENCODE_GO_OWNER_PROVIDER)
+  )
+    fail('GUI_PDF_EVIDENCE_CONFIG_INVALID');
   const raw: Record<string, unknown> = {
     schemaVersion: 'research-project@1',
     gateway: { ...input.gateway, mode: 'live', protocol: 'chat-completions' },
-    capabilities: ['report'],
+    capabilities: pdfEvidence ? ['report', 'pdf'] : ['report'],
     contextBytes: 1048576,
     limits: input.limits,
     ...(input.reasoningEffortProfile === undefined

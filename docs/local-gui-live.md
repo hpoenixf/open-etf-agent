@@ -6,7 +6,7 @@ Use a **new, separate Project directory**. It cannot adopt an offline Project, a
 
 1. Select a provider and model that explicitly allow your research workload and regional usage. Independently verify the account's spend settings and data retention. The model must support Chat Completions function tools.
 2. Create an operator-only configuration file outside version control. Set **non-secret metadata only**. Inject the credential as the dedicated server-side `ETF_GUI_PROVIDER_KEY` environment variable from your approved secrets store. Do not pass its value in the file, browser, command line, git or tickets.
-3. Start it on a trusted local machine. Other than the named Go owner profile below, this preview uses only the two bundled synthetic sources. Do not enter confidential information. Other local processes can access the loopback port, so operator/host trust is required.
+3. Start it on a trusted local machine. By default, the source-bound preview uses the two bundled synthetic sources. To use your own PDF, opt in as described below. Do not enter confidential information. Other local processes can access the loopback port, so operator/host trust is required.
 
 Illustrative configuration (replace the domain and model; `.invalid` does not name a working endpoint):
 
@@ -28,6 +28,20 @@ npm run gui -- --project ./test-output/local-gui-real --port 4179 --live-config 
 ```
 
 The host prints its **loopback-only** origin. Opening the interface, starting a conversation and reading History do not dispatch. In the source-bound preview, the UI asks you to authorize the selected source, question and provider. In the Go owner profile, clicking Send submits immediately to the configured provider and may use its allowance. A repeated submission acknowledges only its original message and never resumes it by itself. An interrupted active Run only resumes through a separate explicit action; Admission retains the original accounting records and cannot guarantee that a provider will not charge. A request ceiling is **not** a dollar guarantee. No real-request evidence is implied by mocked transport tests.
+
+## Ask about a text PDF with your own provider
+
+The no-key workspace only uses bundled material. For your own approved HTTPS Chat Completions provider, add `"pdfEvidence": "source-bound@1"` alongside `gateway` and `limits` in the live file above. Use a new Project directory. This profile is for a single trusted operator on loopback only. It cannot be mounted in a hosted workspace, used by guests or run as a Web or scheduled worker. It does not enable freeform prompts, deep research, external tools, backups or other owner options. Hosted permissions and the separate Go profile are unchanged.
+
+1. To try a public example, extract the repository's synthetic three-page PDF:
+   ```sh
+   node --input-type=module -e 'import {readFileSync,writeFileSync} from "node:fs"; const {documents}=JSON.parse(readFileSync("fixtures/local-pdf.json")); writeFileSync("sample.pdf",Buffer.from(documents.text.base64,"base64"),{flag:"wx"})'
+   npm run workspace -- --project ./test-output/pdf-live --live-config /path/to/config.json
+   ```
+2. Select **＋ PDF**, attach `sample.pdf`, and ask what appears on physical page 3. Each turn accepts one text-layer PDF (up to 1 MiB and 16 pages) instead of a bundled source. No OCR. Choose only material you have permission to share.
+3. Review the confirmation before sending. Parsing and original storage are local. A confirmed request can send your question and requested page excerpts to the configured provider, and may incur charges. Select the page citation to compare the report to the saved text. Reopen History after restarting the same Project; this does not dispatch another request.
+
+The automated example uses a deterministic provider transport, not a live-provider qualification.
 
 ## OpenCode Go profile for the account owner
 
@@ -99,7 +113,7 @@ This explicit profile follows [DeepSeek's non-thinking tool-call contract](https
 
 ## 中文
 
-默认离线模式不变。只有显式传入 `--live-config`，且独立项目、服务端密钥环境变量和既有提供方配置都核验通过，才可启动本机真实模型预览。普通来源模式在提交前确认问题和选中的合成资料；Go 持有人模式可以直接提问，不加载演示资料。发送会使用所配置的模型与账户额度。未配置联网工具时只使用模型知识。可选联网能力见上文；Wind 需单独授权密钥，目前工具用于基金日收盘价，不等于通用实时行情。调用次数上限不是价格上限。刷新、History 和重复提交不会自动续跑，原任务需要另点确认恢复。应用本身仅监听回环地址，不自带公网入口和鉴权，不接入访客。仅显式选中的单轮文字 PDF 可导入；读取到的摘录可能发给配置的模型服务。OpenCode Go 使用明确的账户持有人配置、官方端点及经核对的 Chat Completions 模型。内部使用不代表提供方已确认本用途；先核对用途、地区、账号、额度及 Extra Usage。不得伪装为编程流量绕过拒绝，也不会因 403/429 自动换模型或重试。
+默认离线模式不变。只有显式传入 `--live-config`，且独立项目、服务端密钥环境变量和既有提供方配置都核验通过，才可启动本机真实模型预览。普通来源模式默认使用合成资料；自备模型可在本机配置中添加 `"pdfEvidence": "source-bound@1"`，单轮改用一份文字 PDF，提交前确认发送问题与所选资料摘录；Go 持有人模式可以直接提问，不加载演示资料。发送会使用所配置的模型与账户额度。未配置联网工具时只使用模型知识。可选联网能力见上文；Wind 需单独授权密钥，目前工具用于基金日收盘价，不等于通用实时行情。调用次数上限不是价格上限。刷新、History 和重复提交不会自动续跑，原任务需要另点确认恢复。应用本身仅监听回环地址，不自带公网入口和鉴权，不接入访客。仅显式选中的单轮文字 PDF 可导入；读取到的摘录可能发给配置的模型服务。OpenCode Go 使用明确的账户持有人配置、官方端点及经核对的 Chat Completions 模型。内部使用不代表提供方已确认本用途；先核对用途、地区、账号、额度及 Extra Usage。不得伪装为编程流量绕过拒绝，也不会因 403/429 自动换模型或重试。
 
 直连 DeepSeek 时，使用上面的 `deepseek-direct` / 官方端点 / `deepseek-flash` 组合。本配置按官方工具协议关闭 thinking，不会静默改用其他模型或重试其他提供方。
 
