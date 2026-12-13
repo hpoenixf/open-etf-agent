@@ -60,7 +60,7 @@ type SourcePage = Omit<KnowledgeHit, 'score'> & {
   mediaType: string;
   web?: unknown;
 };
-type FrozenVectors = {
+export type FrozenVectors = {
   readonly sha256: string;
   readonly snapshot: {
     readonly schemaVersion: 'knowledge-vector-evidence@1';
@@ -83,9 +83,9 @@ type State = {
 interface IndexOptions {
   catalog?: unknown;
   allowedDocuments?: readonly string[];
-  config?: Partial<Config>;
+  config?: { maxResults?: number; maxSourceBytes?: number; algorithm?: string };
   signal?: AbortSignal;
-  version?: Version;
+  version?: string;
   vectorEvidence?: unknown;
 }
 type Mode = 'only' | 'prefer';
@@ -112,6 +112,15 @@ interface QueryOptions {
   };
 }
 
+function knownVersion(version: string): version is Version {
+  return [
+    LEGACY_KNOWLEDGE_VERSION,
+    KNOWLEDGE_VERSION,
+    BM25_KNOWLEDGE_VERSION,
+    BM25_HEALTH_KNOWLEDGE_VERSION,
+    HYBRID_KNOWLEDGE_VERSION
+  ].includes(version);
+}
 const isBm25 = (version: Version) =>
   [BM25_KNOWLEDGE_VERSION, BM25_HEALTH_KNOWLEDGE_VERSION, HYBRID_KNOWLEDGE_VERSION].includes(
     version
@@ -225,16 +234,7 @@ export function createKnowledgeIndex({
         : inputConfig?.algorithm === 'bm25'
           ? BM25_HEALTH_KNOWLEDGE_VERSION
           : KNOWLEDGE_VERSION;
-  if (
-    ![
-      LEGACY_KNOWLEDGE_VERSION,
-      KNOWLEDGE_VERSION,
-      BM25_KNOWLEDGE_VERSION,
-      BM25_HEALTH_KNOWLEDGE_VERSION,
-      HYBRID_KNOWLEDGE_VERSION
-    ].includes(version)
-  )
-    fail('KNOWLEDGE_VERSION');
+  if (!knownVersion(version)) fail('KNOWLEDGE_VERSION');
   const tokenize = version === LEGACY_KNOWLEDGE_VERSION ? legacyTerms : terms;
   const catalog: KnowledgeCatalog = normalizeDocumentCatalog(inputCatalog);
   const config = normalizeKnowledgeConfig(inputConfig);

@@ -25,3 +25,13 @@ queryKnowledge(index, { query: 'test', documentMode: 'all' });
 index.indexSha256 = 'new';
 // @ts-expect-error limit is a count, not a CLI string
 createKnowledgeTool(index).execute({ query: 'test', limit: '1' });
+
+import { queryCurrentKnowledge, readCurrentKnowledgePage } from '../../src/current-knowledge.mjs';
+declare const current: Awaited<ReturnType<typeof queryCurrentKnowledge>>;
+const physicalPage: number = current.sources[0].page;
+const project = { projectDir: 'local', projectId: 'docs' };
+// @ts-expect-error every page lookup must bind the original material revision
+readCurrentKnowledgePage({ ...project, id: 'a', page: 1 });
+type LocalFactory = NonNullable<Parameters<typeof queryCurrentKnowledge>[0]['backendFactory']>;
+// @ts-expect-error local backend must expose a manifest identity and close on all exits
+const invalidFactory: LocalFactory = async () => ({ maxTokens: 4 });
