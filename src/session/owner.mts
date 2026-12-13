@@ -2877,7 +2877,7 @@ async function openSessionOwner(
     ...(postgres ? { checkpointAccess: 'postgres-async@1' } : {}),
     dispatchKnowledgeQuery: (token: Claim, callId: string, stage: string) =>
       knowledgeQueries.dispatch(token, callId, stage),
-    completeKnowledgeQuery: (token: Claim, callId: string, encoded: string) =>
+    completeKnowledgeQuery: (token: Claim, callId: string, encoded: unknown) =>
       knowledgeQueries.complete(token, callId, encoded),
     knowledgeQueryEffect(runId: string, callId: string) {
       return transaction(() => knowledgeQueries.read(runId, callId));
@@ -2918,7 +2918,7 @@ async function openSessionOwner(
                       dispatchKnowledgeQueryEffects(db, row, callId, stage) as Statements<unknown>
                   );
                 },
-                completeKnowledgeQueryAsync(token: Claim, callId: string, encoded: string) {
+                completeKnowledgeQueryAsync(token: Claim, callId: string, encoded: unknown) {
                   return applyAsyncKnowledgeQuery(
                     token,
                     (row) =>
@@ -4328,7 +4328,7 @@ async function openSessionOwner(
       return Object.freeze({
         dispatchKnowledgeQuery: (callId: string, stage: string) =>
           knowledgeQueries.dispatch({ runId, owner, fence }, callId, stage),
-        completeKnowledgeQuery: (callId: string, encoded: string) =>
+        completeKnowledgeQuery: (callId: string, encoded: unknown) =>
           knowledgeQueries.complete({ runId, owner, fence }, callId, encoded),
         queryProtectedPages(callId: string, query: string, documents: SourceDocument[]) {
           if (!protectedProfile) fail('DOCUMENT_PROFILE_REQUIRED');

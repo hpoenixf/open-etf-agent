@@ -544,6 +544,8 @@ export async function runResearchCli(
     }
     const { command, options: o } = parsed;
     if (command.startsWith('action ')) {
+      if (typeof o.store !== 'string' || typeof o.conversation !== 'string')
+        fail('CLI_REQUIRED_OPTION');
       const actions = createActionConfirmations({
         directory: o.store,
         workspaceId: 'local-cli',
@@ -551,6 +553,7 @@ export async function runResearchCli(
         adapter: reminderConfirmationAdapter(o.store)
       });
       if (command === 'action draft') {
+        if (!parsed.intent) fail('ACTION_INTENT_UNSUPPORTED');
         const ttlMs =
           o['ttl-seconds'] === undefined
             ? undefined
@@ -564,6 +567,7 @@ export async function runResearchCli(
       return 0;
     }
     if (command.startsWith('reminder ')) {
+      if (typeof o.store !== 'string') fail('CLI_REQUIRED_OPTION');
       emit(
         await actionReminder({
           store: o.store,

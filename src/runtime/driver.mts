@@ -1764,7 +1764,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                 const guidance = deepResearchInstruction(deep, last);
                 // Drop a large optional brief before the original evidence advisory.
                 for (const content of brief ? [guidance + '\n' + brief, guidance] : [guidance]) {
-                  const guided = [
+                  const guided: History = [
                     requestMessages[0],
                     { role: 'system', content },
                     ...requestMessages.slice(1)
@@ -1820,7 +1820,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                 requiredCitations
               ])
                 if (content) {
-                  const guided = [
+                  const guided: History = [
                     requestMessages[0],
                     { role: 'system', content },
                     ...requestMessages.slice(1)

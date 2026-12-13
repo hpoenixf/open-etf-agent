@@ -1604,7 +1604,7 @@ function validateChartSkill({
       (agentChartChoice(chartSkill)
         ? false
         : inputChartChoice(chartSkill)
-          ? !hasSuppliedChartData(currentOwnerRequest(question))
+          ? typeof question !== 'string' || !hasSuppliedChartData(currentOwnerRequest(question))
           : config.ownerConnectivity?.wind !== true))
   )
     fail('PROJECT_CHART_SKILL_UNAVAILABLE');

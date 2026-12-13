@@ -363,7 +363,7 @@ async function openAdmissionOwner(
 
   const consistentRead = <T,>(operation: () => T) => transaction(operation, true);
   const hasReleaseTable = () => Boolean(db.hasTable('local_releases'));
-  const releaseFor = (ticketId: string): ReleaseRecord | null =>
+  const releaseFor = (ticketId: string): ReleaseRecord | null | undefined =>
     hasReleaseTable() ? db.row('SELECT * FROM local_releases WHERE ticket_id=$1', ticketId) : null;
   const identityFor = ({
     ticketId,
@@ -514,11 +514,11 @@ async function openAdmissionOwner(
     return e;
   };
   const hasStopTable = () => Boolean(db.hasTable('expiry_stops'));
-  const readStop = (ticketId: string): StopRecord | null =>
+  const readStop = (ticketId: string): StopRecord | null | undefined =>
     hasStopTable() ? db.row('SELECT * FROM expiry_stops WHERE ticket_id=$1', ticketId) : null;
   const stopFor = (
     ticket: Ticket,
-    record: StopRecord | null = readStop(ticket.ticketId)
+    record: StopRecord | null | undefined = readStop(ticket.ticketId)
   ): ExpiryStop | null => {
     if (!record) return null;
     let event: ExpiryStop;
@@ -1447,7 +1447,7 @@ async function openAdmissionOwner(
           effectiveAt = Math.max(observedAt, stop?.observedAt ?? 0),
           prior = validateRelease(
             ticket,
-            (yield ['read-release', ticket.ticketId]) as ReleaseRecord | null
+            (yield ['read-release', ticket.ticketId]) as ReleaseRecord | null | undefined
           );
         if (prior) {
           items.push({ ticketId: ticket.ticketId, state: 'already-released', event: prior });

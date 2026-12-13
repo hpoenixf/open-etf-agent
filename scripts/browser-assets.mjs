@@ -25,6 +25,10 @@ const browserAssets = new Map(
     }
   ])
 );
+browserAssets.set('login', {
+  typed: new URL('../src/account-ui/login.mts', import.meta.url),
+  generated: new URL('../src/account-ui/login.mjs', import.meta.url)
+});
 export const browserTypeSources = new Set(
   [...browserAssets.values()].map(({ typed }) => fileURLToPath(typed))
 );

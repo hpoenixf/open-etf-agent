@@ -19,7 +19,7 @@ import {
 } from '../web-acquisition-records.mjs';
 
 import type { WebTerminal, WebPlan, LocalTimeoutClose } from './acquisition-records.mts';
-import type { extractWebText } from './extraction.mts';
+import type { PageObservation } from './transport.mts';
 type WebIdentity = { projectDir: string; acquisitionId: string };
 export type AcquireWebSources = WebIdentity & {
   urls: readonly string[];
@@ -35,16 +35,6 @@ export type WebAcquisitionStatus =
   | { status: 'unknown'; acquisitionId: string; automaticReplayAllowed: false; reason: string }
   | { status: 'unknown'; plan: WebPlan; automaticReplayAllowed: false }
   | ({ plan: WebPlan } & WebTerminal);
-type PageObservation = ReturnType<typeof extractWebText> & {
-  body: Buffer;
-  requestedUrl: string;
-  finalUrl: string;
-  fetchedAt: string;
-  redirects: readonly unknown[];
-  robots: readonly unknown[];
-  requestCount: number;
-  receivedBytes: number;
-};
 type DispatchFacts = {
   requestCount?: unknown;
   responseCount?: unknown;
@@ -162,8 +152,7 @@ export async function acquireProjectWebSources(options: AcquireWebSources) {
       )
         fail('WEB_ACQUISITION_TOTAL_LIMIT');
       active = true;
-      // This entry only returns a text page. The shared JS transport also serves PDFs.
-      const observation: PageObservation = (await acquireWebPage({
+      const observation = await acquireWebPage({
         url,
         allowedUrls: plan.allowedUrls,
         signal: controller.signal,
@@ -183,7 +172,7 @@ export async function acquireProjectWebSources(options: AcquireWebSources) {
               ? Math.min(WEB_LIMITS.totalBytes, plan.limits.networkBytes - receivedBytes)
               : Math.min(WEB_LIMITS.totalBytes, plan.limits.originalBytes - bytes + 524288)
         }
-      })) as Awaited<ReturnType<typeof acquireWebPage>> & ReturnType<typeof extractWebText>;
+      });
       active = false;
       requests += observation.requestCount;
       receivedBytes += observation.receivedBytes;

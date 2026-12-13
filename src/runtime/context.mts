@@ -18,7 +18,7 @@ type Call = Fields & { id: string; arguments?: Fields | null };
 type ContextMessage = Fields & {
   role: 'user' | 'assistant' | 'system' | 'tool';
   content?: unknown;
-  calls?: Call[] | null;
+  calls?: readonly Call[] | null;
   callId?: unknown;
   result?: ToolResult | null;
 };
@@ -189,7 +189,7 @@ export async function projectContext({
           result.role !== 'tool' ||
           result.callId !== call.id ||
           result.result?.callId !== call.id ||
-          typeof result.result.status !== 'string'
+          typeof result.result?.status !== 'string'
         )
           fail('Incomplete or invalid settled call pair group');
         indices.push(index);
