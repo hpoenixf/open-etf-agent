@@ -1,5 +1,6 @@
 // A project-level ledger shared by Web, Worker and combined. A scheduler's
 // advisory lease is NOT evidence of an occurrence or of mail delivery.
+import { snapshot, type WatchGuard, type WatchDefinition } from '../home-recommendations/watch.mts';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import {
   dailySlot,
   dueWatch,
   occurrence,
-  pendingWatchEmail,
+  watchEmail,
   reject,
   show,
   statusMap,
@@ -103,7 +104,16 @@ export async function openPostgresDailyWatch(
       return work(tx);
     });
   }
+  const definitions = async (tx: Tx) =>
+    snapshot(
+      (
+        await tx.query<WatchDefinition>(
+          'SELECT id,question,local_time,enabled,question_revision FROM daily_watch'
+        )
+      ).rows
+    );
   return {
+    scheduleSnapshot: () => perform(true, definitions),
     close() {
       /* Each operation closes its connection. */
     },
@@ -130,7 +140,8 @@ export async function openPostgresDailyWatch(
         digestVersion = null,
         configVersion = null,
         fullWatchEmail = false
-      }: ReadOptions = {}
+      }: ReadOptions = {},
+      guard?: WatchGuard
     ) =>
       perform(false, async (tx) => {
         const data = watchInput(value),
@@ -164,6 +175,15 @@ export async function openPostgresDailyWatch(
             reject(409, 'GUI_DAILY_ID_CONFLICT');
           return show(old);
         }
+        // The native daily writer already holds POSTGRES_SCOPE_LOCK. Check
+        // after exact replay detection and before any insert, in the same transaction.
+        if (
+          guard &&
+          (id !== undefined ||
+            !data.requestId ||
+            (await definitions(tx)).scheduleSetHash !== guard.expectedHash)
+        )
+          reject(409, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
         const changed =
           !old ||
           old.question !== data.question ||
@@ -294,13 +314,27 @@ export async function openPostgresDailyWatch(
         );
         return result.rowCount === 1;
       }),
+    acceptedBrief: (id: string, date: string, version: string) =>
+      perform(true, async (tx) => {
+        const [row] = (
+          await tx.query<OccurrenceRow>(
+            `SELECT o.* FROM daily_occurrence o JOIN daily_watch w ON w.id=o.watch_id
+          WHERE o.watch_id=$1 AND o.day=$2 AND o.status='completed' AND o.email_state='accepted'
+          AND NOT o.imported AND w.enabled=1 AND w.email_enabled=1 AND o.email_version=$3
+          AND w.email_version=o.email_version AND w.after_ms<=o.instant AND w.question_revision=o.question_revision
+          AND (w.email_confirmed_at_ms IS NULL OR w.email_confirmed_at_ms<=o.instant)`,
+            [id, date, version]
+          )
+        ).rows;
+        return row ? watchEmail(row) : null;
+      }),
     pendingEmail: () =>
       perform(true, async (tx) =>
         (
           await tx.query<OccurrenceRow & { imported: boolean }>(
             "SELECT * FROM daily_occurrence WHERE status='completed' AND email_state='pending' ORDER BY day,watch_id LIMIT 8"
           )
-        ).rows.map((row) => ({ ...pendingWatchEmail(row), holdDelivery: row.imported }))
+        ).rows.map((row) => ({ ...watchEmail(row), holdDelivery: row.imported }))
       ),
     emailSettlement: ({ watchId, date }: Binding, state: string) =>
       perform(false, async (tx) => {

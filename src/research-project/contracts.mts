@@ -1,3 +1,7 @@
+import type {
+  OwnerRecentContextGrant,
+  RecentContextProjector
+} from '../recent-context/dispatch.mts';
 import type { Gateway as RuntimeGateway } from '../runtime/contracts.mts';
 export type ProjectRef = { projectDir: string };
 export type TaskRef = ProjectRef & { runId: string };
@@ -180,6 +184,7 @@ export type Controls = {
   checkpointAccess?: string;
   onDelivery?: (value: unknown) => unknown;
   ownerMemoryCapture?: unknown;
+  ownerRecentContext?: OwnerRecentContextGrant;
 };
 export type Reservation = {
   rootId: string;
@@ -248,7 +253,11 @@ export type ChatOptions = ProjectTransport & {
   reasoningEffort?: string;
   reasoningEffortProfile?: string;
 };
-export type DirectOptions = ProjectTransport & { maxOutputTokens: number; maxInputBytes: number };
+export type DirectOptions = ProjectTransport & {
+  maxOutputTokens: number;
+  maxInputBytes: number;
+  ownerRecentContext?: RecentContextProjector;
+};
 export type FreeOptions = Omit<ProjectTransport, 'authorization'> & {
   model: string;
   publicPrompt: string;

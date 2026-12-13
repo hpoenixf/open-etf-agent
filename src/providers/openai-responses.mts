@@ -1,3 +1,4 @@
+import type { RecentContextProjector } from '../recent-context/dispatch.mts';
 import {
   CHAT_REQUEST_MAX_BYTES,
   DEFAULT_PROVIDER_RESPONSE_BYTES,
@@ -20,6 +21,7 @@ type ResponsesConfig = TransportOptions & {
   maxOutputTokens?: number;
   maxInputBytes?: number;
   finalOnlyMaxInputBytes?: number;
+  ownerRecentContext?: RecentContextProjector;
 };
 type InputItem =
   | ReasoningItem
@@ -243,7 +245,8 @@ export function createOpenAIResponsesGateway({
   finalOnlyMaxInputBytes = maxInputBytes,
   ownerIdleTimeout = false,
   fetchImpl = globalThis.fetch,
-  observeTransport
+  observeTransport,
+  ownerRecentContext
 }: ResponsesConfig = {}) {
   if (
     authorization?.providerApproved !== true ||
@@ -296,7 +299,16 @@ export function createOpenAIResponsesGateway({
         return await runProviderIdleTransport(
           async (signal, progress) => {
             signal?.throwIfAborted();
-            const body = encode({ messages, tools, reasoningByCall, finalOnly }, maxOutputTokens);
+            const limit = finalOnly === true ? finalOnlyMaxInputBytes : maxInputBytes;
+            const input = { messages, tools, reasoningByCall, finalOnly };
+            const projected = ownerRecentContext?.({ ...input, signal, reservation });
+            let body = encode(input, maxOutputTokens);
+            if (projected?.current()) {
+              const enriched = encode({ ...input, messages: projected.messages }, maxOutputTokens);
+              // Optional untrusted text must not break the ordinary credential or size guards.
+              if (Buffer.byteLength(enriched) <= limit && !enriched.includes(apiKey))
+                body = enriched;
+            }
             if (body.includes(apiKey)) fail('OPENAI_RESPONSES_CREDENTIAL_ECHO');
             if (
               Buffer.byteLength(body) >

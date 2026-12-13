@@ -64,8 +64,17 @@ state stay outside the release directory.
   isolation that old saved bodies can be read back and that representative jobs
   retain their owner, scheduled occurrence and send/deduplication state after
   restart. Disable outbound delivery or redirect it to a test sink; the test
-  must not send to real recipients. Verify no duplicate scheduled delivery and
-  audit the same file/code digest before and after the exercise.
+  must not send to real recipients. For a PostgreSQL Workspace, take a paired
+  snapshot of the database and the **entire** persistent project directory while
+  writers are quiesced. Restore all three original outboxes: `scheduled-email/`,
+  `daily-digest-email/`, and `scheduled-brief-copy-email/`. Verify cold readback
+  of saved reports and the accepted/unknown delivery states without sending,
+  recharging, or redispatching. Audit the same file/code digest before and after.
+- If the optional copy outbox is missing or unreadable after restore, leave copy
+  delivery off and reconcile the missing ledger. Do not infer that a message
+  was never sent. Enable optional copies only ahead of a confirmed future slot,
+  after validating original publication, primary acceptance and current consent.
+  See [PG Daily Watch cutover](hosted-project-postgres.md#daily-watch-and-digest-cutover).
 
 ## Check environment parity before adopting this release procedure
 

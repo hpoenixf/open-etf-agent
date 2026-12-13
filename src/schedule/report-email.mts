@@ -312,6 +312,30 @@ export async function inspectScheduledEmailDelivery({ directory, occurrenceId }:
   return publicView(await journal(path, key));
 }
 
+function emailIntent(
+  key: string,
+  target: ReturnType<typeof destinationBinding>,
+  ref: ReportBinding,
+  template: ReturnType<typeof fullReportDetails> | null,
+  fullReport?: WatchSlot
+): Intent {
+  const bindingHash = hash(
+    JSON.stringify([
+      PURPOSE,
+      key,
+      target.address,
+      target.version,
+      ref,
+      template?.subject ?? SUBJECT,
+      ...(fullReport
+        ? [WATCH_FULL_EMAIL_TEMPLATE, fullReport.ownerOrigin, fullReport.scheduledAt]
+        : [])
+    ])
+  );
+  const idempotencyKey = hash(JSON.stringify([PURPOSE, key, bindingHash]));
+  return { schema: PURPOSE, occurrenceKey: key, bindingHash, idempotencyKey };
+}
+
 // The trusted caller resolves destination from the *confirmed schedule revision*
 // and supplies fresh owner verification. Never call with browser-controlled To.
 export async function deliverScheduledReportEmail({
@@ -333,21 +357,8 @@ export async function deliverScheduledReportEmail({
   // Existing per-watch receipts keep the exact legacy binding. On the native
   // full path the date, slot and template are trusted frozen inputs, not a new occurrence.
   const template = fullReport ? fullReportDetails(fullReport, ref) : null;
-  const bindingHash = hash(
-    JSON.stringify([
-      PURPOSE,
-      key,
-      target.address,
-      target.version,
-      ref,
-      template?.subject ?? SUBJECT,
-      ...(fullReport
-        ? [WATCH_FULL_EMAIL_TEMPLATE, fullReport.ownerOrigin, fullReport.scheduledAt]
-        : [])
-    ])
-  );
-  const idempotencyKey = hash(JSON.stringify([PURPOSE, key, bindingHash]));
-  const intent = { schema: PURPOSE, occurrenceKey: key, bindingHash, idempotencyKey };
+  const intent = emailIntent(key, target, ref, template, fullReport);
+  const { idempotencyKey } = intent;
   if (view.intent && !matches(view.intent, intent)) fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
   if (
     view.status !== 'not-started' &&
@@ -545,4 +556,92 @@ export function createScheduledReportEmailHook({
         : {})
     });
   };
+}
+
+// A server-side policy is resolved separately for each exact scheduled slot.
+// Never infer copy consent from the primary recipient or from a browser field.
+export type DailyBriefCopyPolicy = Pick<
+  MailHookOptions,
+  'transport' | 'fullReportOrigin' | 'readPublishedParts'
+> & {
+  watchIds: readonly string[];
+  resolveConfirmedCopy: (selector: WatchSelector) => MaybePromise<{
+    primary: VerifiedDestination;
+    destination: VerifiedDestination;
+    confirmedAtMs: number;
+  } | null>;
+};
+export const DAILY_BRIEF_COPY_OUTBOX = 'scheduled-brief-copy-email';
+
+export async function deliverDailyBriefCopy(
+  job: HookInput,
+  policy: DailyBriefCopyPolicy,
+  stillEligible: () => Promise<boolean>
+) {
+  const { projectDir, watchId, date, scheduledAt, briefLabel, signal } = job;
+  if (
+    signal?.aborted ||
+    !policy.watchIds.includes(watchId) ||
+    (briefLabel !== '早报' && briefLabel !== '晚报')
+  )
+    return;
+  const occurrenceId = watchId + ':' + date;
+  const delivery = { directory: join(projectDir, DAILY_BRIEF_COPY_OUTBOX), occurrenceId };
+  if ((await inspectScheduledEmailDelivery(delivery)).status !== 'not-started') return;
+  const original = await locate(join(projectDir, 'scheduled-email'), occurrenceId, false);
+  const previous = await journal(original.path, original.key);
+  if (previous.status !== 'accepted' || !previous.intent) return;
+  const resolve = async () => {
+    const approval = await policy.resolveConfirmedCopy({ projectDir, watchId, date });
+    if (
+      !approval ||
+      !Number.isSafeInteger(approval.confirmedAtMs) ||
+      approval.confirmedAtMs <= 0 ||
+      !(approval.confirmedAtMs <= Date.parse(scheduledAt))
+    )
+      return;
+    const primary = destinationBinding(approval.primary);
+    const copy = destinationBinding(approval.destination);
+    if (primary.address.toLowerCase() === copy.address.toLowerCase()) return;
+    return { primary, destination: { ...copy, enabled: true, verified: true } };
+  };
+  const approval = await resolve();
+  if (!approval) return;
+  const read = () =>
+    readCompletedConversationEmailReport({
+      ...job,
+      readPublishedParts: policy.readPublishedParts
+    });
+  const ref = await read();
+  const fullReport = policy.fullReportOrigin
+    ? { ownerOrigin: policy.fullReportOrigin, date, scheduledAt, briefLabel }
+    : undefined;
+  const template = fullReport ? fullReportDetails(fullReport, ref) : null;
+  // Match the exact accepted primary binding, including the saved revision,
+  // destination version and template. A missing or changed receipt never authorizes mail.
+  const expected = emailIntent(
+    original.key,
+    approval.primary,
+    reportBinding(ref),
+    template,
+    fullReport
+  );
+  if (!matches(previous.intent, expected)) return;
+  return deliverScheduledReportEmail({
+    ...delivery,
+    reportRef: ref,
+    destination: approval.destination,
+    fullReport,
+    readCompletedReport: read,
+    transport: policy.transport,
+    recheckDestination: async () => {
+      const current = await resolve();
+      return current &&
+        matches(current.primary, approval.primary) &&
+        (await stillEligible()) &&
+        !signal?.aborted
+        ? current.destination
+        : null;
+    }
+  });
 }

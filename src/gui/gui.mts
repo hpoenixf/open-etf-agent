@@ -8,6 +8,8 @@ import { createFinancialChartView } from './financial-chart-view.mjs';
 import { publicPdfNavigationQuery } from './public-pdf-navigation.mjs';
 import { renderMarkdown } from './markdown.mjs';
 import { mountOwnerMemory } from './owner-memory.mjs';
+import { mountHomeRecommendations, homeActionId } from './home-recommendations.mjs';
+import type { Card, RecommendationRef } from '../home-recommendations/engine.mts';
 type Draft = {
   question: string;
   sourceId?: string;
@@ -17,6 +19,7 @@ type Draft = {
   chartSkill?: string;
 };
 type PendingTurn = {
+  homeRef?: RecommendationRef;
   conversationId: string;
   input: Draft & { messageId: string; attachmentId?: string };
 };
@@ -152,7 +155,11 @@ type TurnHistory = {
   retry: boolean;
 };
 type ScheduleResult = Awaited<ReturnType<typeof readScheduleManagement>>;
-type ScheduleEditor = { kind: 'daily-watch' | 'daily-digest'; id?: string | null };
+type ScheduleEditor = {
+  homeRef?: RecommendationRef;
+  kind: 'daily-watch' | 'daily-digest';
+  id?: string | null;
+};
 type ScheduleLink = { date: string; conversationId?: string; messageId?: string };
 type ScheduleHistory = ScheduleLink & {
   status: string;
@@ -570,7 +577,69 @@ function syncOwnerMemory() {
   memoryLink.disabled = Boolean(state.submitting);
   memoryView.setScope(available ? activeWorkspace().projectId : null);
 }
+let home: ReturnType<typeof mountHomeRecommendations> | undefined;
+let homeScope: string | undefined;
+let homeChat: { prompt: string; ref: RecommendationRef } | undefined;
+const homeEnabled = () =>
+  ownerMode() && state.workspace?.capabilities?.includes('home-recommendations');
+function homeBlocked() {
+  return Boolean(
+    state.submitting ||
+    state.pending ||
+    state.loading ||
+    state.loadFailed ||
+    state.detail?.messages.length ||
+    byId('question').value.trim() ||
+    byId('pdf-file').files?.length ||
+    byId('chart-skill').value
+  );
+}
+function startHome(card: Card, ref: RecommendationRef) {
+  if (
+    !homeEnabled() ||
+    homeBlocked() ||
+    scheduleMode() ||
+    byId('main').dataset.ownerMemory === 'true'
+  )
+    return;
+  if (card.action === 'schedule') {
+    if (canEditDaily() && activeWorkspace().capabilities.includes('home-recommendations-schedule'))
+      void openScheduleEditor({ mode: 'create', homeAction: { prompt: card.prompt, ref } });
+    return;
+  }
+  byId('question').value = card.prompt;
+  homeChat = { prompt: card.prompt, ref };
+  byId('composer').requestSubmit();
+}
+function syncHome() {
+  const scope = homeEnabled() ? activeWorkspace().projectId : undefined;
+  if (homeScope !== scope) {
+    home?.dispose();
+    homeScope = scope;
+    homeChat = undefined;
+    home = scope ? mountHomeRecommendations(byId('intro'), api, startHome) : undefined;
+  }
+  home?.setBlocked(homeBlocked());
+}
+function confirmHomeChat(
+  pending: PendingTurn,
+  turn?: { id: string; runId?: string; status?: string }
+) {
+  if (
+    pending.homeRef &&
+    turn?.id === pending.input.messageId &&
+    turn.runId &&
+    (turn.status === 'active' || turn.status === 'completed')
+  )
+    void home?.accepted(pending.homeRef, {
+      kind: 'chat',
+      conversationId: pending.conversationId,
+      messageId: turn.id,
+      runId: turn.runId
+    });
+}
 function controls() {
+  syncHome();
   syncOwnerMemory();
   syncScheduleManagement();
   const loading = byId('conversation-state'),
@@ -1874,6 +1943,7 @@ function enterSchedule(mode: 'manage' | 'editor') {
 function clearScheduleEditor() {
   scheduleEditor = null;
   dailyRequestId = null;
+  byId('daily-question').readOnly = false;
   dailyEmailToken = null;
   dailyDigestToken = null;
   byId('daily-watch').append(dailyForm, digestView);
@@ -1901,7 +1971,9 @@ function openScheduleManagement() {
   void scheduleManagement.refresh();
 }
 function closeScheduleEditor() {
-  if (scheduleEditor && !scheduleSaving) openScheduleManagement();
+  if (!scheduleEditor || scheduleSaving) return;
+  if (scheduleEditor.homeRef) leaveSchedule();
+  else openScheduleManagement();
 }
 
 scheduleNav.addEventListener('click', openScheduleManagement);
@@ -1945,8 +2017,10 @@ function showScheduleHistory(rows?: ScheduleHistory[]) {
 }
 async function openScheduleEditor({
   mode,
-  item
+  item,
+  homeAction
 }: {
+  homeAction?: { prompt: string; ref: RecommendationRef };
   mode: 'create' | 'edit';
   item?: { kind: string; id?: string };
 }) {
@@ -1956,7 +2030,8 @@ async function openScheduleEditor({
   byId('schedule-action-notice').hidden = true;
   const editor: ScheduleEditor = {
     kind,
-    id: mode === 'edit' ? item?.id : null
+    id: mode === 'edit' ? item?.id : null,
+    homeRef: homeAction?.ref
   };
   scheduleEditor = editor;
   scheduleManagement.close();
@@ -1973,7 +2048,8 @@ async function openScheduleEditor({
   byId('schedule-note').textContent = isDigest
     ? '设置发送摘要的北京时间。邮件摘要不会启动研究。'
     : '核对追踪问题与北京时间。只有保存后才会创建或更新任务。';
-  byId('daily-question').value = '';
+  byId('daily-question').value = homeAction?.prompt ?? '';
+  byId('daily-question').readOnly = !!homeAction;
   byId('daily-enabled').checked = true;
   byId('daily-email-choice').hidden = true;
   byId('daily-digest-watch-choice').hidden = true;
@@ -1986,7 +2062,11 @@ async function openScheduleEditor({
   scheduleStatus.textContent = '正在读取任务设置…';
   byId('schedule-title').focus();
   try {
-    const data = await api<DailyWatch>('/api/daily-watch', undefined, 8000);
+    const [data, requestId] = await Promise.all([
+      api<DailyWatch>('/api/daily-watch', undefined, 8000),
+      homeAction ? homeActionId(activeWorkspace().projectId, homeAction.ref) : null
+    ]);
+    if (scheduleEditor === editor && requestId) dailyRequestId = requestId;
     if (scheduleEditor !== editor) return;
     dailyEmailToken = data.emailConsentToken ?? null;
     dailyDigestToken = data.digest?.consentToken ?? null;
@@ -2047,11 +2127,18 @@ function saveSchedule(
       await write(editor);
       scheduleSaving = false;
       closeScheduleEditor();
+      if (editor.homeRef) {
+        message('定时任务已保存。');
+        return;
+      }
       const notice = byId('schedule-action-notice');
       notice.textContent = '定时任务已保存。';
       notice.hidden = false;
-    } catch {
-      scheduleStatus.textContent = '未确认保存，请先刷新状态。';
+    } catch (error) {
+      scheduleStatus.textContent =
+        error instanceof Error && error.message === 'HOME_SCHEDULE_RECOMMENDATION_STALE'
+          ? '推荐已过期或已有任务发生变更，未创建重复任务。请先核对定时任务。'
+          : '未确认保存，请先刷新状态。';
     } finally {
       scheduleSaving = false;
       scheduleCancel.disabled = false;
@@ -2067,6 +2154,7 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
     '/api/daily-watch' + (editor.id ? '/' + encodeURIComponent(editor.id) : ''),
     {
       ...(editor.id ? {} : { requestId: expected }),
+      ...(editor.homeRef ? { homeRecommendation: editor.homeRef } : {}),
 
       question: byId('daily-question').value,
       localTime: byId('daily-time').value,
@@ -2087,6 +2175,8 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
     15000
   );
   if (receipt?.id !== expected) throw Error('UNKNOWN_DAILY_RECEIPT');
+  if (editor.homeRef)
+    void home?.accepted(editor.homeRef, { kind: 'schedule', watchId: receipt.id });
 });
 saveSchedule(byId('daily-digest-form'), 'daily-digest-save', 'daily-digest', async () => {
   const enabled = byId('daily-digest-on').checked;
@@ -2139,12 +2229,14 @@ byId('history-search').addEventListener('input', () => {
   }
 });
 byId('question').addEventListener('input', () => {
+  homeChat = undefined;
   if (!state.pending) {
     saveDraft();
     controls();
   }
 });
 byId('pdf-file').addEventListener('change', () => {
+  syncHome();
   const file = byId('pdf-file').files?.[0];
   const toggle = byId('pdf-toggle');
   toggle.textContent = file ? '已附 PDF' : '＋ PDF';
@@ -2153,6 +2245,7 @@ byId('pdf-file').addEventListener('change', () => {
   else toggle.removeAttribute('title');
 });
 function updateChartSkillLabel() {
+  syncHome();
   const field = byId('chart-skill'),
     hasSkill = Boolean(field.value);
   const trigger = byId('chart-skill-toggle');
@@ -2270,6 +2363,8 @@ byId('composer').addEventListener('submit', async (e) => {
     controls();
     closeComposerOptions();
     const original = formDraft();
+    const homeRef = homeChat?.prompt === original.question ? homeChat.ref : undefined;
+    homeChat = undefined;
     const file = !state.pending && !byId('pdf-picker').hidden ? byId('pdf-file').files?.[0] : null;
     const chartSkill = !state.pending ? original.chartSkill : undefined;
     if (file && chartSkill) {
@@ -2292,9 +2387,12 @@ byId('composer').addEventListener('submit', async (e) => {
       attachment = payload.id;
     }
     state.pending ??= {
+      ...(homeRef ? { homeRef } : {}),
       conversationId: state.conversation!,
       input: {
-        messageId: 'm' + Date.now() + '-' + crypto.randomUUID().replaceAll('-', '').slice(0, 24),
+        messageId: homeRef
+          ? await homeActionId(activeWorkspace().projectId, homeRef, state.conversation!)
+          : 'm' + Date.now() + '-' + crypto.randomUUID().replaceAll('-', '').slice(0, 24),
         question: original.question,
         ...(ownerMode()
           ? {
@@ -2308,11 +2406,12 @@ byId('composer').addEventListener('submit', async (e) => {
     };
     sessionStorage.setItem(pendingKey(), JSON.stringify(state.pending));
     const { conversationId, input } = state.pending;
-    await api(
+    const admitted = await api<{ id: string; runId?: string; status?: string }>(
       '/api/conversations/' + conversationId + '/messages',
       liveMode() && !ownerMode() ? { ...input, approveLive: true } : input,
       25000
     );
+    confirmHomeChat(state.pending, admitted);
     state.sending = false;
     state.sendAcknowledged = true;
     clearMatchingDraft(state.pending);
@@ -2353,7 +2452,7 @@ try {
   const wanted = pending?.conversationId ?? anchor.conversationId;
   const existing =
     activeWorkspace().conversations.find((c) => c.id === wanted) ??
-    activeWorkspace().conversations[0];
+    (homeEnabled() && !wanted ? undefined : activeWorkspace().conversations[0]);
   if (existing) {
     if (pending?.conversationId === existing.id) state.pending = pending;
     await select(
@@ -2361,11 +2460,11 @@ try {
       !pending && anchor.conversationId === existing.id ? anchor.messageId : undefined
     );
     if (pending && state.pending === pending) {
-      if (
-        state.detail?.messages.some(
-          (m) => m.id === pending.input.messageId && m.status !== 'admission-pending'
-        )
-      ) {
+      const admitted = state.detail?.messages.find(
+        (m) => m.id === pending.input.messageId && m.status !== 'admission-pending'
+      );
+      if (admitted) {
+        confirmHomeChat(pending, admitted);
         clearMatchingDraft(pending);
         sessionStorage.removeItem(pendingKey());
         state.pending = null;

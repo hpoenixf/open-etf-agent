@@ -1,3 +1,9 @@
+import { bindHome, type HomeOptions } from '../home-recommendations/host.mts';
+import {
+  bindOwnerRecentContext,
+  type OwnerRecentContextBinding,
+  type OwnerRecentContextGrant
+} from '../recent-context/dispatch.mts';
 import type { StoredSource } from '../artifacts/result-store.mts';
 import {
   ownerCaptureBinding,
@@ -80,11 +86,13 @@ import { prepareOwnerDailyDigest } from '../gui-daily-digest-delivery.mjs';
 import { prepareScheduledSmtp } from '../scheduled-smtp.mjs';
 import {
   createScheduledReportEmailHook,
+  deliverDailyBriefCopy,
+  type DailyBriefCopyPolicy,
   inspectScheduledEmailDelivery,
   prepareFullWatchEmail
 } from '../scheduled-report-email.mjs';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
-import { openGuiDailyWatch, DAILY_TIME_ZONE } from '../gui-daily-watch.mjs';
+import { openGuiDailyWatch, DAILY_TIME_ZONE, dailySlot } from '../gui-daily-watch.mjs';
 import { createSkillCatalog } from '../skills.mjs';
 import { offerReasoningEffort } from '../gateway.mjs';
 import { readGuiResearchProgress, readGuiReasoningEffort } from '../gui-progress.mjs';
@@ -204,11 +212,14 @@ type WorkspaceOptions = {
   ownerWindFetch?: Parameters<typeof workConversationMessage>[0]['ownerWindFetch'];
   dailyClock?: () => number;
   onDailyCompleted?: (job: MailJob) => Promise<MailReceipt | undefined>;
+  dailyBriefCopy?: DailyBriefCopyPolicy;
   smtpOptions?: Parameters<typeof prepareScheduledSmtp>[1];
   ownerDailyDigest?: ReturnType<typeof prepareOwnerDailyDigest>;
   langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
   afterConversationWork?: (binding: { conversationId: string; messageId: string }) => unknown;
+  homeRecommendations?: HomeOptions;
   ownerMemoryManagement?: HostEndpoint;
+  ownerRecentContext?: OwnerRecentContextBinding;
   resolveOwnerMemoryCapture?: (binding: {
     req: IncomingMessage;
     conversationId: string;
@@ -276,6 +287,7 @@ const assets = new Map([
   ['/gui.mjs', ['gui.mjs', 'text/javascript']],
   ['/schedule-management-page.mjs', ['schedule-management-page.mjs', 'text/javascript']],
   ['/schedule-management-page.css', ['schedule-management-page.css', 'text/css']],
+  ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']],
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
@@ -463,11 +475,14 @@ export async function createLocalGuiWorkspace({
   ownerWindFetch,
   dailyClock,
   onDailyCompleted,
+  dailyBriefCopy,
   smtpOptions,
   ownerDailyDigest,
   langfuseOptions,
   afterConversationWork,
+  homeRecommendations,
   ownerMemoryManagement,
+  ownerRecentContext,
   resolveOwnerMemoryCapture,
   scheduleManagement,
   processRole = 'combined'
@@ -476,6 +491,13 @@ export async function createLocalGuiWorkspace({
     reject(400, 'INVALID_GUI_PROCESS_ROLE');
   if (typeof configuredProjectDir !== 'string') reject(400, 'GUI_PROJECT_REQUIRED');
   const consumesDaily = processRole !== 'web';
+  if (
+    homeRecommendations &&
+    (processRole !== 'web' ||
+      !homeRecommendations.store ||
+      typeof homeRecommendations.resolveSession !== 'function')
+  )
+    reject(500, 'INVALID_HOME_RECOMMENDATION_HOST');
   if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
     reject(500, 'INVALID_OWNER_MEMORY_CAPTURE_HOST');
   if (
@@ -556,6 +578,10 @@ export async function createLocalGuiWorkspace({
     : dailyDatabase
       ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
       : await openGuiDailyWatch(projectDir, { now: dailyClock });
+  const home =
+    homeRecommendations && daily && live
+      ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
+      : undefined;
   let smtp: ReturnType<typeof prepareScheduledSmtp> | undefined,
     digestProfile: ReturnType<typeof prepareOwnerDailyDigest> | null,
     fullWatch: ReturnType<typeof prepareFullWatchEmail> | undefined;
@@ -905,7 +931,8 @@ export async function createLocalGuiWorkspace({
     conversationId: string,
     messageId: string,
     sourceId: string | null,
-    ownerMemoryCapture?: ConversationBinding
+    ownerMemoryCapture?: ConversationBinding,
+    attachedContext?: OwnerRecentContextGrant
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -937,6 +964,7 @@ export async function createLocalGuiWorkspace({
               ownerSearchSettings,
               ownerWindFetch,
               ownerAdmission,
+              ownerRecentContext: attachedContext,
               observeGuiRun: trace?.observe
             }
           : {
@@ -1053,6 +1081,56 @@ export async function createLocalGuiWorkspace({
           await daily.emailSettlement(previous, 'unknown');
         // Other storage failures retain the same pending outbox identity.
       }
+    }
+  }
+  // The primary settlement never awaits a copy. Only the dedicated Worker
+  // observes today's explicitly selected slots; no historical scan or catch-up.
+  let copyFlight: Promise<void> | undefined;
+  async function sweepDailyBriefCopies() {
+    if (
+      processRole !== 'scheduled-worker' ||
+      !dailyAutorun ||
+      !daily ||
+      !emailVersion ||
+      !dailyBriefCopy ||
+      !deliveryHook ||
+      digestProfile ||
+      hostSignal.signal.aborted
+    )
+      return;
+    if (copyFlight) return copyFlight;
+    const now = dailyClock ?? Date.now;
+    const work = (async () => {
+      const { date } = dailySlot(now(), '00:00');
+      for (const watchId of dailyBriefCopy.watchIds) {
+        if (hostSignal.signal.aborted || !(await holdsDailyFence())) return;
+        try {
+          const slot = await daily.acceptedBrief(watchId, date, emailVersion);
+          if (!slot?.briefLabel || !slot.runId || Date.parse(slot.scheduledAt) > now()) continue;
+          await deliverDailyBriefCopy(
+            { projectDir, ...slot, signal: hostSignal.signal },
+            dailyBriefCopy,
+            async () => {
+              const current = await daily.acceptedBrief(watchId, date, emailVersion);
+              return (
+                isDeepStrictEqual(current, slot) &&
+                (await holdsDailyFence()) &&
+                dailySlot(now(), '00:00').date === date &&
+                Date.parse(slot.scheduledAt) <= now()
+              );
+            }
+          );
+        } catch {
+          // A failed copy must not settle the original or prevent another slot.
+          process.emitWarning('Daily brief copy held.', { code: 'DAILY_BRIEF_COPY_HELD' });
+        }
+      }
+    })();
+    copyFlight = work;
+    try {
+      await work;
+    } finally {
+      copyFlight = undefined;
     }
   }
   async function sweepDigest() {
@@ -1298,6 +1376,25 @@ export async function createLocalGuiWorkspace({
         reject(403, 'GUI_ORIGIN_REQUIRED');
       const target = req.url!;
       const pathname = target.split('?', 1)[0];
+      if (
+        pathname === '/api/home-recommendations' ||
+        pathname === '/api/home-recommendations/consume'
+      ) {
+        if (!home) reject(404, 'NOT_FOUND');
+        if (req.method !== 'GET' && req.method !== 'POST') reject(405, 'METHOD_NOT_ALLOWED');
+        const result = await home.handle(
+          req,
+          origin,
+          req.method === 'POST' ? await readBody(req, 512) : undefined
+        );
+        if (!result) reject(404, 'NOT_FOUND');
+        return send(
+          result.status,
+          Buffer.from(await result.arrayBuffer()),
+          'application/json; charset=utf-8',
+          { 'cache-control': 'private, no-store', vary: 'Cookie' }
+        );
+      }
       if (pathname === '/api/schedule-management') {
         if (!scheduleManagement || !(await scheduleManagementAvailable(req)))
           reject(404, 'NOT_FOUND');
@@ -1412,6 +1509,9 @@ export async function createLocalGuiWorkspace({
               'reports',
               'sources',
               'read-web-sources',
+              ...((await home?.available(req, origin))
+                ? ['home-recommendations', 'home-recommendations-schedule']
+                : []),
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
               ...(freeform
@@ -1573,14 +1673,27 @@ export async function createLocalGuiWorkspace({
         if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)
           reject(409, 'GUI_DAILY_EMAIL_RECONFIRM');
         if (input && Object.hasOwn(input, 'emailConsentToken')) delete input.emailConsentToken;
+        let guard;
+        if (input && Object.hasOwn(input, 'homeRecommendation')) {
+          if (!home || !(await home.available(req, origin))) reject(404, 'NOT_FOUND');
+          if (dailyMatch[1]) reject(400, 'HOME_SCHEDULE_RECOMMENDATION_INVALID');
+          guard = await home.guard(req, origin, input);
+          if (!guard) reject(400, 'HOME_SCHEDULE_RECOMMENDATION_INVALID');
+          delete input.homeRecommendation;
+        }
         return send(
           dailyMatch[1] ? 200 : 201,
-          await daily.save(input, dailyMatch[1], {
-            emailVersion,
-            configVersion: dailyConfigVersion,
-            digestVersion,
-            fullWatchEmail: !!fullWatch
-          })
+          await daily.save(
+            input,
+            dailyMatch[1],
+            {
+              emailVersion,
+              configVersion: dailyConfigVersion,
+              digestVersion,
+              fullWatchEmail: !!fullWatch
+            },
+            guard
+          )
         );
       }
       if (req.url === '/api/conversations') {
@@ -1845,8 +1958,23 @@ export async function createLocalGuiWorkspace({
                 }
               : {})
           });
-          if (m.status === 'active' && !retry)
-            begin(conversationId, input.messageId, sourceId, ownerMemoryCapture);
+          if (m.status === 'active' && !retry) {
+            const attachedContext =
+              processRole === 'web' &&
+              live &&
+              freeform &&
+              ownerAdmission &&
+              !attachment &&
+              !input.approveGeminiPublic &&
+              !ownerMemoryCapture
+                ? await bindOwnerRecentContext(ownerRecentContext, req, {
+                    projectId: demo.projectId,
+                    conversationId,
+                    messageId: input.messageId
+                  })
+                : undefined;
+            begin(conversationId, input.messageId, sourceId, ownerMemoryCapture, attachedContext);
+          }
           return send(202, { id: m.messageId, runId: m.runId, status: m.status });
         } finally {
           submitting.delete(inputKey);
@@ -1956,6 +2084,7 @@ export async function createLocalGuiWorkspace({
     dailyLoop = setInterval(() => {
       void sweepDaily().catch(() => {});
       void sweepDigest().catch(() => {});
+      if (dailyBriefCopy) void sweepDailyBriefCopies().catch(() => {});
     }, 15_000);
     dailyLoop.unref();
   }
@@ -1965,6 +2094,7 @@ export async function createLocalGuiWorkspace({
     setOrigin,
     mode,
     sweepDaily,
+    sweepDailyBriefCopies,
     sweepDigest,
     leadershipLost: dailyFence?.leadershipLost,
     async close() {
@@ -1976,6 +2106,7 @@ export async function createLocalGuiWorkspace({
         closing = Promise.allSettled([
           ...working.values(),
           dailyFlight,
+          copyFlight,
           digestFlight,
           admissionFlight
         ]).then(async () => {
@@ -2000,6 +2131,7 @@ export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) 
   return {
     mode: workspace.mode,
     sweepDaily: workspace.sweepDaily,
+    sweepDailyBriefCopies: workspace.sweepDailyBriefCopies,
     sweepDigest: workspace.sweepDigest,
     leadershipLost: workspace.leadershipLost,
     close: workspace.close
