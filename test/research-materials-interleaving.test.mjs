@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { stripTypeScriptTypes } from 'node:module';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -9,7 +10,9 @@ import { importProjectSources, loadProjectSources } from '../src/project-sources
 import { sha256 } from '../src/source.mjs';
 // Execute the unchanged production function body with controlled native I/O
 // dependencies. No test hooks or alternate implementation are shipped in src.
-const source = await fs.readFile(new URL('../src/research-materials.mjs', import.meta.url), 'utf8');
+const source = stripTypeScriptTypes(
+  await fs.readFile(new URL('../src/research-project/materials.mts', import.meta.url), 'utf8')
+);
 function instrument(overrides) {
   const deps = {
     open: fs.open,
