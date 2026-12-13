@@ -844,7 +844,7 @@ export async function createLocalGuiWorkspace({
         ...(typeof input.researchDepth === 'string' ? { researchDepth: input.researchDepth } : {}),
         ...(effectiveResearchIntent ? { effectiveResearchIntent } : {}),
         ...(deepProgress ? { deepProgress } : {}),
-        ...(['research', 'deep'].includes(effectiveResearchIntent) && output
+        ...((effectiveResearchIntent === 'research' || effectiveResearchIntent === 'deep') && output
           ? { evidenceAssessment: 'unreviewed' }
           : {}),
         ...(freeform && input.sourceManifestSha256
@@ -1728,7 +1728,8 @@ export async function createLocalGuiWorkspace({
           const explicit = input.chartSkill === OWNER_CHART_SKILL;
           const priorExplicit = agentChartChoice(priorInput?.chartSkill)
             ? explicit
-            : [OWNER_CHART_SKILL, INPUT_CHART_SKILL].includes(priorInput?.chartSkill);
+            : priorInput?.chartSkill === OWNER_CHART_SKILL ||
+              priorInput?.chartSkill === INPUT_CHART_SKILL;
           const chartSkill = input.approveGeminiPublic
             ? undefined
             : retry && explicit === priorExplicit
