@@ -1,3 +1,4 @@
+import type { DailyContext } from './daily-context.mts';
 type Approval = {
   syntheticDataApproved?: boolean;
   providerApproved?: boolean;
@@ -13,15 +14,6 @@ type ConversationRef = { projectDir: string; conversationId: string };
 type MessageRef = ConversationRef & { messageId: string };
 type ParentPointer = { messageId: string; start: number; end: number };
 type ReviewPointer = { directory: string; runId: string };
-type Baseline = {
-  conversationId: string;
-  messageId: string;
-  runId: string;
-  intentSha256: string;
-  sha256: string;
-  date: string;
-};
-type DailyContext = { watchId: string; revision: number; date: string; baseline: Baseline | null };
 type DisplayScope = ConversationRef & { isWorking?: (messageId: string) => boolean };
 type DisplayPage = DisplayScope & { before?: string; through?: string };
 type OwnerFeatures = {
@@ -597,7 +589,7 @@ export async function submitConversationMessage({
   let daily: DailyContext | undefined;
   if (dailyResearch !== undefined) {
     if (!freeform) fail('CONVERSATION_DAILY_CONTEXT_INVALID');
-    daily = validateDailyContext(dailyResearch, { conversationId, messageId }) as DailyContext;
+    daily = validateDailyContext(dailyResearch, { conversationId, messageId });
   }
   if (
     chartSkill !== undefined &&

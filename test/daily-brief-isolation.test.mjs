@@ -37,7 +37,7 @@ test('briefs skip prior report lookup at both host and admission boundaries', ()
     /dailyBriefLabel\(question\)\s*\?\s*\[\]\s*:\s*daily\.baselineCandidates\(occurrence\)/
   );
   strictAssert.match(
-    read('conversation.mjs'),
-    /dailyResearch\?\.baseline&&!dailyBriefLabel\(text\)/
+    read('conversation/service.mts'),
+    /if \(daily\?\.baseline && !dailyBriefLabel\(text\)\) \{\s*const b = daily\.baseline;\s*const previous = await readDailyConversationBaseline\(/
   );
 });
