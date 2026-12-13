@@ -4,6 +4,8 @@
 
 [应用与生态集成路线图](application-integration-roadmap.zh-CN.md)（计划中；不替代主线模块排期）。
 
+[Engineering Lab 基础设施实验路线图](engineering-lab-roadmap.zh-CN.md)（独立可选的基础设施与分布式系统实验，不是产品发版前置条件）。
+
 ## 2026-11-05：v0.22 之后的执行顺序
 
 已发布基线是 v0.22 Child execution。当前 **v0.23 候选是 Knowledge**，沿维护中的模块相对顺序推进，不恢复下方已经失效的历史编号表。本版连接已准入的不可变文本资料、有界词法检索、原来源采用与报告/恢复读回；见[范围和验收门](../../openspec/changes/v023-knowledge/proposal.md)。目前尚未通过真实模型资格，也未发布。
