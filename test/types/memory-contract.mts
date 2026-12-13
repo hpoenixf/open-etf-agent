@@ -21,3 +21,26 @@ const bindings = createMemoryBindings({ library });
 createMemoryBindings({ library, intents: [untrusted] });
 // @ts-expect-error retrieval must remain scoped
 searchPages({ query: 'cash', documents: [] });
+import { openMemoryLibrary } from '../../src/memory.mjs';
+import { openSelectedMemory } from '../../src/selected-memory.mjs';
+import { openMemoryConsumer } from '../../src/memory-consumer.mjs';
+import { openDurableMemory } from '../../src/durable-memory.mjs';
+declare const selected: Awaited<ReturnType<typeof openSelectedMemory>>;
+declare const local: Awaited<ReturnType<typeof openMemoryLibrary>>;
+declare const durable: Awaited<ReturnType<typeof openDurableMemory>>;
+const snap = await durable.snapshotCurrentness();
+const read = snap({ libraryId: local.libraryId, id: 'entry' });
+const current = await local.readOptional('entry');
+if (current.kind === 'memory-entry') {
+  const text: string = current.text;
+} else {
+  // @ts-expect-error forgotten observations carry no historical body
+  current.text;
+}
+// @ts-expect-error the explicit selected facade does not expose mutation
+selected.library.forget('entry', 1, {});
+// @ts-expect-error a write must carry independent authority
+local.save({ text: 'synthetic' });
+openMemoryConsumer({ temporary: true });
+// @ts-expect-error only temporary mode may omit the directory
+openMemoryConsumer({ temporary: false });
