@@ -307,3 +307,30 @@ test('only the schedule snapshot that fed the filter can bind the server-held ro
     new RegExp(selectedHash)
   );
 });
+
+// This test proves what is sent to the independent selector, not the quality of
+// any provider. Wording and intent differ; no title/keyword matcher runs here.
+test('only the scripted selector’s distinct next step survives; stored context is not a card field', async () => {
+  const candidates = structuredClone(cards);
+  candidates[0].prompt = '说明 A 与 B 的收费差异';
+  candidates[1].prompt = '每周跟踪 A 和 B 收取的费用';
+  candidates[2].prompt = '列出 A 刚发布的新费率文件中的生效日期';
+  const f = fixture({
+    model: async ({ stage, data }) => {
+      if (stage === 'generate') return candidates;
+      const { existingTopics, existingSchedules, candidates: rows } = JSON.parse(data);
+      assert.deepEqual(existingTopics, context.topics);
+      assert.deepEqual(existingSchedules, context.schedules);
+      assert.deepEqual(
+        rows.slice(0, 3).map((r) => r.prompt),
+        candidates.slice(0, 3).map((r) => r.prompt)
+      );
+      return ['c3'];
+    }
+  });
+  await f.worker(scope, 'Asia/Shanghai');
+  const [batch] = await f.store.read(scope);
+  batch.items[0].internalNote = 'host-only';
+  const result = await getRecommendationBatch({ read: async () => [batch] }, scope);
+  assert.deepEqual(result.items, [{ id: 'c3', ...candidates[2] }]);
+});

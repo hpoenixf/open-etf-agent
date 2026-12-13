@@ -219,6 +219,15 @@ export async function getRecommendationBatch(store: Store, scope: Scope, request
   return {
     batches: saved.map(({ batchId, generatedAt }) => ({ batchId, generatedAt })),
     batchId: selected?.batchId ?? null,
-    items: selected?.items.filter((i) => !selected.consumed.includes(i.id)) ?? []
+    items:
+      selected?.items
+        .filter((i) => !selected.consumed.includes(i.id))
+        .map(({ id, title, description, action, prompt }) => ({
+          id,
+          title,
+          description,
+          action,
+          prompt
+        })) ?? []
   };
 }

@@ -261,8 +261,7 @@ export async function openGuiDailyWatch(
         .prepare('SELECT id,question,local_time,enabled,question_revision FROM watch')
         .all() as WatchDefinition[]
     );
-  return {
-    scheduleSnapshot,
+  const ledger = {
     digest: openDailyDigestSchedule(db, { now, dailySlot }),
     list: ({ emailVersion = null, configVersion = null, digestVersion = null }: ReadOptions = {}) =>
       (db.prepare('SELECT * FROM watch ORDER BY rowid').all() as WatchRow[]).map((row) =>
@@ -272,124 +271,108 @@ export async function openGuiDailyWatch(
           digestVersion
         })
       ),
-    save(value: unknown, id?: string, options: ReadOptions = {}, guard?: WatchGuard) {
-      if (!guard) return saveWatch(value, id, options);
-      const { requestId } = watchInput(value);
-      if (id !== undefined || !requestId) reject(400, 'GUI_DAILY_WATCH_INVALID');
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        if (!byId(requestId) && scheduleSnapshot().scheduleSetHash !== guard.expectedHash)
-          reject(409, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
-        const result = saveWatch(value, id, options);
-        db.exec('COMMIT');
-        return result;
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-      function saveWatch(
-        value: unknown,
-        id?: string,
-        {
-          emailVersion: confirmedVersion = null,
-          configVersion = null,
-          digestVersion: confirmedDigest = null,
-          fullWatchEmail = false
-        }: ReadOptions = {}
-      ) {
-        const {
-            question,
-            localTime,
-            enabled,
-            requestId,
-            emailEnabled: requestedEmail,
-            digestEnabled: requestedDigest
-          } = watchInput(value),
-          time = Number(now());
-        let emailEnabled = requestedEmail,
-          emailVersion = emailEnabled === true ? (confirmedVersion ?? null) : null;
-        let digestVersion = requestedDigest === true ? confirmedDigest : null;
-        if (id === undefined) {
-          emailEnabled ??= false;
-          id = requestId ?? 'w' + randomUUID().replaceAll('-', '').slice(0, 24);
+    save(
+      value: unknown,
+      id?: string,
+      {
+        emailVersion: confirmedVersion = null,
+        configVersion = null,
+        digestVersion: confirmedDigest = null,
+        fullWatchEmail = false
+      }: ReadOptions = {}
+    ) {
+      const {
+          question,
+          localTime,
+          enabled,
+          requestId,
+          emailEnabled: requestedEmail,
+          digestEnabled: requestedDigest
+        } = watchInput(value),
+        time = Number(now());
+      let emailEnabled = requestedEmail,
+        emailVersion = emailEnabled === true ? (confirmedVersion ?? null) : null;
+      let digestVersion = requestedDigest === true ? confirmedDigest : null;
+      if (id === undefined) {
+        emailEnabled ??= false;
+        id = requestId ?? 'w' + randomUUID().replaceAll('-', '').slice(0, 24);
+        db.prepare(
+          'INSERT OR IGNORE INTO watch (id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?)'
+        ).run(
+          id,
+          question,
+          localTime,
+          Number(enabled),
+          time,
+          Number(emailEnabled),
+          emailVersion,
+          configVersion,
+          digestVersion,
+          fullWatchEmail && emailEnabled === true && emailVersion ? time : null
+        );
+        const saved = byId(id);
+        if (
+          !saved ||
+          saved.question !== question ||
+          saved.local_time !== localTime ||
+          saved.enabled !== Number(enabled) ||
+          saved.email_enabled !== Number(emailEnabled) ||
+          saved.email_version !== emailVersion ||
+          saved.config_version !== configVersion ||
+          saved.digest_version !== digestVersion
+        )
+          reject(409, 'GUI_DAILY_ID_CONFLICT');
+      } else {
+        if (requestId !== undefined) reject(400, 'GUI_DAILY_WATCH_INVALID');
+        const before = watchId.test(id) && byId(id);
+        if (!before) reject(404, 'NOT_FOUND');
+        const emailConfirmedAt =
+          requestedEmail === undefined
+            ? before.email_confirmed_at_ms
+            : fullWatchEmail && emailEnabled && emailVersion
+              ? before.email_enabled === 1 && before.email_version === emailVersion
+                ? (before.email_confirmed_at_ms ?? time)
+                : time
+              : null;
+        if (requestedDigest === undefined) digestVersion = before.digest_version;
+        if (emailEnabled === undefined) {
+          emailEnabled = before.email_enabled === 1;
+          emailVersion = before.email_version;
+        }
+        if (
+          before.local_time !== localTime ||
+          before.question !== question ||
+          before.enabled !== Number(enabled) ||
+          before.config_version !== configVersion
+        )
           db.prepare(
-            'INSERT OR IGNORE INTO watch (id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?)'
+            'UPDATE watch SET question=?,local_time=?,enabled=?,after_ms=?,email_enabled=?,email_version=?,email_confirmed_at_ms=?,config_version=?,question_revision=question_revision+? WHERE id=?'
           ).run(
-            id,
             question,
             localTime,
             Number(enabled),
             time,
             Number(emailEnabled),
             emailVersion,
+            emailConfirmedAt,
             configVersion,
-            digestVersion,
-            fullWatchEmail && emailEnabled === true && emailVersion ? time : null
+            Number(before.question !== question),
+            id
           );
-          const saved = byId(id);
-          if (
-            !saved ||
-            saved.question !== question ||
-            saved.local_time !== localTime ||
-            saved.enabled !== Number(enabled) ||
-            saved.email_enabled !== Number(emailEnabled) ||
-            saved.email_version !== emailVersion ||
-            saved.config_version !== configVersion ||
-            saved.digest_version !== digestVersion
-          )
-            reject(409, 'GUI_DAILY_ID_CONFLICT');
-        } else {
-          if (requestId !== undefined) reject(400, 'GUI_DAILY_WATCH_INVALID');
-          const before = watchId.test(id) && byId(id);
-          if (!before) reject(404, 'NOT_FOUND');
-          const emailConfirmedAt =
-            requestedEmail === undefined
-              ? before.email_confirmed_at_ms
-              : fullWatchEmail && emailEnabled && emailVersion
-                ? before.email_enabled === 1 && before.email_version === emailVersion
-                  ? (before.email_confirmed_at_ms ?? time)
-                  : time
-                : null;
-          if (requestedDigest === undefined) digestVersion = before.digest_version;
-          if (emailEnabled === undefined) {
-            emailEnabled = before.email_enabled === 1;
-            emailVersion = before.email_version;
-          }
-          if (
-            before.local_time !== localTime ||
-            before.question !== question ||
-            before.enabled !== Number(enabled) ||
-            before.config_version !== configVersion
-          )
-            db.prepare(
-              'UPDATE watch SET question=?,local_time=?,enabled=?,after_ms=?,email_enabled=?,email_version=?,email_confirmed_at_ms=?,config_version=?,question_revision=question_revision+? WHERE id=?'
-            ).run(
-              question,
-              localTime,
-              Number(enabled),
-              time,
-              Number(emailEnabled),
-              emailVersion,
-              emailConfirmedAt,
-              configVersion,
-              Number(before.question !== question),
-              id
-            );
-          else if (
-            before.email_enabled !== Number(emailEnabled) ||
-            before.email_version !== emailVersion ||
-            before.email_confirmed_at_ms !== emailConfirmedAt
-          )
-            db.prepare(
-              'UPDATE watch SET email_enabled=?,email_version=?,email_confirmed_at_ms=? WHERE id=?'
-            ).run(Number(emailEnabled), emailVersion, emailConfirmedAt, id);
-          if (before.digest_version !== digestVersion)
-            db.prepare('UPDATE watch SET digest_version=? WHERE id=?').run(digestVersion, id);
-        }
-        const saved = byId(id);
-        if (!saved) reject(500, 'GUI_DAILY_STORAGE_INVALID');
-        return show(saved);
+        else if (
+          before.email_enabled !== Number(emailEnabled) ||
+          before.email_version !== emailVersion ||
+          before.email_confirmed_at_ms !== emailConfirmedAt
+        )
+          db.prepare(
+            'UPDATE watch SET email_enabled=?,email_version=?,email_confirmed_at_ms=? WHERE id=?'
+          ).run(Number(emailEnabled), emailVersion, emailConfirmedAt, id);
+        if (before.digest_version !== digestVersion)
+          db.prepare('UPDATE watch SET digest_version=? WHERE id=?').run(digestVersion, id);
       }
+      const saved = byId(id);
+      if (!saved) reject(500, 'GUI_DAILY_STORAGE_INVALID');
+      return show(saved);
     },
     claim(
       configVersion: string | null = null,
@@ -516,5 +499,25 @@ export async function openGuiDailyWatch(
         watchId: row.watch_id
       })),
     close: () => db.close()
+  };
+  return {
+    ...ledger,
+    scheduleSnapshot,
+    save(value: unknown, id?: string, options: ReadOptions = {}, guard?: WatchGuard) {
+      if (!guard) return ledger.save(value, id, options);
+      const { requestId } = watchInput(value);
+      if (id !== undefined || !requestId) reject(400, 'GUI_DAILY_WATCH_INVALID');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (!byId(requestId) && scheduleSnapshot().scheduleSetHash !== guard.expectedHash)
+          reject(409, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
+        const result = ledger.save(value, id, options);
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
   };
 }

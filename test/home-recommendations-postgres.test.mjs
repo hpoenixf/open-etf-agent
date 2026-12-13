@@ -1,18 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import pg from 'pg';
+import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
+import { openGuiDailyWatch } from '../src/gui-host/daily-watch.mts';
 import { createPgRecommendationStore } from '../src/home-recommendations/postgres.mts';
 
 const url = process.env.OPEN_ETF_HOME_TEST_PG_URL;
 // Only the explicit harness database is eligible. Never accept a platform/production DSN.
+if (url) {
+  const dsn = new URL(url);
+  assert.equal(dsn.protocol, 'postgresql:');
+  assert.equal(dsn.hostname, '127.0.0.1');
+  assert.match(dsn.pathname, /^\/home_rec_[0-9a-f]{12}$/);
+  assert.equal(dsn.username, 'home_fixture_' + dsn.pathname.slice(-12));
+  assert.equal(dsn.search, '');
+}
 test(
   'real PostgreSQL: independent clients claim once, fence late results, retain two batches, and consume without lost updates',
   { skip: !url && 'use scripts/acceptance/home-recommendations-postgres.sh', timeout: 15000 },
   async () => {
-    const dsn = new URL(url);
-    assert.equal(dsn.hostname, '127.0.0.1');
-    assert.match(dsn.pathname, /^\/home_rec_[0-9a-f]{12}$/);
     const first = new pg.Pool({ connectionString: url, max: 4 }),
       second = new pg.Pool({ connectionString: url, max: 4 });
     try {
@@ -80,3 +89,73 @@ test(
     }
   }
 );
+
+async function verifyGuard(first, second) {
+  const snapshot = await first.scheduleSnapshot();
+  assert.deepEqual(snapshot.schedules, []);
+  const guard = { expectedHash: snapshot.scheduleSetHash };
+  const inputs = ['a', 'b'].map((id) => ({
+    requestId: 'w' + id.repeat(24),
+    question: 'Synthetic follow-up ' + id,
+    enabled: true,
+    localTime: '10:00'
+  }));
+  const outcomes = await Promise.allSettled(
+    [first, second].map(async (writer, i) => writer.save(inputs[i], undefined, {}, guard))
+  );
+  const winner = outcomes.findIndex((o) => o.status === 'fulfilled');
+  assert.notEqual(winner, -1);
+  assert.equal(outcomes[1 - winner].status, 'rejected');
+  assert.equal(outcomes[1 - winner].reason.code, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
+  const saved = inputs[winner];
+  assert.deepEqual(
+    (await second.list()).map((row) => row.id),
+    [saved.requestId]
+  );
+  // A lost response is replayable, but cannot be changed even if the batch has expired.
+  const retry = (value) => second.save(value, undefined, {}, { expectedHash: null });
+  assert.equal((await retry(saved)).id, saved.requestId);
+  await assert.rejects(async () => retry({ ...saved, localTime: '09:00' }), {
+    code: 'GUI_DAILY_ID_CONFLICT'
+  });
+  await assert.rejects(async () => retry(inputs[1 - winner]), {
+    code: 'HOME_SCHEDULE_RECOMMENDATION_STALE'
+  });
+  // A normal edit invalidates a still-current selection; ordinary saves remain available.
+  const current = (await first.scheduleSnapshot()).scheduleSetHash;
+  await second.save(
+    { question: saved.question, enabled: false, localTime: saved.localTime },
+    saved.requestId
+  );
+  await assert.rejects(
+    async () => first.save(inputs[1 - winner], undefined, {}, { expectedHash: current }),
+    { code: 'HOME_SCHEDULE_RECOMMENDATION_STALE' }
+  );
+  await first.save(inputs[1 - winner]);
+  assert.equal((await second.list()).length, 2);
+}
+for (const kind of ['sqlite', 'postgres']) {
+  const isPg = kind === 'postgres';
+  test(
+    kind + ': racing Home actions check schedule revisions inside the daily writer lock',
+    {
+      skip: isPg && !url && 'use scripts/acceptance/home-recommendations-postgres.sh',
+      timeout: 15000
+    },
+    async (t) => {
+      await mkdir('test-output', { recursive: true });
+      const project = await mkdtemp(resolve('test-output/home-watch-'));
+      const db = { workspace: randomUUID(), connectionString: url };
+      const open = (fresh) =>
+        isPg ? openPostgresDailyWatch(project, db, fresh) : openGuiDailyWatch(project);
+      const handles = [];
+      t.after(async () => {
+        for (const handle of handles) handle.close();
+        await rm(project, { recursive: true, force: true });
+      });
+      handles.push(await open(true));
+      handles.push(await open(false));
+      await verifyGuard(...handles);
+    }
+  );
+}
