@@ -22,7 +22,10 @@ import type { CompactionOptions } from './compaction.mts';
 import { canonical, validateRuntimeCheckpoint } from './checkpoint.mts';
 import { prepareRuntime, validateWorker, encodedPressure } from './prepare.mts';
 import { runtimeConfiguration } from './definition.mts';
-import { validateOpenAIReasoning } from '../openai-responses-gateway.mjs';
+import {
+  hasPrimaryResponsesBinding,
+  validateOpenAIReasoning
+} from '../openai-responses-gateway.mjs';
 import { RESEARCH_CONTROL } from './product-contract.mts';
 import { projectResearchToolMenu } from '../research-tool-menu.mjs';
 import { finalizeFromOriginals } from '../protected-final-originals.mjs';
@@ -2195,7 +2198,10 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
               }
             }
             if (proposal.openAIReasoning !== undefined) {
-              if (!state.openAISelected || proposal.kind !== 'calls')
+              if (
+                (!state.openAISelected && !hasPrimaryResponsesBinding(durable?.bindings)) ||
+                proposal.kind !== 'calls'
+              )
                 throw failure('INVALID_DIRECT_RESPONSES_CHECKPOINT');
               validateOpenAIReasoning(proposal.openAIReasoning);
             }

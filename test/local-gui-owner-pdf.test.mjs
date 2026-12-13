@@ -23,7 +23,10 @@ const liveConfig = {
   limits: { model: 4 },
   connectivity: { web: true }
 };
-const env = { ETF_GUI_PROVIDER_KEY: 'fixture-placeholder' };
+const env = {
+  ETF_GUI_PROVIDER_KEY: 'fixture-placeholder',
+  ETF_OPENAI_API_KEY: 'responses-fixture-placeholder'
+};
 const fixture = JSON.parse(await readFile(new URL('../fixtures/local-pdf.json', import.meta.url)));
 const pdf = (name) => Buffer.from(fixture.documents[name].base64, 'base64');
 const response = (message, finish_reason) =>
@@ -49,6 +52,48 @@ const bringYourOwn = {
   limits: { model: 4 }
 };
 const localPdf = { ...bringYourOwn, pdfEvidence: 'source-bound@1' };
+const responsesPdf = {
+  ...localPdf,
+  gateway: {
+    protocol: 'responses',
+    provider: 'openai-direct',
+    endpoint: 'https://api.openai.com/v1/responses',
+    model: 'gpt-6.1-terra',
+    apiKeyEnv: 'ETF_OPENAI_API_KEY',
+    maxOutputTokens: 1024
+  }
+};
+
+function nativeReply(output) {
+  return Response.json({
+    object: 'response',
+    model: responsesPdf.gateway.model,
+    status: 'completed',
+    output,
+    usage: { input_tokens: 500, output_tokens: 30, total_tokens: 530 }
+  });
+}
+function nativeCall(name, args) {
+  return nativeReply([
+    { type: 'reasoning', id: 'rs_' + name, summary: [], encrypted_content: 'opaque_' + name },
+    {
+      type: 'function_call',
+      call_id: 'call_' + name,
+      name,
+      arguments: JSON.stringify(args),
+      status: 'completed'
+    }
+  ]);
+}
+const nativeFinal = (text) =>
+  nativeReply([
+    {
+      type: 'message',
+      role: 'assistant',
+      status: 'completed',
+      content: [{ type: 'output_text', text }]
+    }
+  ]);
 const createPath = async (gui) =>
   '/api/conversations/' + (await gui.post('/api/conversations', {}).then((r) => r.json())).id;
 
@@ -64,43 +109,75 @@ async function launch(t, config = liveConfig, refusal) {
     }
   });
   const sent = [];
-  const fetchImpl = async (_url, options) => {
+  const native = config === responsesPdf;
+  const sendCall = native ? nativeCall : call,
+    sendFinal = native ? nativeFinal : final;
+  const fetchImpl = async (_url, options, reservation) => {
     assert.equal(String(_url), config.gateway.endpoint);
     const body = JSON.parse(options.body);
     assert.equal(body.model, config.gateway.model);
+    if (native) {
+      assert.equal(options.headers.authorization, 'Bearer ' + env.ETF_OPENAI_API_KEY);
+      assert.equal(options.redirect, 'error');
+      assert.equal(body.max_output_tokens, config.gateway.maxOutputTokens);
+      assert.equal(body.stream, false);
+      assert.equal(body.store, false);
+      assert.ok(!('messages' in body));
+      assert.ok(
+        body.tools.every(
+          (tool) => tool.type === 'function' && tool.parameters && tool.strict === false
+        )
+      );
+      assert.equal(reservation.role, 'main');
+      assert.equal(reservation.rootId, reservation.runId);
+      assert.match(reservation.inputHash, /^[a-f0-9]{64}$/);
+      const outputs = body.input.filter((i) => i.type === 'function_call_output');
+      assert.equal(reservation.modelOrdinal, outputs.length + 1);
+      assert.deepEqual(
+        body.input.filter((i) => i.type === 'reasoning').map((i) => i.encrypted_content),
+        outputs.map((i) => i.call_id.replace(/^call_/, 'opaque_'))
+      );
+      assert.deepEqual(
+        body.input.filter((i) => i.type === 'function_call').map((i) => i.call_id),
+        outputs.map((i) => i.call_id)
+      );
+    }
     sent.push(body);
     if (refusal) return new Response('upstream-private-detail', { status: refusal });
-    const tools = body.tools.map((x) => x.function.name),
-      results = body.messages
-        .filter((x) => x.role === 'tool')
-        .map((x) => JSON.parse(x.content).value);
+    const tools = body.tools.map((x) => (native ? x.name : x.function.name)),
+      results = native
+        ? body.input
+            .filter((x) => x.type === 'function_call_output')
+            .map((x) => JSON.parse(x.output).value)
+        : body.messages.filter((x) => x.role === 'tool').map((x) => JSON.parse(x.content).value);
     if (!tools.includes('read_pdf_page')) {
-      if (config === localPdf) {
+      if (config.pdfEvidence) {
         assert.ok(tools.includes('read_page'));
         assert.ok(!tools.includes('public_web_read'));
         if (!results.length) {
           const source = await readFile(new URL('../src/gui/etf-fees.md', import.meta.url));
-          return call('read_page', {
+          return sendCall('read_page', {
             documentId: 'text:' + createHash('sha256').update(source).digest('hex'),
             page: 1
           });
         }
       } else {
         assert.ok(tools.includes('public_web_read'));
-        return final('普通回答');
+        return sendFinal('普通回答');
       }
     }
     assert.ok(tools.includes('save_report'));
     assert.ok(!tools.includes('public_web_read'));
-    if (results.length === 0) return call('read_pdf_page', { page: config === localPdf ? 3 : 1 });
+    if (results.length === 0)
+      return sendCall('read_pdf_page', { page: config.pdfEvidence ? 3 : 1 });
     if (results.length === 1) {
       assert.ok(results[0].sourceId && results[0].text.trim());
-      return call('save_report', {
+      return sendCall('save_report', {
         text: '# PDF 证据\n\n' + results[0].text.trim() + ' [1]',
         sourceIds: [results[0].sourceId]
       });
     }
-    return final('已读取附件并保存报告。');
+    return sendFinal('已读取附件并保存报告。');
   };
   async function start() {
     const gui = await startLocalGui({
@@ -248,7 +325,8 @@ test('owner PDF upload binds one conversation, uses original page evidence and s
 
 for (const [config, pageNumber] of [
   [liveConfig, 1],
-  [localPdf, 3]
+  [localPdf, 3],
+  [responsesPdf, 3]
 ])
   test(
     'mobile PDF confirmation, citation and cold reopen: ' + config.gateway.provider,
@@ -278,7 +356,7 @@ for (const [config, pageNumber] of [
         buffer: pdf('text')
       });
       await page.locator('#question').fill('附件里写了什么？');
-      if (config === localPdf) {
+      if (config.pdfEvidence) {
         const dialog = page.waitForEvent('dialog');
         const attempt = page.locator('#send').click();
         const confirmation = await dialog;
@@ -354,126 +432,192 @@ test('source-bound PDF is explicit, single-operator and unavailable through a mo
   }
 });
 
-test('own-provider PDF verifies the original and physical page after a blank; consent and conversation scope survive restart', async (t) => {
-  const { start, sent, projectDir } = await launch(t, localPdf),
-    gui = await start();
-  const workspace = await gui.get('/api/workspace').then((r) => r.json());
-  assert.ok(workspace.capabilities.includes('pdf-attachment'));
-  assert.ok(!workspace.liveNotice.freeform);
-  for (const feature of [
-    'deep-research',
-    'daily-watch',
-    'owner-memory',
-    'schedule-management',
-    'financial-chart-skill'
-  ])
-    assert.ok(!workspace.capabilities.includes(feature));
-  const path = await createPath(gui),
-    other = await createPath(gui);
-  assert.equal(
-    (await gui.upload(path, pdf('text'), 'sample.pdf', { origin: 'https://example.invalid' }))
-      .status,
-    403
+test('Responses is an exact, explicit primary; incompatible profiles cannot inherit PDF permissions', async () => {
+  const { config, apiKey, openAIKey } = prepareGuiLiveConfig(responsesPdf, env);
+  assert.equal(config.gateway.protocol, 'responses');
+  assert.equal(apiKey, env.ETF_OPENAI_API_KEY);
+  assert.equal(openAIKey, undefined);
+  assert.doesNotMatch(JSON.stringify(config), /fixture-placeholder/);
+  assert.throws(
+    () => prepareGuiLiveConfig(responsesPdf, { ETF_GUI_PROVIDER_KEY: env.ETF_GUI_PROVIDER_KEY }),
+    { code: 'OPENAI_RESPONSES_KEY_MISSING' }
   );
-  assert.equal((await gui.upload(path, pdf('blank'))).status, 422);
-  const response = await gui.upload(path, pdf('text'), 'sample.pdf');
-  assert.equal(response.status, 201);
-  const attachment = await response.json();
-  const snapshot = async () =>
-    (await loadProjectSources({ projectDir, manifestSha256: attachment.id })).pdfSnapshot;
-  const original = await snapshot();
-  assert.equal(original.originalSha256, fixture.documents.text.sha256);
-  assert.deepEqual(Buffer.from(original.originalBase64, 'base64'), pdf('text'));
-  assert.equal(original.pages[1], '');
-  assert.match(original.pages[2], /Physical page three/);
-  const message = {
-    messageId: 'physical-three',
-    question: 'What is on page 3?',
-    attachmentId: attachment.id,
-    approveLive: true
-  };
-  for (const fields of [
-    { approveLive: false },
-    { sourceId: workspace.sources[0].id },
-    { attachmentId: undefined },
-    { attachmentId: undefined, sourceId: attachment.id },
-    { researchDepth: 'deep' },
-    { skillId: 'auto' }
-  ])
-    assert.equal((await gui.post(path + '/messages', { ...message, ...fields })).status, 400);
-  const wrong = await gui.post(other + '/messages', message);
-  assert.equal((await wrong.json()).error, 'GUI_PDF_ATTACHMENT_UNKNOWN');
-  assert.equal(sent.length, 0);
-  assert.equal((await gui.post(path + '/messages', message)).status, 202);
-  const turn = await settled(gui, path, message.messageId);
-  assert.equal(turn.status, 'completed', JSON.stringify(turn));
-  assert.deepEqual(turn.attachment, attachment);
-  assert.equal(turn.output.sources.length, 1);
-  const [citation] = turn.output.sources;
-  assert.equal(citation.pdfPage, 3);
-  assert.equal(citation.text, original.pages[2]);
-  assert.equal(citation.sha256, createHash('sha256').update(citation.text).digest('hex'));
-  assert.ok(turn.output.report.text.includes(citation.text.trim() + ' [1]'));
-  assert.equal(sent.length, 3);
-  for (const body of sent) {
-    assert.ok(
-      body.tools.every(({ function: tool }) =>
-        ['read_result', 'read_pdf_page', 'read_pdf_cell', 'save_report'].includes(tool.name)
+  for (const change of [
+    { provider: 'other' },
+    { endpoint: 'https://api.openai.com/v1/chat/completions' },
+    { endpoint: 'https://other.invalid/v1/responses' },
+    { endpoint: responsesPdf.gateway.endpoint + '?' },
+    { model: 'other' },
+    { protocol: 'chat-completions' },
+    { protocol: 'other' },
+    { stream: true },
+    { apiKeyEnv: 'ETF_GUI_PROVIDER_KEY' },
+    { maxOutputTokens: undefined },
+    { maxOutputTokens: 0 },
+    { maxOutputTokens: 32769 }
+  ]) {
+    assert.throws(() =>
+      prepareGuiLiveConfig(
+        { ...responsesPdf, gateway: { ...responsesPdf.gateway, ...change } },
+        env
       )
     );
-    assert.doesNotMatch(JSON.stringify(body), /Edition A: 120|JVBERi0x/);
   }
-  const report = path + '/messages/' + message.messageId + '/report.md';
-  assert.equal(await gui.get(report).then((r) => r.text()), turn.output.report.text);
-  await gui.close();
-  const cold = await start();
-  assert.deepEqual(await snapshot(), original);
-  assert.deepEqual(await settled(cold, path, message.messageId), turn);
-  assert.equal(await cold.get(report).then((r) => r.text()), turn.output.report.text);
-  assert.equal((await cold.post(path + '/messages', message)).status, 202);
-  assert.equal(sent.length, 3);
-  const seed = {
-    messageId: 'next-seed',
-    question: 'Fees?',
-    approveLive: true,
-    sourceId: workspace.sources[0].id
-  };
-  assert.equal((await cold.post(path + '/messages', seed)).status, 202);
-  const next = await settled(cold, path, seed.messageId);
-  assert.equal(next.status, 'completed', JSON.stringify(next));
-  assert.match(next.output.report.text, /0\.20%/);
-  assert.doesNotMatch(JSON.stringify(sent.slice(3)), /Physical page three|sample\.pdf/);
+  assert.throws(() =>
+    prepareGuiLiveConfig({ gateway: responsesPdf.gateway, limits: responsesPdf.limits }, env)
+  );
+  assert.throws(() => prepareGuiLiveConfig({ ...responsesPdf, openAIBackup: {} }, env));
+  await assert.rejects(
+    createLocalGuiWorkspace({
+      liveConfig: responsesPdf,
+      env,
+      projectDir: 'test-output/pdf-not-mounted',
+      origin: 'http://127.0.0.1:7777'
+    }),
+    { message: 'GUI_PDF_EVIDENCE_LOCAL_ONLY' }
+  );
 });
 
-test('a refused PDF request never falls back or silently resends; the unknown receipt remains', async (t) => {
-  const { start, sent, projectDir } = await launch(t, localPdf, 429);
-  const gui = await start(),
-    path = await createPath(gui);
-  const { id } = await gui.upload(path, pdf('text')).then((r) => r.json());
-  const message = {
-    messageId: 'refused',
-    question: 'Read page 1',
-    attachmentId: id,
-    approveLive: true
-  };
-  assert.equal((await gui.post(path + '/messages', message)).status, 202);
-  const turn = await settled(gui, path, message.messageId);
-  assert.equal(turn.status, 'failed');
-  assert.equal(turn.code, 'PROVIDER_HTTP_429');
-  assert.doesNotMatch(JSON.stringify(turn), /upstream-private-detail|fixture-placeholder/);
-  const usage = () => inspectResearchCapacity({ projectDir, runId: turn.runId });
-  const receipt = await usage();
-  assert.equal(receipt.requests.length, 1);
-  assert.equal(receipt.requests[0].state, 'unknown');
-  await gui.close();
-  const cold = await start();
-  assert.deepEqual(await settled(cold, path, message.messageId), turn);
-  assert.equal((await cold.post(path + '/messages', message)).status, 202);
-  assert.equal((await cold.post(path + '/messages/refused/work', {})).status, 400);
-  assert.equal(
-    (await cold.post(path + '/messages/refused/work', { approveLive: true })).status,
-    409
-  );
-  assert.equal(sent.length, 1);
-  assert.deepEqual(await usage(), receipt);
-});
+function sourceBoundTest(label, scenario) {
+  for (const config of [localPdf, responsesPdf])
+    test(label + ': ' + config.gateway.provider, (t) => scenario(t, config));
+}
+
+sourceBoundTest(
+  'own-provider PDF verifies the original and physical page after a blank; consent and conversation scope survive restart',
+  async (t, config) => {
+    const { start, sent, projectDir } = await launch(t, config),
+      gui = await start();
+    const workspace = await gui.get('/api/workspace').then((r) => r.json());
+    assert.ok(workspace.capabilities.includes('pdf-attachment'));
+    assert.ok(!workspace.liveNotice.freeform);
+    for (const feature of [
+      'deep-research',
+      'daily-watch',
+      'owner-memory',
+      'schedule-management',
+      'financial-chart-skill'
+    ])
+      assert.ok(!workspace.capabilities.includes(feature));
+    const path = await createPath(gui),
+      other = await createPath(gui);
+    assert.equal(
+      (await gui.upload(path, pdf('text'), 'sample.pdf', { origin: 'https://example.invalid' }))
+        .status,
+      403
+    );
+    assert.equal((await gui.upload(path, pdf('blank'))).status, 422);
+    const response = await gui.upload(path, pdf('text'), 'sample.pdf');
+    assert.equal(response.status, 201);
+    const attachment = await response.json();
+    const snapshot = async () =>
+      (await loadProjectSources({ projectDir, manifestSha256: attachment.id })).pdfSnapshot;
+    const original = await snapshot();
+    assert.equal(original.originalSha256, fixture.documents.text.sha256);
+    assert.deepEqual(Buffer.from(original.originalBase64, 'base64'), pdf('text'));
+    assert.equal(original.pages[1], '');
+    assert.match(original.pages[2], /Physical page three/);
+    const message = {
+      messageId: 'physical-three',
+      question: 'What is on page 3?',
+      attachmentId: attachment.id,
+      approveLive: true
+    };
+    for (const fields of [
+      { approveLive: false },
+      { sourceId: workspace.sources[0].id },
+      { attachmentId: undefined },
+      { attachmentId: undefined, sourceId: attachment.id },
+      { researchDepth: 'deep' },
+      { skillId: 'auto' }
+    ])
+      assert.equal((await gui.post(path + '/messages', { ...message, ...fields })).status, 400);
+    const wrong = await gui.post(other + '/messages', message);
+    assert.equal((await wrong.json()).error, 'GUI_PDF_ATTACHMENT_UNKNOWN');
+    assert.equal(sent.length, 0);
+    assert.equal((await gui.post(path + '/messages', message)).status, 202);
+    const turn = await settled(gui, path, message.messageId);
+    assert.equal(turn.status, 'completed', JSON.stringify(turn));
+    assert.deepEqual(turn.attachment, attachment);
+    assert.doesNotMatch(JSON.stringify(turn), /opaque_|fixture-placeholder/);
+    assert.equal(turn.output.sources.length, 1);
+    const [citation] = turn.output.sources;
+    assert.equal(citation.pdfPage, 3);
+    assert.equal(citation.text, original.pages[2]);
+    assert.equal(citation.sha256, createHash('sha256').update(citation.text).digest('hex'));
+    assert.ok(turn.output.report.text.includes(citation.text.trim() + ' [1]'));
+    assert.equal(sent.length, 3);
+    for (const body of sent) {
+      assert.ok(
+        body.tools.every((tool) =>
+          ['read_result', 'read_pdf_page', 'read_pdf_cell', 'save_report'].includes(
+            config === responsesPdf ? tool.name : tool.function.name
+          )
+        )
+      );
+      assert.doesNotMatch(JSON.stringify(body), /Edition A: 120|JVBERi0x/);
+    }
+    const report = path + '/messages/' + message.messageId + '/report.md';
+    assert.equal(await gui.get(report).then((r) => r.text()), turn.output.report.text);
+    await gui.close();
+    const cold = await start();
+    assert.deepEqual(await snapshot(), original);
+    assert.deepEqual(await settled(cold, path, message.messageId), turn);
+    assert.equal(await cold.get(report).then((r) => r.text()), turn.output.report.text);
+    assert.equal((await cold.post(path + '/messages', message)).status, 202);
+    assert.equal(sent.length, 3);
+    const seed = {
+      messageId: 'next-seed',
+      question: 'Fees?',
+      approveLive: true,
+      sourceId: workspace.sources[0].id
+    };
+    assert.equal((await cold.post(path + '/messages', seed)).status, 202);
+    const next = await settled(cold, path, seed.messageId);
+    assert.equal(next.status, 'completed', JSON.stringify(next));
+    assert.match(next.output.report.text, /0\.20%/);
+    assert.doesNotMatch(
+      JSON.stringify(sent.slice(3)),
+      /Physical page three|sample\.pdf|opaque_read_pdf_page/
+    );
+  }
+);
+
+sourceBoundTest(
+  'a refused PDF request never falls back or silently resends; the unknown receipt remains',
+  async (t, config) => {
+    const { start, sent, projectDir } = await launch(t, config, 429);
+    const gui = await start(),
+      path = await createPath(gui);
+    const { id } = await gui.upload(path, pdf('text')).then((r) => r.json());
+    const message = {
+      messageId: 'refused',
+      question: 'Read page 1',
+      attachmentId: id,
+      approveLive: true
+    };
+    assert.equal((await gui.post(path + '/messages', message)).status, 202);
+    const turn = await settled(gui, path, message.messageId);
+    assert.equal(turn.status, 'failed');
+    assert.equal(
+      turn.code,
+      config === responsesPdf ? 'OPENAI_RESPONSES_HTTP_429' : 'PROVIDER_HTTP_429'
+    );
+    assert.doesNotMatch(JSON.stringify(turn), /upstream-private-detail|fixture-placeholder/);
+    const usage = () => inspectResearchCapacity({ projectDir, runId: turn.runId });
+    const receipt = await usage();
+    assert.equal(receipt.requests.length, 1);
+    assert.equal(receipt.requests[0].state, 'unknown');
+    await gui.close();
+    const cold = await start();
+    assert.deepEqual(await settled(cold, path, message.messageId), turn);
+    assert.equal((await cold.post(path + '/messages', message)).status, 202);
+    assert.equal((await cold.post(path + '/messages/refused/work', {})).status, 400);
+    assert.equal(
+      (await cold.post(path + '/messages/refused/work', { approveLive: true })).status,
+      409
+    );
+    assert.equal(sent.length, 1);
+    assert.deepEqual(await usage(), receipt);
+  }
+);

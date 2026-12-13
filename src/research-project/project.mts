@@ -18,6 +18,7 @@ import type {
   DirectOptions,
   FreeOptions,
   ProjectFetch,
+  ProjectTransport,
   Group,
   Adapter,
   MemoryKey,
@@ -185,6 +186,7 @@ import {
 } from '../gemini-free-gateway.mjs';
 import {
   createOpenAIResponsesGateway as createOpenAIResponsesGatewayImpl,
+  matchesOpenAIResponsesRoute,
   OPENAI_RESPONSES_MODEL,
   OPENAI_OWNER_REQUEST_BYTES
 } from '../openai-responses-gateway.mjs';
@@ -717,15 +719,26 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
       input.knowledgeQuery)
   )
     fail('PROJECT_RESEARCH_DELIVERY_SCOPE');
-  keys(input.gateway, ['mode', 'provider', 'protocol', 'model', 'endpoint', 'apiKeyEnv', 'stream']);
   const g = input.gateway;
+  keys(g, [
+    'mode',
+    'provider',
+    'protocol',
+    'model',
+    'endpoint',
+    'apiKeyEnv',
+    'stream',
+    ...(g?.protocol === 'responses' ? ['maxOutputTokens'] : [])
+  ]);
   if (
     !['live', 'fixture'].includes(g.mode) ||
     typeof g.provider !== 'string' ||
     !g.provider ||
     typeof g.model !== 'string' ||
     !g.model ||
-    g.protocol !== (g.mode === 'live' ? 'chat-completions' : 'fixture@1')
+    (g.mode === 'live'
+      ? g.protocol !== 'chat-completions' && g.protocol !== 'responses'
+      : g.protocol !== 'fixture@1')
   )
     fail('PROJECT_GATEWAY_CONFIG');
   if (g.mode === 'live') {
@@ -759,6 +772,18 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     input.capabilities.some((v) => !CAPABILITIES.includes(v))
   )
     fail('PROJECT_CAPABILITIES');
+  if (g.protocol === 'responses') {
+    // This is a source-bound primary. Do not inherit owner options or
+    // reinterpret a backup's consent as permission to send PDF excerpts.
+    keys(input, ['schemaVersion', 'gateway', 'limits', 'contextBytes', 'capabilities']);
+    if (
+      !matchesOpenAIResponsesRoute(g) ||
+      !integer(g.maxOutputTokens, 256, 32768) ||
+      input.capabilities.length !== 2 ||
+      !input.capabilities.includes('pdf')
+    )
+      fail('PROJECT_OPENAI_RESPONSES_CONFIG');
+  }
   if (
     input.ownerGoMimoFallback !== undefined &&
     (input.ownerGoMimoFallback !== 'exact-go-model-not-found@1' ||
@@ -1776,28 +1801,39 @@ async function assemble(
         };
       else {
         if (config.gateway.mode !== 'live') fail('PROJECT_FIXTURE_GATEWAY_REQUIRED');
-        selectedGateway = createChatGateway({
-          observeTransport: goHealth
-            ? (fact) => {
-                goHealth.observe(fact);
-                observeGuiRun?.(fact);
-              }
-            : observeGuiRun,
-          ownerIdleTimeout: ownerAdmission,
-          provider: config.gateway.provider,
-          endpoint: config.gateway.endpoint!,
-          model: config.gateway.model,
+        const transport: ProjectTransport = {
           apiKey,
           authorization: definition.authorization,
-          researchProfile: effectiveProfile(definition),
-          allowMidrunIntent: midrunIntentEnabled(definition),
-          reasoningEffort: definition.reasoningEffort,
-          reasoningEffortProfile: config.ownerReasoningEffort,
-          stream: config.gateway.stream ?? false,
+          ownerIdleTimeout: ownerAdmission,
+          observeTransport: observeGuiRun,
           fetchImpl: fetchImpl
             ? (url, options) => fetchImpl(url, options, requestContext.getStore())
             : undefined
-        });
+        };
+        selectedGateway =
+          config.gateway.protocol === 'responses'
+            ? createOpenAIResponsesGateway({
+                ...transport,
+                maxOutputTokens: config.gateway.maxOutputTokens,
+                maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
+              })
+            : createChatGateway({
+                ...transport,
+                observeTransport: goHealth
+                  ? (fact) => {
+                      goHealth.observe(fact);
+                      observeGuiRun?.(fact);
+                    }
+                  : observeGuiRun,
+                provider: config.gateway.provider,
+                endpoint: config.gateway.endpoint,
+                model: config.gateway.model,
+                researchProfile: effectiveProfile(definition),
+                allowMidrunIntent: midrunIntentEnabled(definition),
+                reasoningEffort: definition.reasoningEffort,
+                reasoningEffortProfile: config.ownerReasoningEffort,
+                stream: config.gateway.stream ?? false
+              });
       }
     }
     const originalGateway = selectedGateway!;

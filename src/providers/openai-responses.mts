@@ -5,6 +5,7 @@ import {
   isProviderIdleTransport,
   runProviderIdleTransport
 } from './chat.mts';
+import { failoverRouteDescriptor } from './failover-plan.mts';
 import type {
   Fields,
   GatewayGrant,
@@ -30,9 +31,12 @@ const isList = (v: unknown): v is unknown[] => Array.isArray(v);
 
 export const OPENAI_RESPONSES_MODEL = 'gpt-6.1-terra';
 export const OPENAI_OWNER_REQUEST_BYTES = 500 * 1024;
-export const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
+// Use the registered wire identity, not the failover policy. A primary Responses
+// route never selects an alternate or consumes a Go credential.
+const route = failoverRouteDescriptor('openai', { model: OPENAI_RESPONSES_MODEL });
+export const OPENAI_RESPONSES_ENDPOINT = route.endpoint;
 const TEXT_LIMIT = 262144;
-const KEY_NAME = 'ETF_OPENAI_API_KEY';
+const KEY_NAME = route.credentialRef;
 const callId = (v: unknown): v is string =>
   typeof v === 'string' && /^call_[a-zA-Z0-9_-]{1,128}$/.test(v);
 const opaqueId = (v: unknown): v is string =>
@@ -44,6 +48,37 @@ function fail(code: string): never {
 }
 const closed = (v: unknown): v is Fields =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
+function sameRoute(gateway: unknown): gateway is Fields {
+  return (
+    closed(gateway) &&
+    gateway.mode === 'live' &&
+    gateway.protocol === route.protocol &&
+    gateway.model === route.model &&
+    gateway.provider === route.provider
+  );
+}
+
+export function matchesOpenAIResponsesRoute(gateway: unknown) {
+  return (
+    sameRoute(gateway) &&
+    gateway.endpoint === route.endpoint &&
+    gateway.apiKeyEnv === route.credentialRef &&
+    gateway.stream !== true
+  );
+}
+
+// Session stores the Project gateway version (a hash of the complete route),
+// not the endpoint or credentials. Only the bound primary may resume opaque
+// function-call context without a recorded switch to the backup gateway.
+export function hasPrimaryResponsesBinding(bindings: unknown) {
+  return (
+    closed(bindings) &&
+    sameRoute(bindings.gateway) &&
+    typeof bindings.gateway.version === 'string' &&
+    /^project-[a-f0-9]{64}$/.test(bindings.gateway.version)
+  );
+}
+
 const nativeGateways = new WeakSet<object>();
 export const isOpenAIResponsesGateway = (gateway: unknown) => nativeGateways.has(gateway as object);
 

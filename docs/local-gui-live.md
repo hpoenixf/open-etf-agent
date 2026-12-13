@@ -1,11 +1,11 @@
 # Optional real-model preview on a trusted loopback host
 
-Without `--live-config`, neither the original GUI startup nor its bundled offline demo dispatch a provider request. This alternative is an explicit, single-operator mode. It uses the existing Chat Completions Research Project, Conversation, Worker and Admission identities; it does not introduce another model client or request ledger.
+Without `--live-config`, neither the original GUI startup nor its bundled offline demo dispatch a provider request. This alternative is an explicit, single-operator mode. It uses the existing Research Project, Conversation, Worker and Admission identities; it does not introduce another model client or request ledger.
 
 Use a **new, separate Project directory**. It cannot adopt an offline Project, and the offline launcher refuses a live Project. Restart with the same Project directory, configuration and port. The built-in listener does not provide authentication or public ingress; keep it on loopback. The owner profile can import a selected text PDF per question; this is not a general upload service. It does not support web crawling, guest access or account sharing.
 
-1. Select a provider and model that explicitly allow your research workload and regional usage. Independently verify the account's spend settings and data retention. The model must support Chat Completions function tools.
-2. Create an operator-only configuration file outside version control. Set **non-secret metadata only**. Inject the credential as the dedicated server-side `ETF_GUI_PROVIDER_KEY` environment variable from your approved secrets store. Do not pass its value in the file, browser, command line, git or tickets.
+1. Select a provider and model that explicitly allow your research workload and regional usage. Independently verify the account's spend settings and data retention. The model must support function tools. The default protocol is Chat Completions; a source-bound alternative is shown below.
+2. Create an operator-only configuration file outside version control. Set **non-secret metadata only**. Inject the credential as the dedicated server-side `ETF_GUI_PROVIDER_KEY` environment variable for Chat Completions from your approved secrets store. Do not pass its value in the file, browser, command line, git or tickets.
 3. Start it on a trusted local machine. By default, the source-bound preview uses the two bundled synthetic sources. To use your own PDF, opt in as described below. Do not enter confidential information. Other local processes can access the loopback port, so operator/host trust is required.
 
 Illustrative configuration (replace the domain and model; `.invalid` does not name a working endpoint):
@@ -41,7 +41,26 @@ The no-key workspace only uses bundled material. For your own approved HTTPS Cha
 2. Select **＋ PDF**, attach `sample.pdf`, and ask what appears on physical page 3. Each turn accepts one text-layer PDF (up to 1 MiB and 16 pages) instead of a bundled source. No OCR. Choose only material you have permission to share.
 3. Review the confirmation before sending. Parsing and original storage are local. A confirmed request can send your question and requested page excerpts to the configured provider, and may incur charges. Select the page citation to compare the report to the saved text. Reopen History after restarting the same Project; this does not dispatch another request.
 
-The automated example uses a deterministic provider transport, not a live-provider qualification.
+### Use native Responses instead of Chat Completions
+
+PDF parsing, physical page numbers, citations and the stored report stay local and do not depend on a particular model. The same tools are encoded differently on the wire. For an independently authorized direct OpenAI account, the following alternative selects the existing native Responses adapter as the **only** route. It is not the Go backup. Set only the server-side `ETF_OPENAI_API_KEY` for this route; the Chat Completions credential is not a substitute. Use a separate Project directory. The model, provider, credential reference, HTTPS endpoint and non-streaming protocol must match the registered route. No redirect, model substitution or automatic retry is permitted.
+
+```json
+{
+  "gateway": {
+    "protocol": "responses",
+    "provider": "openai-direct",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "model": "gpt-6.1-terra",
+    "apiKeyEnv": "ETF_OPENAI_API_KEY",
+    "maxOutputTokens": 1024
+  },
+  "pdfEvidence": "source-bound@1",
+  "limits": { "model": 4, "maxRounds": 4, "timeoutMs": 120000 }
+}
+```
+
+Each model request has a separate output cap. Provider calls still require confirmation and use the same Project admission and original report readback. A Project ledger is not an account-wide spend limit. The automated examples use deterministic provider transports, not live-provider qualification.
 
 ## OpenCode Go profile for the account owner
 

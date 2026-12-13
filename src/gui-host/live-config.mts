@@ -16,7 +16,7 @@ function fail(code: string): never {
 }
 
 export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
-  // The file selects only the existing Chat Completions adapter and native per-Run limits.
+  // The file selects an existing adapter and native per-Run limits.
   // The trusted launcher passes an environment reference, not a credential in this file.
   if (
     !shape(input, [
@@ -29,7 +29,15 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
       'openAIBackup',
       'geminiFreeBackup'
     ]) ||
-    !shape(input.gateway, ['provider', 'endpoint', 'model', 'apiKeyEnv', 'stream']) ||
+    !shape(input.gateway, [
+      'provider',
+      'endpoint',
+      'model',
+      'apiKeyEnv',
+      'stream',
+      'protocol',
+      'maxOutputTokens'
+    ]) ||
     !shape(input.limits, ['model', 'tool', 'maxRounds', 'maxTools', 'timeoutMs']) ||
     !Object.hasOwn(input.limits, 'model')
   )
@@ -44,9 +52,20 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
       input.gateway.provider === OPENCODE_GO_OWNER_PROVIDER)
   )
     fail('GUI_PDF_EVIDENCE_CONFIG_INVALID');
+  const responses = input.gateway.protocol === 'responses';
+  if (
+    responses
+      ? !pdfEvidence
+      : Object.hasOwn(input.gateway, 'protocol') || Object.hasOwn(input.gateway, 'maxOutputTokens')
+  )
+    fail('GUI_LIVE_CONFIG_INVALID');
   const raw: Record<string, unknown> = {
     schemaVersion: 'research-project@1',
-    gateway: { ...input.gateway, mode: 'live', protocol: 'chat-completions' },
+    gateway: {
+      ...input.gateway,
+      mode: 'live',
+      protocol: responses ? 'responses' : 'chat-completions'
+    },
     capabilities: pdfEvidence ? ['report', 'pdf'] : ['report'],
     contextBytes: 1048576,
     limits: input.limits,
@@ -61,6 +80,8 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
   // Project is the validating decoder for these untrusted operator values. Keep
   // its exact validation and refusal codes; no raw field is used as validated.
   const config = validateResearchConfig(raw as Parameters<typeof validateResearchConfig>[0]);
+  if (config.gateway.protocol === 'responses')
+    return { config, apiKey: openAIResponsesCredential(env) };
   const { endpoint, provider, model, apiKeyEnv } = config.gateway;
   const identity = (value: unknown): value is string =>
     typeof value === 'string' &&
