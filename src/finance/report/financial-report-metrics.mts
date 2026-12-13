@@ -80,7 +80,23 @@ type Plan = {
   sourcePins?: Record<string, string>;
 };
 type Money = number | null;
-interface Metric {
+type EvidenceContext = ReturnType<typeof evidenceContext>;
+type Selection =
+  | {
+      kind: 'missing';
+      reason: string;
+      pages: readonly { page: number; sha256: string; readOutcome: unknown }[];
+    }
+  | { kind: 'line-token' | 'glyph-span' | 'table-cell'; page: number; [field: string]: unknown };
+interface Adjustment {
+  operation: 'add' | 'subtract' | 'divide';
+  sourceMetricId: string;
+  adjustmentMetricIds: string[];
+  operandReceiptIds: string[];
+  explanation: string;
+}
+
+interface MetricBase {
   id: string;
   label: string;
   concept: string;
@@ -95,7 +111,30 @@ interface Metric {
   value: Money;
   unit: string;
   receiptId: string;
+  missing: string | null;
+  evidence: EvidenceContext[];
 }
+type Metric = MetricBase &
+  (
+    | {
+        schemaVersion: 'financial-metric@1';
+        raw: string | null;
+        reportedValue: Money;
+        reportedUnit: string;
+        normalization: { factor: number; formula: string };
+        selection: Selection;
+        adjustment?: never;
+      }
+    | {
+        schemaVersion: 'financial-adjusted-metric@1';
+        raw: null;
+        reportedValue: null;
+        reportedUnit: null;
+        selection: null;
+        adjustment: Adjustment;
+        normalization?: never;
+      }
+  );
 type Metrics = Map<string, Metric>;
 function record(value: unknown): value is RecordValue {
   return plain(value);
@@ -121,6 +160,10 @@ const missingCodes = new Set([
   'ambiguous',
   'unreadable'
 ]);
+function requiredId(id: unknown): string {
+  if (!validId(id)) fail('FINANCIAL_DISCLOSURE_NOT_SELECTED');
+  return id;
+}
 function sourceAt(disclosures: DisclosureMap, id: unknown) {
   const source = validId(id) ? disclosures.get(id) : undefined;
   if (!source) fail('FINANCIAL_DISCLOSURE_NOT_SELECTED');
@@ -134,9 +177,12 @@ function pageAt(source: FinancialDisclosureSource, number: unknown) {
 
 export function evidenceContext(disclosures: DisclosureMap, input: unknown) {
   exact(input, ['disclosureId', 'page', 'fromLine', 'toLine']);
-  const source = sourceAt(disclosures, input.disclosureId),
-    page = pageAt(source, input.page),
-    lines = page.text.split('\n');
+  const disclosureId = requiredId(input.disclosureId);
+  const source = sourceAt(disclosures, disclosureId),
+    page = pageAt(source, input.page);
+  const pageNumber = input.page;
+  if (!int(pageNumber)) fail('FINANCIAL_PAGE_NOT_FOUND');
+  const lines = page.text.split('\n');
   if (
     !int(input.fromLine) ||
     !int(input.toLine) ||
@@ -150,9 +196,9 @@ export function evidenceContext(disclosures: DisclosureMap, input: unknown) {
   if (Buffer.byteLength(text) > 8192) fail('FINANCIAL_CONTEXT_RANGE');
   if (!text.trim()) fail('FINANCIAL_CONTEXT_NO_TEXT');
   return {
-    disclosureId: input.disclosureId,
+    disclosureId,
     originalSha256: source.record.originalSha256,
-    page: input.page,
+    page: pageNumber,
     fromLine: input.fromLine,
     toLine: input.toLine,
     sourceRef: page.sourceRef,
@@ -166,7 +212,10 @@ function contexts(disclosures: DisclosureMap, input: unknown) {
   return input.map((value) => evidenceContext(disclosures, value));
 }
 
-export function extractFinancialMetric(disclosures: DisclosureMap, input: unknown) {
+export function extractFinancialMetric(
+  disclosures: DisclosureMap,
+  input: unknown
+): Extract<Metric, { schemaVersion: 'financial-metric@1' }> {
   exact(input, ['id', 'label', 'concept', 'disclosureId', 'selector', 'interpretation']);
   if (!validId(input.id) || !validId(input.concept) || !label(input.label))
     fail('FINANCIAL_METRIC_ID');
@@ -206,7 +255,7 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
   const selector = input.selector;
   let raw: string | null = null,
     value: Money = null,
-    selection: RecordValue | null = null,
+    selection: Selection | undefined,
     missing: string | null = null;
   if (record(selector) && selector.kind === 'missing') {
     exact(selector, ['kind', 'reason', 'pages']);
@@ -227,16 +276,18 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
     selection = {
       kind: 'missing',
       reason: selector.reason,
-      pages: selector.pages.map((number) => ({
-        page: number,
-        sha256: pageAt(source, number).sha256,
-        readOutcome: pageAt(source, number).readOutcome
-      }))
+      pages: selector.pages.map((number) => {
+        const page = pageAt(source, number);
+        if (!int(number)) fail('FINANCIAL_PAGE_NOT_FOUND');
+        return { page: number, sha256: page.sha256, readOutcome: page.readOutcome };
+      })
     };
   } else if (record(selector) && selector.kind === 'line-token') {
     exact(selector, ['kind', 'page', 'line', 'token']);
-    const page = pageAt(source, selector.page),
+    const pageNumber = selector.page;
+    const page = pageAt(source, pageNumber),
       lines = page.text.split('\n');
+    if (!int(pageNumber)) fail('FINANCIAL_PAGE_NOT_FOUND');
     const { line, token } = selector;
     if (!int(line) || line < 1 || line > lines.length || !int(token) || token < 1 || token > 32)
       fail('FINANCIAL_SELECTOR_RANGE');
@@ -251,6 +302,8 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
     }
     selection = {
       ...selector,
+      kind: 'line-token',
+      page: pageNumber,
       raw,
       lineText: lines[line - 1],
       pageSha256: page.sha256,
@@ -260,8 +313,10 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
       fail('FINANCIAL_VALUE_CONTEXT_REQUIRED');
   } else if (record(selector) && selector.kind === 'glyph-span') {
     exact(selector, ['kind', 'page', 'fromLine', 'toLine']);
-    const page = pageAt(source, selector.page),
+    const pageNumber = selector.page;
+    const page = pageAt(source, pageNumber),
       lines = page.text.split('\n');
+    if (!int(pageNumber)) fail('FINANCIAL_PAGE_NOT_FOUND');
     const { fromLine, toLine } = selector;
     if (
       !int(fromLine) ||
@@ -285,6 +340,8 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
     missing = value === null ? 'not-disclosed' : null;
     selection = {
       ...selector,
+      kind: 'glyph-span',
+      page: pageNumber,
       raw,
       projection: 'concatenate-selected-glyph-items@1',
       originalItems: items,
@@ -319,6 +376,8 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
     missing = value === null ? 'not-disclosed' : null;
     selection = {
       ...selector,
+      kind: 'table-cell',
+      page: pageNumber,
       raw,
       caption: table.caption,
       rowLabel: row.label,
@@ -331,7 +390,7 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
   } else fail('FINANCIAL_SELECTOR_KIND');
   const normalizedValue = normalizeFinancialNumber(value, factor);
   const body = {
-    schemaVersion: 'financial-metric@1',
+    schemaVersion: 'financial-metric@1' as const,
     id: input.id,
     label: input.label,
     concept: input.concept,
@@ -361,7 +420,11 @@ export function extractFinancialMetric(disclosures: DisclosureMap, input: unknow
 function samePeriod(left: { period: ReportingPeriod }, right: { period: ReportingPeriod }) {
   return isDeepStrictEqual(left.period, right.period);
 }
-function adjustment(disclosures: DisclosureMap, metrics: Metrics, input: unknown) {
+function adjustment(
+  disclosures: DisclosureMap,
+  metrics: Metrics,
+  input: unknown
+): Extract<Metric, { schemaVersion: 'financial-adjusted-metric@1' }> {
   exact(input, [
     'id',
     'label',
@@ -386,6 +449,12 @@ function adjustment(disclosures: DisclosureMap, metrics: Metrics, input: unknown
     (input.operation !== 'add' && input.operation !== 'subtract' && input.operation !== 'divide')
   )
     fail('FINANCIAL_ADJUSTMENT_INVALID');
+  const { sourceMetricId, adjustmentMetricIds } = input;
+  if (
+    typeof sourceMetricId !== 'string' ||
+    !adjustmentMetricIds.every((id): id is string => typeof id === 'string')
+  )
+    fail('FINANCIAL_ADJUSTMENT_OPERAND');
   const lookup = (id: unknown) => {
     const result = typeof id === 'string' ? metrics.get(id) : undefined;
     if (!result) fail('FINANCIAL_ADJUSTMENT_OPERAND');
@@ -416,7 +485,7 @@ function adjustment(disclosures: DisclosureMap, metrics: Metrics, input: unknown
     ...others.slice(1).map((item) => item.value)
   ]);
   const body = {
-    schemaVersion: 'financial-adjusted-metric@1',
+    schemaVersion: 'financial-adjusted-metric@1' as const,
     id: input.id,
     label: input.label,
     concept: operand.concept,
@@ -438,11 +507,11 @@ function adjustment(disclosures: DisclosureMap, metrics: Metrics, input: unknown
     evidence,
     adjustment: {
       operation: input.operation,
-      sourceMetricId: input.sourceMetricId,
-      adjustmentMetricIds: [...input.adjustmentMetricIds],
+      sourceMetricId,
+      adjustmentMetricIds: [...adjustmentMetricIds],
       operandReceiptIds: [operand, ...others].map((m) => m.receiptId),
       explanation: input.explanation
-    },
+    } satisfies Adjustment,
     interpretationStatus: 'explicit-operator-adjustment; no implied accounting equivalence',
     arithmetic: FINANCIAL_ARITHMETIC
   };
@@ -452,6 +521,9 @@ function adjustment(disclosures: DisclosureMap, metrics: Metrics, input: unknown
 function compare(metrics: Metrics, input: unknown) {
   exact(input, ['id', 'label', 'baselineMetricId', 'currentMetricId']);
   if (!validId(input.id) || !label(input.label)) fail('FINANCIAL_COMPARISON_ID');
+  const { baselineMetricId, currentMetricId } = input;
+  if (typeof baselineMetricId !== 'string' || typeof currentMetricId !== 'string')
+    fail('FINANCIAL_COMPARISON_OPERAND');
   const before =
       typeof input.baselineMetricId === 'string' ? metrics.get(input.baselineMetricId) : undefined,
     after =
@@ -462,6 +534,10 @@ function compare(metrics: Metrics, input: unknown) {
   const body = {
     schemaVersion: 'financial-period-comparison@1',
     ...input,
+    id: input.id,
+    label: input.label,
+    baselineMetricId,
+    currentMetricId,
     status,
     operandReceiptIds: [before.receiptId, after.receiptId],
     unit,
