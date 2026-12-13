@@ -147,7 +147,8 @@ export function normalizeTiming(timing: unknown, { now, timeZone }: TimingOption
       { question: 'Schedule preview', timing },
       { nowMs: now, timeZone }
     );
-    if (typeof preview?.scheduledAt !== 'string') fail('SCHEDULE_DELIVERY_TIMING');
+    if (!preview || !('scheduledAt' in preview) || typeof preview.scheduledAt !== 'string')
+      fail('SCHEDULE_DELIVERY_TIMING');
     return { kind: 'once', firstAt: Date.parse(preview.scheduledAt) };
   }
   if (kind === 'once') {
@@ -321,10 +322,11 @@ type TaskProjection<T extends string> = {
 };
 export function publicTask<T extends string>(row: TaskRow<T>): TaskProjection<T>;
 export function publicTask(row: undefined): undefined;
+export function publicTask(row: null): null;
 export function publicTask<T extends string>(
-  row: TaskRow<T> | undefined
-): TaskProjection<T> | undefined;
-export function publicTask<T extends string>(row: TaskRow<T> | undefined) {
+  row: TaskRow<T> | null | undefined
+): TaskProjection<T> | null | undefined;
+export function publicTask<T extends string>(row: TaskRow<T> | null | undefined) {
   return (
     row && {
       workspaceId: row.workspace_id,
