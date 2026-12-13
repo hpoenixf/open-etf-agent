@@ -101,6 +101,9 @@ jobs:
             typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
           must(rank(version) > rank((await getFile('package.json', before)).version) &&
             (await getFile('package.json', sha)).version === version, 'Expected matching version bump');
+          const lock = await getFile('package-lock.json', sha);
+          must(lock.version === version && lock.packages?.['']?.version === version,
+            'Expected both package-lock.json root versions to match');
 
           const tag = 'v' + version;
           const tagPath = 'git/ref/tags/' + tag;
@@ -125,14 +128,16 @@ jobs:
             return matches[0];
           }
           async function verifyRelease(release) {
+            // GitHub ignores target_commitish for existing tags. Verify the Git ref itself.
             must(release?.tag_name === tag && release.name === tag && release.body === notes &&
-              release.target_commitish === sha &&
               release.draft === false && release.prerelease === false && release.published_at &&
               await checkedTag(), 'Release or tag missing or inconsistent; refuse to overwrite');
             console.log('Verified ' + tag + ' at ' + sha);
           }
-          async function stillCurrent() {
-            must((await api('git/ref/heads/main')).object.sha === sha, 'Superseded main commit');
+          async function stillCurrent(tagVerified = false) {
+            must((await api('git/ref/heads/main')).object.sha === sha, tagVerified
+              ? 'Superseded main; review partial tag ' + tag + ' at ' + sha + ' manually. Never retag.'
+              : 'Superseded main commit');
             const latest = (await api('releases/latest')).tag_name;
             must(latest.startsWith('v') && rank(latest.slice(1)) < rank(version), 'Not a newer release');
           }
@@ -152,7 +157,7 @@ jobs:
               await createOnce('git/refs', { ref: 'refs/tags/' + tag, sha },
                 async () => must(await checkedTag(), 'Tag not visible after write'));
             }
-            await stillCurrent();
+            await stillCurrent(true);
             must(await checkedTag(), 'Tag disappeared');
             await createOnce('releases', {
               tag_name: tag, target_commitish: sha, name: tag, body: notes,

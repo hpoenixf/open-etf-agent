@@ -98,7 +98,8 @@ function fixture(options = {}) {
         assert.equal(body.body, notes);
         assert.equal(body.tag_name, tag);
         assert.equal(body.draft, false);
-        if (!options.noCommit) releases = [{ ...body, published_at: '2026-12-15T00:00:00Z' }];
+        if (!options.noCommit)
+          releases = [{ ...body, target_commitish: 'main', published_at: '2026-12-15T00:00:00Z' }];
       }
       if (options.unknown) throw new Error('lost response');
       return ok({});
@@ -126,6 +127,11 @@ function fixture(options = {}) {
         return file({ version: '1.1.18' });
       case 'contents/package.json?ref=' + before:
         return file({ version: options.oldVersion ?? '1.1.17' });
+      case 'contents/package-lock.json?ref=' + sha:
+        return file({
+          version: options.lockVersion ?? '1.1.18',
+          packages: { '': { version: options.lockRoot ?? '1.1.18' } }
+        });
       case 'git/ref/heads/main':
         return ok({ object: { sha: ++reads === options.moved ? head : sha } });
       case 'git/ref/tags/' + tag:
@@ -186,13 +192,15 @@ test('reject direct push, changed approval, fork, wrong owner, bad version, stal
     { intent: { version: '1.1.19' } },
     { oldVersion: '1.1.18' },
     { oldVersion: '1.1.19' },
+    { lockVersion: '1.1.17' },
+    { lockRoot: '1.1.17' },
     { latest: 'v1.1.19' },
     { moved: 1 },
     { tag: { type: 'commit', sha: head } },
     { releases: [release] },
     { tag: { type: 'commit', sha }, releases: [{ ...release, draft: true }] },
     { tag: { type: 'commit', sha }, releases: [{ ...release, body: 'other' }] },
-    { tag: { type: 'commit', sha }, releases: [{ ...release, target_commitish: before }] }
+    { tag: { type: 'commit', sha: head }, releases: [{ ...release, target_commitish: sha }] }
   ]) {
     const f = fixture(options);
     await assert.rejects(f.run(), { name: 'AssertionError' });
@@ -217,7 +225,7 @@ test('publish once with verbatim notes, reconcile lost acknowledgements, never r
 test('tag rules, main advancing mid-write and unknown publication stop without blind retry', async () => {
   for (const [options, pattern] of [
     [{ denied: 'git/refs' }, /HTTP 403/],
-    [{ moved: 2 }, /Superseded/],
+    [{ moved: 2 }, /Superseded main; review partial tag .* manually/],
     [{ unknown: true, noCommit: true }, /lost response/]
   ]) {
     const f = fixture(options);

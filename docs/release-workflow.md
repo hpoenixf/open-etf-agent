@@ -35,7 +35,10 @@ After the applicable qualification and review above, the sole publisher may use
    be rerun on the same push: it reads before writing, can finish a matching tag and
    never repairs conflicting tags, drafts or notes. On a permission error, identify
    the blocking rule; do not force a ref or add credentials. A newer main supersedes
-   an unfinished publication. Review any partial tag before proposing another version.
+   an unfinished publication. For an orphan tag, independently recheck the exact
+   Git ref, the original green run, the approved notes, and whether any Release
+   already exists. Only the authorized publisher may then finish that same tag
+   manually when still appropriate. Never move it to the new main or reuse it.
 
 There is no npm publish or server rollout. No repository workflow listens to tags
 or releases; do not depend on bot-generated events for follow-up verification.
