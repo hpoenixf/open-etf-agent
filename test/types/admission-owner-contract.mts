@@ -1,3 +1,5 @@
+import { readAdmissionReservation } from '../../src/admission/reservation.mts';
+import { admissionTransitionStatement } from '../../src/admission/transition.mts';
 import {
   createSharedAdmission,
   readPostgresAdmissionGroup,
@@ -5,6 +7,7 @@ import {
 } from '../../src/admission/owner.mts';
 import type { PostgresBinding } from '../../src/postgres/owner-scope.mts';
 import type {
+  RunView,
   CapacityRow,
   TicketView,
   Acknowledgements,
@@ -44,3 +47,25 @@ const forbidden: Acknowledgements = { preserveUnknown: true, noRefund: true, noR
 void forbidden;
 // @ts-expect-error the adapter must return the projected ticket row, not a commit receipt
 row.return?.({ commit: true });
+
+declare const inspected: RunView;
+const current = readAdmissionReservation('run', true, inspected);
+const change = {
+  requestId: 'ticket',
+  owner: current.owner,
+  fence: current.fence,
+  reservationId: 'reservation',
+  updatedAt: 1
+};
+void admissionTransitionStatement({
+  ...change,
+  from: 'admitted',
+  to: 'dispatched',
+  deadlineCutoff: 1
+});
+// @ts-expect-error a dispatch needs an inspected Run, not a ticket projection
+void readAdmissionReservation('run', true, ticket);
+// @ts-expect-error unknown outcomes have no refunded state
+void admissionTransitionStatement({ ...change, from: 'unknown', to: 'refunded' });
+// @ts-expect-error a dispatch always needs a cutoff under the lock
+void admissionTransitionStatement({ ...change, from: 'admitted', to: 'dispatched' });

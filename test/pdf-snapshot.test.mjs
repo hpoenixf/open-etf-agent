@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -21,6 +22,9 @@ test('prepared PDF restores original bytes and pages after selected input is una
     await writeFile(path, Buffer.from(fixture.base64, 'base64'));
     const snapshot = await preparePdfSnapshot({ input: { path } }),
       binding = pdfSnapshotBinding(snapshot);
+    // The receipt identifies the worker that ran, not a forwarding entry.
+    const worker = await readFile(new URL('../src/pdf/parser-worker.mts', import.meta.url));
+    assert.equal(binding.parserWorkerSha256, createHash('sha256').update(worker).digest('hex'));
     assert.equal(snapshot.pages.length, 3);
     assert.equal(snapshot.pages[1], '');
     await rm(path); // This test-owned copy is no longer used by the prepared API.
@@ -68,6 +72,14 @@ test('snapshot validation rejects altered originals, parser identity and oversiz
     edit(value);
     assert.throws(() => normalizePdfSnapshot(value), /PDF_INVALID_SNAPSHOT/);
   }
+  const historical = {
+    ...snapshot,
+    parserWorkerSha256: createHash('sha256').update('previous-parser').digest('hex')
+  };
+  const prior = pdfSnapshotBinding(historical);
+  assert.equal(prior.parserWorkerSha256, historical.parserWorkerSha256);
+  assert.notEqual(prior.snapshotSha256, pdfSnapshotBinding(snapshot).snapshotSha256);
+  assert.deepEqual(normalizePdfSnapshot(historical), historical);
   const changed = structuredClone(snapshot);
   changed.pages[0] = 'Host-supplied altered text';
   assert.notEqual(

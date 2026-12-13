@@ -279,6 +279,7 @@ export async function startGuestSite({
   const providerRoute = guestProvider(provider, providerKey, fetchImpl);
   // Require an already provisioned, private tmpfs mount. The trusted process
   // never opens any owner Project and must have a different OS account.
+  if (typeof runtimeRoot !== 'string') throw failure(400, 'GUEST_SITE_CONFIG');
   const root = await safeDirectory(runtimeRoot);
   const rootStat = await stat(root);
   if (

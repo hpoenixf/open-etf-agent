@@ -171,7 +171,9 @@ export type Controls = {
   localEmbedding?: unknown;
   ownerWebTransport?: object;
   ownerWindSettings?: unknown;
-  ownerSearchSettings?: unknown;
+  ownerSearchSettings?: Parameters<
+    typeof import('../gui-owner-web.mjs').openOwnerWeb
+  >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
   observeGuiRun?: (event: unknown) => unknown;
   ownerAdmission?: boolean;
@@ -217,13 +219,6 @@ export type BoundGateway = Omit<
 export type Adapter = { id: string; version: string; contentSha256?: string };
 export type MemoryKey = { id: string; revision: number; sha256: string };
 export type MemorySelection = { entries: MemoryKey[]; libraryId: string };
-export type ProjectSource = {
-  id: string;
-  name: string;
-  version: string;
-  pages: unknown[];
-  pdf?: { cell?: unknown };
-};
 export type Run = { runId: string; status: string };
 export type ProjectOptions = {
   readOnly?: boolean;

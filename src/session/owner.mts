@@ -1269,10 +1269,7 @@ async function openSessionOwner(
               ? matchPublication(validatePublicationReceipt(latest.receipt), versions)
               : null;
             const parts = operation.includeParts
-              ? await runSessionEffectsAsync(
-                  tx,
-                  readResearchDeliveryPartsEffects(metadata, row) as Statements<unknown[]>
-                )
+              ? await runSessionEffectsAsync(tx, readResearchDeliveryPartsEffects(metadata, row))
               : undefined;
             return { run, publication, parts };
           }
@@ -3141,10 +3138,7 @@ async function openSessionOwner(
               runId,
               async (tx: Tx, row) => ({
                 run: await asyncView(tx, row),
-                parts: await runSessionEffectsAsync(
-                  tx,
-                  readResearchDeliveryPartsEffects(db, row) as Statements<unknown[]>
-                )
+                parts: await runSessionEffectsAsync(tx, readResearchDeliveryPartsEffects(db, row))
               }),
               true
             );

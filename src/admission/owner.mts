@@ -6,8 +6,8 @@ import {
   withPostgresAdmissionSettlementOwner
 } from '../session.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { readAdmissionReservation } from '../admission-reservation.mjs';
-import { admissionTransitionStatement } from '../admission-transition.mjs';
+import { readAdmissionReservation } from './reservation.mts';
+import { admissionTransitionStatement } from './transition.mts';
 import { localRows } from '../local-runtime-rows.mjs';
 import { assertAdmissionWorkspace } from '../postgres/owner-binding.mts';
 import { preparePostgresOwner, withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
@@ -690,12 +690,11 @@ async function openAdmissionOwner(
     const { sql, params } = admissionTransitionStatement({
       requestId,
       from,
-      to,
       owner: reservation.owner,
       fence: reservation.fence,
       reservationId: reservationId(reservation),
       updatedAt,
-      deadlineCutoff: to === 'dispatched' ? updatedAt : undefined
+      ...(to === 'dispatched' ? { to, deadlineCutoff: updatedAt } : { to })
     });
     const updated = yield ['change', sql, ...params];
     if (updated === 1) return;

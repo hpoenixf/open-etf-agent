@@ -589,7 +589,9 @@ export async function createLocalGuiWorkspace({
   let dailyFence: Awaited<ReturnType<typeof acquirePostgresScheduledWorker>> | undefined;
   try {
     const postgres =
-      consumesDaily && (dailyAutorun || digestProfile) ? projectPostgres(dailyProject) : null;
+      consumesDaily && dailyProject && (dailyAutorun || digestProfile)
+        ? projectPostgres(dailyProject)
+        : null;
     if (postgres) {
       const { connectionString, workspace } = postgres;
       if (!connectionString)
