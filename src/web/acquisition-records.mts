@@ -295,9 +295,10 @@ export function validateWebTransportRecord(value: unknown, plan: WebPlan): WebTr
       dnsHosts.add(d.host);
       const accepted: { address: string; family: number }[] = [];
       for (const [i, f] of d.families.entries()) {
+        const queryType = (['A', 'AAAA'] as const)[i];
         if (
           !exact(f, 'type,status,truncated,bodyBase64,bytes,sha256,addresses') ||
-          f.type !== ['A', 'AAAA'][i] ||
+          f.type !== queryType ||
           typeof f.bodyBase64 !== 'string' ||
           f.bodyBase64.length > 10924 ||
           !integer(f.bytes) ||
@@ -313,7 +314,7 @@ export function validateWebTransportRecord(value: unknown, plan: WebPlan): WebTr
           sha256(raw) !== f.sha256
         )
           fail();
-        const checked = validateDnsAnswer(raw, d.host, f.type);
+        const checked = validateDnsAnswer(raw, d.host, queryType);
         if (JSON.stringify(checked.observation) !== JSON.stringify(f)) fail();
         accepted.push(...checked.records);
         received += raw.length;
