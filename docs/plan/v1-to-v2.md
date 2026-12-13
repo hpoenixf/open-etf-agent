@@ -4,6 +4,8 @@
 
 [Application and integration roadmap](application-integration-roadmap.md) (planned; does not replace the core module schedule).
 
+[Engineering Lab roadmap](engineering-lab-roadmap.md) (optional infrastructure and distributed systems experiments; not a product-release dependency).
+
 ## 2026-11-05 execution order after v0.22
 
 The published baseline is v0.22 Child execution. The current **v0.23 candidate is Knowledge**, following the maintained relative module order rather than reviving the historical numeric table below. It connects admitted immutable text collections, bounded lexical retrieval, original source adoption and report/recovery readback; see [scope and gates](../../openspec/changes/v023-knowledge/proposal.md). It is not yet a real-model-qualified or published release.
