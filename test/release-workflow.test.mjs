@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const workflow = (name) =>
+  readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');
+const yaml = workflow('release');
+const repo = 'hpoenixf/open-etf-agent';
+const sha = '1'.repeat(40);
+const before = '2'.repeat(40);
+const head = '3'.repeat(40);
+const tag = 'v1.1.18';
+const notes = "Release notes\n\n'\nNODE\n$(echo literal)\n::warning::literal";
+const release = {
+  tag_name: tag,
+  name: tag,
+  target_commitish: sha,
+  body: notes,
+  draft: false,
+  prerelease: false,
+  published_at: '2026-12-15T00:00:00Z'
+};
+
+test('only main intent pushes, all four successful same-commit workflows, isolated writer', () => {
+  assert.match(
+    yaml,
+    /on:\n  push:\n    branches: \[main\]\n    paths: \['\.github\/release\.json'\]/
+  );
+  assert.doesNotMatch(yaml, /^  (pull_request.*|workflow_.*|release|create):/m);
+  assert.match(yaml, /needs: \[verify, quickstart, postgres, memory\]/);
+  for (const [job, file] of Object.entries({
+    verify: 'verify',
+    quickstart: 'quickstart',
+    postgres: 'postgres-runtime',
+    memory: 'owner-memory-postgres'
+  })) {
+    assert.ok(yaml.includes('  ' + job + ':\n    uses: ./.github/workflows/' + file + '.yml'));
+    assert.ok(yaml.includes('needs.' + job + ".result == 'success'"));
+    const called = workflow(file);
+    assert.match(called, /^  workflow_call:/m);
+    assert.doesNotMatch(called, /contents: write|secrets: inherit|continue-on-error:/);
+    for (const [, ref] of called.matchAll(/uses: ([^\s]+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
+  }
+  assert.match(yaml, /full_qualification: true/);
+  assert.equal(workflow('postgres-runtime').match(/if: inputs\.full_qualification/g).length, 4);
+  assert.equal(yaml.match(/contents: write/g).length, 1);
+  const writer = yaml.split('  publish:\n')[1];
+  assert.match(writer, /github\.sha == github\.event\.after/);
+  assert.match(writer, /contents: write/);
+  assert.doesNotMatch(writer, /uses:|npm |secrets\.|workflow_dispatch/);
+  assert.doesNotMatch(writer.split('run: |')[1], /\$\{\{/);
+});
+
+// Execute the inline writer itself, not a second implementation of the policy.
+const source = yaml
+  .split("<<'NODE'\n")[1]
+  .split('\n          NODE\n')[0]
+  .replace("import assert from 'node:assert/strict';", '');
+function fixture(options = {}) {
+  const posts = [];
+  const event = {
+    merged: true,
+    merged_by: { login: 'hpoenixf' },
+    merge_commit_sha: sha,
+    base: { ref: 'main', repo: { full_name: repo } },
+    head: { sha: head, repo: { full_name: repo } },
+    ...options.pr
+  };
+  let ref = options.tag;
+  let releases = options.releases ?? [];
+  let reads = 0;
+  async function fetch(url, init) {
+    const base = 'https://api.github.com/repos/' + repo + '/';
+    assert.ok(url.startsWith(base));
+    assert.equal(init.headers.Authorization, 'Bearer fake');
+    assert.equal(init.redirect, 'error');
+    const path = url.slice(base.length);
+    const ok = (value) => ({ ok: true, json: async () => value });
+    const file = (value) =>
+      ok({
+        type: 'file',
+        encoding: 'base64',
+        content: Buffer.from(JSON.stringify(value)).toString('base64')
+      });
+    if (init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      posts.push(path);
+      if (options.denied === path) return { ok: false, status: 403 };
+      if (path === 'git/refs') {
+        assert.equal(body.ref, 'refs/tags/' + tag);
+        assert.equal(body.sha, sha);
+        assert.equal(ref, undefined);
+        ref = { type: 'commit', sha };
+      } else {
+        assert.equal(path, 'releases');
+        assert.equal(body.target_commitish, sha);
+        assert.equal(body.body, notes);
+        assert.equal(body.tag_name, tag);
+        assert.equal(body.draft, false);
+        if (!options.noCommit) releases = [{ ...body, published_at: '2026-12-15T00:00:00Z' }];
+      }
+      if (options.unknown) throw new Error('lost response');
+      return ok({});
+    }
+    assert.equal(init.method, 'GET');
+    if (path.startsWith('contents/.github?ref=')) {
+      const rev = path.split('=')[1];
+      const digest =
+        rev === before ? options.previous : rev === head ? (options.approved ?? sha) : sha;
+      return ok([
+        { name: 'workflows', sha: rev === before && options.workflowChange ? before : head },
+        { name: 'release.json', sha: digest }
+      ]);
+    }
+    switch (path) {
+      case 'commits/' + sha:
+        return ok({ sha, parents: [{ sha: before }] });
+      case 'commits/' + sha + '/pulls':
+        return ok(options.direct ? [] : [{ merge_commit_sha: sha, number: 99 }]);
+      case 'pulls/99':
+        return ok(event);
+      case 'contents/.github/release.json?ref=' + sha:
+        return file({ publish: true, version: '1.1.18', notes, ...options.intent });
+      case 'contents/package.json?ref=' + sha:
+        return file({ version: '1.1.18' });
+      case 'contents/package.json?ref=' + before:
+        return file({ version: options.oldVersion ?? '1.1.17' });
+      case 'git/ref/heads/main':
+        return ok({ object: { sha: ++reads === options.moved ? head : sha } });
+      case 'git/ref/tags/' + tag:
+        return ref ? ok({ ref: 'refs/tags/' + tag, object: ref }) : { ok: false, status: 404 };
+      case 'git/tags/' + head:
+        return ok({ object: { type: 'commit', sha } });
+      case 'releases?per_page=100&page=1':
+        return ok(releases);
+      case 'releases/latest':
+        return ok({ tag_name: options.latest ?? 'v1.1.17' });
+      case 'releases/tags/' + tag:
+        return ok(releases[0]);
+      default:
+        throw new Error('Unexpected REST operation: ' + path);
+    }
+  }
+  const run = async () => {
+    const stop = Symbol();
+    const process = {
+      env: { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: 'fake' },
+      exit: () => {
+        throw stop;
+      }
+    };
+    try {
+      await runInNewContext('(async () => {' + source + '})()', {
+        assert,
+        process,
+        fetch,
+        AbortSignal,
+        Buffer
+      });
+    } catch (error) {
+      if (error !== stop) throw error;
+    }
+  };
+  return { posts, run };
+}
+
+test('ordinary merge carrying an old intent never writes', async () => {
+  const f = fixture({ previous: sha });
+  await f.run();
+  assert.deepEqual(f.posts, []);
+});
+
+test('reject direct push, changed approval, fork, wrong owner, bad version, stale target and conflicting records', async () => {
+  for (const options of [
+    { direct: true },
+    { approved: before },
+    { workflowChange: true },
+    { pr: { merged: false } },
+    { pr: { merge_commit_sha: head } },
+    { pr: { merged_by: { login: 'other' } } },
+    { pr: { head: { sha: head, repo: { full_name: 'other/fork' } } } },
+    { intent: { notes: ' ' } },
+    { intent: { publish: false } },
+    { intent: { version: '1.1.18-beta' } },
+    { intent: { version: '1.1.19' } },
+    { oldVersion: '1.1.18' },
+    { oldVersion: '1.1.19' },
+    { latest: 'v1.1.19' },
+    { moved: 1 },
+    { tag: { type: 'commit', sha: head } },
+    { releases: [release] },
+    { tag: { type: 'commit', sha }, releases: [{ ...release, draft: true }] },
+    { tag: { type: 'commit', sha }, releases: [{ ...release, body: 'other' }] },
+    { tag: { type: 'commit', sha }, releases: [{ ...release, target_commitish: before }] }
+  ]) {
+    const f = fixture(options);
+    await assert.rejects(f.run(), { name: 'AssertionError' });
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+test('publish once with verbatim notes, reconcile lost acknowledgements, never retag', async () => {
+  for (const options of [
+    {},
+    { unknown: true },
+    { tag: { type: 'commit', sha } },
+    { tag: { type: 'tag', sha: head } }
+  ]) {
+    const f = fixture(options);
+    await f.run();
+    await f.run();
+    assert.deepEqual(f.posts, options.tag ? ['releases'] : ['git/refs', 'releases']);
+  }
+});
+
+test('tag rules, main advancing mid-write and unknown publication stop without blind retry', async () => {
+  for (const [options, pattern] of [
+    [{ denied: 'git/refs' }, /HTTP 403/],
+    [{ moved: 2 }, /Superseded/],
+    [{ unknown: true, noCommit: true }, /lost response/]
+  ]) {
+    const f = fixture(options);
+    await assert.rejects(f.run(), pattern);
+    assert.deepEqual(f.posts, options.unknown ? ['git/refs', 'releases'] : ['git/refs']);
+  }
+});

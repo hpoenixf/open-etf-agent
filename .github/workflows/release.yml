@@ -1,0 +1,162 @@
+name: Publish approved GitHub Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release.json']
+
+permissions:
+  contents: read
+
+# Local workflow calls run the exact push SHA, not an earlier PR run or the
+# current tip of a moving branch. No workflow_run, artifacts or shared secrets.
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+  quickstart:
+    uses: ./.github/workflows/quickstart.yml
+  postgres:
+    uses: ./.github/workflows/postgres-runtime.yml
+    with:
+      full_qualification: true
+  memory:
+    uses: ./.github/workflows/owner-memory-postgres.yml
+
+  publish:
+    needs: [verify, quickstart, postgres, memory]
+    if: >-
+      success() && needs.verify.result == 'success' && needs.quickstart.result == 'success' &&
+      needs.postgres.result == 'success' && needs.memory.result == 'success' &&
+      github.repository == 'hpoenixf/open-etf-agent' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.sha == github.event.after && !github.event.forced &&
+      !github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: publish-approved-main
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # No checkout, dependency installation or execution of data from the PR.
+      - name: Verify owner merge and publish once
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: token } = process.env;
+          const repo = 'hpoenixf/open-etf-agent';
+          const intent = 'release.json';
+          const must = (condition, message) => assert.ok(condition, message);
+          const hash = value => /^[a-f0-9]{40}$/.test(value);
+          must(hash(sha) && hash(before) && token, 'Missing push identity');
+
+          async function api(path, data, optional = false) {
+            const result = await fetch('https://api.github.com/repos/' + repo + '/' + path, {
+              headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+              method: data ? 'POST' : 'GET', body: JSON.stringify(data),
+              signal: AbortSignal.timeout(15000), redirect: 'error'
+            });
+            if (optional && result.status === 404) return null;
+            must(result.ok, path + ': HTTP ' + result.status);
+            return result.json();
+          }
+          const getFile = async (path, ref) => {
+            const file = await api('contents/' + path + '?ref=' + ref);
+            must(file.type === 'file' && file.encoding === 'base64', 'Invalid file ' + path);
+            return JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
+          };
+          const metadata = async ref => Object.fromEntries(
+            (await api('contents/.github?ref=' + ref)).map(f => [f.name, f.sha])
+          );
+          const [old, current] = await Promise.all([metadata(before), metadata(sha)]);
+          // Path filters alone are not proof of intent (e.g. a diff timeout).
+          if (!current[intent] || current[intent] === old[intent]) {
+            console.log('No new release request.');
+            process.exit(0);
+          }
+          must(hash(current.workflows) && current.workflows === old.workflows, 'Merge workflow changes separately');
+          const commit = await api('commits/' + sha);
+          must(commit.sha === sha && commit.parents[0]?.sha === before, 'Not one main merge');
+          const prs = (await api('commits/' + sha + '/pulls')).filter(p => p.merge_commit_sha === sha);
+          must(prs.length === 1 && Number.isSafeInteger(prs[0].number), 'Expected one merged PR');
+          const pr = await api('pulls/' + prs[0].number);
+          must(pr.merged && pr.merge_commit_sha === sha && pr.base.ref === 'main' &&
+            pr.base.repo.full_name === repo && pr.head.repo?.full_name === repo &&
+            pr.merged_by?.login === 'hpoenixf' && hash(pr.head.sha), 'Expected owner-approved merge');
+          must((await metadata(pr.head.sha))[intent] === current[intent], 'Release request changed');
+          const request = await getFile('.github/' + intent, sha);
+          const { version, notes, publish } = request;
+          const rank = v => {
+            must(typeof v === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(v),
+              'Expected a stable x.y.z version');
+            return v.split('.').reduce((n, part) => n * 1000000000n + BigInt(part), 0n);
+          };
+          must(publish === true && Object.keys(request).length === 3 &&
+            typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
+          must(rank(version) > rank((await getFile('package.json', before)).version) &&
+            (await getFile('package.json', sha)).version === version, 'Expected matching version bump');
+
+          const tag = 'v' + version;
+          const tagPath = 'git/ref/tags/' + tag;
+          async function checkedTag() {
+            const ref = await api(tagPath, undefined, true);
+            if (!ref) return false;
+            let obj = ref.object;
+            if (obj.type === 'tag' && hash(obj.sha)) obj = (await api('git/tags/' + obj.sha)).object;
+            must(ref.ref === 'refs/tags/' + tag && obj.type === 'commit' && obj.sha === sha,
+              'Existing tag points elsewhere; never move it');
+            return true;
+          }
+          // Listing includes drafts, unlike the lookup by public tag.
+          async function existing() {
+            const matches = [];
+            for (let page = 1; ; page++) {
+              const batch = await api('releases?per_page=100&page=' + page);
+              matches.push(...batch.filter(r => r.tag_name === tag));
+              if (batch.length < 100) break;
+            }
+            must(matches.length <= 1, 'Ambiguous existing releases');
+            return matches[0];
+          }
+          async function verifyRelease(release) {
+            must(release?.tag_name === tag && release.name === tag && release.body === notes &&
+              release.target_commitish === sha &&
+              release.draft === false && release.prerelease === false && release.published_at &&
+              await checkedTag(), 'Release or tag missing or inconsistent; refuse to overwrite');
+            console.log('Verified ' + tag + ' at ' + sha);
+          }
+          async function stillCurrent() {
+            must((await api('git/ref/heads/main')).object.sha === sha, 'Superseded main commit');
+            const latest = (await api('releases/latest')).tag_name;
+            must(latest.startsWith('v') && rank(latest.slice(1)) < rank(version), 'Not a newer release');
+          }
+          // A POST may have succeeded even if its response was lost. Reconcile
+          // with fresh reads; never blindly retry, patch, delete or force a ref.
+          async function createOnce(path, data, verify) {
+            let failure;
+            try { await api(path, data); } catch (error) { failure = error; }
+            try { await verify(); } catch (error) { throw failure ?? error; }
+          }
+          const prior = await existing();
+          if (prior) {
+            await verifyRelease(prior);
+          } else {
+            if (!await checkedTag()) {
+              await stillCurrent();
+              await createOnce('git/refs', { ref: 'refs/tags/' + tag, sha },
+                async () => must(await checkedTag(), 'Tag not visible after write'));
+            }
+            await stillCurrent();
+            must(await checkedTag(), 'Tag disappeared');
+            await createOnce('releases', {
+              tag_name: tag, target_commitish: sha, name: tag, body: notes,
+              draft: false, prerelease: false, generate_release_notes: false
+            }, async () => verifyRelease(await api('releases/tags/' + tag)));
+          }
+          NODE

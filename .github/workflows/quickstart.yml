@@ -1,6 +1,7 @@
 name: Clean no-key Quickstart
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - .github/workflows/quickstart.yml
