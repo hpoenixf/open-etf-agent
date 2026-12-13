@@ -68,18 +68,21 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
   const keyed = (c, m) => c + '/' + m;
   let epoch = 'fixture-owner-epoch';
   let originalsCalls = 0;
+  let historyBinds = 0;
   let historyMode = 'normal';
   const scope = { ownerId: ownerSession, workspaceId: project.projectId };
   const now = Date.parse('2026-12-12T03:00:00Z');
   const zone = 'Asia/Shanghai';
   const [today, yesterday] = calendarDays(now, zone);
   const option = createOwnerRecentContext({
-    authorizeRequest: async (req, b) =>
-      req.headers['x-fixture-session'] === ownerSession &&
-      slots.has(keyed(b.conversationId, b.messageId)) &&
-      epoch
+    authorizeRequest: async (req, b) => {
+      historyBinds++;
+      return req.headers['x-fixture-session'] === ownerSession &&
+        slots.has(keyed(b.conversationId, b.messageId)) &&
+        epoch
         ? { scope, activeIds: ['current-prior'], epoch }
-        : null,
+        : null;
+    },
     current: (_b, grant) => grant.epoch === epoch,
     clock: () => now,
     host: {
@@ -132,6 +135,7 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
     }
   });
   const wire = [];
+  const pdfWire = [];
   const workspace = await createLocalGuiWorkspace({
     projectDir,
     liveConfig: launchConfig,
@@ -142,6 +146,46 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
       if (opts.method === 'HEAD') {
         assert.equal(url.href, OPENCODE_GO_CURRENT_ENDPOINT);
         return new Response(null, { status: 503 });
+      }
+      if (url.href === OPENCODE_GO_CURRENT_ENDPOINT) {
+        const body = JSON.parse(opts.body);
+        const names = body.tools?.map((tool) => tool.function.name) ?? [];
+        assert.ok(names.includes('read_pdf_page'));
+        assert.doesNotMatch(opts.body, /recent-conversations-reference|现有青屿项目|补齐引用/u);
+        pdfWire.push(body);
+        const values = body.messages
+          .filter((m) => m.role === 'tool')
+          .map((m) => codec(m.content)?.value);
+        const source = values.find((value) => value?.pdf?.originalSha256);
+        const invoke = (name, args) =>
+          Response.json({
+            choices: [
+              {
+                message: {
+                  role: 'assistant',
+                  tool_calls: [
+                    {
+                      type: 'function',
+                      id: 'pdf-' + name,
+                      function: { name, arguments: JSON.stringify(args) }
+                    }
+                  ]
+                },
+                finish_reason: 'tool_calls'
+              }
+            ]
+          });
+        if (!source) return invoke('read_pdf_page', { page: 3 });
+        if (values.length === 1)
+          return invoke('save_report', {
+            text: '# Original PDF page\n\n' + source.text + ' [1]',
+            sourceIds: [source.sourceId]
+          });
+        return Response.json({
+          choices: [
+            { message: { role: 'assistant', content: '已保存 PDF 报告。' }, finish_reason: 'stop' }
+          ]
+        });
       }
       assert.equal(url.href, OPENAI_RESPONSES_ENDPOINT);
       const body = JSON.parse(opts.body);
@@ -197,7 +241,10 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
   };
   const turn = async (id, messageId, question) => {
     const path = '/api/conversations/' + id;
-    const accepted = await call(path + '/messages', { messageId, question });
+    const accepted = await call(path + '/messages', {
+      messageId,
+      ...(typeof question === 'string' ? { question } : question)
+    });
     assert.equal(accepted.status, 202, await accepted.clone().text());
     const { runId } = await accepted.json();
     for (let i = 0; i < 150; i++) {
@@ -276,6 +323,42 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
   }
   assert.equal(wire.length, 8);
   assert.equal(originalsCalls, 4);
+
+  // A trusted owner can get recent context for normal chat. The same owner,
+  // host, and eligibility must not even consult it for an attached PDF turn.
+  epoch = 'fixture-owner-epoch';
+  historyMode = 'normal';
+  const pdfConversation = await create();
+  const pdfPath = '/api/conversations/' + pdfConversation;
+  const fixture = JSON.parse(
+    await readFile(new URL('../fixtures/local-pdf.json', import.meta.url))
+  );
+  const uploaded = await fetch(origin + pdfPath + '/pdf', {
+    method: 'POST',
+    headers: {
+      origin,
+      'content-type': 'application/pdf',
+      'x-pdf-name': 'fixture.pdf',
+      'x-fixture-session': ownerSession
+    },
+    body: Buffer.from(fixture.documents.text.base64, 'base64')
+  });
+  assert.equal(uploaded.status, 201);
+  slots.add(keyed(pdfConversation, 'pdf-protected'));
+  const beforeBinds = historyBinds;
+  const pdf = await turn(pdfConversation, 'pdf-protected', {
+    question: prompt,
+    attachmentId: (await uploaded.json()).id
+  });
+  assert.equal(historyBinds, beforeBinds);
+  assert.equal(originalsCalls, 4);
+  assert.equal(wire.length, 8, 'PDF must not use the history-enabled fallback route');
+  assert.equal(pdfWire.length, 3);
+  assert.match(pdf.body, /已保存 PDF 报告/u);
+  const detail = await (await call(pdfPath)).json();
+  const output = detail.messages.find((entry) => entry.id === 'pdf-protected')?.output;
+  assert.equal(output.sources[0].pdfPage, 3);
+  assert.match(output.report.text, /Physical page three/u);
 });
 
 test('an actual scheduled brief does not bind, read or send owner conversation history', async (t) => {

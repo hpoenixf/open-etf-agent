@@ -15,6 +15,13 @@ export type SecretNames = {
 };
 export type GatewayConfig = { provider: string; model: string; stream?: boolean } & (
   | { mode: 'live'; protocol: 'chat-completions'; endpoint: string; apiKeyEnv: string }
+  | {
+      mode: 'live';
+      protocol: 'responses';
+      endpoint: string;
+      apiKeyEnv: string;
+      maxOutputTokens: number;
+    }
   | { mode: 'fixture'; protocol: 'fixture@1'; endpoint?: never; apiKeyEnv?: never }
 );
 export type Limits = {
