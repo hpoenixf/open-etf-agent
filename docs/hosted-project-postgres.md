@@ -29,3 +29,28 @@ Start the reviewed candidate with its new, persistent workspace and configuratio
 Before accepting any new work, stop the candidate and restore the previous pinned launcher and routing. After a new Run or ticket exists, freeze intake and retain the candidate's database and project files together. Read back each immutable publication, active ticket and unknown attempt. Reconcile these receipts before restoring intake. A prior PostgreSQL-capable launcher must explicitly support the installed schema and persisted project marker. Keep this project's original scope and database for readback. If the old launcher uses the local backend, use its previous separately retained project only after accounting reconciliation. Never point it at a PostgreSQL-marked project.
 
 Restore the paired snapshot to a fresh database and verify both recorded checksums before restarting the pinned candidate. Resolve provider uncertainty against the original ticket before taking operator action. Restoring old task timers or mail deliveries is outside this cutover. If the publisher cannot establish a coherent checkpoint or resolve the source of an attempt, keep the affected lane held and preserve the evidence.
+
+## Daily Watch and digest cutover
+
+A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch definitions, occurrences, digest settings and frozen digest days, even with autorun off. This is distinct from both the Session schedule tables and a host-supplied `/api/schedule-management` adapter. A worker lease prevents duplicate consumers; it does not replace a ledger. The local non-PostgreSQL Workspace still uses SQLite. The filesystem outboxes remain authoritative for mail attempts.
+
+1. Identify the running entry point, original project ID, database and project directory. If an external scheduler owns these tasks, reconcile that owner separately. Stop **all** old Web writers, combined processes and Workers. Snapshot PostgreSQL and the entire persistent project at the same instant, including `gui-daily-watch/`, `scheduled-email/`, `daily-digest-email/`, conversations and artifacts. Rehearse against a disposable paired restore with external dispatch disabled. Never attach a new project ID to an old ledger.
+2. On schema v1, install the additive capability once as migration owner. Do not rerun the base schema. An offline project without this feature does not need the add-on.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -v runtime_role="$OPEN_ETF_RUNTIME_ROLE" \
+     -f scripts/deploy/postgres-daily-watch.sql
+   ```
+
+3. Use the existing runtime login and absolute project directory. For a stopped, current-format legacy ledger run:
+
+   ```sh
+   node src/gui-host/migrate-daily.mts import "$PROJECT_DIR"
+   node src/gui-host/migrate-daily.mts verify "$PROJECT_DIR"
+   ```
+
+   Use the same paths under `dist/` for a built archive. The importer takes the existing Worker lease, reads SQLite without modifying it, copies all four tables in one scoped transaction, then verifies their ordered values on a new connection. Only counts are printed. Unknown commit acknowledgement: **verify first**, do not replay. An active journal, unexpected layout, changed source, mismatched destination or incomplete schema blocks cutover. Preserve the originals and reconcile before proceeding.
+4. After verification and before accepting traffic, move the intact `gui-daily-watch/` directory to the protected rollback checkpoint outside the active workspace. Never delete the original as a workaround for a failed migration. Startup refuses a legacy directory or a missing binding; it cannot silently reinitialize an existing project. A genuinely new Workspace initializes on creation. For a pre-created PG project **independently verified to have never had watches**, use `node src/gui-host/migrate-daily.mts initialize-empty "$PROJECT_DIR"`. Absence of a file alone is not proof.
+5. Read back task IDs, times, revisions, consent, occurrence history and digest status with Web only. Then start exactly one Worker. Preserve the original mail outboxes. Imported pending sends with no reliable receipt are held as unknown, not dispatched. Verify a cold restart does not create another Run, debit or mail attempt. Injected PostgreSQL digest adapters must await `job.confirmCurrent()`; the legacy synchronous consent callback refuses PostgreSQL delivery.
+
+Rollback before new writes: stop both roles, restore the paired checkpoint and original launcher. After any new state, first reconcile newer claims, debits, publications and outboxes; never restart an old timer against a stale SQLite copy. An unknown attempt remains held.

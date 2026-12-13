@@ -83,6 +83,7 @@ import {
   inspectScheduledEmailDelivery,
   prepareFullWatchEmail
 } from '../scheduled-report-email.mjs';
+import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { openGuiDailyWatch, DAILY_TIME_ZONE } from '../gui-daily-watch.mjs';
 import { createSkillCatalog } from '../skills.mjs';
 import { offerReasoningEffort } from '../gateway.mjs';
@@ -386,11 +387,13 @@ async function guiProject(
   freeform: boolean
 ) {
   let project;
+  let created = false;
   try {
     project = await inspectResearchProject({ projectDir });
   } catch (e) {
     if (errorCode(e) !== 'ENOENT') throw e;
     project = await createResearchProject({ directory: projectDir, config: expectedConfig });
+    created = true;
   }
   if (!isDeepStrictEqual(project.config, expectedConfig)) {
     const {
@@ -439,7 +442,13 @@ async function guiProject(
           return { id: manifestSha256, title, documentId: catalog.documents[0].id };
         })
       );
-  return { projectDir, sources, projectId: project.projectId, persistence: project.persistence };
+  return {
+    created,
+    projectDir,
+    sources,
+    projectId: project.projectId,
+    persistence: project.persistence
+  };
 }
 
 // Trusted server composition only. An account host must authenticate and
@@ -541,7 +550,12 @@ export async function createLocalGuiWorkspace({
           })
         ).read('daily-watch-brief')
       : undefined;
-  const daily = freeform ? await openGuiDailyWatch(projectDir, { now: dailyClock }) : null;
+  const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
+  const daily = !freeform
+    ? null
+    : dailyDatabase
+      ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
+      : await openGuiDailyWatch(projectDir, { now: dailyClock });
   let smtp: ReturnType<typeof prepareScheduledSmtp> | undefined,
     digestProfile: ReturnType<typeof prepareOwnerDailyDigest> | null,
     fullWatch: ReturnType<typeof prepareFullWatchEmail> | undefined;
@@ -568,8 +582,18 @@ export async function createLocalGuiWorkspace({
     onDailyCompleted ??
     (smtp && daily
       ? (createScheduledReportEmailHook({
-          resolveConfirmedDestination: ({ watchId, date }: { watchId: string; date: string }) =>
-            daily.emailConfirmed(watchId, date, emailVersion, { fullWatchEmail: !!fullWatch })
+          resolveConfirmedDestination: async ({
+            watchId,
+            date
+          }: {
+            watchId: string;
+            date: string;
+          }) =>
+            (await daily.emailConfirmed(watchId, date, emailVersion, {
+              fullWatchEmail: !!fullWatch
+            })) &&
+            (await holdsDailyFence()) &&
+            !hostSignal.signal.aborted
               ? ownerMailbox
               : null,
           transport: smtp.transport,
@@ -588,10 +612,7 @@ export async function createLocalGuiWorkspace({
   }
   let dailyFence: Awaited<ReturnType<typeof acquirePostgresScheduledWorker>> | undefined;
   try {
-    const postgres =
-      consumesDaily && dailyProject && (dailyAutorun || digestProfile)
-        ? projectPostgres(dailyProject)
-        : null;
+    const postgres = consumesDaily && (dailyAutorun || digestProfile) ? dailyDatabase : null;
     if (postgres) {
       const { connectionString, workspace } = postgres;
       if (!connectionString)
@@ -979,7 +1000,7 @@ export async function createLocalGuiWorkspace({
   }
   async function sweepDailyEmail() {
     if (!daily || (!digestProfile && !deliveryHook) || hostSignal.signal.aborted) return;
-    for (const previous of daily.pendingEmail()) {
+    for (const previous of await daily.pendingEmail()) {
       // Rechecks and durable provider-attempt identity belong to the email
       // outbox. Running this projection again cannot restart research.
       if (hostSignal.signal.aborted) return;
@@ -989,19 +1010,25 @@ export async function createLocalGuiWorkspace({
           occurrenceId: previous.watchId + ':' + previous.date
         });
         if (['accepted', 'unknown', 'not-dispatched'].includes(delivery.status)) {
-          daily.emailSettlement(previous, delivery.status);
+          await daily.emailSettlement(previous, delivery.status);
+          continue;
+        }
+        // A migrated pending attempt with no verifiable receipt is ambiguous.
+        // Never interpret a missing filesystem outbox as permission to resend.
+        if ('holdDelivery' in previous && previous.holdDelivery) {
+          await daily.emailSettlement(previous, 'unknown');
           continue;
         }
         if (digestProfile) {
-          daily.emailSettlement(previous, 'not-dispatched');
+          await daily.emailSettlement(previous, 'not-dispatched');
           continue;
         }
         if (
-          !daily.emailConfirmed(previous.watchId, previous.date, emailVersion, {
+          !(await daily.emailConfirmed(previous.watchId, previous.date, emailVersion, {
             fullWatchEmail: !!fullWatch
-          })
+          }))
         ) {
-          daily.emailSettlement(previous, 'not-dispatched');
+          await daily.emailSettlement(previous, 'not-dispatched');
           continue;
         }
         if (!(await holdsDailyFence()) || hostSignal.signal.aborted) return;
@@ -1015,15 +1042,15 @@ export async function createLocalGuiWorkspace({
           signal: hostSignal.signal
         });
         if (result?.status === 'not-started') continue;
-        daily.emailSettlement(
+        await daily.emailSettlement(
           previous,
           result?.status === 'not-configured' ? 'not-dispatched' : (result?.status ?? 'unknown')
         );
       } catch (error) {
         if (errorCode(error) === 'EMAIL_REPORT_NOT_VERIFIED')
-          daily.emailSettlement(previous, 'unavailable');
+          await daily.emailSettlement(previous, 'unavailable');
         if (errorCode(error) === 'EMAIL_OCCURRENCE_BINDING_CHANGED')
-          daily.emailSettlement(previous, 'unknown');
+          await daily.emailSettlement(previous, 'unknown');
         // Other storage failures retain the same pending outbox identity.
       }
     }
@@ -1033,7 +1060,7 @@ export async function createLocalGuiWorkspace({
       return;
     const work = (async () => {
       if (!(await holdsDailyFence())) return;
-      for (const previous of daily.digest.pending()) {
+      for (const previous of await daily.digest.pending()) {
         // A killed sender might have durable acceptance in the outbox.
         // Settle the owner view if known, never replay a claimed day.
         try {
@@ -1043,14 +1070,14 @@ export async function createLocalGuiWorkspace({
             date: previous.date
           });
           if (['accepted', 'unknown', 'not-dispatched', 'unavailable'].includes(recovered?.status))
-            daily.digest.settle(previous.date, recovered.status);
+            await daily.digest.settle(previous.date, recovered.status);
         } catch {
           /* Hold ambiguous original identity. */
         }
       }
       await sweepDailyEmail(); // Observe old per-watch receipts; never send them in digest mode.
       if (!(await holdsDailyFence()) || hostSignal.signal.aborted) return;
-      const slot = daily.digest.claim(digestVersion, dailyConfigVersion, dailyAutorun);
+      const slot = await daily.digest.claim(digestVersion, dailyConfigVersion, dailyAutorun);
       if (!slot) return;
       try {
         const result = await digestProfile.deliver({
@@ -1058,10 +1085,17 @@ export async function createLocalGuiWorkspace({
           ownerId: demo.projectId,
           ...slot,
           signal: hostSignal.signal,
+          // Legacy synchronous hooks must not treat a pending Promise as consent.
           confirmed: () =>
-            !hostSignal.signal.aborted && daily.digest.confirmed(slot.date, digestVersion)
+            !dailyDatabase &&
+            !hostSignal.signal.aborted &&
+            daily.digest.confirmed(slot.date, digestVersion) === true,
+          confirmCurrent: async () =>
+            (await daily.digest.confirmed(slot.date, digestVersion)) &&
+            (await holdsDailyFence()) &&
+            !hostSignal.signal.aborted
         });
-        daily.digest.settle(
+        await daily.digest.settle(
           slot.date,
           ['accepted', 'not-dispatched', 'unknown', 'unavailable', 'empty'].includes(result?.status)
             ? result.status
@@ -1071,7 +1105,7 @@ export async function createLocalGuiWorkspace({
         );
       } catch (error) {
         if (errorCode(error) === 'DIGEST_ROWS_INVALID')
-          daily.digest.settle(slot.date, 'unavailable');
+          await daily.digest.settle(slot.date, 'unavailable');
         // In absence of positive settlement, no new dispatch.
       }
     })();
@@ -1087,7 +1121,7 @@ export async function createLocalGuiWorkspace({
       return;
     const work = (async () => {
       if (!(await holdsDailyFence())) return;
-      for (const previous of daily.pending()) {
+      for (const previous of await daily.pending()) {
         let runId = previous.runId;
         try {
           if (!runId) {
@@ -1099,13 +1133,13 @@ export async function createLocalGuiWorkspace({
               messageId: previous.messageId
             });
             if (['completed', 'failed', 'cancelled'].includes(turn.status))
-              daily.settlement(previous, turn.status, turn.runId);
-            else daily.settlement(previous, 'submitted', turn.runId);
+              await daily.settlement(previous, turn.status, turn.runId);
+            else await daily.settlement(previous, 'submitted', turn.runId);
             continue;
           }
           const { run } = await inspectResearchTask({ projectDir, runId });
           if (run && ['completed', 'failed', 'cancelled'].includes(run.status))
-            daily.settlement(previous, run.status, run.runId);
+            await daily.settlement(previous, run.status, run.runId);
         } catch {
           /* Missing or unreadable original evidence remains held/unknown. */
         }
@@ -1120,11 +1154,20 @@ export async function createLocalGuiWorkspace({
       )
         return;
       if (!(await holdsDailyFence()) || used() || hostSignal.signal.aborted) return;
-      const occurrence = daily.claim(dailyConfigVersion, {
-        perWatchEmail: !digestProfile,
-        fullWatchEmail: !!fullWatch,
-        emailVersion
-      });
+      // A PostgreSQL claim yields. Hold the same capacity as the former
+      // synchronous claim until its stable conversation identity is known.
+      const claimKey = '/daily-claim';
+      submitting.add(claimKey);
+      let occurrence;
+      try {
+        occurrence = await daily.claim(dailyConfigVersion, {
+          perWatchEmail: !digestProfile,
+          fullWatchEmail: !!fullWatch,
+          emailVersion
+        });
+      } finally {
+        submitting.delete(claimKey);
+      }
       if (!occurrence) return;
       const { conversationId, messageId, question } = occurrence;
       const dailyKey = workKey(conversationId, messageId);
@@ -1136,7 +1179,7 @@ export async function createLocalGuiWorkspace({
         // Morning and evening briefs use fresh evidence only.
         for (const candidate of dailyBriefLabel(question)
           ? []
-          : daily.baselineCandidates(occurrence)) {
+          : await daily.baselineCandidates(occurrence)) {
           try {
             const previous = await readDailyConversationBaseline({
               projectDir,
@@ -1157,9 +1200,9 @@ export async function createLocalGuiWorkspace({
             // Skip it; still answer today's question using current evidence.
           }
         }
-        daily.freezeBaseline(occurrence, baseline);
+        await daily.freezeBaseline(occurrence, baseline);
         if (!(await holdsDailyFence()) || hostSignal.signal.aborted) {
-          daily.settlement(occurrence, 'unknown');
+          await daily.settlement(occurrence, 'unknown');
           return;
         }
         const turn = await submitWebTurn({
@@ -1181,11 +1224,11 @@ export async function createLocalGuiWorkspace({
           authorization: { providerApproved: true, dataApproved: true, costApproved: true }
         });
         runId = turn.runId;
-        daily.settlement(occurrence, 'submitted', runId);
+        await daily.settlement(occurrence, 'submitted', runId);
         if (turn.status === 'active' && !hostSignal.signal.aborted)
           runWork = begin(conversationId, messageId, null);
       } catch {
-        daily.settlement(occurrence, 'unknown', runId);
+        await daily.settlement(occurrence, 'unknown', runId);
         return;
       } finally {
         submitting.delete(dailyKey);
@@ -1193,10 +1236,10 @@ export async function createLocalGuiWorkspace({
       await runWork;
       const { run } = await inspectResearchTask({ projectDir, runId });
       if (!run || !['completed', 'failed', 'cancelled'].includes(run.status)) {
-        daily.settlement(occurrence, 'unknown', runId);
+        await daily.settlement(occurrence, 'unknown', runId);
         return;
       }
-      daily.settlement(occurrence, run.status, runId);
+      await daily.settlement(occurrence, run.status, runId);
       await sweepDailyEmail();
     })();
     dailyFlight = work;
@@ -1391,7 +1434,7 @@ export async function createLocalGuiWorkspace({
             ...(fullWatch ? { emailContentMode: 'full-report' } : {}),
             digest: {
               available: !!digestProfile,
-              ...daily.digest.describe(digestVersion),
+              ...(await daily.digest.describe(digestVersion)),
               ...(digestProfile
                 ? {
                     consentToken: digestConsentToken,
@@ -1400,7 +1443,11 @@ export async function createLocalGuiWorkspace({
                   }
                 : {})
             },
-            items: daily.list({ emailVersion, configVersion: dailyConfigVersion, digestVersion })
+            items: await daily.list({
+              emailVersion,
+              configVersion: dailyConfigVersion,
+              digestVersion
+            })
           });
         const progressMatch = progressPath.exec(target);
         if (progressMatch) {
@@ -1510,7 +1557,7 @@ export async function createLocalGuiWorkspace({
         )
           reject(409, 'GUI_DIGEST_RECONFIRM');
         if (input && Object.hasOwn(input, 'consentToken')) delete input.consentToken;
-        return send(200, daily.digest.save(input, digestVersion));
+        return send(200, await daily.digest.save(input, digestVersion));
       }
       const dailyMatch = dailyPath.exec(target);
       if (dailyMatch && daily) {
@@ -1528,7 +1575,7 @@ export async function createLocalGuiWorkspace({
         if (input && Object.hasOwn(input, 'emailConsentToken')) delete input.emailConsentToken;
         return send(
           dailyMatch[1] ? 200 : 201,
-          daily.save(input, dailyMatch[1], {
+          await daily.save(input, dailyMatch[1], {
             emailVersion,
             configVersion: dailyConfigVersion,
             digestVersion,

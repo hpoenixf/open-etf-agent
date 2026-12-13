@@ -36,7 +36,7 @@
 
 Owner 在卡片编辑时检查所显示的脱敏收件人并显式勾选；收件人或校验版本变化不继承旧确认。执行时只发送原有 Runtime 留存并校验的最终正文，不为邮件重新调用模型。邮件未发出、服务接收、结果未知与研究完成状态独立；`邮件服务已接收` 不是收件箱投递证明。结果未知时不自动重发。当前 GUI 不提供手动补发按钮；未发出也不会自动重试。真实 SMTP 上线前应在隔离账户中确认投递许可、DNS 和 relay 可用性。
 
-持久项目目录必须保存 `gui-daily-watch/`、`scheduled-email/` 和原来的会话、Run 及账本。该功能不是多租户队列、高可用调度器或通用活动通知系统。
+本地非 PostgreSQL 项目须保留 `gui-daily-watch/`。PostgreSQL 项目的追踪、执行记录和摘要使用独立的 [PG 迁移步骤](hosted-project-postgres.md#daily-watch-and-digest-cutover)，不会回退到 SQLite。两种模式都须保存项目目录、`scheduled-email/`、`daily-digest-email/` 和原来的会话、Run 及账本。该功能不是多租户队列、高可用调度器或通用活动通知系统。
 
 ## 每日摘要（Resend 模式）
 

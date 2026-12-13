@@ -79,6 +79,7 @@ if [[ "$mode" == --restore-project ]]; then
   restore_project_checkpoint
   exit
 fi
+admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-watch.sql
 if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$mode" == --async-owner-http-gate || "$mode" == --async-openai-http-gate ]]; then
   # This narrow gate owns the same isolated database. The baseline suite must
   # not turn green on its behalf when this specific test is unregistered.
