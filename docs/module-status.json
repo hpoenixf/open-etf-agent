@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.16",
-  "reviewedSource": "7869f2d1bcd4a365c0b401bdaba8af380809d94f",
+  "reviewedVersion": "1.1.17",
+  "reviewedSource": "34f62395ee5e7c7bb723b4653c305ac342769707",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.16-typed-research-contracts.md",
+  "evidence": "docs/handoffs/v1.1.17-typescript-postgres.md",
   "layers": [
     {
       "id": "L1",
@@ -255,15 +255,15 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "en": "Native PG for default Owner turns",
-        "zh": "默认 Owner 对话使用原生 PostgreSQL"
+        "en": "Native PostgreSQL Session owners",
+        "zh": "会话存储使用原生异步 PostgreSQL"
       },
       "boundary": {
-        "en": "Other profiles keep legacy storage",
-        "zh": "限定托管会话生命周期；其他模式保留兼容路径"
+        "en": "SQLite remains for the local archive",
+        "zh": "SQLite 仅保留作本地运行路径"
       },
-      "status": "bounded",
-      "source": "src/session.mjs",
+      "status": "enhanced",
+      "source": "src/session/owner.mts",
       "kind": "module",
       "article": {
         "slug": "agent-task-session-run-worker-schedule",
@@ -480,15 +480,15 @@
       "group": "task",
       "name": "Worker",
       "summary": {
-        "zh": "工作进程原生回读结果",
-        "en": "Read worker results natively"
+        "en": "Async leases and original readback",
+        "zh": "租约与原始结果均异步读回"
       },
       "boundary": {
-        "zh": "租约与检查点写入未切换",
-        "en": "Lease/checkpoint writes unchanged"
+        "en": "Unknown outcomes never replay",
+        "zh": "结果未知时不重放原调用"
       },
-      "status": "bounded",
-      "source": "src/worker.mjs",
+      "status": "enhanced",
+      "source": "src/runtime/worker.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-v010-system-design",
@@ -555,15 +555,15 @@
       "group": "loop",
       "name": "Runtime",
       "summary": {
-        "en": "Typed recovery and reservation",
-        "zh": "运行恢复与模型预留类型化"
+        "en": "Strict TS Runtime and checkpoints",
+        "zh": "运行时与检查点使用严格 TS"
       },
       "boundary": {
-        "en": "Stable ESM entry and behavior",
-        "zh": "保留原入口和持久化行为"
+        "en": "Original ESM entry and proof formats",
+        "zh": "保留原 ESM 入口与证明格式"
       },
-      "status": "bounded",
-      "source": "src/runtime.mjs",
+      "status": "enhanced",
+      "source": "src/runtime/driver.mts",
       "kind": "module",
       "article": {
         "slug": "etf-agent-model-harness-research-loop",
