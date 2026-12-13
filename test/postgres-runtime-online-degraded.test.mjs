@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -221,14 +221,15 @@ test(
           [held.pid]
         )
       ).rows[0].waiting;
+    const publication = new EventEmitter();
     let publications = 0;
     const query = pg.Client.prototype.query;
     const hook = t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
       if (typeof sql === 'string' && sql.startsWith('INSERT INTO publication_versions(')) {
         publications++;
-        return query
-          .call(this, POSTGRES_SCOPE_LOCK, [key])
-          .then(() => query.call(this, sql, ...args));
+        const pending = query.call(this, POSTGRES_SCOPE_LOCK, [key]);
+        publication.emit('insert-attempted');
+        return pending.then(() => query.call(this, sql, ...args));
       }
       return query.call(this, sql, ...args);
     });
@@ -236,7 +237,11 @@ test(
       assert.fail('default online citation-degraded output used the synchronous bridge');
     });
     try {
-      const { runId } = await send(target + '/messages', 202, request);
+      const insertAttempt = once(publication, 'insert-attempted', { signal: t.signal });
+      const [{ runId }] = await Promise.all([
+        send(target + '/messages', 202, request),
+        insertAttempt
+      ]);
       await waitFor(
         waiting,
         Boolean,
