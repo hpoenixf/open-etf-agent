@@ -56,3 +56,7 @@ declare const options: Parameters<typeof acquireKnowledgeVectors>[0];
 declare const backend: NonNullable<typeof options.backend>;
 // @ts-expect-error choose a single port per acquisition
 acquireKnowledgeVectors({ ...options, backend, embed: async () => [] });
+
+import { verifyKnowledgeResult } from '../../src/knowledge.mjs';
+declare const hostCall: { name: string; arguments: unknown };
+verifyKnowledgeResult(createKnowledgeTool(index), hostCall, {});

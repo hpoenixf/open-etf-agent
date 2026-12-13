@@ -368,6 +368,15 @@ function rankPages(
 export function queryKnowledge(
   index: KnowledgeIndex,
   args: KnowledgeQuery,
+  options: QueryOptions = {}
+) {
+  return runQuery(index, args, options);
+}
+// Recovered Host calls have an untrusted argument envelope. Share the same
+// validation and ranking path as ordinary typed callers without coercing it.
+function runQuery(
+  index: KnowledgeIndex,
+  args: unknown,
   { signal, queryAcquisition }: QueryOptions = {}
 ) {
   cancelled(signal);
@@ -616,7 +625,7 @@ export function createKnowledgeTool(index: KnowledgeIndex) {
 // Rebuilding the same pure query is not a provider call or effect replay.
 export function verifyKnowledgeResult(
   binding: { name: string },
-  call: { name: string; arguments: KnowledgeQuery },
+  call: { name: string; arguments: unknown },
   value: unknown
 ) {
   const index = bindings.get(binding);
@@ -630,6 +639,5 @@ export function verifyKnowledgeResult(
       return original;
     })
   };
-  if (!isDeepStrictEqual(plain, queryKnowledge(index, call.arguments)))
-    fail('KNOWLEDGE_RESULT_MISMATCH');
+  if (!isDeepStrictEqual(plain, runQuery(index, call.arguments))) fail('KNOWLEDGE_RESULT_MISMATCH');
 }
