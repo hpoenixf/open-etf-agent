@@ -35,3 +35,24 @@ readCurrentKnowledgePage({ ...project, id: 'a', page: 1 });
 type LocalFactory = NonNullable<Parameters<typeof queryCurrentKnowledge>[0]['backendFactory']>;
 // @ts-expect-error local backend must expose a manifest identity and close on all exits
 const invalidFactory: LocalFactory = async () => ({ maxTokens: 4 });
+
+import {
+  acquireKnowledgeVectors,
+  inspectKnowledgeAcquisition
+} from '../../src/knowledge-acquisition.mjs';
+import { submitPreparedKnowledgeTask } from '../../src/knowledge-prepared-task.mjs';
+declare const inspected: Awaited<ReturnType<typeof inspectKnowledgeAcquisition>>;
+if (inspected.status === 'succeeded') {
+  const id: string = inspected.vectorEvidence.pages[0].sourceId;
+  const replay: false = inspected.automaticReplayAllowed;
+} else {
+  // @ts-expect-error no evidence may be used before a successful terminal record
+  const evidence = inspected.vectorEvidence;
+}
+declare const preparedTask: Parameters<typeof submitPreparedKnowledgeTask>[0];
+// @ts-expect-error prepared admission cannot invoke an embedding adapter
+submitPreparedKnowledgeTask({ ...preparedTask, embed: async () => [] });
+declare const options: Parameters<typeof acquireKnowledgeVectors>[0];
+declare const backend: NonNullable<typeof options.backend>;
+// @ts-expect-error choose a single port per acquisition
+acquireKnowledgeVectors({ ...options, backend, embed: async () => [] });
