@@ -8,8 +8,43 @@
 4. Derive the current decision from immutable receipts and documented input equivalence. Run `node scripts/release-qualification.mjs DECISION.json`. Rejection/incompleteness blocks formal release. This declaration guard does not fabricate evidence, call models or grant permission.
 5. Independently review required safety, install and original output/readback. Keep real-provider API, fixture CLI, semantic quality and unsupported scope distinct. A fixture-only profile has no live pass and is not a blanket version exemption.
 6. Audit all newly reachable objects. The sole publisher uses authorized non-force writes, preserves remote content and verifies ref/tree/blob/actual bytes plus original CI. Tag/Release points to the actual final package, not merely a local/source hash.
-7. After verifying a stable GitHub Release and its exact tag, proceed directly to the [production server rollout](#production-server-rollout-after-a-stable-release) as part of the same release workflow.
+7. A GitHub Release is not authorization to deploy. Follow the [production server rollout](#production-server-rollout-after-a-stable-release) only when separately authorized.
 8. Update README, article mappings and deployment claims only to proved scope. Norm/metadata correction is not a product release. Historical tags and measurements remain unchanged.
+
+## Opt-in GitHub Releases
+
+After the applicable qualification and review above, the sole publisher may use
+[the release workflow](../.github/workflows/release.yml) instead of creating a tag manually:
+
+1. In **one same-repository release PR**, bump the stable package version and lockfile,
+   update the reviewed module map as usual, and add or replace `.github/release.json`.
+   Its **only** keys are `publish` (boolean `true`), `version` (the new `x.y.z`, no `v`)
+   and `notes` (nonempty public Markdown). This is an explicit instruction to publish.
+   Do not include this file in ordinary PRs. Do not change workflows in a release PR.
+2. The repository owner merges that PR into `main` with a merge commit or squash.
+   A direct push, a previous PR's checks, an unchanged request or a version bump
+   alone is not sufficient. Merge through an identity that generates a push event;
+   a merge using another workflow's `GITHUB_TOKEN` normally does not.
+3. The release run calls Verify, Quickstart, PostgreSQL (including all four HTTP
+   contention checks) and owner-memory pgvector on the same push SHA in parallel.
+   These read-only runs are intentionally independent of ordinary push/path filters.
+   Only the final job has `contents: write`. It does not check out code or load artifacts.
+   It checks the merged PR, exact request, version increase, latest release and current
+   main before writing. Keep main stable until the run finishes.
+4. Verify the published tag and public Release against that SHA. An interrupted run can
+   be rerun on the same push: it reads before writing, can finish a matching tag and
+   never repairs conflicting tags, drafts or notes. On a permission error, identify
+   the blocking rule; do not force a ref or add credentials. A newer main supersedes
+   an unfinished publication. For an orphan tag, independently recheck the exact
+   Git ref, the original green run, the approved notes, and whether any Release
+   already exists. Only the authorized publisher may then finish that same tag
+   manually when still appropriate. Never move it to the new main or reuse it.
+
+There is no npm publish or server rollout. No repository workflow listens to tags
+or releases; do not depend on bot-generated events for follow-up verification.
+See GitHub's [trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+and [same-commit workflow calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
+Run `node --test test/release-workflow.test.mjs` offline to exercise the writer against a simulated API.
 
 ## Production server rollout after a stable release
 

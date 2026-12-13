@@ -1,6 +1,7 @@
 name: Owner memory pgvector qualification
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - '.github/workflows/owner-memory-postgres.yml'

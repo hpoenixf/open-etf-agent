@@ -1,6 +1,11 @@
 name: PostgreSQL runtime qualification
 
 on:
+  workflow_call:
+    inputs:
+      full_qualification:
+        required: true
+        type: boolean
   push:
     branches: [main]
     paths:
@@ -85,17 +90,17 @@ jobs:
         run: bash scripts/acceptance/v118-postgres.sh --restore-project
 
       - name: Check nonblocking HTTP cancellation and history while locked
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: inputs.full_qualification || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         run: bash scripts/acceptance/v118-postgres.sh --async-http-gate
 
       - name: Check nonblocking HTTP cancellation while research is running
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: inputs.full_qualification || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         run: bash scripts/acceptance/v118-postgres.sh --async-running-http-gate
 
       - name: Check new Owner turns under Admission contention
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: inputs.full_qualification || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         run: bash scripts/acceptance/v118-postgres.sh --async-owner-http-gate
 
       - name: Check the OpenAI-first route under Admission contention
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: inputs.full_qualification || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         run: bash scripts/acceptance/v118-postgres.sh --async-openai-http-gate
