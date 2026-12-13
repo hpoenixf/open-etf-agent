@@ -27,3 +27,18 @@ if (item.done && item.value) {
 }
 // @ts-expect-error a bare claim is not the fenced run row
 reserveKnowledgeQueryEffects(db, { run_id: 'other' }, call);
+
+import { createDynamicKnowledgeTool } from '../../src/knowledge-query-tool.mjs';
+import type { ToolExtension } from '../../src/tools/host-contract.mts';
+declare const options: Parameters<typeof createDynamicKnowledgeTool>[0];
+const query = createDynamicKnowledgeTool(options);
+const extension: ToolExtension = query.tool;
+const schema: 'local-knowledge-query@1' = query.profile.schemaVersion;
+query.tool.execute(
+  { query: 'cash', documentMode: 'only', documentIds: ['cash'] },
+  { callId: call.id }
+);
+// @ts-expect-error the query text is not optional for actual encoding
+query.tool.execute({ limit: 1 }, { callId: call.id });
+// @ts-expect-error an invocation needs a call id to locate its reservation
+query.tool.execute({ query: 'cash' }, {});
