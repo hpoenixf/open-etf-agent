@@ -1,3 +1,4 @@
+import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
 import type { ReportReceipt } from '../artifacts/report.mts';
 import type { Input as RuntimeInput } from '../runtime/prepare.mts';
@@ -1691,7 +1692,8 @@ async function assemble(
     ownerAdmission = false,
     checkpointAccess,
     onDelivery,
-    ownerMemoryCapture
+    ownerMemoryCapture,
+    ownerRecentContext
   }: Controls = {},
   allowSessionCreation = false
 ) {
@@ -1949,6 +1951,7 @@ async function assemble(
     let independentFallback, terraOwner: Writer | undefined;
     if (directResponses && dispatch && typeof openAIKey === 'string' && openAIKey) {
       const spec = config.ownerOpenAIResponses!;
+      const context = recentContextForTask(ownerRecentContext, definition, ownerAdmission);
       const direct = createOpenAIResponsesGateway({
         apiKey: openAIKey,
         authorization: definition.authorization,
@@ -1956,6 +1959,7 @@ async function assemble(
         maxInputBytes: OPENAI_OWNER_REQUEST_BYTES,
         ownerIdleTimeout: ownerAdmission,
         observeTransport: observeGuiRun,
+        ownerRecentContext: context?.consume,
         fetchImpl
       });
       const owner = await openProjectAdmission(
@@ -1969,7 +1973,16 @@ async function assemble(
       independentFallback = owner.wrap(direct, {
         session: store,
         runId,
-        modelRoute: OPENAI_RESPONSES_MODEL
+        modelRoute: OPENAI_RESPONSES_MODEL,
+        ...(context
+          ? {
+              beforeDispatch: async (input, ticket) => {
+                // Admission supplies the original typed GatewayInput here without serializing it.
+                await context.prepare(input as unknown as GatewayInput, direct.inputBudget);
+                if (projectMemoryEnabled(definition)) await memoryGate(input, ticket);
+              }
+            }
+          : {})
       });
     }
     let wrapped = admission.wrap(selectedGateway, {

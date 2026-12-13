@@ -1,3 +1,8 @@
+import {
+  bindOwnerRecentContext,
+  type OwnerRecentContextBinding,
+  type OwnerRecentContextGrant
+} from '../recent-context/dispatch.mts';
 import type { StoredSource } from '../artifacts/result-store.mts';
 import {
   ownerCaptureBinding,
@@ -209,6 +214,7 @@ type WorkspaceOptions = {
   langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
   afterConversationWork?: (binding: { conversationId: string; messageId: string }) => unknown;
   ownerMemoryManagement?: HostEndpoint;
+  ownerRecentContext?: OwnerRecentContextBinding;
   resolveOwnerMemoryCapture?: (binding: {
     req: IncomingMessage;
     conversationId: string;
@@ -468,6 +474,7 @@ export async function createLocalGuiWorkspace({
   langfuseOptions,
   afterConversationWork,
   ownerMemoryManagement,
+  ownerRecentContext,
   resolveOwnerMemoryCapture,
   scheduleManagement,
   processRole = 'combined'
@@ -905,7 +912,8 @@ export async function createLocalGuiWorkspace({
     conversationId: string,
     messageId: string,
     sourceId: string | null,
-    ownerMemoryCapture?: ConversationBinding
+    ownerMemoryCapture?: ConversationBinding,
+    attachedContext?: OwnerRecentContextGrant
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -937,6 +945,7 @@ export async function createLocalGuiWorkspace({
               ownerSearchSettings,
               ownerWindFetch,
               ownerAdmission,
+              ownerRecentContext: attachedContext,
               observeGuiRun: trace?.observe
             }
           : {
@@ -1845,8 +1854,23 @@ export async function createLocalGuiWorkspace({
                 }
               : {})
           });
-          if (m.status === 'active' && !retry)
-            begin(conversationId, input.messageId, sourceId, ownerMemoryCapture);
+          if (m.status === 'active' && !retry) {
+            const attachedContext =
+              processRole === 'web' &&
+              live &&
+              freeform &&
+              ownerAdmission &&
+              !attachment &&
+              !input.approveGeminiPublic &&
+              !ownerMemoryCapture
+                ? await bindOwnerRecentContext(ownerRecentContext, req, {
+                    projectId: demo.projectId,
+                    conversationId,
+                    messageId: input.messageId
+                  })
+                : undefined;
+            begin(conversationId, input.messageId, sourceId, ownerMemoryCapture, attachedContext);
+          }
           return send(202, { id: m.messageId, runId: m.runId, status: m.status });
         } finally {
           submitting.delete(inputKey);
