@@ -14,6 +14,16 @@ import {
 import { importProjectSources } from '../../src/project-sources.mjs';
 import { createNativeScheduledGenerator } from '../../src/schedule-delivery/native.mjs';
 
+// The native PostgreSQL schedule owner requires the live wire contract. Keep
+// transport completely synthetic and fail closed on a different destination.
+const endpoint = 'https://v127-schedule.invalid/v1/chat/completions';
+function toolCall(id, name, args) {
+  const call = { type: 'function', id, function: { name, arguments: JSON.stringify(args) } };
+  return Response.json({
+    choices: [{ message: { role: 'assistant', tool_calls: [call] }, finish_reason: 'tool_calls' }]
+  });
+}
+
 async function binding(directory) {
   return JSON.parse(await readFile(join(directory, 'binding.json'), 'utf8'));
 }
@@ -22,44 +32,46 @@ export async function openScheduledDeliveryHost({ env }) {
   if (!directory || !env.V127_PROJECT_CLOCK) throw new Error('Isolated project fixture required');
   const append = (name, value) => appendFile(join(directory, name), JSON.stringify(value) + '\n');
   const native = createNativeScheduledGenerator({
-    resolveProject: () => binding(directory),
+    async resolveProject({ workspaceId, taskId, question }) {
+      if (
+        workspaceId !== 'synthetic-composed-owner' ||
+        taskId !== 'native-postgres' ||
+        question !== 'Read the synthetic disclosure and preserve its report.'
+      )
+        throw new Error('Unexpected synthetic scheduled task');
+      return {
+        ...(await binding(directory)),
+        authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+      };
+    },
     resolveControls: async () => ({
-      gateway: {
-        mode: 'fixture',
-        async next({ messages }) {
-          await append('provider.jsonl', { pid: process.pid, kind: 'synthetic-next' });
-          const config = await binding(directory),
-            results = messages.filter((m) => m.role === 'tool').map((m) => m.result.value);
-          const source = results.find((r) => r.sourceId);
-          if (!source)
-            return {
-              kind: 'calls',
-              calls: [
-                {
-                  id: 'read-evidence',
-                  name: 'read_page',
-                  arguments: { documentId: config.documentId, page: 1 }
-                }
-              ],
-              usage: null
-            };
-          if (!results.some((r) => r.path === 'report.md'))
-            return {
-              kind: 'calls',
-              calls: [
-                {
-                  id: 'save-exact-report',
-                  name: 'save_report',
-                  arguments: {
-                    text: '# Synthetic PostgreSQL scheduled report\n\nOriginal evidence reports 12 synthetic units.\n\n字节与引用保留，邮件中继接收不代表收件。\n',
-                    sourceIds: [source.sourceId]
-                  }
-                }
-              ],
-              usage: null
-            };
-          return { kind: 'final', text: 'The complete synthetic report is saved.', usage: null };
-        }
+      apiKey: 'synthetic-only',
+      async fetchImpl(url, request) {
+        if (String(url) !== endpoint || request.method !== 'POST')
+          throw new Error('Unexpected synthetic transport');
+        const { messages, model } = JSON.parse(request.body);
+        if (model !== 'synthetic-pg') throw new Error('Unexpected synthetic model');
+        await append('provider.jsonl', { pid: process.pid, kind: 'synthetic-next' });
+        const config = await binding(directory);
+        const results = messages
+          .filter((m) => m.role === 'tool')
+          .map((m) => JSON.parse(m.content).value);
+        const source = results.find((r) => r.sourceId);
+        if (!source)
+          return toolCall('read-evidence', 'read_page', { documentId: config.documentId, page: 1 });
+        if (!results.some((r) => r.path === 'report.md'))
+          return toolCall('save-exact-report', 'save_report', {
+            text: '# Synthetic PostgreSQL scheduled report\n\nOriginal evidence reports 12 synthetic units.\n\n字节与引用保留，邮件中继接收不代表收件。\n',
+            sourceIds: [source.sourceId]
+          });
+        return Response.json({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'The complete synthetic report is saved.' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
       }
     })
   });
@@ -106,9 +118,11 @@ async function main() {
       config: {
         schemaVersion: 'research-project@1',
         gateway: {
-          mode: 'fixture',
-          provider: 'synthetic',
-          protocol: 'fixture@1',
+          mode: 'live',
+          provider: 'isolated-fixture',
+          endpoint,
+          apiKeyEnv: 'OPEN_ETF_V127_FIXTURE_KEY',
+          protocol: 'chat-completions',
           model: 'synthetic-pg'
         },
         capabilities: ['report', 'schedule']
