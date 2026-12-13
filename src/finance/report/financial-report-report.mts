@@ -673,10 +673,11 @@ async function readBundle(directory: string) {
     )
       fail('FINANCIAL_DISCLOSURE_CHANGED');
     validateDisclosure(record.disclosure);
-    const evidence = json(`evidence/objects/${record.evidenceSha256}.json`);
+    const rawEvidence = json(`evidence/objects/${record.evidenceSha256}.json`);
     const original = bytes.get(`evidence/objects/${record.originalSha256}.pdf`);
-    if (!original || digest(evidence) !== record.evidenceSha256) fail('FINANCIAL_EVIDENCE_CHANGED');
-    validateFinancialEvidence(evidence, original);
+    if (!original || digest(rawEvidence) !== record.evidenceSha256)
+      fail('FINANCIAL_EVIDENCE_CHANGED');
+    const evidence = validateFinancialEvidence(rawEvidence, original);
     // The trusted disclosure and evidence codecs above verified both raw records.
     disclosures.set(pinned.id, {
       recordSha256: pinned.recordSha256,
@@ -751,7 +752,7 @@ export async function traceFinancialValue({ directory, id }: { directory: string
   if (!validId(id)) fail('FINANCIAL_TRACE_ID');
   await verifyFinancialReport({ directory });
   // The preceding offline verification recomputed and byte-matched this report's trace.
-  const trace: Trace = await readJson(join(directory, 'trace.json'));
+  const trace = (await readJson(join(directory, 'trace.json'))) as Trace;
   const root =
     trace.metrics.find((metric) => metric.id === id) ??
     trace.comparisons.find((comparison) => comparison.id === id);
