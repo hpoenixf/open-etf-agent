@@ -26,6 +26,7 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
     'financial-chart-view.mts',
     'guest.mts',
     'gui.mts',
+    'login.mts',
     'markdown.mts',
     'owner-memory.mts',
     'public-pdf-navigation.mts',
@@ -37,16 +38,23 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
     'financial-chart-view',
     'guest',
     'gui',
+    'login',
     'markdown',
     'owner-memory',
     'schedule-management-page',
     'public-pdf-navigation'
   ]) {
-    const source = await readFile(guiFile(name + '.mts'), 'utf8');
-    const asset = await readFile(
-      guiFile(name === 'guest' ? '../guest-ui/guest.mjs' : name + '.mjs'),
+    const source = await readFile(
+      guiFile(name === 'login' ? '../account-ui/login.mts' : name + '.mts'),
       'utf8'
     );
+    const generated =
+      name === 'guest'
+        ? '../guest-ui/guest.mjs'
+        : name === 'login'
+          ? '../account-ui/login.mjs'
+          : name + '.mjs';
+    const asset = await readFile(guiFile(generated), 'utf8');
     assert.equal(asset, renderBrowserAsset(name, source));
     assert.throws(
       () => assertBrowserAssetCurrent(name, source, asset + '\n'),
