@@ -1,7 +1,6 @@
 import { constants } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 import type { Pool } from 'pg';
 import type { AccountSession } from './site.mts';
 
@@ -20,7 +19,6 @@ interface Migration {
   toBeCreated: readonly unknown[];
   toBeAdded: readonly unknown[];
   toBeAddedIndexes: readonly unknown[];
-  runMigrations(): Promise<void>;
   compileMigrations(): Promise<string>;
   readonly unsafeChanges?: readonly unknown[];
   readonly schemaProblems?: readonly unknown[];
@@ -75,7 +73,7 @@ export async function privateRead(path: string, max: number) {
 export function accountSettings(
   canonical: URL,
   secret: string,
-  database: DatabaseSync | Pool,
+  database: Pool,
   allowOfflineSignup: boolean
 ) {
   return {

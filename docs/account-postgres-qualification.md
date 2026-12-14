@@ -1,6 +1,6 @@
 # The PostgreSQL account Workspace
 
-The supported account CLI uses PostgreSQL for identity and mounts only previously prepared PostgreSQL Workspaces. All three commands require explicit PostgreSQL configuration. Old SQLite `stateDir` configuration is rejected, not converted. This is the account slice of [#218](https://github.com/hpoenixf/open-etf-agent/issues/218), not a live cutover or data migration. Keep previous stores intact.
+The supported account CLI uses PostgreSQL for identity and mounts only previously prepared PostgreSQL Workspaces. All three commands require explicit PostgreSQL configuration. The former SQLite account adapter and candidate launcher have been removed. Old SQLite `stateDir` configuration is rejected, not converted. This is the account slice of [#218](https://github.com/hpoenixf/open-etf-agent/issues/218), not a live cutover or data migration. Keep previous stores intact.
 
 ## Roles and identity
 
@@ -34,6 +34,6 @@ OPEN_ACCOUNT_TEST_PG_BIN=/absolute/path/to/postgres/bin \
     test/account-postgres.test.mjs test/account-site.test.mjs test/guest-site.test.mjs
 ```
 
-The account qualification initializes and destroys its own loopback-only cluster with unique test passwords. It does not accept an existing database URL. The dedicated CI job does not skip PostgreSQL. The suite executes the actual canonical commands, verifies missing or wrong configuration does not open a listener, and checks distinct users, the original report after restart, durable logout and Guest isolation. The in-process HTTP fixture suite is not a separate SQLite product mode.
+The account qualification initializes and destroys its own loopback-only cluster with unique test passwords. It does not accept an existing database URL. The dedicated CI job does not skip PostgreSQL. The suite executes the actual canonical commands, verifies missing or wrong configuration does not open a listener, and checks distinct users, the original report after restart, durable logout and Guest isolation. The account HTTP boundary only accepts already-mounted, explicitly pinned Workspaces. Offline HTTP tests inject disposable fixture Workspaces before listening; this is not a SQLite account mode.
 
 A real deployment still needs a separate decision and proof that identities, sessions, authorization, original Projects and private data remain intact. Do not apply these setup commands to an existing account store.

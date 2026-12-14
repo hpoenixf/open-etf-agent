@@ -4,9 +4,14 @@ import { configuredProjectPostgresUrl } from '../research-project/persistence.mt
 import { safeDirectory } from '../storage-files.mjs';
 import { fail, privateRead } from './auth-engine.mts';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
-import { accountProjectBasename, canonicalAccountOrigin, startAccountSite } from './site.mts';
+import {
+  accountProjectBasename,
+  canonicalAccountOrigin,
+  MAX_ACCOUNT_WORKSPACES,
+  startAccountSite,
+  type AccountWorkspace
+} from './site.mts';
 
-type PreparedWorkspace = Awaited<ReturnType<typeof createLocalGuiWorkspace>>;
 type Owner = Readonly<{ subject: string; projectId: string }>;
 interface PostgresAccountSiteOptions extends PostgresAccountDatabaseOptions {
   readonly projectRoot: string;
@@ -34,7 +39,7 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     value.port > 65535 ||
     !Array.isArray(value.owners) ||
     value.owners.length < 1 ||
-    value.owners.length > 16
+    value.owners.length > MAX_ACCOUNT_WORKSPACES
   )
     fail('ACCOUNT_PG_SITE_CONFIG');
   const owners: Owner[] = [];
@@ -88,7 +93,7 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
     config,
     config.owners.map(({ subject }) => subject)
   );
-  const workspaces = new Map<string, PreparedWorkspace>();
+  const workspaces = new Map<string, AccountWorkspace>();
   try {
     const root = await safeDirectory(config.projectRoot);
     for (const { subject, projectId } of config.owners) {
@@ -104,11 +109,9 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
     }
     const site = await startAccountSite({
       origin: config.origin,
-      projectRoot: root,
       port: config.port,
       auth,
-      preparedWorkspaces: workspaces,
-      maxWorkspaces: 16
+      preparedWorkspaces: workspaces
     });
     let closing: Promise<void> | undefined;
     return Object.freeze({

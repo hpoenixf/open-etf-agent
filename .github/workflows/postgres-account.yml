@@ -14,7 +14,7 @@ on:
       - 'scripts/install-account-deps.mjs'
       - 'tooling/account-auth-runtime/**'
       - 'test/*account*.test.mjs'
-      - 'test/fixtures/account-postgres-product.mjs'
+      - 'test/fixtures/account-*.mjs'
       - 'test/guest-site.test.mjs'
       - 'package-lock.json'
   pull_request:
@@ -29,7 +29,7 @@ on:
       - 'scripts/install-account-deps.mjs'
       - 'tooling/account-auth-runtime/**'
       - 'test/*account*.test.mjs'
-      - 'test/fixtures/account-postgres-product.mjs'
+      - 'test/fixtures/account-*.mjs'
       - 'test/guest-site.test.mjs'
       - 'package-lock.json'
   workflow_dispatch:

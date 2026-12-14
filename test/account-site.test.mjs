@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { accountProjectBasename, startAccountSite } from '../src/account-site.mjs';
 import { sha256 } from '../src/source.mjs';
+import { startPreparedAccountFixture } from './fixtures/account-site-fixture.mjs';
 
 const origin = 'https://agent.example.test',
   host = new URL(origin).host;
@@ -137,7 +138,12 @@ async function createSyntheticReport(app, cookie) {
 test('auth is a mandatory backend boundary; only intended public paths are exposed', async (t) => {
   const auth = fixtureAuth(),
     root = await workspace(t),
-    app = await startAccountSite({ projectRoot: root, origin, auth });
+    app = await startPreparedAccountFixture({
+      projectRoot: root,
+      origin,
+      auth,
+      subjects: ['fixture-0', 'fixture-1']
+    });
   t.after(() => app.close());
   assert.equal((await send(app, '/')).status, 303);
   assert.equal((await send(app, '/account/login')).status, 200);
@@ -183,10 +189,42 @@ test('auth is a mandatory backend boundary; only intended public paths are expos
   auth.setUnavailable(true);
   assert.equal((await send(app, '/api/workspace')).status, 503);
 });
+test('an account listener never starts without a fixed set of prepared Workspaces', async () => {
+  const auth = fixtureAuth();
+  await assert.rejects(startAccountSite({ origin, auth }), { code: 'ACCOUNT_SITE_CONFIG' });
+  await assert.rejects(startAccountSite({ origin, auth, preparedWorkspaces: new Map() }), {
+    code: 'ACCOUNT_SITE_CONFIG'
+  });
+  // Mutating the caller's map after listener creation cannot add a subject.
+  const binding = {
+    handle: async (_req, res) => {
+      res.end('original-workspace');
+    },
+    close: async () => {}
+  };
+  const initial = new Map([[accountProjectBasename('fixture-0'), binding]]);
+  const app = await startAccountSite({ origin, auth, preparedWorkspaces: initial });
+  try {
+    initial.clear();
+    initial.set(accountProjectBasename('fixture-1'), binding);
+    const one = await signIn(app, creds[0]);
+    assert.equal((await send(app, '/api/workspace', { cookie: one })).text, 'original-workspace');
+    const other = await mutation(app, '/api/auth/sign-in/email', creds[1]);
+    assert.equal(other.status, 401);
+    assert.equal(other.headers['set-cookie'], undefined);
+  } finally {
+    await app.close();
+  }
+});
 test('two accounts have distinct durable Projects and old cookies cannot replay after logout', async (t) => {
   const root = await workspace(t),
     auth = fixtureAuth(),
-    app = await startAccountSite({ projectRoot: root, origin, auth });
+    app = await startPreparedAccountFixture({
+      projectRoot: root,
+      origin,
+      auth,
+      subjects: ['fixture-0', 'fixture-1']
+    });
   t.after(() => app.close());
   const a = await signIn(app, creds[0]),
     b = await signIn(app, creds[1]);
@@ -238,7 +276,12 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
   assert.equal((await send(app, '/api/workspace', { cookie: b })).status, 200);
   const again = await signIn(app, creds[0]);
   await app.close();
-  const reopen = await startAccountSite({ projectRoot: root, origin, auth });
+  const reopen = await startPreparedAccountFixture({
+    projectRoot: root,
+    origin,
+    auth,
+    subjects: ['fixture-0', 'fixture-1']
+  });
   t.after(() => reopen.close());
   assert.equal(
     sha256((await send(reopen, report.reportPath, { cookie: again })).text),
@@ -251,13 +294,22 @@ test('operator cookie policy fails closed and unsafe subject cannot become a fil
     getSession: async () => ({ user: { id: '../escape' } }),
     handler: async () => new Response('', { headers: { 'set-cookie': 'sid=weak; SameSite=Lax' } })
   };
-  const app = await startAccountSite({ origin, projectRoot: root, auth });
+  const app = await startPreparedAccountFixture({
+    projectRoot: root,
+    origin,
+    auth,
+    subjects: ['present']
+  });
   t.after(() => app.close());
   assert.equal((await mutation(app, '/api/auth/sign-in/email', creds[0])).status, 503);
   assert.equal((await send(app, '/api/workspace')).status, 503);
   assert.throws(() => accountProjectBasename('../escape'), { code: 'ACCOUNT_SUBJECT_UNAVAILABLE' });
   await assert.rejects(
-    startAccountSite({ origin: 'https://unsafe.example.test/path', projectRoot: root, auth }),
+    startAccountSite({
+      origin: 'https://unsafe.example.test/path',
+      auth,
+      preparedWorkspaces: new Map()
+    }),
     { code: 'ACCOUNT_ORIGIN_CONFIG' }
   );
 });
@@ -299,7 +351,12 @@ test('logout does not claim revocation if a previously issued cookie still resol
     handler: async () =>
       new Response(null, { headers: { 'set-cookie': cookieName + '=; Max-Age=0' + attrs } })
   };
-  const app = await startAccountSite({ origin, projectRoot: root, auth });
+  const app = await startPreparedAccountFixture({
+    projectRoot: root,
+    origin,
+    auth,
+    subjects: ['present']
+  });
   t.after(() => app.close());
   const r = await mutation(app, '/api/auth/sign-out', {}, cookieName + '=stale');
   assert.equal(r.status, 503);

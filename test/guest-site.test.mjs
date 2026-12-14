@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readdir, rm, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { startGuestSite } from '../src/guest-site.mjs';
-import { startAccountSite } from '../src/account-site.mjs';
+import { startPreparedAccountFixture } from './fixtures/account-site-fixture.mjs';
 
 const guestOrigin = 'https://guest.example.test',
   ownerOrigin = 'https://owner.example.test';
@@ -233,9 +233,10 @@ test('two independent guests cannot read one another or the functioning owner, e
   });
   await mkdir(join(process.cwd(), 'test-output'), { recursive: true });
   const ownerRoot = await mkdtemp(join(process.cwd(), 'test-output/guest-owner-fixture-'));
-  const owner = await startAccountSite({
+  const owner = await startPreparedAccountFixture({
     origin: ownerOrigin,
     projectRoot: ownerRoot,
+    subjects: ['verified-owner-fixture'],
     auth: {
       getSession: async (headers) =>
         headers.get('cookie') === ownerCookie ? { user: { id: 'verified-owner-fixture' } } : null,
