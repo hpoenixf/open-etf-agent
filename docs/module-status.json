@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.0",
-  "reviewedSource": "4c04bdcdab1c0114aac82b414a53e19ee2f38c8a",
+  "reviewedVersion": "1.2.1",
+  "reviewedSource": "735c23494c6cff97b90483282a38fa42a49987ca",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.0-workspace-governance.md",
+  "evidence": "docs/handoffs/v1.2.1-typescript-checks.md",
   "layers": [
     {
       "id": "L1",
