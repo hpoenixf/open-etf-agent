@@ -130,9 +130,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3) · 日报任务归属与 TypeScript 目录治理。** Schedule 管理日报任务的定义和指纹，TypeScript 实现按职责归位。Agent CLI 和投研工作台的启动命令不变。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
 - **[v1.2.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.2) · 运行进度恢复与 MCP 重连。** 工作台和会话 CLI 断线后可读回原任务；MCP 重连只刷新受影响的连接，不重发结果未知的调用。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
 - **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · 补强 TypeScript 检查与依赖维护。** 恢复 TypeScript 实现的未使用声明检查，并升级共用的 cross-spawn 依赖。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
-- **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -140,6 +140,8 @@ npm run workspace
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · 严格 TypeScript 与原生异步 PostgreSQL。** 生产实现迁移到严格 TypeScript，支持范围内的核心持久化不再走同步 PostgreSQL 桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
 

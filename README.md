@@ -133,9 +133,9 @@ Open the local address printed by the command and ask about one of the bundled s
 
 **Three recent GitHub releases**
 
+- **[v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3) · Daily Watch ownership and TypeScript layout.** Schedule owns the Daily Watch definition and fingerprint; TypeScript implementations move into their owning modules. The Agent CLI and Workspace commands stay the same. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
 - **[v1.2.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.2) · Run progress and MCP recovery.** The Workspace and conversation CLI can reopen the original Run after a disconnect. An MCP reconnect refreshes only the affected connection and does not replay uncertain calls. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
 - **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · Strict TypeScript checks and dependency maintenance.** Restores unused declaration checks in the typed implementations and updates the shared cross-spawn dependency. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
-- **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · Workspace evidence and recovery.** Opt in to local text-PDF research with source-page links and to recent-conversation references or homepage recommendations. PostgreSQL Daily Watch and Digest recovery avoids replaying accepted or unknown deliveries. This release does not upgrade hosted environments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -143,6 +143,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · Workspace evidence and recovery.** Opt in to local text-PDF research with source-page links and to recent-conversation references or homepage recommendations. PostgreSQL Daily Watch and Digest recovery avoids replaying accepted or unknown deliveries. This release does not upgrade hosted environments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · Strict TypeScript and native async PostgreSQL.** Typed production paths replace the synchronous PostgreSQL bridge on supported core paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
 

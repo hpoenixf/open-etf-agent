@@ -6,6 +6,15 @@
 
 [Engineering Lab 基础设施实验路线图](engineering-lab-roadmap.zh-CN.md)（独立可选的基础设施与分布式系统实验，不是产品发版前置条件）。
 
+## 当前排期：v1.2.x 架构治理（2026-12-14）
+
+最新正式源码基线是 [v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3)。日报任务的定义和指纹收归 Schedule，TypeScript 实现按职责归位；本版的隔离存储演练不是生产迁移。下方保留历史排期；当前顺序以 [#212](https://github.com/hpoenixf/open-etf-agent/issues/212) 为准。
+
+1. **先收完治理，再上产品功能。** 1.2.x 只做治理。先用两到三天收口 [#214](https://github.com/hpoenixf/open-etf-agent/issues/214) 的六类职责与契约，以及 [#218](https://github.com/hpoenixf/open-etf-agent/issues/218) 的工作台与调度 PostgreSQL 单后端。纯 Agent CLI 保持无库可运行。验收缺库明确拒绝、重启读回原 Run 和报告、已接受或结果未知的操作不重放。[#185](https://github.com/hpoenixf/open-etf-agent/issues/185) 只取干净检出、无需密钥的本地 Compose 试跑及 CI 冒烟。时间到就列明剩余门槛和下一步，不自动延长重构，也不放松验收。
+2. **治理完成后先补日常体验。** 优先做新对话的授权记忆召回（[#203](https://github.com/hpoenixf/open-etf-agent/issues/203)），以及独立运行、链接原始来源且不凑数的早晚报（[#205](https://github.com/hpoenixf/open-etf-agent/issues/205)）。供应商选择与付费验收诊断（[#207](https://github.com/hpoenixf/open-etf-agent/issues/207)、[#208](https://github.com/hpoenixf/open-etf-agent/issues/208)、[#209](https://github.com/hpoenixf/open-etf-agent/issues/209)）按需补齐，不绑成发版前置包。
+3. **下一批打深同一条投研链。** 把运行前选定资料（[#206](https://github.com/hpoenixf/open-etf-agent/issues/206)）、冲突证据与已核实修订（[#202](https://github.com/hpoenixf/open-etf-agent/issues/202)）、只读成果工作台（[#204](https://github.com/hpoenixf/open-etf-agent/issues/204)）、可核验导出与恢复（[#199](https://github.com/hpoenixf/open-etf-agent/issues/199)）、经用户确认的跨 Run 跟进（[#201](https://github.com/hpoenixf/open-etf-agent/issues/201)）留在同一批。
+4. **应用集成和基建实验另排。** 应用集成及 Lab 02–08 继续放在各自路线图，不是发版门槛。GitHub 源码发布与托管上线分开决定。
+
 ## 2026-11-05：v0.22 之后的执行顺序
 
 已发布基线是 v0.22 Child execution。当前 **v0.23 候选是 Knowledge**，沿维护中的模块相对顺序推进，不恢复下方已经失效的历史编号表。本版连接已准入的不可变文本资料、有界词法检索、原来源采用与报告/恢复读回；见[范围和验收门](../../openspec/changes/v023-knowledge/proposal.md)。目前尚未通过真实模型资格，也未发布。
