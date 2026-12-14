@@ -1,6 +1,6 @@
 import type { ProjectRecord } from './contracts.mts';
+import { runtimeStoreSelection, type RuntimeSettings } from '../postgres/runtime-selection.mts';
 
-type RuntimeSettings = Readonly<Record<string, string | undefined>>;
 type PersistenceRecord = Pick<ProjectRecord, 'schemaVersion' | 'projectId' | 'persistence'>;
 const PG_PROFILE = 'postgres@1';
 
@@ -11,7 +11,7 @@ function fail(code: string): never {
 // A connection string is process configuration. Only the profile and the
 // project's existing UUID belong in the immutable Project record.
 function configuredProfile(env: RuntimeSettings): typeof PG_PROFILE | undefined {
-  const store = env.OPEN_ETF_AGENT_RUNTIME_STORE;
+  const { store } = runtimeStoreSelection(env);
   if (store === undefined) return undefined;
   if (store !== 'postgres') fail('PROJECT_PERSISTENCE_CONFIG_INVALID');
   return PG_PROFILE;
@@ -19,14 +19,14 @@ function configuredProfile(env: RuntimeSettings): typeof PG_PROFILE | undefined 
 
 export function newProjectPersistence(env: RuntimeSettings = process.env) {
   const profile = configuredProfile(env);
-  if (!profile && env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL !== undefined) {
+  if (!profile && runtimeStoreSelection(env).databaseUrl !== undefined) {
     fail('PROJECT_PERSISTENCE_CONFIG_INVALID');
   }
   return profile;
 }
 
 function requiredRuntimeUrl(env: RuntimeSettings) {
-  const connectionString = env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL;
+  const { databaseUrl: connectionString } = runtimeStoreSelection(env);
   if (!connectionString) fail('PROJECT_POSTGRES_URL_REQUIRED');
   let protocol;
   try {
@@ -46,7 +46,7 @@ export function configuredProjectPostgresUrl(env: RuntimeSettings = process.env)
 export function projectPostgres(record: PersistenceRecord, env: RuntimeSettings = process.env) {
   const required = configuredProfile(env);
   if (record.persistence === undefined) {
-    if (required || env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL !== undefined) {
+    if (required || runtimeStoreSelection(env).databaseUrl !== undefined) {
       fail('PROJECT_POSTGRES_FRESH_WORKSPACE_REQUIRED');
     }
     return undefined;

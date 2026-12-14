@@ -82,7 +82,8 @@ import {
   validateRunRoot,
   hasProtectedSemantics
 } from './definition.mts';
-import { APP_ID, safeExistingDirectory, openLocal } from './sqlite-owner.mts';
+import { safeExistingDirectory } from './directory.mts';
+import { requireDeclaredPostgresBinding } from '../postgres/runtime-selection.mts';
 import { runSessionEffectsAsync, runSessionEffectsSync } from '../session-row-effects.mjs';
 import {
   preparePostgresOwner,
@@ -1006,7 +1007,7 @@ async function openSessionOwner(
     )
       fail('CORRUPT_SCHEDULE');
   }
-  function validateSchema(connection: LocalRows) {
+  function validateSchema(connection: LocalRows, applicationId: number) {
     const version = connection.row('PRAGMA user_version').user_version;
     const app = connection.row('PRAGMA application_id').application_id;
     const actual = connection
@@ -1022,7 +1023,7 @@ async function openSessionOwner(
             : [2, 3, 6, 7].includes(version)) ||
       (profile === RESPONSE_PROFILE && version !== 3) ||
       (profile === INTERACTION_PROFILE && version !== 6) ||
-      app !== APP_ID ||
+      app !== applicationId ||
       JSON.stringify(actual) !==
         JSON.stringify(
           [
@@ -1312,11 +1313,13 @@ async function openSessionOwner(
     });
     transaction = db.transaction!;
   } else {
+    requireDeclaredPostgresBinding(postgres);
+    const { APP_ID, openLocal } = await import('./sqlite-owner.mts');
     ({ directory, db, transaction } = await openLocal({
       directory,
       readOnly,
       existingOnly,
-      validateSchema,
+      validateSchema: (connection) => validateSchema(connection, APP_ID),
       isClosed: () => closed,
       schemas: scheduled
         ? [...schemas, ...scheduleSchemas]
