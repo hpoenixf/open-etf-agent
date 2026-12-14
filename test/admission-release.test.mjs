@@ -148,7 +148,7 @@ test('plain JSON cannot attest terminal Session; wrong identity/hash/acknowledge
 test('original Project CLI releases only its exact terminal ticket and displays retained unknown', async (t) => {
   const project = await import('../src/research-project/project.mts'),
     { importProjectSources } = await import('../src/research-project/sources.mts'),
-    { runResearchCli } = await import('../src/research-cli.mjs'),
+    { runResearchCli } = await import('../src/research-project/cli.mts'),
     { writeFile, readFile } = await import('node:fs/promises');
   const directory = await mkdtemp(
     join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'project-release-')
@@ -612,7 +612,7 @@ test('maintenance preserves manual events and rejects clock rollback', async (t)
 test('Project maintenance CLI applies standing policy on next invocation, not a scheduled daemon', async (t) => {
   const project = await import('../src/research-project/project.mts'),
     { importProjectSources } = await import('../src/research-project/sources.mts'),
-    { runResearchCli } = await import('../src/research-cli.mjs'),
+    { runResearchCli } = await import('../src/research-project/cli.mts'),
     { writeFile } = await import('node:fs/promises');
   const directory = await mkdtemp(join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'expiry-cli-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

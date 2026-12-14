@@ -13,7 +13,7 @@ import {
 } from '../src/research-project/project.mts';
 import { importProjectSources } from '../src/research-project/sources.mts';
 import { startReader } from '../src/reader/server.mts';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 import { run } from '../src/composition/runtime.mts';
 import { openSession } from '../src/session/owner.mts';
 import { createToolHost } from '../src/tools/host.mts';

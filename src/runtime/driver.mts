@@ -28,6 +28,8 @@ import {
   releaseUnboundClaim,
   type ModelClaimEffects
 } from './model-claim-effects.mts';
+import { bindClaimWorkEffects, type ClaimWorkEffects } from './claim-work-effects.mts';
+import { bindClaimHeartbeat, type ClaimHeartbeat } from './claim-heartbeat.mts';
 import {
   hasPrimaryResponsesBinding,
   validateOpenAIReasoning
@@ -294,6 +296,8 @@ async function drive(
     let stored: Saved | undefined,
       claim: Claim | undefined,
       modelClaim: ModelClaimEffects | undefined,
+      claimWork: ClaimWorkEffects | undefined,
+      claimHeartbeat: ClaimHeartbeat | undefined,
       directory: string,
       runId: string,
       boundChild = false,
@@ -676,14 +680,18 @@ async function drive(
     if (claim) {
       try {
         modelClaim = bindModelClaimEffects(claim, claimMode);
+        claimWork = bindClaimWorkEffects(
+          claim,
+          claimMode,
+          meteredControl && (allowedTools?.some((name) => omitDebit(true, name)) ?? true)
+        );
+        claimHeartbeat = bindClaimHeartbeat(claim, claimMode);
         if (
           asyncCheckpoint &&
-          (typeof claim.readAsync !== 'function' ||
-            typeof claim.renewAsync !== 'function' ||
-            (protectedMode &&
-              (typeof claim.bindProtectedSourceAsync !== 'function' ||
-                typeof claim.queryProtectedPagesAsync !== 'function' ||
-                typeof claim.registerProtectedOutputAsync !== 'function')) ||
+          ((protectedMode &&
+            (typeof claim.bindProtectedSourceAsync !== 'function' ||
+              typeof claim.queryProtectedPagesAsync !== 'function' ||
+              typeof claim.registerProtectedOutputAsync !== 'function')) ||
             (ordinaryResponse &&
               (typeof claim.askResponseAsync !== 'function' ||
                 typeof claim.adoptResponseAsync !== 'function' ||
@@ -692,7 +700,7 @@ async function drive(
                 typeof session().store.cancelAsync !== 'function')))
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
-        const current = asyncCheckpoint ? await claim.readAsync() : claim.read();
+        const current = await claimWork.read();
         boundToOriginal(current);
         if (current.runId !== runId) throw failure('RUN_BINDINGS_MISMATCH');
         state = structuredClone(current.snapshot);
@@ -736,6 +744,10 @@ async function drive(
     function activeModelClaim() {
       if (!modelClaim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
       return modelClaim;
+    }
+    function activeClaimWork() {
+      if (!claimWork) throw failure('SESSION_CONTRACT_UNSUPPORTED');
+      return claimWork;
     }
     function activeClaim() {
       if (!claim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
@@ -844,8 +856,7 @@ async function drive(
       () => controller.abort(ownDeadline),
       Math.max(1, deadlineAt - Date.now())
     );
-    let heartbeat: ReturnType<typeof setInterval> | undefined,
-      pendingRenewal: Promise<unknown> | undefined;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
     const reportRenewalFailure = (error: unknown) => {
       controller.abort(
         failure(
@@ -855,26 +866,9 @@ async function drive(
         )
       );
     };
-    if (claim)
+    if (claimHeartbeat)
       heartbeat = setInterval(
-        () => {
-          if (asyncCheckpoint) {
-            // Never queue another lease writer while the previous one waits.
-            if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = claim
-                .renewAsync()
-                .catch(reportRenewalFailure)
-                .finally(() => {
-                  pendingRenewal = undefined;
-                });
-          } else {
-            try {
-              claim.renew();
-            } catch (error) {
-              reportRenewalFailure(error);
-            }
-          }
-        },
+        () => claimHeartbeat.tick(controller.signal, reportRenewalFailure),
         Math.max(10, Math.floor(session().store.leaseMs / 3))
       );
     let host!: Host,
@@ -994,8 +988,7 @@ async function drive(
           );
         // Recheck the original fence after asynchronous observation/control.
         // An independently cancelled Child must not dispatch after this await.
-        if (asyncCheckpoint) await claim.readAsync();
-        else claim.read();
+        await activeClaimWork().read();
         return reservedView;
       }
     }
@@ -1148,7 +1141,7 @@ async function drive(
           );
         // Initializing the Host needs the current fenced grant; it is not a
         // reason for a native-checkpoint worker to acquire a synchronous lock.
-        const hostClaim = claim && (asyncCheckpoint ? await claim.readAsync() : claim.read());
+        const hostClaim = claimWork && (await claimWork.read());
         host = await effect(
           (hostInitialization = createToolHost({
             directory,
@@ -1183,7 +1176,7 @@ async function drive(
             runIdentity: hostClaim ? { runId, grantId: hostClaim.definition.grantId } : undefined,
             canOfferReferenceCorrection: claim
               ? async () => {
-                  const s = (asyncCheckpoint ? await claim.readAsync() : claim.read()).snapshot;
+                  const s = (await activeClaimWork().read()).snapshot;
                   return (
                     s.phase === 'proposal-sealed' &&
                     s.cursor === 0 &&
@@ -2374,17 +2367,11 @@ async function drive(
                           host: host.snapshot(),
                           inFlight: dispatch
                         };
-                      if (free) {
-                        if (
-                          asyncCheckpoint &&
-                          typeof activeClaim().dispatchUnmeteredToolAsync === 'function'
-                        )
-                          await activeClaim().dispatchUnmeteredToolAsync(pending);
-                        else activeClaim().dispatchUnmeteredTool(pending);
-                      } else if (claim) {
-                        if (asyncCheckpoint && typeof claim.reserveAsync === 'function')
-                          await claim.reserveAsync('tool', pending);
-                        else claim.reserve('tool', pending);
+                      if (claim || free) {
+                        await activeClaimWork().persistToolDispatch(
+                          pending,
+                          free ? 'unmetered' : 'metered'
+                        );
                       } else rootBudget.claim('tool');
                       state.toolsDispatched += debit;
                       inFlight = dispatch;
@@ -2630,9 +2617,7 @@ async function drive(
                   next.usedIds.push(result.callId);
                   next.messages.push({ role: 'tool', callId: result.callId, result });
                 }
-                const rejection = asyncCheckpoint
-                  ? await claim.rejectProposalGroupAsync(next)
-                  : claim.rejectProposalGroup(next);
+                const rejection = await activeClaimWork().rejectToolGroup(next);
                 state = structuredClone(rejection.snapshot);
                 if (session().onCheckpoint)
                   await bounded(
@@ -2695,8 +2680,7 @@ async function drive(
                   ),
                   controller.signal
                 );
-              if (asyncCheckpoint) await activeClaim().readAsync();
-              else activeClaim().read();
+              await activeClaimWork().read();
               awaitingResponse = true;
               break;
             }
@@ -2828,6 +2812,7 @@ async function drive(
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);
+        const pendingRenewal = claimHeartbeat?.pending();
         if (pendingRenewal) await pendingRenewal;
       }
       // Keep external cancellation observable through asynchronous cleanup/release.

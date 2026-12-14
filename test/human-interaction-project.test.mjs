@@ -14,7 +14,7 @@ import {
   updateResearchProject
 } from '../src/research-project/project.mts';
 import { importProjectSources } from '../src/research-project/sources.mts';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 const config = {
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'local', protocol: 'fixture@1', model: 'interaction' },

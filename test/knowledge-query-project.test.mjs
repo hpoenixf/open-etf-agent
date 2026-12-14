@@ -23,7 +23,7 @@ import {
 import { importProjectSources } from '../src/research-project/sources.mts';
 import { acquireKnowledgeVectors } from '../src/knowledge/acquisition.mts';
 import { pageVectorIdentity } from '../src/knowledge/query-tool.mts';
-import { parseResearchArguments } from '../src/research-cli.mjs';
+import { parseResearchArguments } from '../src/research-project/cli.mts';
 const identity = { model: 'synthetic-local', manifestSha256: 'a'.repeat(64) };
 async function setup(t, maxQueries = 2) {
   await mkdir('test-output', { recursive: true });

@@ -119,7 +119,7 @@ test('selected Project task freezes one method body; ACK and cold Child consume 
 });
 
 test('operator CLI lifecycle and preset selection uses explicit revisions', async (t) => {
-  const { runResearchCli } = await import('../src/research-cli.mjs');
+  const { runResearchCli } = await import('../src/research-project/cli.mts');
   const root = await mkdtemp(join(process.env.V027_TEST_ROOT ?? tmpdir(), 'specialist-cli-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await project.createResearchProject({

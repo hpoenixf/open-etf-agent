@@ -11,7 +11,7 @@ import {
 } from '../src/research-project/project.mts';
 import { importProjectSources, loadProjectSources } from '../src/research-project/sources.mts';
 import { sha256 } from '../src/artifacts/source.mts';
-import { runResearchCli, parseResearchArguments } from '../src/research-cli.mjs';
+import { runResearchCli, parseResearchArguments } from '../src/research-project/cli.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
 const url = 'https://example.com/selected',
