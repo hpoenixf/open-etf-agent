@@ -24,6 +24,11 @@ import { canonical, validateRuntimeCheckpoint } from './checkpoint.mts';
 import { prepareRuntime, validateWorker, encodedPressure } from './prepare.mts';
 import { runtimeConfiguration } from './definition.mts';
 import {
+  bindModelClaimEffects,
+  releaseUnboundClaim,
+  type ModelClaimEffects
+} from './model-claim-effects.mts';
+import {
   hasPrimaryResponsesBinding,
   validateOpenAIReasoning
 } from '../openai-responses-gateway.mjs';
@@ -197,7 +202,6 @@ async function drive(
     budget,
     protectedMode,
     asyncCheckpoint,
-    knowledgeQueryEffects,
     protectionFor,
     protectedAccess
   } = prepared;
@@ -285,6 +289,7 @@ async function drive(
     const config = runtimeConfiguration(prepared, temporal, encodedCompaction);
     let stored: Saved | undefined,
       claim: Claim | undefined,
+      modelClaim: ModelClaimEffects | undefined,
       directory: string,
       runId: string,
       boundChild = false,
@@ -369,6 +374,7 @@ async function drive(
         canonical
       );
     }
+    const claimMode = asyncCheckpoint ? 'postgres' : 'local';
     const nativeStore = asyncCheckpoint ? session().store : undefined;
     const nativeClaim = nativeStore
       ? (nativeStore.schemaVersion === 5
@@ -665,17 +671,13 @@ async function drive(
     }
     if (claim) {
       try {
+        modelClaim = bindModelClaimEffects(claim, claimMode);
         if (
           asyncCheckpoint &&
-          (typeof claim.checkpointAsync !== 'function' ||
-            typeof claim.readAsync !== 'function' ||
+          (typeof claim.readAsync !== 'function' ||
             typeof claim.renewAsync !== 'function' ||
-            typeof claim.finishAsync !== 'function' ||
-            typeof claim.releaseAsync !== 'function' ||
-            (knowledgeQueryEffects && typeof claim.reserveAsync !== 'function') ||
             (protectedMode &&
-              (typeof claim.reserveAsync !== 'function' ||
-                typeof claim.bindProtectedSourceAsync !== 'function' ||
+              (typeof claim.bindProtectedSourceAsync !== 'function' ||
                 typeof claim.queryProtectedPagesAsync !== 'function' ||
                 typeof claim.registerProtectedOutputAsync !== 'function')) ||
             (ordinaryResponse &&
@@ -695,9 +697,8 @@ async function drive(
         boundChild = current.parentRunId !== null;
       } catch (error) {
         try {
-          if (asyncCheckpoint && typeof claim.releaseAsync === 'function')
-            await claim.releaseAsync();
-          else claim.release();
+          if (modelClaim) await modelClaim.release();
+          else await releaseUnboundClaim(claim, claimMode);
         } catch {}
         throw error;
       }
@@ -728,6 +729,10 @@ async function drive(
       hostInitializationAbandoned = false,
       awaitingResponse = false;
     let cancellationReservation: Saved | undefined, pendingCancellation: Promise<void> | undefined;
+    function activeModelClaim() {
+      if (!modelClaim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
+      return modelClaim;
+    }
     function activeClaim() {
       if (!claim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
       return claim;
@@ -948,7 +953,7 @@ async function drive(
       }
     }
     record.sequence = 0;
-    async function checkpoint(phase: string, { reserve }: { reserve?: 'tool' | 'model' } = {}) {
+    async function checkpoint(phase: string, { reserveModel = false } = {}) {
       const previousPhase = state.phase;
       state.phase = phase;
       state.host = host.snapshot();
@@ -957,13 +962,11 @@ async function drive(
       if (claim) {
         let reservedView;
         try {
-          if (reserve) {
-            reservedView =
-              asyncCheckpoint && typeof claim.reserveAsync === 'function'
-                ? await claim.reserveAsync(reserve, state)
-                : claim.reserve(reserve, state);
-            if (reserve === 'model') gatewayUnsettled = true;
-          } else if (asyncCheckpoint) await claim.checkpointAsync(state);
+          if (reserveModel) {
+            reservedView = await activeModelClaim().reserveModel(state);
+            gatewayUnsettled = true;
+          } else if (phase === 'proposal-sealed') await activeModelClaim().sealProposal(state);
+          else if (asyncCheckpoint) await claim.checkpointAsync(state);
           else claim.checkpoint(state);
         } catch (error) {
           state.phase = previousPhase;
@@ -1597,10 +1600,7 @@ async function drive(
                         host: host.snapshot(),
                         gatewayOutcome: 'unknown'
                       };
-                      const reserved =
-                        asyncCheckpoint && typeof activeClaim().reserveAsync === 'function'
-                          ? await activeClaim().reserveAsync('model', pending)
-                          : activeClaim().reserve('model', pending);
+                      const reserved = await activeModelClaim().reserveModel(pending);
                       state = structuredClone(reserved.snapshot);
                       gatewayUnsettled = true;
                       if (session().onCheckpoint)
@@ -1690,13 +1690,11 @@ async function drive(
                   lookupMemoryState: workingInput.memoryLibrary ? lookupMemory : undefined,
                   rootBudget: claim
                     ? {
-                        claim(kind) {
+                        claim() {
                           state.phase = 'model-reserved';
                           state.purpose = 'compaction';
                           state.host = host.snapshot();
-                          return asyncCheckpoint && typeof claim.reserveAsync === 'function'
-                            ? claim.reserveAsync(kind, state)
-                            : claim.reserve(kind, state);
+                          return activeModelClaim().reserveModel(state);
                         }
                       }
                     : rootBudget,
@@ -1976,7 +1974,7 @@ async function drive(
               state.gatewayOutcome = 'unknown';
               reservation = undefined;
               if (claim) {
-                const reservedView = await checkpoint('model-reserved', { reserve: 'model' });
+                const reservedView = await checkpoint('model-reserved', { reserveModel: true });
                 if (gateway.admission === 'shared-admission@1')
                   reservation = modelReservation(reservedView!);
               } else {
@@ -2934,8 +2932,7 @@ async function drive(
       }
       if (awaitingResponse) {
         try {
-          if (asyncCheckpoint) await activeClaim().releaseAsync();
-          else activeClaim().release();
+          await activeModelClaim().release();
           const current = inspectPostgresRun
             ? await inspectPostgresRun(runId)
             : session().store.inspect(runId);
@@ -2966,9 +2963,7 @@ async function drive(
         let leaseReleased = false;
         if (effectsStopped) {
           try {
-            leaseReleased = asyncCheckpoint
-              ? await activeClaim().releaseAsync()
-              : activeClaim().release();
+            leaseReleased = await activeModelClaim().release();
           } catch {}
         }
         const original = inspectPostgresRun
@@ -2981,22 +2976,17 @@ async function drive(
           interruption: { effectsStopped, leaseReleased }
         };
       }
-      if (claim) {
+      if (modelClaim) {
         let releaseAfterFinish = true;
         try {
           state.phase = 'terminal';
           state.host = host?.snapshot() ?? state.host;
           state.outcome = outcome;
-          if (asyncCheckpoint) {
-            await claim.finishAsync(state);
-            // Native finish commits terminal state and clears the lease together.
-            releaseAfterFinish = false;
-          } else claim.finish(state);
+          await modelClaim.finish(state);
+          // Native finish commits terminal state and clears the lease together.
+          releaseAfterFinish = !modelClaim.finishClearsLease;
         } catch (error) {
           let proof;
-          const finish = asyncCheckpoint
-            ? ({ native: true, confirm: claim.confirmTerminalFinishAsync } as const)
-            : ({ native: false, confirm: claim.confirmTerminalFinish } as const);
           if (
             !boundChild &&
             !protectedMode &&
@@ -3007,12 +2997,10 @@ async function drive(
             effectsStopped &&
             state.status === 'completed' &&
             state.publication &&
-            typeof finish.confirm === 'function'
+            modelClaim.confirmFinish
           ) {
             try {
-              proof = finish.native
-                ? await finish.confirm.call(claim, state)
-                : finish.confirm.call(claim, state);
+              proof = await modelClaim.confirmFinish(state);
             } catch {
               /* Unreadable state is not proof. */
             }
@@ -3023,7 +3011,8 @@ async function drive(
           // to unlock a possibly-active writer. Let the original lease expire.
           releaseAfterFinish =
             !verifiedFinish &&
-            (!asyncCheckpoint || (error as { code?: string }).code !== 'POSTGRES_ACK_UNKNOWN');
+            (!modelClaim.finishClearsLease ||
+              (error as { code?: string }).code !== 'POSTGRES_ACK_UNKNOWN');
           if (!verifiedFinish) {
             outcome.status =
               (error as { code?: string }).code === 'RUN_CANCELLED' ? 'cancelled' : 'failed';
@@ -3035,8 +3024,7 @@ async function drive(
         } finally {
           if (releaseAfterFinish) {
             try {
-              if (asyncCheckpoint) await claim.releaseAsync();
-              else claim.release();
+              await modelClaim.release();
             } catch {}
           }
         }
