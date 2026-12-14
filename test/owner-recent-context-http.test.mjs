@@ -17,7 +17,12 @@ import {
   OPENAI_RESPONSES_ENDPOINT,
   OPENAI_RESPONSES_MODEL
 } from '../src/openai-responses-gateway.mjs';
-import { createOwnerRecentContext, referenceLabel } from '../src/recent-context/dispatch.mts';
+import {
+  bindOwnerRecentContext,
+  createOwnerRecentContext,
+  recentContextForTask,
+  referenceLabel
+} from '../src/recent-context/dispatch.mts';
 import { calendarDays } from '../src/recent-context/daily.mts';
 import { openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
 import { dailyWatchConfigVersion } from '../src/research-project.mjs';
@@ -322,7 +327,8 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
     assert.equal(findReference(wire.at(-1)), undefined, mode);
   }
   assert.equal(wire.length, 8);
-  assert.equal(originalsCalls, 4);
+  // An expired preparation can fail closed before starting a history read.
+  // The isolated fault test below verifies each host boundary deterministically.
 
   // A trusted owner can get recent context for normal chat. The same owner,
   // host, and eligibility must not even consult it for an attached PDF turn.
@@ -346,12 +352,13 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
   assert.equal(uploaded.status, 201);
   slots.add(keyed(pdfConversation, 'pdf-protected'));
   const beforeBinds = historyBinds;
+  const beforeOriginals = originalsCalls;
   const pdf = await turn(pdfConversation, 'pdf-protected', {
     question: prompt,
     attachmentId: (await uploaded.json()).id
   });
   assert.equal(historyBinds, beforeBinds);
-  assert.equal(originalsCalls, 4);
+  assert.equal(originalsCalls, beforeOriginals);
   assert.equal(wire.length, 8, 'PDF must not use the history-enabled fallback route');
   assert.equal(pdfWire.length, 3);
   assert.match(pdf.body, /已保存 PDF 报告/u);
@@ -359,6 +366,125 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
   const output = detail.messages.find((entry) => entry.id === 'pdf-protected')?.output;
   assert.equal(output.sources[0].pdfPage, 3);
   assert.match(output.report.text, /Physical page three/u);
+});
+
+test('optional owner-history faults fail closed at a controlled preparation deadline', async (t) => {
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  const scope = { ownerId: ownerSession, workspaceId: 'fixture-owner-workspace' };
+  const zone = 'Asia/Shanghai';
+  const now = Date.parse('2026-12-12T03:00:00Z');
+  const [today] = calendarDays(now, zone);
+  const binding = {
+    projectId: scope.workspaceId,
+    conversationId: 'fixture-conversation',
+    messageId: 'fixture-message'
+  };
+  const definition = {
+    projectId: scope.workspaceId,
+    runId: 'fixture-run',
+    sourceManifestSha256: null
+  };
+  const input = {
+    messages: [{ role: 'user', content: 'fixture current request' }],
+    reservation: { runId: definition.runId, rootId: definition.runId, modelOrdinal: 1 }
+  };
+  const budget = { maxBytes: 8192, measure: () => 1 };
+  const original = {
+    ...scope,
+    id: 'fixture-original',
+    at: today.startAt + 1,
+    kind: 'owner-chat',
+    visible: true,
+    temporary: false,
+    role: 'user',
+    text: 'fixture owner history'
+  };
+
+  for (const mode of [
+    'available',
+    'unavailable',
+    'timeout',
+    'revoked-mid-read',
+    'expired-before-read'
+  ]) {
+    let epoch = 'fixture-current-epoch';
+    let originals = 0;
+    let capsules = 0;
+    const readStarted = Promise.withResolvers();
+    const slowRead = Promise.withResolvers();
+    const handle = createOwnerRecentContext({
+      authorizeRequest: async () => ({ scope, activeIds: [], epoch }),
+      current: (_binding, grant) => grant.epoch === epoch,
+      clock: () => now,
+      host: {
+        authorize: async (s, _purpose, routeId) => {
+          if (mode === 'expired-before-read') elapsed += 250;
+          return {
+            ...s,
+            role: 'owner',
+            privateScope: true,
+            temporary: false,
+            zone,
+            routeId,
+            privacyEpoch: epoch
+          };
+        },
+        originals: async () => {
+          originals++;
+          readStarted.resolve();
+          if (mode === 'unavailable') throw Error('synthetic history unavailable');
+          if (mode === 'timeout') return slowRead.promise;
+          if (mode === 'revoked-mid-read') epoch = 'fixture-revoked-epoch';
+          return [original];
+        },
+        store: {
+          read: async () => {
+            capsules++;
+            return [];
+          }
+        }
+      }
+    });
+    const grant = await bindOwnerRecentContext(handle, {}, binding);
+    assert.ok(grant, mode);
+    const projection = recentContextForTask(grant, definition, true);
+    assert.ok(projection, mode);
+    const prepared = projection.prepare(input, budget);
+    if (mode === 'timeout') {
+      await readStarted.promise;
+      let finished = false;
+      void prepared.then(() => {
+        finished = true;
+      });
+      elapsed += 249;
+      t.mock.timers.tick(249);
+      await Promise.resolve();
+      assert.equal(finished, false, 'the stalled read is still pending before the deadline');
+      elapsed++;
+      t.mock.timers.tick(1);
+      await prepared;
+      assert.equal(
+        projection.consume(input),
+        undefined,
+        'deadline detaches a read that has not returned'
+      );
+      slowRead.resolve([original]);
+      await new Promise((done) => setImmediate(done));
+    } else {
+      await prepared;
+    }
+    const projected = projection.consume(input);
+    assert.equal(originals, mode === 'expired-before-read' ? 0 : 1, mode);
+    assert.equal(capsules, mode === 'available' ? 1 : 0, mode);
+    if (mode === 'available') {
+      assert.equal(codec(projected?.messages[1].content)?.today.messages[0].text, original.text);
+    } else {
+      assert.equal(projected, undefined, mode);
+    }
+  }
 });
 
 test('an actual scheduled brief does not bind, read or send owner conversation history', async (t) => {
