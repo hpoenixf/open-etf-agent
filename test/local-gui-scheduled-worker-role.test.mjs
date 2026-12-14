@@ -72,32 +72,48 @@ test('ordinary programmatic Research still works without PostgreSQL, but has no 
     /SCHEDULED_WORKER_NOT_CONFIGURED/
   );
   const { id } = await first.post('/api/conversations', {}).then((r) => r.json());
-  const base = '/api/conversations/' + id + '/messages/manual';
+  const conversation = '/api/conversations/' + id;
+  const bodyPath = conversation + '/messages/manual/body';
   assert.equal(
     (
-      await first.post('/api/conversations/' + id + '/messages', {
+      await first.post(conversation + '/messages', {
         question: 'Ordinary synthetic research',
         messageId: 'manual'
       })
     ).status,
     202
   );
-  let body;
+  async function readTurn(host) {
+    const response = await host.get(conversation);
+    assert.equal(response.status, 200);
+    return (await response.json()).messages.find((message) => message.id === 'manual');
+  }
+  let settled;
   for (let tries = 0; tries < 100; tries++) {
-    const response = await first.get(base + '/body');
-    if (response.ok) {
-      body = await response.json();
+    const turn = await readTurn(first);
+    // The body can already be published while the Run is active or its worker slot is held.
+    if (turn?.status === 'completed' && turn.working === false) {
+      settled = turn;
       break;
     }
     await new Promise((next) => setTimeout(next, 20));
   }
-  assert.equal(body?.body.text, answer);
+  assert.ok(settled?.runId, 'Expected the same Run to complete and release its worker slot');
+  const warm = await first.get(bodyPath);
+  assert.equal(warm.status, 200);
+  const body = await warm.json();
+  assert.equal(body.status, 'completed');
+  assert.equal(body.body.text, answer);
   await first.close();
   const cold = await workspace.launch(options);
   await cold.sweepDaily();
-  const readback = await cold.get(base + '/body');
+  const readback = await cold.get(bodyPath);
   assert.equal(readback.status, 200);
   assert.deepEqual(await readback.json(), body);
+  const reopened = await readTurn(cold);
+  assert.equal(reopened?.runId, settled.runId);
+  assert.equal(reopened.status, 'completed');
+  assert.equal(reopened.working, false);
   assert.deepEqual([models, mail], [1, 0]);
   await assert.rejects(lstat(join(workspace.projectDir, 'gui-daily-watch')), { code: 'ENOENT' });
 });
