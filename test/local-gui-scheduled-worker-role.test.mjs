@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { dailyHttpPostgres, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
@@ -572,5 +572,214 @@ test(
     const next = await restarted.send('sweep', tomorrow);
     assert.equal(next.calls, 1);
     assert.equal(next.mail.length, 1);
+  }
+);
+
+test(
+  'one-to-two-to-one Daily Workers preserve an in-flight claim and a lost mail acknowledgement',
+  dailyHttpPostgres,
+  async (t) => {
+    const { fork } = await import('node:child_process');
+    const { once } = await import('node:events');
+    const { createHash } = await import('node:crypto');
+    const children = [];
+    t.after(async () => {
+      await Promise.all(
+        children.map(({ child, exited }) => {
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+          return exited;
+        })
+      );
+    });
+    const { projectDir } = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres: true,
+      prefix: 'scheduled-worker-topology'
+    });
+    // Every child gets the same isolated PG workspace and no inherited provider
+    // network. IPC events are assertions at durable boundaries, not sleeps.
+    async function launch(role, scenario = 'normal') {
+      const child = fork(
+        new URL('./fixtures/daily-worker-role-process.mjs', import.meta.url),
+        [projectDir, role, scenario],
+        {
+          stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+          execArgv: [
+            '--no-experimental-sqlite',
+            '--import',
+            'data:text/javascript,globalThis.fetch=async()=>{throw Error("NETWORK_NOT_ALLOWED_IN_FIXTURE")}'
+          ],
+          env: {
+            PATH: process.env.PATH,
+            HOME: projectDir,
+            TMPDIR: process.env.TMPDIR,
+            LANG: 'C',
+            OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+            OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: testPostgresUrl
+          }
+        }
+      );
+      const exited = once(child, 'exit');
+      children.push({ child, exited });
+      const wait = (match) =>
+        (async () => {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 15000);
+          const earlyExit = () => controller.abort();
+          child.once('exit', earlyExit);
+          try {
+            for (;;) {
+              const [message] = await once(child, 'message', { signal: controller.signal });
+              if (match(message)) return message;
+            }
+          } finally {
+            clearTimeout(timeout);
+            child.off('exit', earlyExit);
+          }
+        })();
+      const startup = await wait((message) => message.type === 'ready' || message.error);
+      let id = 0;
+      return {
+        ...startup,
+        child,
+        exited,
+        wait,
+        async send(command, at) {
+          const request = ++id;
+          const result = wait((message) => message.id === request);
+          child.send({ id: request, command, at });
+          const response = await result;
+          assert.equal(response.error, undefined);
+          return response;
+        },
+        async close() {
+          await this.send('close');
+          assert.deepEqual(await exited, [0, null]);
+        }
+      };
+    }
+    const watchPath = '/api/daily-watch';
+    async function read(web, path = watchPath, body) {
+      const response = await fetch(web.origin + path, {
+        ...(body
+          ? {
+              method: 'POST',
+              headers: { origin: web.origin, 'content-type': 'application/json' },
+              body: JSON.stringify(body)
+            }
+          : {}),
+        signal: AbortSignal.timeout(5000)
+      });
+      assert.equal(response.status, body ? 201 : 200, path);
+      return response.json();
+    }
+    const bodyPath = (row) =>
+      '/api/conversations/' + row.conversationId + '/messages/' + row.messageId + '/body';
+    const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+    const due = Date.parse('2026-11-22T08:00:00+08:00');
+    const today = '2026-11-22';
+    const tomorrow = '2026-11-23';
+    const primaryWeb = await launch('web');
+    assert.equal(primaryWeb.type, 'ready');
+    const watch = await read(primaryWeb, watchPath, {
+      question: 'Read the original synthetic Daily evidence',
+      localTime: '08:00',
+      enabled: true,
+      emailEnabled: true,
+      emailConsentToken: (await read(primaryWeb)).emailConsentToken
+    });
+    const original = await launch('scheduled-worker', 'hold-unknown');
+    assert.equal(original.type, 'ready');
+    const claimed = original.wait((message) => message.type === 'model-claimed');
+    const sweeping = original.send('sweep', due).catch((error) => error);
+    assert.equal((await claimed).calls, 1);
+    const [{ history: inFlight }] = (await read(primaryWeb)).items;
+    assert.equal(inFlight.length, 1);
+    const [submitted] = inFlight;
+    assert.equal(submitted.status, 'submitted');
+    assert.equal(submitted.date, today);
+    assert.ok(submitted.runId);
+    assert.notEqual(original.pid, primaryWeb.pid);
+
+    const competitor = await launch('scheduled-worker');
+    assert.notEqual(competitor.child.pid, original.pid);
+    assert.equal(competitor.error, 'SCHEDULED_WORKER_ALREADY_RUNNING');
+    assert.deepEqual(await competitor.exited, [1, null]);
+    assert.deepEqual((await read(primaryWeb)).items[0].history, inFlight);
+
+    const delivered = original.wait((message) => message.type === 'relay-accepted-without-ack');
+    await original.send('release-model');
+    const attempt = await delivered;
+    assert.equal(attempt.to, 'watch@example.invalid');
+    assert.match(attempt.idempotencyKey, /^[a-f0-9]{64}$/);
+    const [published] = (await read(primaryWeb)).items[0].history;
+    assert.equal(published.runId, submitted.runId);
+    assert.equal(published.status, 'completed');
+    const report = await read(primaryWeb, bodyPath(published));
+    assert.equal(report.body.text, 'Exact scheduled answer.');
+    assert.equal(digest(report.body.text), digest(attempt.text));
+    const receipt = (day) =>
+      inspectScheduledEmailDelivery({
+        directory: join(projectDir, 'scheduled-email'),
+        occurrenceId: watch.id + ':' + day
+      });
+    assert.deepEqual(await receipt(today), { status: 'unknown', attempts: 1 });
+    const outbox = join(projectDir, 'scheduled-email');
+    const [firstReceipt, ...extraReceipts] = await readdir(outbox);
+    assert.deepEqual(extraReceipts, []);
+    assert.match(firstReceipt, /^[a-f0-9]{64}$/);
+    const outboxFor = (name) => readFile(join(outbox, firstReceipt, name));
+    const originalIntent = await outboxFor('intent.json');
+    const originalAttempt = await outboxFor('attempt-1.json');
+    assert.equal(JSON.parse(originalAttempt).idempotencyKey, attempt.idempotencyKey);
+
+    original.child.kill('SIGKILL');
+    assert.deepEqual(await original.exited, [null, 'SIGKILL']);
+    assert.equal((await sweeping).name, 'AbortError');
+    await primaryWeb.close();
+    const survivor = await launch('scheduled-worker');
+    assert.equal(survivor.type, 'ready');
+    assert.notEqual(survivor.pid, original.pid);
+    for (const at of [due, due + 60000]) {
+      const { calls, mail } = await survivor.send('sweep', at);
+      assert.deepEqual({ calls, mail }, { calls: 0, mail: [] });
+    }
+    const coldWeb = await launch('web');
+    assert.equal(coldWeb.type, 'ready');
+    assert.notEqual(coldWeb.pid, primaryWeb.pid);
+    const [cold] = (await read(coldWeb)).items[0].history;
+    assert.deepEqual(cold, { ...published, emailStatus: 'unknown' });
+    assert.deepEqual(await read(coldWeb, bodyPath(cold)), report);
+    assert.deepEqual(await receipt(today), { status: 'unknown', attempts: 1 });
+
+    // Rolling back all the way to one active Worker may only consume a new
+    // day, not treat the previous receipt as permission to send again.
+    const nextDue = due + 86400000;
+    for (const at of [nextDue, nextDue + 60000]) {
+      const { calls, mail } = await survivor.send('sweep', at);
+      assert.equal(calls, 1);
+      assert.deepEqual(mail, [{ to: 'watch@example.invalid', text: report.body.text }]);
+    }
+    const history = (await read(coldWeb)).items[0].history;
+    assert.equal(history.length, 2);
+    assert.deepEqual(
+      history.find((row) => row.date === today),
+      cold
+    );
+    const next = history.find((row) => row.date === tomorrow);
+    assert.notEqual(next?.runId, cold.runId);
+    assert.equal(next?.emailStatus, 'accepted');
+    assert.deepEqual(await receipt(today), { status: 'unknown', attempts: 1 });
+    assert.deepEqual(await receipt(tomorrow), {
+      status: 'accepted',
+      attempts: 1,
+      receiptId: 'fixture-receipt'
+    });
+    assert.deepEqual(await outboxFor('intent.json'), originalIntent);
+    assert.deepEqual(await outboxFor('attempt-1.json'), originalAttempt);
+    await assert.rejects(outboxFor('attempt-2.json'), { code: 'ENOENT' });
+    await survivor.close();
+    await coldWeb.close();
   }
 );

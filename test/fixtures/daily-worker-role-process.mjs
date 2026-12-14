@@ -1,7 +1,9 @@
 import { startLocalGui, startLocalScheduledWorker } from '../../src/gui-server.mjs';
 import { createScheduledReportEmailHook } from '../../src/scheduled-report-email.mjs';
 
-const [projectDir, role] = process.argv.slice(2);
+const [projectDir, role, scenario] = process.argv.slice(2);
+const hold = scenario === 'hold-unknown';
+const release = Promise.withResolvers();
 const liveConfig = {
   gateway: {
     provider: 'opencode-go-owner',
@@ -23,8 +25,16 @@ let calls = 0;
 const mail = [];
 const onDailyCompleted = createScheduledReportEmailHook({
   resolveConfirmedDestination: async () => destination,
-  async transport({ to, text }) {
+  async transport({ to, text, idempotencyKey }) {
     mail.push({ to, text });
+    if (hold) {
+      await new Promise((ack) =>
+        process.send({ type: 'relay-accepted-without-ack', to, text, idempotencyKey }, ack)
+      );
+      // The dummy relay accepted the submission, but the Worker never sees the
+      // acknowledgement. The parent ends the actual process at this point.
+      await new Promise(() => {});
+    }
     return { status: 'accepted', receiptId: 'fixture-receipt' };
   }
 });
@@ -34,8 +44,13 @@ const options = {
   env,
   dailyClock: () => now,
   onDailyCompleted,
-  async fetchImpl() {
+  async fetchImpl(url) {
+    if (String(url) !== liveConfig.gateway.endpoint) throw Error('Unexpected provider');
     calls++;
+    if (hold) {
+      await new Promise((ack) => process.send({ type: 'model-claimed', calls }, ack));
+      await release.promise;
+    }
     return Response.json({
       choices: [
         {
@@ -62,6 +77,8 @@ process.on('message', async ({ id, command, at }) => {
     if (command === 'sweep') {
       now = at;
       await host.sweepDaily();
+    } else if (command === 'release-model' && hold) {
+      release.resolve();
     } else if (command === 'close') {
       await host.close();
     } else throw Error('fixture: unknown command');
