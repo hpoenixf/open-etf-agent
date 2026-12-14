@@ -16,7 +16,7 @@ const exec = promisify(execFile);
 const start = Date.parse('2027-01-02T00:00:00Z');
 const key = (n) => n.toString(16).padStart(32, '0');
 const build = (workspace, now) =>
-  createPostgresJaegerReceipts({ workspace, connectionString }, now);
+  createPostgresJaegerReceipts({ workspace, connectionString, identity: 'a'.repeat(64) }, now);
 function scope(workspace, callback) {
   return withPostgresRuntimeScope(
     connectionString,
@@ -78,7 +78,7 @@ if (mode === 'missing-addon') {
         `
       import { createPostgresJaegerReceipts } from ${JSON.stringify(url.href)};
       const port = createPostgresJaegerReceipts({
-        workspace: process.env.FIXTURE_WORKSPACE, connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL
+        workspace: process.env.FIXTURE_WORKSPACE, connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL, identity: 'a'.repeat(64)
       }, () => ${start});
       if (!await port.begin('${key(2)}', ${start})) process.exitCode = 1;
       // End before there is any transport settlement.

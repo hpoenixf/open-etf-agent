@@ -34,9 +34,13 @@ const dailyStateTables = [
   'daily_digest_day'
 ] as const;
 export const dailyTables = Object.freeze(['daily_binding', ...dailyStateTables] as const);
-export const jaegerReceiptTables = Object.freeze([
+const jaegerReceiptStateTables = Object.freeze([
   'jaeger_receipt_clock',
   'jaeger_receipt_slots'
+] as const);
+export const jaegerReceiptTables = Object.freeze([
+  'jaeger_receipt_owner',
+  ...jaegerReceiptStateTables
 ] as const);
 export const mutableTables = Object.freeze([
   'roots',
@@ -51,7 +55,7 @@ export const mutableTables = Object.freeze([
   'capacity',
   'requests',
   ...dailyStateTables,
-  ...jaegerReceiptTables
+  ...jaegerReceiptStateTables
 ] as const);
 
 // Additive, administrator-installed capabilities. Absence keeps ordinary v1

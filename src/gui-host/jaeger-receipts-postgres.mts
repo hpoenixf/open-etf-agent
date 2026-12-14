@@ -13,15 +13,17 @@ import {
   type TraceSettlement
 } from './jaeger-receipt-contract.mts';
 
-type Workspace = { workspace: string; connectionString: string };
+type Workspace = { workspace: string; connectionString: string; identity: string };
 type Clock = { started: number; high: number; swept: number; allocated: number };
 const code = (name: string) => Object.assign(new Error(name), { code: name });
 
 export function createPostgresJaegerReceipts(
-  { workspace, connectionString }: Workspace,
+  { workspace, connectionString, identity }: Workspace,
   now: () => number = Date.now
 ) {
   if (!validPostgresScopeName(workspace) || !connectionString) throw code('JAEGER_RECEIPT_SCOPE');
+  if (typeof identity !== 'string' || !/^[a-f0-9]{64}$/.test(identity))
+    throw code('JAEGER_RECEIPT_IDENTITY_CONFIG');
   let protocol;
   try {
     protocol = new URL(connectionString).protocol;
@@ -37,6 +39,10 @@ export function createPostgresJaegerReceipts(
         throw code('JAEGER_RECEIPT_SCHEMA_REQUIRED');
       return act(tx);
     });
+  }
+  async function currentIdentity(tx: PostgresTransaction) {
+    return (await tx.query<{ identity: string }>('SELECT identity FROM jaeger_receipt_owner'))
+      .rows[0]?.identity;
   }
   function currentTime() {
     const value = now();
@@ -55,6 +61,7 @@ export function createPostgresJaegerReceipts(
       // Missing binding is not permission to replay. Only an explicitly new
       // workspace should initialize; runtime calls never initialize.
       if (!clock) throw code('JAEGER_RECEIPT_BINDING_REQUIRED');
+      if ((await currentIdentity(tx)) !== identity) throw code('JAEGER_RECEIPT_IDENTITY_MISMATCH');
       const high = Math.max(time, clock.high);
       const sweep = forceSweep || high - clock.swept >= receiptSweepIntervalMs;
       if (sweep)
@@ -76,6 +83,17 @@ export function createPostgresJaegerReceipts(
     async initializeFresh() {
       const time = currentTime();
       await transaction(async (tx) => {
+        const known = await currentIdentity(tx);
+        if (known !== identity) {
+          const existing = await tx.query('SELECT 1 FROM jaeger_receipt_clock');
+          if (known !== undefined || existing.rowCount)
+            throw code('JAEGER_RECEIPT_IDENTITY_MISMATCH');
+          await tx.query('INSERT INTO jaeger_receipt_owner (identity) VALUES ($1)', [identity]);
+        } else if (known !== undefined) {
+          // A lost clock must not be recreated from an identity alone.
+          const existing = await tx.query('SELECT 1 FROM jaeger_receipt_clock');
+          if (!existing.rowCount) throw code('JAEGER_RECEIPT_BINDING_REQUIRED');
+        }
         await tx.query(
           'INSERT INTO jaeger_receipt_clock (started, high, swept, allocated) VALUES ($1, $1, 0, 0) ON CONFLICT(scope) DO NOTHING',
           [time]

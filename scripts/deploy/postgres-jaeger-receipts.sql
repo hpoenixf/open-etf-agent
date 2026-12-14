@@ -3,6 +3,18 @@
 BEGIN;
 SET LOCAL search_path = pg_catalog, open_etf_runtime;
 
+-- The separately provisioned exporter identity cannot be updated by the runtime role.
+CREATE TABLE open_etf_runtime.jaeger_receipt_owner (
+  scope text PRIMARY KEY DEFAULT open_etf_runtime.scope_key(),
+  identity text NOT NULL CHECK (identity ~ '^[a-f0-9]{64}$')
+);
+ALTER TABLE open_etf_runtime.jaeger_receipt_owner ENABLE ROW LEVEL SECURITY;
+ALTER TABLE open_etf_runtime.jaeger_receipt_owner FORCE ROW LEVEL SECURITY;
+CREATE POLICY owner_scope ON open_etf_runtime.jaeger_receipt_owner
+USING (scope = open_etf_runtime.scope_key()) WITH CHECK (scope = open_etf_runtime.scope_key());
+REVOKE ALL ON open_etf_runtime.jaeger_receipt_owner FROM PUBLIC;
+GRANT SELECT, INSERT ON open_etf_runtime.jaeger_receipt_owner TO :"runtime_role";
+
 CREATE TABLE open_etf_runtime.jaeger_receipt_clock (
   scope text PRIMARY KEY DEFAULT open_etf_runtime.scope_key(),
   started bigint NOT NULL CHECK (started > 0),
