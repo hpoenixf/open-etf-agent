@@ -1,0 +1,56 @@
+import type { Claim, State } from './contracts.mts';
+
+type Awaitable<T> = T | Promise<T>;
+type Debit = 'metered' | 'unmetered';
+type WorkClaim = Pick<
+  Claim,
+  | 'read'
+  | 'readAsync'
+  | 'reserve'
+  | 'reserveAsync'
+  | 'dispatchUnmeteredTool'
+  | 'dispatchUnmeteredToolAsync'
+  | 'rejectProposalGroup'
+  | 'rejectProposalGroupAsync'
+>;
+
+export type ClaimWorkEffects = Readonly<{
+  read(): Awaitable<ReturnType<Claim['read']>>;
+  rejectToolGroup(state: State): Awaitable<ReturnType<Claim['rejectProposalGroup']>>;
+  persistToolDispatch(state: State, debit: Debit): unknown;
+}>;
+
+const unavailable = () =>
+  Object.assign(new Error('ASYNC_CHECKPOINT_UNAVAILABLE'), {
+    code: 'ASYNC_CHECKPOINT_UNAVAILABLE'
+  });
+
+// Resolve normal fenced reads and the journal write preceding each tool
+// effect once. Do not choose a second writer when a native method is absent.
+export function bindClaimWorkEffects(
+  claim: WorkClaim,
+  mode: 'postgres' | 'local',
+  needsUnmetered: boolean
+): ClaimWorkEffects {
+  const native = mode === 'postgres';
+  const read = native ? claim.readAsync : claim.read;
+  const reserve = native ? claim.reserveAsync : claim.reserve;
+  const reject = native ? claim.rejectProposalGroupAsync : claim.rejectProposalGroup;
+  const persistUnmetered = native ? claim.dispatchUnmeteredToolAsync : claim.dispatchUnmeteredTool;
+  if (
+    native &&
+    ([read, reserve, reject].some((operation) => typeof operation !== 'function') ||
+      (needsUnmetered && typeof persistUnmetered !== 'function'))
+  )
+    throw unavailable();
+
+  return {
+    read: () => read.call(claim),
+    rejectToolGroup: (state) => reject.call(claim, state),
+    persistToolDispatch(state, debit) {
+      if (debit === 'metered') return reserve.call(claim, 'tool', state);
+      if (typeof persistUnmetered !== 'function') throw unavailable();
+      return persistUnmetered.call(claim, state);
+    }
+  };
+}

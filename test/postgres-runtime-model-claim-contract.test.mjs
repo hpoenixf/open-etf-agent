@@ -15,7 +15,9 @@ for (const absent of [
   'checkpointAsync',
   'finishAsync',
   'releaseAsync',
-  'renewAsync'
+  'renewAsync',
+  'readAsync',
+  'rejectProposalGroupAsync'
 ]) {
   test(
     'native Runtime refuses an incomplete model claim before dispatch: ' + absent,
@@ -90,6 +92,8 @@ for (const absent of [
           return {
             ...originalClaim,
             reserve: forbidden,
+            read: forbidden,
+            rejectProposalGroup: forbidden,
             checkpoint: forbidden,
             finish: forbidden,
             release: forbidden,
