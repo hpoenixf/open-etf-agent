@@ -1,0 +1,5 @@
+{
+  "publish": true,
+  "version": "1.2.0",
+  "notes": "## Workspace evidence and recovery\n\n- Run the Agent CLI or research Workspace without a key for the bundled offline examples.\n- Opt in to source-bound text PDF research on the local Workspace with OpenAI Responses or an eligible compatible Chat Completions adapter. The answer links back to the physical PDF page; reopening it does not start another model call.\n- Keep accepted or unknown deliveries from replaying when moving Daily Watch and Digest jobs to PostgreSQL. An optional brief copy uses a separate claim and outbox.\n- Owner home recommendations and recent-conversation references are opt-in; PDF turns do not inherit those references.\n\nScope: public source release, not hosted deployment or automatic feature activation. See the [evidence and limits](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md).\n\n## 中文\n\n本版提供无需密钥的 Agent 和投研工作台入口。可在本机显式开启文字 PDF 取证，通过 OpenAI Responses 或符合条件的 Chat Completions 兼容接口读取原始页。日报与摘要支持 PostgreSQL 交接，已接受及结果未知的投递不重发；副本、首页推荐和近期跨会话参考均须显式开启。此次发布只更新 GitHub 开源版本，不升级托管服务，不替换任何默认模型。"
+}
