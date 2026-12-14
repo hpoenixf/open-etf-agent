@@ -180,3 +180,31 @@ for (const [event, onCall] of [
     assert.deepEqual(original.counts, { lists: 1, calls: 1 });
   });
 }
+
+test('a wire disconnect during two live calls does not interrupt or replay the peer', async (t) => {
+  const entered = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const peer = await fixture({
+    onCall: () => {
+      entered.resolve();
+      return resume.promise;
+    }
+  });
+  const failed = await fixture({ onCall: (server) => server.close() });
+  const [active, lost] = await Promise.all([peer.connect(), failed.connect()]);
+  t.after(() => Promise.all([active.close(), lost.close()]));
+  const pending = active.call('read_page', page, { modelCallId: 'peer' });
+  await entered.promise;
+  try {
+    await assert.rejects(lost.call('read_page', page, { modelCallId: 'lost' }), /closed/i);
+    assert.deepEqual(lost.tools, []);
+    assert.equal(active.tools.length, 1);
+  } finally {
+    resume.resolve();
+  }
+  const result = await pending;
+  assert.equal(result.mcp.modelCallId, 'peer');
+  assert.equal(result.page, 3);
+  assert.deepEqual(failed.counts, { lists: 1, calls: 1 });
+  assert.deepEqual(peer.counts, { lists: 1, calls: 1 });
+});

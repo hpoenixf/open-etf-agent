@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { readConversationTurn } from '../conversation/service.mts';
+import { readResearchPublication, readResearchReport } from '../research-project.mjs';
+import { classifyResearchRecovery } from '../research-project/recovery.mts';
 import { RESEARCH_CONTROL, evidenceMilestone } from '../research-control-policy.mjs';
 import { dirname, resolve } from 'node:path';
 import { readTimeline } from '../observe.mjs';
@@ -118,7 +122,7 @@ function knownTool(name: unknown): name is keyof typeof TOOLS {
 function terminal(status: string): status is keyof typeof TERMINAL {
   return Object.hasOwn(TERMINAL, status);
 }
-export async function readGuiResearchProgress(
+async function readMilestones(
   projectDir: string,
   run: ProgressRun | null | undefined
 ): Promise<ProgressResponse> {
@@ -194,11 +198,100 @@ export async function readGuiResearchProgress(
   // run_finished is pre-settlement, not authoritative. Only the Session's
   // own terminal state is used here. Do not string-project any native fields.
   if (found && terminal(run.status)) add(run.status, TERMINAL[run.status]);
-  const shown = steps.slice(-80);
+  return { schemaVersion: 'gui-research-progress@1', status: 'available', steps, omitted: 0 };
+}
+
+const windowSize = 80;
+export async function readGuiResearchProgress(
+  projectDir: string,
+  run: ProgressRun | null | undefined
+): Promise<ProgressResponse> {
+  const view = await readMilestones(projectDir, run);
+  if (view.status !== 'available') return view;
+  const steps = view.steps.slice(-windowSize);
+  return { ...view, steps, omitted: view.steps.length - steps.length };
+}
+
+type MessageRef = Parameters<typeof readConversationTurn>[0];
+type Run = NonNullable<
+  NonNullable<Awaited<ReturnType<typeof readConversationTurn>>>['task']
+>['run'];
+
+// Read the publication, not a log marker or an intermediate save_report. Return
+// identities only: original text stays on the existing authorized result paths.
+async function publicationIdentity(projectDir: string, run: Run) {
+  const ref = { projectDir, runId: run.runId };
+  try {
+    const { publication } = await readResearchPublication(ref);
+    if (!publication) return { status: 'not-published' as const };
+    const { receipt, content } = publication;
+    if (receipt.runId !== run.runId || receipt.rootId !== run.rootId)
+      return { status: 'unavailable' as const };
+    let reportSha256: string | null = null;
+    if (run.snapshot.host?.receipt) {
+      try {
+        const { report } = await readResearchReport(ref);
+        reportSha256 = report.sha256;
+      } catch {
+        // An absent artifact is not evidence against a verified answer.
+      }
+    }
+    return {
+      status: 'published' as const,
+      revision: receipt.revision,
+      sha256: createHash('sha256').update(content.text).digest('hex'),
+      reportSha256
+    };
+  } catch {
+    return { status: 'unavailable' as const };
+  }
+}
+
+function executionState(run: Run) {
+  if (terminal(run.status)) return run.status;
+  if (run.status !== 'active') return 'unknown';
+  if (run.snapshot.phase === 'awaiting-response') return 'awaiting-response';
+  // An idle, never-claimed turn isn't an interruption. An interruption never
+  // grants authority to resume: the normal command rechecks the current fence.
+  if (run.fence === 0) return 'active';
+  const recovery = classifyResearchRecovery(run);
+  if (recovery.action === 'wait-owner') return 'active';
+  return recovery.action === 'resume' ? 'recoverable' : 'interrupted';
+}
+
+const schemaVersion = 'run-progress@1' as const;
+export async function readConversationProgress(ref: MessageRef, after?: string) {
+  // Resolve the immutable conversation intent and checked Admission every time.
+  // The cursor is neither a Run selector nor an authorization credential.
+  const run = (await readConversationTurn(ref))?.task?.run;
+  if (!run) return null;
+  const timeline = await readMilestones(ref.projectDir, run);
+  const omitted = Math.max(0, timeline.steps.length - windowSize);
+  // Trace sequence can restart at 1. Hash only the ordered, safe projection,
+  // including its omitted prefix, so a changed prefix is a gap, not a match.
+  const hash = createHash('sha256').update(JSON.stringify([schemaVersion, run.runId, run.rootId]));
+  const events = [];
+  for (const [index, step] of timeline.steps.entries()) {
+    hash.update(JSON.stringify([step.code, step.label]));
+    if (index >= omitted)
+      events.push({
+        position: index + 1,
+        cursor: hash.copy().digest('hex'),
+        code: step.code,
+        label: step.label
+      });
+  }
+  const seen = after === undefined ? -1 : events.findIndex((event) => event.cursor === after);
   return {
-    schemaVersion: 'gui-research-progress@1',
-    status: 'available',
-    steps: shown,
-    omitted: steps.length - shown.length
+    schemaVersion,
+    mode: after === undefined ? 'snapshot' : seen < 0 ? 'reset' : 'delta',
+    cursor: events.at(-1)?.cursor ?? null,
+    snapshot: {
+      status: timeline.status,
+      execution: executionState(run),
+      publication: await publicationIdentity(ref.projectDir, run),
+      omitted
+    },
+    events: events.slice(seen + 1)
   };
 }

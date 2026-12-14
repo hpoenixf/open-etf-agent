@@ -1,4 +1,4 @@
-import type { EffortReceipt } from '../gui-host/progress.mts';
+import type { EffortReceipt, readConversationProgress } from '../gui-host/progress.mts';
 import {
   mountScheduleManagementPage,
   readScheduleManagement
@@ -79,7 +79,9 @@ type Turn = {
   chartViews?: Chart[];
 };
 type Evidence = { pdfPage?: number; text: string; sha256?: string };
+type ProgressPage = NonNullable<Awaited<ReturnType<typeof readConversationProgress>>>;
 type ProgressEntry = {
+  cursor?: string | null;
   open: boolean;
   details?: HTMLDetailsElement;
   technicalOpen?: boolean;
@@ -90,6 +92,7 @@ type ProgressEntry = {
   data?: Progress;
 };
 type Progress = {
+  execution?: string;
   status?: string;
   researchIntent?: string;
   steps?: { label: string }[];
@@ -845,6 +848,16 @@ function progressContent(target: HTMLElement, value: Progress, entry: ProgressEn
   if (entry.technicalDetails) entry.technicalOpen = entry.technicalDetails.open;
   entry.technicalDetails = null;
   target.replaceChildren();
+  const statusNote = (
+    {
+      recoverable: '处理已中断，可继续原任务。',
+      interrupted: '处理已中断，请先核对原任务状态。',
+      cancelled: '任务已取消。',
+      disconnected: '进度连接已断开，任务状态待核对。'
+    } as Record<string, string>
+  )[value.execution ?? ''];
+  if (statusNote) target.append(make('p', statusNote, 'muted'));
+  if (value.execution === 'disconnected') return;
   if (value?.researchIntent === 'deep' || value?.researchIntent === 'research')
     target.append(
       make(
@@ -902,21 +915,47 @@ async function loadProgress(conversation: string, entry: ProgressEntry, message:
   if (entry.loading || (!message.working && entry.cachedTerminal)) return;
   entry.loading = true;
   try {
-    const value = await api<Progress>(
+    const path =
       '/api/conversations/' +
-        encodeURIComponent(conversation) +
-        '/messages/' +
-        encodeURIComponent(message.id) +
-        '/progress'
-    );
+      encodeURIComponent(conversation) +
+      '/messages/' +
+      encodeURIComponent(message.id) +
+      '/progress';
+    let value: Progress;
+    let nextCursor: string | null = null;
+    if (state.workspace?.capabilities.includes('run-progress@1')) {
+      const page = await api<ProgressPage>(
+        path + '/events' + (entry.cursor ? '?after=' + encodeURIComponent(entry.cursor) : '')
+      );
+      if (page.schemaVersion !== 'run-progress@1') throw Error('UNSUPPORTED_PROGRESS');
+      const previous = page.mode === 'delta' ? (entry.data?.steps ?? []) : [];
+      value = {
+        status: page.snapshot.status,
+        execution: page.snapshot.execution,
+        steps: [...previous, ...page.events].slice(-80),
+        omitted: page.snapshot.omitted,
+        researchIntent: message.effectiveResearchIntent,
+        deepProgress: message.deepProgress
+      };
+      nextCursor = page.cursor;
+    } else {
+      value = await api<Progress>(path);
+    }
     if (state.conversation !== conversation || state.progress.get(message.id) !== entry) return;
     entry.data = value;
+    entry.cursor = nextCursor;
     entry.cachedTerminal =
-      ['completed', 'failed', 'cancelled'].includes(message.status) && value.status === 'available';
+      ['completed', 'failed', 'cancelled'].includes(message.status) &&
+      value.status === 'available' &&
+      (!value.execution || value.execution === message.status);
     if (entry.content?.isConnected) progressContent(entry.content, value, entry);
   } catch {
-    if (entry.content?.isConnected)
-      progressContent(entry.content, { status: 'unavailable' }, entry);
+    if (
+      state.conversation === conversation &&
+      state.progress.get(message.id) === entry &&
+      entry.content?.isConnected
+    )
+      progressContent(entry.content, { execution: 'disconnected' }, entry);
   } finally {
     entry.loading = false;
   }
