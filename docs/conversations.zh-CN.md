@@ -22,6 +22,20 @@ first.json：
 ```
 真实调用须实际获得授权，并在输入 authorization 中把 providerApproved、dataApproved、costApproved 设为 true。work 只读原配置指定的凭据环境变量，不读取 .env。submit/list/read 不调用模型；fixture 不冒充真实验收。
 
+## 断线后只读进度，不重复执行
+
+在工作台展开「研究进度」，或在原项目目录查询同一条消息：
+
+```sh
+node src/conversation-cli.mjs progress --project PROJECT --conversation fees --message first
+node src/conversation-cli.mjs progress --project PROJECT --conversation fees --message first --after CURSOR
+```
+
+对应的 GET 接口是 `/api/conversations/fees/messages/first/progress/events`，续读时加 `?after=CURSOR`。每次读取都先核对会话和已接收的消息，游标不能代替授权。旧版服务仍可用 `/progress` 读取快照。
+
+- **snapshot / reset**：用返回的事件替换本地列表，最多 80 条。游标超出窗口、来自其他任务或对应的历史已变化时，服务返回 reset。**delta**：追加新事件，只保留最近 80 条，然后保存游标。即使没有新事件，也应刷新快照。不要用原始日志序号续读。
+- **执行状态和发布结果分开看。** 断线不等于任务取消。可以恢复的任务仍需显式操作。仅当 `snapshot.publication.status` 为 `published` 时才确认已发布。正文哈希可与 `/body` 核对，报告哈希可与 `/report.md` 或 CLI 的 `read` 核对。查询和重连都不会重新提交任务。
+
 ## 三条关系不能混用
 
 1. **普通追问**：提供 parent: {"messageId":"first","start":0,"end":120}。start/end 是已完成原输出的 JavaScript UTF-16 字符位置，按实际内容选择，不照抄示例。选中原文和 hash 被冻结。这是新问题，不自动继承旧执行权。

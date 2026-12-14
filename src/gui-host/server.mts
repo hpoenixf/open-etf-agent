@@ -101,6 +101,7 @@ import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { openGuiDailyWatch, DAILY_TIME_ZONE, dailySlot } from '../gui-daily-watch.mjs';
 import { createSkillCatalog } from '../skills.mjs';
 import { offerReasoningEffort } from '../gateway.mjs';
+import { readConversationProgress } from '../conversation/progress.mts';
 import { readGuiResearchProgress, readGuiReasoningEffort } from '../gui-progress.mjs';
 import { createGoHealth } from '../go-health.mjs';
 import { prepareGuiLiveConfig } from '../gui-live-config.mjs';
@@ -258,6 +259,13 @@ const pdfId = /^[a-f0-9]{64}$/;
 const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
 const progressPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/progress$'
+);
+const eventsPath = new RegExp(
+  '^/api/conversations/(' +
+    routeId +
+    ')/messages/(' +
+    routeId +
+    ')/progress/events(?:[?]after=([^&]*))?$'
 );
 const reportPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/report[.]md$'
@@ -1635,6 +1643,7 @@ async function openWorkspace(
             capabilities: [
               'conversations',
               'progress',
+              'run-progress@1',
               'reports',
               'sources',
               'read-web-sources',
@@ -1677,6 +1686,16 @@ async function openWorkspace(
               digestVersion
             })
           });
+        const eventsMatch = eventsPath.exec(target);
+        if (eventsMatch) {
+          const [, conversationId, messageId, after] = eventsMatch;
+          const result = await readConversationProgress(
+            { projectDir, conversationId, messageId },
+            after
+          );
+          if (!result) reject(404, 'NOT_FOUND');
+          return send(200, result);
+        }
         const progressMatch = progressPath.exec(target);
         if (progressMatch) {
           const [, conversationId, messageId] = progressMatch;

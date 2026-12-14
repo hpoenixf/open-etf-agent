@@ -1,3 +1,4 @@
+import { readConversationProgress } from './progress.mts';
 import { resolve } from 'node:path';
 import {
   createConversation,
@@ -26,6 +27,7 @@ try {
       'work',
       'cancel',
       'read',
+      'progress',
       'respond',
       'question',
       'questions',
@@ -55,13 +57,14 @@ try {
   const required = [
     '--project',
     '--conversation',
-    ...(['work', 'resume', 'cancel', 'read', 'questions'].includes(action)
+    ...(['work', 'resume', 'cancel', 'read', 'progress', 'questions'].includes(action)
       ? ['--message']
       : ['submit', 'respond', 'revoke'].includes(action)
         ? ['--input']
         : action === 'question'
           ? ['--message', '--question']
           : []),
+    ...(action === 'progress' && Object.hasOwn(opts, '--after') ? ['--after'] : []),
     ...(action === 'questions' ? ['--limit', '--after'].filter((k) => Object.hasOwn(opts, k)) : [])
   ].sort();
   if (JSON.stringify(Object.keys(opts).sort()) !== JSON.stringify(required))
@@ -123,7 +126,13 @@ try {
       messageId: opts['--message'],
       questionId: opts['--question']
     });
-  else if (action === 'read')
+  else if (action === 'progress') {
+    result = await readConversationProgress(
+      { ...common, messageId: opts['--message'] },
+      opts['--after']
+    );
+    if (!result) throw Error('CONVERSATION_UNKNOWN_MESSAGE');
+  } else if (action === 'read')
     result = await readConversationMessage({ ...common, messageId: opts['--message'] });
   else if (action === 'cancel')
     result = await cancelConversationMessage({ ...common, messageId: opts['--message'] });

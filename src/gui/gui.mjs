@@ -596,6 +596,16 @@ function progressContent(target, value, entry) {
         entry.technicalOpen = entry.technicalDetails.open;
     entry.technicalDetails = null;
     target.replaceChildren();
+    const statusNote = {
+        recoverable: '处理已中断，可继续原任务。',
+        interrupted: '处理已中断，请先核对原任务状态。',
+        cancelled: '任务已取消。',
+        disconnected: '进度连接已断开，任务状态待核对。'
+    }[value.execution ?? ''];
+    if (statusNote)
+        target.append(make('p', statusNote, 'muted'));
+    if (value.execution === 'disconnected')
+        return;
     if (value?.researchIntent === 'deep' || value?.researchIntent === 'research')
         target.append(make('p', value.researchIntent === 'deep' ? '当前模式：深度研究' : '当前模式：资料查证', 'muted'));
     const deep = value?.deepProgress;
@@ -636,22 +646,47 @@ async function loadProgress(conversation, entry, message) {
         return;
     entry.loading = true;
     try {
-        const value = await api('/api/conversations/' +
+        const path = '/api/conversations/' +
             encodeURIComponent(conversation) +
             '/messages/' +
             encodeURIComponent(message.id) +
-            '/progress');
+            '/progress';
+        let value;
+        let nextCursor = null;
+        if (state.workspace?.capabilities.includes('run-progress@1')) {
+            const page = await api(path + '/events' + (entry.cursor ? '?after=' + encodeURIComponent(entry.cursor) : ''));
+            if (page.schemaVersion !== 'run-progress@1')
+                throw Error('UNSUPPORTED_PROGRESS');
+            const previous = page.mode === 'delta' ? (entry.data?.steps ?? []) : [];
+            value = {
+                status: page.snapshot.status,
+                execution: page.snapshot.execution,
+                steps: [...previous, ...page.events].slice(-80),
+                omitted: page.snapshot.omitted,
+                researchIntent: message.effectiveResearchIntent,
+                deepProgress: message.deepProgress
+            };
+            nextCursor = page.cursor;
+        }
+        else {
+            value = await api(path);
+        }
         if (state.conversation !== conversation || state.progress.get(message.id) !== entry)
             return;
         entry.data = value;
+        entry.cursor = nextCursor;
         entry.cachedTerminal =
-            ['completed', 'failed', 'cancelled'].includes(message.status) && value.status === 'available';
+            ['completed', 'failed', 'cancelled'].includes(message.status) &&
+                value.status === 'available' &&
+                (!value.execution || value.execution === message.status);
         if (entry.content?.isConnected)
             progressContent(entry.content, value, entry);
     }
     catch {
-        if (entry.content?.isConnected)
-            progressContent(entry.content, { status: 'unavailable' }, entry);
+        if (state.conversation === conversation &&
+            state.progress.get(message.id) === entry &&
+            entry.content?.isConnected)
+            progressContent(entry.content, { execution: message.status === 'cancelled' ? 'cancelled' : 'disconnected' }, entry);
     }
     finally {
         entry.loading = false;
