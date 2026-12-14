@@ -2,7 +2,7 @@
 
 Jaeger uses PostgreSQL only when the trusted host explicitly sets
 `ETF_JAEGER_RECEIPT_STORE=postgres` and the project was separately provisioned.
-Regular default selection and cloud Langfuse are unchanged. The ledger holds
+There is no SQLite fallback; a missing or non-PG selection disables Jaeger export without stopping the Workspace. Cloud Langfuse is unchanged. The ledger holds
 pseudonymous trace IDs and transport states only, never spans, prompts, model
 output, credentials or collector addresses.
 
@@ -22,8 +22,8 @@ output, credentials or collector addresses.
 **Disposable verification:** with Node 26, installed locked dependencies, and
 Docker, run `bash scripts/acceptance/postgres-jaeger-receipts.sh`. It runs first
 with only the ordinary runtime schema, then with the separately installed
-addon and a restricted runtime role. The composition cases use a temporary
-loopback-only mock collector. No real telemetry or model request is made and
+addon and a restricted runtime role. The composition and transport cases use a temporary
+loopback-only mock collector. This gate also runs in GitHub CI. No real telemetry or model request is made and
 the script does not use an existing database URL.
 
 ## Select PostgreSQL for a fresh project
@@ -40,8 +40,7 @@ entry for provisioners, not an added CLI, migration command, or boot hook.
 Only use this on a project known never to have had a previous exporter. The
 helper rejects existing conversations/tasks or any old Jaeger receipt
 directory, even an empty one. The project selection file holds only the
-project identity. It prevents an upgraded host from silently falling back to
-a fresh SQLite ledger if the flag is omitted later. The receipt clock,
+project identity. Runtime does not create or reconstruct a receipt ledger, even with that file present. The receipt clock,
 binding, and states stay in PostgreSQL. A missing binding, missing clock, or
 mismatched trace salt/environment suppresses exporting without stopping the
 Workspace. Keep the clock and receipts together in backups.

@@ -41,7 +41,7 @@ SQL
 run_fixture() {
   local status=0
   env -i PATH="$PATH" HOME="$fixture_dir" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" \
-    node "$3" "$1" >"$fixture_dir/tests.tap" 2>&1 || status=$?
+    node --test-reporter=tap "$3" "$1" >"$fixture_dir/tests.tap" 2>&1 || status=$?
   awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^(not )?ok [0-9]+ - /' "$fixture_dir/tests.tap"
   if ((status)); then return "$status"; fi
   awk -v expected="$2" '
@@ -56,4 +56,4 @@ admin_psql -d jaeger_fixture -v runtime_role=jaeger_runtime -f - < scripts/deplo
 run_fixture ready 4 test/fixtures/jaeger-receipts-postgres.mjs
 admin_psql -d jaeger_fixture -v runtime_role=jaeger_runtime -f - < scripts/deploy/postgres-daily-watch.sql
 run_fixture ready 3 test/fixtures/jaeger-owner-postgres.mjs
-
+run_fixture ready 4 test/fixtures/gui-jaeger-postgres.mjs

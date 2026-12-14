@@ -7,7 +7,7 @@ import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
 import { jaegerReceiptTables } from '../postgres/schema.mts';
 import { publishImmutable, safeDirectory } from '../storage-files.mjs';
 import { createPostgresJaegerReceipts } from './jaeger-receipts-postgres.mts';
-import { jaegerReceipts, type TraceSettlement } from './jaeger-receipts.mts';
+import type { TraceSettlement } from './jaeger-receipt-contract.mts';
 
 const marker = 'jaeger-postgres-selected.json';
 const legacy = 'jaeger-export';
@@ -62,8 +62,8 @@ async function checkMarker(dir: string, owner: Owner) {
 }
 
 // Trusted offline setup port, before any Workspace or Worker is started. The
-// selection marker contains no trace state; it prevents a newer host falling
-// back to an empty local SQLite ledger if the flag is later omitted.
+// selection marker contains no trace state and binds the prepared PG receipt
+// owner to this project. Runtime never initializes an empty ledger.
 export async function provisionFreshPostgresJaeger(
   projectDir: string,
   settings: Identity,
@@ -94,47 +94,22 @@ export async function provisionFreshPostgresJaeger(
   await createPostgresJaegerReceipts({ ...db, identity }, now).initializeFresh();
 }
 
-export function createJaegerReceiptOwner(
-  mode: 'postgres' | undefined,
-  settings: Identity,
-  now: () => number
-) {
-  if (mode === 'postgres') {
-    const identity = identityOf(settings);
-    const selected = async (dir: string) => {
-      const { dir: root, owner, db } = await project(dir);
-      await checkMarker(root, owner);
-      return createPostgresJaegerReceipts({ ...db, identity }, now);
-    };
-    return {
-      async begin(dir: string, traceId: string, admittedAt: number) {
-        return (await selected(dir)).begin(traceId, admittedAt);
-      },
-      async settle(dir: string, traceId: string, state: TraceSettlement) {
-        await (await selected(dir)).settle(traceId, state);
-      },
-      async sweep(dir: string) {
-        await (await selected(dir)).sweep();
-      }
-    };
-  }
-  const sqlite = jaegerReceipts(now);
-  const localOnly = async (dir: string) => {
-    if (await exists(join(await safeDirectory(dir), marker)))
-      throw failure('JAEGER_RECEIPT_POSTGRES_SELECTED');
+export function createJaegerReceiptOwner(settings: Identity, now: () => number) {
+  const identity = identityOf(settings);
+  const selected = async (dir: string) => {
+    const { dir: root, owner, db } = await project(dir);
+    await checkMarker(root, owner);
+    return createPostgresJaegerReceipts({ ...db, identity }, now);
   };
   return {
     async begin(dir: string, traceId: string, admittedAt: number) {
-      await localOnly(dir);
-      return sqlite.begin(dir, traceId, admittedAt);
+      return (await selected(dir)).begin(traceId, admittedAt);
     },
     async settle(dir: string, traceId: string, state: TraceSettlement) {
-      await localOnly(dir);
-      await sqlite.settle(dir, traceId, state);
+      await (await selected(dir)).settle(traceId, state);
     },
     async sweep(dir: string) {
-      await localOnly(dir);
-      await sqlite.sweep(dir);
+      await (await selected(dir)).sweep();
     }
   };
 }

@@ -224,7 +224,7 @@ test(
       'ambiguous-run'
     );
     await trace({ ...fx.env, ETF_JAEGER_ENVIRONMENT: 'production' }, dir, 'ambiguous-run');
-    await trace({ ...fx.env, ETF_JAEGER_RECEIPT_STORE: undefined }, dir, 'ambiguous-run');
+    assert.equal(prepareOwnerLangfuse({ ...fx.env, ETF_JAEGER_RECEIPT_STORE: undefined }), null);
     assert.equal(fx.count(), 1);
     await trace(fx.env, dir, 'genuinely-new-run');
     await trace(fx.env, dir, 'genuinely-new-run');
