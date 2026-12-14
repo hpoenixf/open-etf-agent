@@ -10,7 +10,13 @@ import { openSession } from '../src/session/owner.mts';
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const body = 'An original synthetic answer after native contract recovery.';
 
-for (const absent of ['reserveAsync', 'checkpointAsync', 'finishAsync', 'releaseAsync', 'renewAsync']) {
+for (const absent of [
+  'reserveAsync',
+  'checkpointAsync',
+  'finishAsync',
+  'releaseAsync',
+  'renewAsync'
+]) {
   test(
     'native Runtime refuses an incomplete model claim before dispatch: ' + absent,
     { skip: !connectionString && 'requires isolated PostgreSQL', timeout: 25000 },
