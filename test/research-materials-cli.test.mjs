@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 const cli = async (args) => {
   let out = '',
     err = '';

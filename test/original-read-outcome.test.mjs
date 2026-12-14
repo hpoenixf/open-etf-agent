@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 import { inspectResearchTask, workResearchTask } from '../src/research-project/project.mts';
 import { ORIGINAL_READ_OUTCOME } from '../src/web/original-read-outcome.mts';
 import { inspectWebAcquisition } from '../src/web/acquisition.mts';
