@@ -9,7 +9,7 @@
   <a href="https://github.com/hpoenixf/open-etf-agent/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/open-etf-agent?label=release" alt="Latest release" height="20" /></a>
   <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/open-etf-agent" alt="MIT license" height="20" /></a>
   <br />
-  <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/package.json"><img src="https://img.shields.io/badge/JavaScript-ESM-F7DF1E?logo=javascript&amp;logoColor=black" alt="JavaScript" height="20" /></a>
+  <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
   <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
   <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
@@ -54,7 +54,7 @@ GitHub treats embedded SVG as one image, so its cards are not individually click
 | L5 Publication & delivery | [Main → Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) |
 | L6 User interfaces | [Loopback Reader](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) |
 
-**Current map: v1.1.17** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**Current map: v1.2.0** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 Article links are reading navigation, not implementation parity or coverage qualification. This maps public implementation, not completion percentages. Live-model evidence qualifies only the paths in [version records](docs/verification/README.md), not financial accuracy, production or browser experience.
 <!-- module-map:end -->
@@ -132,9 +132,9 @@ The existing `npm run demo` and `npm run gui` commands still work.
 
 **Three recent GitHub releases**
 
+- **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · Strict TypeScript and native async PostgreSQL.** Typed production paths replace the synchronous PostgreSQL bridge on supported core paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
+- **[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · Typed research tools and result references.** Research tools, their output contracts, and saved result references gain TypeScript checks. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 - **[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · Typed Workspace rendering and image export.** Three authoring modules for Markdown, answer-image export, and branding move to TypeScript. Browser-facing JavaScript entrypoints and the offline output stay unchanged. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
-- **[v1.1.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.14) · Start from an unpacked release archive.** Both documented commands, `npm run agent` and `npm run workspace`, work without a source checkout or model key. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.14/docs/handoffs/v1.1.14-deployment-entrypoints.md)
-- **[v1.1.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.13) · Native PostgreSQL for the default Owner run.** Supported Owner runs use asynchronous PostgreSQL for publication, clarification, cancellation and readback. The compatibility bridge remains for other paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.13/docs/handoffs/v1.1.13-native-owner-postgres.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -142,6 +142,10 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.1.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.14) · Start from an unpacked release archive.** Both documented commands, `npm run agent` and `npm run workspace`, work without a source checkout or model key. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.14/docs/handoffs/v1.1.14-deployment-entrypoints.md)
+
+**[v1.1.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.13) · Native PostgreSQL for the default Owner run.** Supported Owner runs use asynchronous PostgreSQL for publication, clarification, cancellation and readback. The compatibility bridge remains for other paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.13/docs/handoffs/v1.1.13-native-owner-postgres.md)
 
 **[v1.1.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.12) · Typed Runtime context and recovery.** Context projection, compaction checkpoints, working notes, and recovery evidence move to strict TypeScript. Stored formats remain compatible; unknown model calls are not replayed. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.12/docs/handoffs/v1.1.12-runtime-typescript.md)
 

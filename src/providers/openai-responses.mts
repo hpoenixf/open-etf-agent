@@ -1,3 +1,4 @@
+import type { RecentContextProjector } from '../recent-context/dispatch.mts';
 import {
   CHAT_REQUEST_MAX_BYTES,
   DEFAULT_PROVIDER_RESPONSE_BYTES,
@@ -5,6 +6,7 @@ import {
   isProviderIdleTransport,
   runProviderIdleTransport
 } from './chat.mts';
+import { failoverRouteDescriptor } from './failover-plan.mts';
 import type {
   Fields,
   GatewayGrant,
@@ -20,6 +22,9 @@ type ResponsesConfig = TransportOptions & {
   maxOutputTokens?: number;
   maxInputBytes?: number;
   finalOnlyMaxInputBytes?: number;
+  ownerRecentContext?: RecentContextProjector;
+  requireExactUsage?: true;
+  standardTier?: true;
 };
 type InputItem =
   | ReasoningItem
@@ -30,9 +35,12 @@ const isList = (v: unknown): v is unknown[] => Array.isArray(v);
 
 export const OPENAI_RESPONSES_MODEL = 'gpt-6.1-terra';
 export const OPENAI_OWNER_REQUEST_BYTES = 500 * 1024;
-export const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
+// Use the registered wire identity, not the failover policy. A primary Responses
+// route never selects an alternate or consumes a Go credential.
+const route = failoverRouteDescriptor('openai', { model: OPENAI_RESPONSES_MODEL });
+export const OPENAI_RESPONSES_ENDPOINT = route.endpoint;
 const TEXT_LIMIT = 262144;
-const KEY_NAME = 'ETF_OPENAI_API_KEY';
+const KEY_NAME = route.credentialRef;
 const callId = (v: unknown): v is string =>
   typeof v === 'string' && /^call_[a-zA-Z0-9_-]{1,128}$/.test(v);
 const opaqueId = (v: unknown): v is string =>
@@ -44,6 +52,37 @@ function fail(code: string): never {
 }
 const closed = (v: unknown): v is Fields =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
+function sameRoute(gateway: unknown): gateway is Fields {
+  return (
+    closed(gateway) &&
+    gateway.mode === 'live' &&
+    gateway.protocol === route.protocol &&
+    gateway.model === route.model &&
+    gateway.provider === route.provider
+  );
+}
+
+export function matchesOpenAIResponsesRoute(gateway: unknown) {
+  return (
+    sameRoute(gateway) &&
+    gateway.endpoint === route.endpoint &&
+    gateway.apiKeyEnv === route.credentialRef &&
+    gateway.stream !== true
+  );
+}
+
+// Session stores the Project gateway version (a hash of the complete route),
+// not the endpoint or credentials. Only the bound primary may resume opaque
+// function-call context without a recorded switch to the backup gateway.
+export function hasPrimaryResponsesBinding(bindings: unknown) {
+  return (
+    closed(bindings) &&
+    sameRoute(bindings.gateway) &&
+    typeof bindings.gateway.version === 'string' &&
+    /^project-[a-f0-9]{64}$/.test(bindings.gateway.version)
+  );
+}
+
 const nativeGateways = new WeakSet<object>();
 export const isOpenAIResponsesGateway = (gateway: unknown) => nativeGateways.has(gateway as object);
 
@@ -81,7 +120,8 @@ export function validateOpenAIReasoning(items: unknown): asserts items is readon
 
 function encode(
   { messages, tools, reasoningByCall = {}, finalOnly = false }: GatewayInput,
-  maxOutputTokens: number
+  maxOutputTokens: number,
+  standardTier?: true
 ) {
   const input: InputItem[] = [];
   const seenCalls = new Set<string>(),
@@ -136,6 +176,7 @@ function encode(
     stream: false,
     include: ['reasoning.encrypted_content'],
     max_output_tokens: maxOutputTokens,
+    ...(standardTier ? { service_tier: 'default' } : {}),
     input,
     ...(finalOnly ? { tool_choice: 'none' } : {}),
     tools: (finalOnly ? [] : tools).map(({ name, description, parameters }) => ({
@@ -148,7 +189,7 @@ function encode(
   });
 }
 
-function project(reply: unknown, key: string): Proposal {
+function project(reply: unknown, key: string, strictMaximumOutput?: number): Proposal {
   if (
     !closed(reply) ||
     reply.object !== 'response' ||
@@ -215,6 +256,17 @@ function project(reply: unknown, key: string): Proposal {
         total_tokens: scalar(counts.total_tokens)
       }
     : null;
+  if (
+    strictMaximumOutput !== undefined &&
+    (!usage ||
+      usage.prompt_tokens === null ||
+      usage.prompt_tokens === 0 ||
+      usage.completion_tokens === null ||
+      usage.completion_tokens === 0 ||
+      usage.completion_tokens > strictMaximumOutput ||
+      usage.total_tokens !== usage.prompt_tokens + usage.completion_tokens)
+  )
+    fail('OPENAI_RESPONSES_USAGE_REQUIRED');
   const proposal = normalizeChatCompletion({
     choices: [
       {
@@ -243,7 +295,10 @@ export function createOpenAIResponsesGateway({
   finalOnlyMaxInputBytes = maxInputBytes,
   ownerIdleTimeout = false,
   fetchImpl = globalThis.fetch,
-  observeTransport
+  observeTransport,
+  ownerRecentContext,
+  requireExactUsage,
+  standardTier
 }: ResponsesConfig = {}) {
   if (
     authorization?.providerApproved !== true ||
@@ -271,14 +326,17 @@ export function createOpenAIResponsesGateway({
     mode: 'live' as const,
     inputBudget: Object.freeze({
       maxBytes: maxInputBytes,
-      measure: (input: GatewayInput) => Buffer.byteLength(encode(input, maxOutputTokens))
+      measure: (input: GatewayInput) =>
+        Buffer.byteLength(encode(input, maxOutputTokens, standardTier))
     }),
     ...(finalOnlyMaxInputBytes > maxInputBytes
       ? {
           finalOnlyInputBudget: Object.freeze({
             maxBytes: finalOnlyMaxInputBytes,
             measure: (input: GatewayInput) =>
-              Buffer.byteLength(encode({ ...input, finalOnly: true }, maxOutputTokens))
+              Buffer.byteLength(
+                encode({ ...input, finalOnly: true }, maxOutputTokens, standardTier)
+              )
           })
         }
       : {}),
@@ -296,7 +354,20 @@ export function createOpenAIResponsesGateway({
         return await runProviderIdleTransport(
           async (signal, progress) => {
             signal?.throwIfAborted();
-            const body = encode({ messages, tools, reasoningByCall, finalOnly }, maxOutputTokens);
+            const limit = finalOnly === true ? finalOnlyMaxInputBytes : maxInputBytes;
+            const input = { messages, tools, reasoningByCall, finalOnly };
+            const projected = ownerRecentContext?.({ ...input, signal, reservation });
+            let body = encode(input, maxOutputTokens, standardTier);
+            if (projected?.current()) {
+              const enriched = encode(
+                { ...input, messages: projected.messages },
+                maxOutputTokens,
+                standardTier
+              );
+              // Optional untrusted text must not break the ordinary credential or size guards.
+              if (Buffer.byteLength(enriched) <= limit && !enriched.includes(apiKey))
+                body = enriched;
+            }
             if (body.includes(apiKey)) fail('OPENAI_RESPONSES_CREDENTIAL_ECHO');
             if (
               Buffer.byteLength(body) >
@@ -349,7 +420,13 @@ export function createOpenAIResponsesGateway({
             } catch {
               fail('OPENAI_RESPONSES_OUTPUT_INVALID');
             }
-            const proposal = project(reply, apiKey);
+            if (standardTier && (!closed(reply) || reply.service_tier !== 'default'))
+              fail('OPENAI_RESPONSES_SERVICE_TIER_REQUIRED');
+            const proposal = project(
+              reply,
+              apiKey,
+              requireExactUsage ? maxOutputTokens : undefined
+            );
             try {
               observeTransport?.({
                 type: 'model-transport',

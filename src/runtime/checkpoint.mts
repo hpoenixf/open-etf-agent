@@ -3,7 +3,10 @@ import { RESEARCH_CONTROL } from './product-contract.mts';
 import { INTERACTION_PROFILE, validateInteractionCheckpoint } from '../human-interaction.mjs';
 import { RESPONSE_PROFILE, validateResponseCheckpoint } from '../human-response.mjs';
 import { validateTaskTime, taskTimeMessage } from '../temporal.mjs';
-import { validateOpenAIReasoning } from '../openai-responses-gateway.mjs';
+import {
+  hasPrimaryResponsesBinding,
+  validateOpenAIReasoning
+} from '../openai-responses-gateway.mjs';
 import { validateControlObservations } from './run-control.mts';
 import { validateGatewayOutcomeCheckpoint } from './checkpoint-effects.mts';
 import { validateProposal } from './proposal.mts';
@@ -31,6 +34,7 @@ type Checkpoint = Parameters<typeof validateCompactionCheckpoint>[0] &
   }>;
 type Definition = Parameters<typeof checkedRuntimeJournal>[1] &
   Parameters<typeof validateCompactionCheckpoint>[1] & {
+    readonly bindings?: unknown;
     readonly config?: Readonly<{
       ordinaryResponse?: unknown;
       interaction?: { readonly maxQuestions: number };
@@ -100,7 +104,7 @@ export function validateRuntimeCheckpoint(state: Checkpoint, definition: Definit
   for (const m of [...state.messages, ...(state.working?.messages ?? [])])
     if (m.openAIReasoning !== undefined) {
       if (
-        !state.openAISelected ||
+        (!state.openAISelected && !hasPrimaryResponsesBinding(definition.bindings)) ||
         m.role !== 'assistant' ||
         !Array.isArray(m.calls) ||
         !m.calls.length

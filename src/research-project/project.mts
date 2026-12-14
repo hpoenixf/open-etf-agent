@@ -1,3 +1,5 @@
+import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
 import type { ReportReceipt } from '../artifacts/report.mts';
 import type { Input as RuntimeInput } from '../runtime/prepare.mts';
@@ -18,6 +20,7 @@ import type {
   DirectOptions,
   FreeOptions,
   ProjectFetch,
+  ProjectTransport,
   Group,
   Adapter,
   MemoryKey,
@@ -185,6 +188,7 @@ import {
 } from '../gemini-free-gateway.mjs';
 import {
   createOpenAIResponsesGateway as createOpenAIResponsesGatewayImpl,
+  matchesOpenAIResponsesRoute,
   OPENAI_RESPONSES_MODEL,
   OPENAI_OWNER_REQUEST_BYTES
 } from '../openai-responses-gateway.mjs';
@@ -717,15 +721,26 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
       input.knowledgeQuery)
   )
     fail('PROJECT_RESEARCH_DELIVERY_SCOPE');
-  keys(input.gateway, ['mode', 'provider', 'protocol', 'model', 'endpoint', 'apiKeyEnv', 'stream']);
   const g = input.gateway;
+  keys(g, [
+    'mode',
+    'provider',
+    'protocol',
+    'model',
+    'endpoint',
+    'apiKeyEnv',
+    'stream',
+    ...(g?.protocol === 'responses' ? ['maxOutputTokens'] : [])
+  ]);
   if (
     !['live', 'fixture'].includes(g.mode) ||
     typeof g.provider !== 'string' ||
     !g.provider ||
     typeof g.model !== 'string' ||
     !g.model ||
-    g.protocol !== (g.mode === 'live' ? 'chat-completions' : 'fixture@1')
+    (g.mode === 'live'
+      ? g.protocol !== 'chat-completions' && g.protocol !== 'responses'
+      : g.protocol !== 'fixture@1')
   )
     fail('PROJECT_GATEWAY_CONFIG');
   if (g.mode === 'live') {
@@ -759,6 +774,18 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     input.capabilities.some((v) => !CAPABILITIES.includes(v))
   )
     fail('PROJECT_CAPABILITIES');
+  if (g.protocol === 'responses') {
+    // This is a source-bound primary. Do not inherit owner options or
+    // reinterpret a backup's consent as permission to send PDF excerpts.
+    keys(input, ['schemaVersion', 'gateway', 'limits', 'contextBytes', 'capabilities']);
+    if (
+      !matchesOpenAIResponsesRoute(g) ||
+      !integer(g.maxOutputTokens, 256, 32768) ||
+      input.capabilities.length !== 2 ||
+      !input.capabilities.includes('pdf')
+    )
+      fail('PROJECT_OPENAI_RESPONSES_CONFIG');
+  }
   if (
     input.ownerGoMimoFallback !== undefined &&
     (input.ownerGoMimoFallback !== 'exact-go-model-not-found@1' ||
@@ -1691,7 +1718,9 @@ async function assemble(
     ownerAdmission = false,
     checkpointAccess,
     onDelivery,
-    ownerMemoryCapture
+    ownerMemoryCapture,
+    ownerRecentContext,
+    confirmDailyOpenAI
   }: Controls = {},
   allowSessionCreation = false
 ) {
@@ -1707,6 +1736,20 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
+  const dailyPrimary: DailyOpenAIBinding | undefined = definition.authorization?.dailyOpenAIPrimary;
+  if (
+    dailyPrimary &&
+    dispatch &&
+    (!binding ||
+      !frozenDirectAuthority(definition) ||
+      definition.dailyBriefBudget !== DAILY_BRIEF_BUDGET ||
+      definition.projectId !== dailyPrimary.projectId ||
+      hash(definition.config) !== dailyPrimary.configSha256 ||
+      typeof confirmDailyOpenAI !== 'function' ||
+      !fetchImpl ||
+      !openAIKey)
+  )
+    fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
   const nativeDefault = Boolean(dispatch && binding);
   if (checkpointAccess !== undefined && (checkpointAccess !== 'postgres-async@1' || !nativeDefault))
     fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
@@ -1776,28 +1819,39 @@ async function assemble(
         };
       else {
         if (config.gateway.mode !== 'live') fail('PROJECT_FIXTURE_GATEWAY_REQUIRED');
-        selectedGateway = createChatGateway({
-          observeTransport: goHealth
-            ? (fact) => {
-                goHealth.observe(fact);
-                observeGuiRun?.(fact);
-              }
-            : observeGuiRun,
-          ownerIdleTimeout: ownerAdmission,
-          provider: config.gateway.provider,
-          endpoint: config.gateway.endpoint!,
-          model: config.gateway.model,
+        const transport: ProjectTransport = {
           apiKey,
           authorization: definition.authorization,
-          researchProfile: effectiveProfile(definition),
-          allowMidrunIntent: midrunIntentEnabled(definition),
-          reasoningEffort: definition.reasoningEffort,
-          reasoningEffortProfile: config.ownerReasoningEffort,
-          stream: config.gateway.stream ?? false,
+          ownerIdleTimeout: ownerAdmission,
+          observeTransport: observeGuiRun,
           fetchImpl: fetchImpl
             ? (url, options) => fetchImpl(url, options, requestContext.getStore())
             : undefined
-        });
+        };
+        selectedGateway =
+          config.gateway.protocol === 'responses'
+            ? createOpenAIResponsesGateway({
+                ...transport,
+                maxOutputTokens: config.gateway.maxOutputTokens,
+                maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
+              })
+            : createChatGateway({
+                ...transport,
+                observeTransport: goHealth
+                  ? (fact) => {
+                      goHealth.observe(fact);
+                      observeGuiRun?.(fact);
+                    }
+                  : observeGuiRun,
+                provider: config.gateway.provider,
+                endpoint: config.gateway.endpoint,
+                model: config.gateway.model,
+                researchProfile: effectiveProfile(definition),
+                allowMidrunIntent: midrunIntentEnabled(definition),
+                reasoningEffort: definition.reasoningEffort,
+                reasoningEffortProfile: config.ownerReasoningEffort,
+                stream: config.gateway.stream ?? false
+              });
       }
     }
     const originalGateway = selectedGateway!;
@@ -1949,14 +2003,47 @@ async function assemble(
     let independentFallback, terraOwner: Writer | undefined;
     if (directResponses && dispatch && typeof openAIKey === 'string' && openAIKey) {
       const spec = config.ownerOpenAIResponses!;
+      const context = recentContextForTask(ownerRecentContext, definition, ownerAdmission);
+      let sentTrial = false;
       const direct = createOpenAIResponsesGateway({
         apiKey: openAIKey,
         authorization: definition.authorization,
-        maxOutputTokens: spec.maxOutputTokens,
-        maxInputBytes: OPENAI_OWNER_REQUEST_BYTES,
+        maxOutputTokens: dailyPrimary?.maxOutputTokens ?? spec.maxOutputTokens,
+        maxInputBytes: dailyPrimary?.maxInputBytes ?? OPENAI_OWNER_REQUEST_BYTES,
         ownerIdleTimeout: ownerAdmission,
         observeTransport: observeGuiRun,
-        fetchImpl
+        ownerRecentContext: dailyPrimary ? undefined : context?.consume,
+        ...(dailyPrimary
+          ? {
+              requireExactUsage: true,
+              standardTier: true,
+              fetchImpl: async (url, init, ticket) => {
+                if (
+                  !ticket ||
+                  ticket.rootId !== runId ||
+                  ticket.runId !== runId ||
+                  ticket.modelOrdinal !== 1 ||
+                  (ticket.purpose && ticket.purpose !== 'main') ||
+                  String(url) !== dailyPrimary.endpoint ||
+                  init?.method !== 'POST' ||
+                  init.redirect !== 'error' ||
+                  typeof init.body !== 'string' ||
+                  Buffer.byteLength(init.body) > dailyPrimary.maxInputBytes ||
+                  !confirmDailyOpenAI ||
+                  !fetchImpl
+                )
+                  fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                init.signal?.throwIfAborted();
+                // Admission's prior check protects the queue; its persisted state transitions
+                // can yield. Revalidate at the last possible point before network I/O.
+                await confirmDailyOpenAI(dailyPrimary, ticket.modelOrdinal);
+                init.signal?.throwIfAborted();
+                if (sentTrial) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                sentTrial = true;
+                return fetchImpl(url, init, ticket);
+              }
+            }
+          : { fetchImpl })
       });
       const owner = await openProjectAdmission(
         projectDir,
@@ -1969,7 +2056,24 @@ async function assemble(
       independentFallback = owner.wrap(direct, {
         session: store,
         runId,
-        modelRoute: OPENAI_RESPONSES_MODEL
+        modelRoute: OPENAI_RESPONSES_MODEL,
+        ...(dailyPrimary
+          ? {
+              beforeDispatch: async (_input, ticket) => {
+                if (ticket.rootId !== runId || ticket.runId !== runId || !confirmDailyOpenAI)
+                  fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                await confirmDailyOpenAI(dailyPrimary, ticket.modelOrdinal);
+              }
+            }
+          : context
+            ? {
+                beforeDispatch: async (input, ticket) => {
+                  // Admission supplies the original typed GatewayInput here without serializing it.
+                  await context.prepare(input as unknown as GatewayInput, direct.inputBudget);
+                  if (projectMemoryEnabled(definition)) await memoryGate(input, ticket);
+                }
+              }
+            : {})
       });
     }
     let wrapped = admission.wrap(selectedGateway, {
@@ -1985,6 +2089,11 @@ async function assemble(
         ? { beforeDispatch: memoryGate }
         : {})
     });
+    if (dispatch && dailyPrimary) {
+      if (!independentFallback) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+      // Explicit primary, not runtime failover: no health probe or Go attempt.
+      wrapped = independentFallback as typeof wrapped;
+    }
     if (dispatch && definition.geminiPublicSha256 && geminiFreeKey && goHealth) {
       const spec = config.ownerGeminiFree!,
         routeId = geminiGroup(spec.model),
@@ -2829,6 +2938,32 @@ export async function submitResearchTask({
     skillId,
     chartSkill
   });
+  const dailyPrimary = authorization?.dailyOpenAIPrimary;
+  if (
+    dailyPrimary &&
+    (dailyPrimary.profile !== 'isolated-daily-openai-primary@1' ||
+      !frozenDirectAuthority({
+        config,
+        authorization,
+        sourceManifestSha256,
+        schedule,
+        memoryMode
+      } as FrozenTask) ||
+      dailyBudget !== DAILY_BRIEF_BUDGET ||
+      dailyPrimary.projectId !== project.projectId ||
+      dailyPrimary.configSha256 !== hash(config) ||
+      !projectPostgres(project) ||
+      config.ownerConnectivity !== undefined ||
+      config.limits.model > dailyPrimary.maxModelCalls ||
+      !config.ownerOpenAIResponses ||
+      config.ownerOpenAIResponses.maxOutputTokens < dailyPrimary.maxOutputTokens ||
+      geminiPublicSha256 ||
+      captureBinding ||
+      ownerLinkedPdfRevision !== undefined ||
+      chartSkill !== undefined ||
+      enableOwnerClarification !== undefined)
+  )
+    fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
   const definition: FrozenTask = {
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
@@ -2900,7 +3035,8 @@ export async function submitResearchTask({
             costApproved: true,
             ...(config.ownerOpenAIResponses && authorization!.openAIApproved === true
               ? { openAIApproved: true }
-              : {})
+              : {}),
+            ...(dailyPrimary ? { dailyOpenAIPrimary: structuredClone(dailyPrimary) } : {})
           }
         : null,
     ...(memoryMode === undefined ? {} : { memoryMode }),

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.1.17",
-  "reviewedSource": "34f62395ee5e7c7bb723b4653c305ac342769707",
+  "reviewedVersion": "1.2.0",
+  "reviewedSource": "4c04bdcdab1c0114aac82b414a53e19ee2f38c8a",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.1.17-typescript-postgres.md",
+  "evidence": "docs/handoffs/v1.2.0-workspace-governance.md",
   "layers": [
     {
       "id": "L1",
@@ -230,15 +230,15 @@
       "group": "task",
       "name": "Daily Research Watch",
       "summary": {
-        "zh": "新闻筛选与完整日报交付",
-        "en": "News selection and complete digest"
+        "en": "PostgreSQL Watch and Digest",
+        "zh": "日报与摘要使用 PostgreSQL"
       },
       "boundary": {
-        "zh": "Web 与日报可分进程；邮件需授权",
-        "en": "Separate daily worker; opt-in mail"
+        "en": "Go default; isolated Responses trial",
+        "zh": "Go 默认；Responses 仅隔离试验"
       },
-      "status": "bounded",
-      "source": "src/gui-daily-watch.mjs",
+      "status": "enhanced",
+      "source": "src/gui-host/server.mts",
       "kind": "module",
       "article": {
         "slug": "agent-autonomous-scheduled-research",
@@ -262,7 +262,7 @@
         "en": "SQLite remains for the local archive",
         "zh": "SQLite 仅保留作本地运行路径"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/session/owner.mts",
       "kind": "module",
       "article": {
@@ -330,15 +330,15 @@
       "group": "loop",
       "name": "Context",
       "summary": {
-        "en": "Typed source-bound projection",
-        "zh": "原文绑定与上下文投影类型化"
+        "en": "Optional Owner history reference",
+        "zh": "按需附上 Owner 近期对话参考"
       },
       "boundary": {
-        "zh": "原文不随窗口改写",
-        "en": "Do not rewrite originals"
+        "en": "No PDF or scheduled attachment",
+        "zh": "PDF 和定时任务不注入"
       },
-      "status": "bounded",
-      "source": "src/context.mjs",
+      "status": "enhanced",
+      "source": "src/recent-context/dispatch.mts",
       "kind": "module",
       "article": {
         "slug": "agent-context-governance-actions",
@@ -487,7 +487,7 @@
         "en": "Unknown outcomes never replay",
         "zh": "结果未知时不重放原调用"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime/worker.mts",
       "kind": "module",
       "article": {
@@ -562,7 +562,7 @@
         "en": "Original ESM entry and proof formats",
         "zh": "保留原 ESM 入口与证明格式"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime/driver.mts",
       "kind": "module",
       "article": {
@@ -780,15 +780,15 @@
       "group": "tools",
       "name": "PDF",
       "summary": {
-        "en": "Retain readable physical PDF pages",
-        "zh": "保留可读 PDF 物理页与引用"
+        "en": "Local source-bound PDF research",
+        "zh": "本机按原页提取 PDF 证据"
       },
       "boundary": {
-        "zh": "支持静态链接和原生文本，不做 OCR",
-        "en": "Static links and text; no OCR"
+        "en": "Explicit consent; text layer only",
+        "zh": "明确同意，只支持文字层"
       },
-      "status": "bounded",
-      "source": "src/pdf-input.mjs",
+      "status": "enhanced",
+      "source": "src/gui-host/live-config.mts",
       "kind": "module",
       "article": {
         "slug": "024-agent-pdf-from-text-to-evidence",
@@ -1105,15 +1105,15 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "PDF cells, chart events, dual axes",
-        "zh": "PDF 引用、图表事件与双轴"
+        "en": "Workspace with optional home ideas",
+        "zh": "工作台支持可选首页推荐"
       },
       "boundary": {
-        "en": "Same owner and turn; not citations",
-        "zh": "仅同一项目、本轮；不等于引用"
+        "en": "Local offline mode needs no key",
+        "zh": "本机离线入口无需密钥"
       },
-      "status": "bounded",
-      "source": "src/gui/gui.mjs",
+      "status": "enhanced",
+      "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {
         "slug": "agent-conversation-admission-task-continuation",

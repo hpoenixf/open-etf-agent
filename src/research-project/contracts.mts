@@ -1,3 +1,8 @@
+import type {
+  OwnerRecentContextGrant,
+  RecentContextProjector
+} from '../recent-context/dispatch.mts';
+import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
 import type { Gateway as RuntimeGateway } from '../runtime/contracts.mts';
 export type ProjectRef = { projectDir: string };
 export type TaskRef = ProjectRef & { runId: string };
@@ -11,6 +16,13 @@ export type SecretNames = {
 };
 export type GatewayConfig = { provider: string; model: string; stream?: boolean } & (
   | { mode: 'live'; protocol: 'chat-completions'; endpoint: string; apiKeyEnv: string }
+  | {
+      mode: 'live';
+      protocol: 'responses';
+      endpoint: string;
+      apiKeyEnv: string;
+      maxOutputTokens: number;
+    }
   | { mode: 'fixture'; protocol: 'fixture@1'; endpoint?: never; apiKeyEnv?: never }
 );
 export type Limits = {
@@ -91,6 +103,7 @@ export type Approval = {
   dataApproved?: boolean;
   costApproved?: boolean;
   openAIApproved?: boolean;
+  dailyOpenAIPrimary?: DailyOpenAIBinding;
 };
 export type Schedule = Fields & {
   scheduledInstant: string;
@@ -180,6 +193,8 @@ export type Controls = {
   checkpointAccess?: string;
   onDelivery?: (value: unknown) => unknown;
   ownerMemoryCapture?: unknown;
+  ownerRecentContext?: OwnerRecentContextGrant;
+  confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>;
 };
 export type Reservation = {
   rootId: string;
@@ -248,7 +263,11 @@ export type ChatOptions = ProjectTransport & {
   reasoningEffort?: string;
   reasoningEffortProfile?: string;
 };
-export type DirectOptions = ProjectTransport & { maxOutputTokens: number; maxInputBytes: number };
+export type DirectOptions = ProjectTransport & {
+  maxOutputTokens: number;
+  maxInputBytes: number;
+  ownerRecentContext?: RecentContextProjector;
+};
 export type FreeOptions = Omit<ProjectTransport, 'authorization'> & {
   model: string;
   publicPrompt: string;

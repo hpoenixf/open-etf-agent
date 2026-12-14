@@ -16,27 +16,57 @@ function fail(code: string): never {
 }
 
 export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
-  // The file selects only the existing Chat Completions adapter and native per-Run limits.
+  // The file selects an existing adapter and native per-Run limits.
   // The trusted launcher passes an environment reference, not a credential in this file.
   if (
     !shape(input, [
       'gateway',
       'limits',
+      'pdfEvidence',
       'connectivity',
       'reasoningEffortProfile',
       'goMimoFallback',
       'openAIBackup',
       'geminiFreeBackup'
     ]) ||
-    !shape(input.gateway, ['provider', 'endpoint', 'model', 'apiKeyEnv', 'stream']) ||
+    !shape(input.gateway, [
+      'provider',
+      'endpoint',
+      'model',
+      'apiKeyEnv',
+      'stream',
+      'protocol',
+      'maxOutputTokens'
+    ]) ||
     !shape(input.limits, ['model', 'tool', 'maxRounds', 'maxTools', 'timeoutMs']) ||
     !Object.hasOwn(input.limits, 'model')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
+  // A sourced PDF turn is not a freeform profile. No connectivity, backups
+  // or owner-specific options may be inherited from another launch file.
+  const pdfEvidence = Object.hasOwn(input, 'pdfEvidence');
+  if (
+    pdfEvidence &&
+    (input.pdfEvidence !== 'source-bound@1' ||
+      !shape(input, ['gateway', 'limits', 'pdfEvidence']) ||
+      input.gateway.provider === OPENCODE_GO_OWNER_PROVIDER)
+  )
+    fail('GUI_PDF_EVIDENCE_CONFIG_INVALID');
+  const responses = input.gateway.protocol === 'responses';
+  if (
+    responses
+      ? !pdfEvidence
+      : Object.hasOwn(input.gateway, 'protocol') || Object.hasOwn(input.gateway, 'maxOutputTokens')
+  )
+    fail('GUI_LIVE_CONFIG_INVALID');
   const raw: Record<string, unknown> = {
     schemaVersion: 'research-project@1',
-    gateway: { ...input.gateway, mode: 'live', protocol: 'chat-completions' },
-    capabilities: ['report'],
+    gateway: {
+      ...input.gateway,
+      mode: 'live',
+      protocol: responses ? 'responses' : 'chat-completions'
+    },
+    capabilities: pdfEvidence ? ['report', 'pdf'] : ['report'],
     contextBytes: 1048576,
     limits: input.limits,
     ...(input.reasoningEffortProfile === undefined
@@ -50,6 +80,8 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
   // Project is the validating decoder for these untrusted operator values. Keep
   // its exact validation and refusal codes; no raw field is used as validated.
   const config = validateResearchConfig(raw as Parameters<typeof validateResearchConfig>[0]);
+  if (config.gateway.protocol === 'responses')
+    return { config, apiKey: openAIResponsesCredential(env) };
   const { endpoint, provider, model, apiKeyEnv } = config.gateway;
   const identity = (value: unknown): value is string =>
     typeof value === 'string' &&

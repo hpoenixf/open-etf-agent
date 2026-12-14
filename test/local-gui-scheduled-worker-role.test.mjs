@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
-import { createScheduledReportEmailHook } from '../src/scheduled-report-email.mjs';
+import {
+  createScheduledReportEmailHook,
+  inspectScheduledEmailDelivery,
+  DAILY_BRIEF_COPY_OUTBOX
+} from '../src/scheduled-report-email.mjs';
 
 const liveConfig = {
   gateway: {
@@ -122,6 +126,194 @@ test('split entry rejects a worker on a Web listener or without scheduling enabl
 
 const testPostgresUrl = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 for (const postgres of [false, true]) {
+  test(
+    `optional brief copies use separate original-report receipts (${postgres ? 'PostgreSQL' : 'SQLite'})`,
+    { skip: postgres && !testPostgresUrl ? 'requires isolated PostgreSQL' : false, timeout: 45000 },
+    async (t) => {
+      await mkdir('test-output', { recursive: true });
+      const projectDir = await mkdtemp(resolve('test-output/brief-copy-'));
+      if (postgres) {
+        const old = { ...process.env };
+        process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+        process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = testPostgresUrl;
+        t.after(() => {
+          for (const key of [
+            'OPEN_ETF_AGENT_RUNTIME_STORE',
+            'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'
+          ]) {
+            if (old[key] === undefined) delete process.env[key];
+            else process.env[key] = old[key];
+          }
+        });
+      }
+      const date = '2027-02-04';
+      const at = (hhmm) => Date.parse(date + 'T' + hhmm + ':00+08:00');
+      const confirmedAtMs = at('08:50');
+      let now = confirmedAtMs,
+        calls = 0,
+        worker,
+        web;
+      const sent = [],
+        copies = [];
+      const ready = Promise.withResolvers(),
+        resume = Promise.withResolvers();
+      t.after(async () => {
+        resume.resolve();
+        await worker?.close();
+        await web?.close();
+        await rm(projectDir, { recursive: true, force: true });
+      });
+      const primary = {
+        address: 'first@example.invalid',
+        enabled: true,
+        verified: true,
+        version: 'first-v1'
+      };
+      const destination = { ...primary, address: 'second@example.invalid', version: 'second-v1' };
+      const fullReportOrigin = 'https://fixture.example';
+      const options = {
+        projectDir,
+        env,
+        liveConfig,
+        dailyClock: () => now,
+        async fetchImpl() {
+          return Response.json({
+            choices: [
+              {
+                message: { role: 'assistant', content: 'Original fixture report ' + ++calls },
+                finish_reason: 'stop'
+              }
+            ]
+          });
+        },
+        onDailyCompleted: createScheduledReportEmailHook({
+          fullReportOrigin,
+          resolveConfirmedDestination: () => primary,
+          transport(payload) {
+            sent.push(payload);
+            return sent.length === 5
+              ? { status: 'unknown' }
+              : { status: 'accepted', receiptId: 'original-' + sent.length };
+          }
+        })
+      };
+      web = await startLocalGui({ ...options, processRole: 'web' });
+      const path = '/api/daily-watch';
+      const read = () => fetch(web.origin + path).then((r) => r.json());
+      const add = async (question, localTime) => {
+        const response = await fetch(web.origin + path, {
+          method: 'POST',
+          headers: { origin: web.origin, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            question,
+            localTime,
+            enabled: true,
+            emailEnabled: true,
+            emailConsentToken: (await read()).emailConsentToken
+          })
+        });
+        assert.equal(response.status, 201);
+        return (await response.json()).id;
+      };
+      const morning = await add('【早报】Synthetic news', '09:00');
+      const custom = await add('Other synthetic research', '09:01');
+      const evening = await add('晚报：Synthetic news', '20:00');
+      const revoked = await add('【晚报】Withdrawn', '20:01');
+      const uncertain = await add('【晚报】Unknown primary', '20:02');
+      const receipt = (id, directory = DAILY_BRIEF_COPY_OUTBOX) =>
+        inspectScheduledEmailDelivery({
+          directory: join(projectDir, directory),
+          occurrenceId: id + ':' + date
+        });
+      worker = await startLocalScheduledWorker(options);
+      now = at('09:00');
+      await worker.sweepDaily();
+      await worker.sweepDailyBriefCopies();
+      assert.equal(sent.length, 1);
+      assert.equal((await receipt(morning)).status, 'not-started');
+      await worker.close();
+      let approval = { primary, destination, confirmedAtMs };
+      let revokeChecks = 0;
+      const dailyBriefCopy = {
+        watchIds: [morning, custom, evening, revoked, uncertain],
+        fullReportOrigin,
+        resolveConfirmedCopy: async ({ watchId, date: day }) => {
+          assert.equal(day, date);
+          if (watchId === revoked && ++revokeChecks > 1) return null;
+          return approval;
+        },
+        async transport(payload) {
+          copies.push(payload);
+          if (copies.length === 1) {
+            ready.resolve();
+            await resume.promise;
+            return { status: 'accepted', receiptId: 'copy-1' };
+          }
+          throw new Error('Uncertain fixture acknowledgment');
+        }
+      };
+      const open = () => startLocalScheduledWorker({ ...options, dailyBriefCopy });
+      worker = await open();
+      const allowed = approval;
+      for (approval of [
+        null,
+        { ...allowed, confirmedAtMs: now + 1 },
+        { ...allowed, destination: { ...destination, address: primary.address.toUpperCase() } },
+        { ...allowed, primary: { ...primary, version: 'different' } }
+      ]) {
+        await worker.sweepDailyBriefCopies();
+        assert.equal((await receipt(morning)).status, 'not-started');
+      }
+      approval = allowed;
+      const order = Promise.all([worker.sweepDailyBriefCopies(), worker.sweepDailyBriefCopies()]);
+      await Promise.race([ready.promise, order.then(() => assert.fail('copy never started'))]);
+      // A slow copy cannot hold the next primary occurrence.
+      now = at('09:01');
+      await worker.sweepDaily();
+      assert.equal(sent.length, 2);
+      resume.resolve();
+      await order;
+      await worker.sweepDailyBriefCopies();
+      assert.equal((await receipt(custom)).status, 'not-started');
+      assert.deepEqual(await receipt(morning), {
+        status: 'accepted',
+        attempts: 1,
+        receiptId: 'copy-1'
+      });
+      await worker.close();
+      worker = await open();
+      for (const time of ['20:00', '20:01', '20:02']) {
+        now = at(time);
+        await worker.sweepDaily();
+        await worker.sweepDailyBriefCopies();
+      }
+      assert.deepEqual(await receipt(evening), { status: 'unknown', attempts: 1 });
+      assert.equal((await receipt(revoked)).status, 'not-dispatched');
+      assert.equal((await receipt(uncertain)).status, 'not-started');
+      assert.equal((await receipt(uncertain, 'scheduled-email')).status, 'unknown');
+      assert.equal((await receipt(evening, 'scheduled-email')).status, 'accepted');
+      await worker.close();
+      worker = await open();
+      await worker.sweepDaily();
+      await worker.sweepDailyBriefCopies();
+      assert.equal(calls, 5);
+      assert.equal(sent.length, 5);
+      assert.equal(copies.length, 2);
+      for (const [original, copy] of [
+        [sent[0], copies[0]],
+        [sent[2], copies[1]]
+      ]) {
+        assert.equal(original.to, primary.address);
+        assert.equal(copy.to, destination.address);
+        assert.notEqual(original.idempotencyKey, copy.idempotencyKey);
+        assert.ok(original.html);
+        for (const field of ['subject', 'text', 'html']) assert.equal(original[field], copy[field]);
+      }
+      const history = (await read()).items;
+      assert.equal(history.find((row) => row.id === evening).history[0].emailStatus, 'accepted');
+      assert.equal(history.find((row) => row.id === uncertain).history[0].emailStatus, 'unknown');
+    }
+  );
   test(
     `a dedicated worker completes the due slot during a Web restart (${postgres ? 'PostgreSQL runtime' : 'SQLite'})`,
     { skip: postgres && !testPostgresUrl ? 'requires isolated PostgreSQL' : false, timeout: 90000 },
