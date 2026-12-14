@@ -1,1 +1,1 @@
-export { ownerToolCatalog } from './gui-tool-catalog.mts';
+export { ownerToolCatalog } from './gui-host/tool-catalog.mts';

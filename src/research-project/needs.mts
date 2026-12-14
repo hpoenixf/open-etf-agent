@@ -14,7 +14,7 @@ import {
   parseResearchNeeds,
   researchNeedLimits as limits,
   researchNeedStatuses as statuses
-} from '../research-needs-input.mts';
+} from './needs-input.mts';
 
 export const RESEARCH_NEEDS_TOOL = 'update_research_needs';
 export const RESEARCH_NEEDS_RECEIPT = 'research-needs-update@1';

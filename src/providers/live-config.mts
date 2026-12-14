@@ -1,7 +1,7 @@
 import { open, constants } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
-import { safeDirectory } from './storage-files.mjs';
+import { safeDirectory } from '../storage/files.mts';
 interface LiveConfigOptions {
   path?: string;
   expected?: { baseUrl: string; model: string };

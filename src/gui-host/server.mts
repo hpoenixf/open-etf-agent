@@ -16,7 +16,7 @@ import {
   readConversationMemoryCard,
   confirmSuggestedConversationMemory
 } from '../owner-memory/conversation-capture.mjs';
-import { ownerToolCatalog } from '../gui-tool-catalog.mjs';
+import { ownerToolCatalog } from './tool-catalog.mts';
 import { isResearchSkillChoice } from '../financial-analysis-methods.mjs';
 import {
   INPUT_CHART_SKILL,

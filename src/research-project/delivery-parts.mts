@@ -9,7 +9,7 @@ import {
   validDeliveryId as id,
   exactDeliveryFields as exact,
   validateDeliveryArguments
-} from '../research-delivery-contract.mts';
+} from './delivery-contract.mts';
 
 import type { readSessionRowViewSync } from '../session/row-view.mts';
 import type { RuntimeToolCall } from '../runtime/proposal.mts';

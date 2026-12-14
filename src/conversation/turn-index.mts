@@ -2,9 +2,9 @@ import { lstat, open, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
-import { safeDirectory } from './storage-files.mjs';
-import { postgresOwnerScope } from './postgres/owner-scope.mts';
-import { withPostgresRuntimeScope } from './postgres/async-transaction.mts';
+import { safeDirectory } from '../storage/files.mts';
+import { postgresOwnerScope } from '../postgres/owner-scope.mts';
+import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 
 const FILE = '.display-turn-order.sqlite';
 const APP_ID = 0x4f544944;

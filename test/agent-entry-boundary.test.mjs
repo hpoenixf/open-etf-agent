@@ -20,7 +20,7 @@ const forbidProduct =
  import { registerHooks } from 'node:module';
  registerHooks({resolve(spec, ctx, next) {
    const r = next(spec,ctx);
-   if (/[/]src[/](?:gui[/.-]|guest-ui[/]|finance[/]|portfolio[-/]|owner-portfolio|financial-chart|filing-answer|research-(?:control|budget)-policy|daily-brief|account-|schedule-delivery[/]|watch-worker)/.test(r.url))
+   if (/[/]src[/](?:gui[/.-]|guest-ui[/]|finance[/]|portfolio[-/]|owner-portfolio|financial-chart|filing-answer|research-(?:project[/])?(?:control|budget)-policy|daily-brief|account-|schedule-delivery[/]|watch-worker)/.test(r.url))
      throw Error('Business module imported from Agent CLI: ' + r.url);
    return r;
  }});

@@ -1,7 +1,7 @@
 import { lstat, realpath, open, link, unlink, mkdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { resolveStorageDirectory } from '../storage-path.mts';
+import { resolveStorageDirectory } from './path.mts';
 import type { FileHandle } from 'node:fs/promises';
 type Operation =
   | { syscall: 'link'; path: string; dest: string }

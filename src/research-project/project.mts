@@ -36,7 +36,7 @@ import {
   bindOwnerCaptureTool,
   ownerCaptureBinding
 } from '../owner-memory/conversation-capture.mjs';
-import { visibleResearchOutput, partialResearchOutput } from '../research-output-view.mts';
+import { visibleResearchOutput, partialResearchOutput } from './output-view.mts';
 import { ON_DEMAND_TOOL_MENU, planResearchToolMenu } from '../research-tool-menu.mjs';
 import {
   RESEARCH_DELIVERY,

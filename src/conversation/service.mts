@@ -153,7 +153,7 @@ import {
   dailyBriefLabel
 } from '../conversation-daily-context.mjs';
 import { readConversationCalculations } from '../conversation-history.mjs';
-import { publishIndexedTurn, readTurnIndex } from '../conversation-turn-index.mts';
+import { publishIndexedTurn, readTurnIndex } from './turn-index.mts';
 import { projectPostgres } from '../project-persistence.mjs';
 import { join } from 'node:path';
 import { lstat, readdir } from 'node:fs/promises';

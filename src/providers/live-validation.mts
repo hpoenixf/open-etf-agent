@@ -121,7 +121,7 @@ export async function runPinnedValidation({
     'src/live-transport.mjs',
     'src/live-validation.mjs',
     'src/live-trace.mjs',
-    'src/live-config.mts',
+    'src/providers/live-config.mts',
     'src/providers/live-options.mts',
     'src/providers/live-transport.mts',
     'src/providers/live-validation.mts',

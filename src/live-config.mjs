@@ -1,1 +1,1 @@
-export { loadLiveConfig } from './live-config.mts';
+export { loadLiveConfig } from './providers/live-config.mts';
