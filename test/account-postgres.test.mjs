@@ -135,6 +135,16 @@ test(
       preparePostgresAccountDatabase,
       provisionPostgresOfflineAccount
     } = await import('../src/account/postgres.mts');
+    async function canonical(action, config) {
+      const file = join(at, 'command-' + randomUUID() + '.json');
+      await writeFile(file, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
+      return execFileSync(process.execPath, ['src/account-cli.mjs', action, '--config', file], {
+        env: { PATH: '/usr/bin:/bin', HOME: at, TMPDIR: at, LANG: 'C.UTF-8' },
+        encoding: 'utf8',
+        timeout: 10000,
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    }
     const runtime = options[roles.runtime],
       owner = options[roles.migrate],
       provision = options[roles.provision];
@@ -153,7 +163,7 @@ test(
     await t.test(
       'fresh explicit migration succeeds once, elevated roles and wrong binding are refused',
       async () => {
-        await preparePostgresAccountDatabase(owner);
+        assert.equal(await canonical('migrate', owner), 'Account database prepared.\n');
         await assert.rejects(preparePostgresAccountDatabase(owner), {
           code: 'ACCOUNT_PG_STORE_ALREADY_EXISTS'
         });
@@ -200,8 +210,10 @@ test(
           await assert.rejects(provisionPostgresOfflineAccount({ ...runtime, ...profile }), {
             code: 'ACCOUNT_PG_ROLE_REQUIRED'
           });
-          const result = await provisionPostgresOfflineAccount({ ...provision, ...profile });
-          assert.match(accountProjectBasename(result.subject), /^u-[a-f0-9]{64}$/);
+          const result = JSON.parse(await canonical('provision', { ...provision, ...profile }));
+          assert.deepEqual(Object.keys(result).sort(), ['projectBasename', 'subject']);
+          assert.match(result.projectBasename, /^u-[a-f0-9]{64}$/);
+          assert.equal(result.projectBasename, accountProjectBasename(result.subject));
           subjects.push(result.subject);
           await assert.rejects(provisionPostgresOfflineAccount({ ...provision, ...profile }), {
             code: 'ACCOUNT_EMAIL_EXISTS'

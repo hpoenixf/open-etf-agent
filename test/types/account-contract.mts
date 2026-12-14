@@ -1,18 +1,18 @@
 import type { AccountAuth, AccountSiteOptions, startAccountSite } from '../../src/account/site.mts';
 import type {
-  AccountDatabaseOptions,
-  openBetterAuth,
-  provisionOfflineAccount
-} from '../../src/account/better-auth.mts';
+  PostgresAccountDatabaseOptions,
+  openPostgresBetterAuth,
+  provisionPostgresOfflineAccount
+} from '../../src/account/postgres.mts';
 
-declare const session: Awaited<ReturnType<typeof openBetterAuth>>;
-declare const paths: AccountDatabaseOptions;
+declare const session: Awaited<ReturnType<typeof openPostgresBetterAuth>>;
+declare const paths: PostgresAccountDatabaseOptions;
 declare const serve: typeof startAccountSite;
-declare const provision: typeof provisionOfflineAccount;
+declare const provision: typeof provisionPostgresOfflineAccount;
 const adapter: AccountAuth = session;
 const site: AccountSiteOptions = { origin: paths.origin, projectRoot: 'projects', auth: adapter };
 void serve(site);
-session.close();
+void session.close();
 // @ts-expect-error The live listener cannot enable offline account provisioning.
 void serve({ ...site, allowOfflineSignup: true });
 // @ts-expect-error A server cannot bind without an authentication boundary.

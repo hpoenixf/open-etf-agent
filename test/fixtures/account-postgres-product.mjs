@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -91,11 +91,9 @@ async function report(site, workspace, cookie) {
 }
 
 async function launch(configPath) {
-  const child = spawn(
-    process.execPath,
-    ['src/account/postgres-cli.mts', 'serve', '--config', configPath],
-    { stdio: ['ignore', 'pipe', 'ignore'] }
-  );
+  const child = spawn(process.execPath, ['src/account-cli.mjs', 'serve', '--config', configPath], {
+    stdio: ['ignore', 'pipe', 'ignore']
+  });
   const output = createInterface({ input: child.stdout });
   const exit = once(child, 'exit');
   const stop = async () => {
@@ -119,6 +117,23 @@ async function launch(configPath) {
   } finally {
     output.close();
   }
+}
+
+async function refuse(at, config, code) {
+  const configPath = join(at, 'refuse-' + randomUUID() + '.json');
+  await writeFile(configPath, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
+  const result = spawnSync(
+    process.execPath,
+    ['src/account-cli.mjs', 'serve', '--config', configPath],
+    {
+      encoding: 'utf8',
+      timeout: 10000
+    }
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr.trim(), code);
 }
 
 export async function exercisePostgresAccountProduct({
@@ -167,11 +182,9 @@ export async function exercisePostgresAccountProduct({
   try {
     delete process.env[envNames[0]];
     delete process.env[envNames[1]];
-    await assert.rejects(startPostgresAccountSite(config), { code: 'ACCOUNT_PG_RUNTIME_REQUIRED' });
+    await refuse(at, config, 'ACCOUNT_PG_RUNTIME_REQUIRED');
     process.env[envNames[0]] = 'postgres';
-    await assert.rejects(startPostgresAccountSite(config), {
-      code: 'PROJECT_POSTGRES_URL_REQUIRED'
-    });
+    await refuse(at, config, 'PROJECT_POSTGRES_URL_REQUIRED');
     process.env[envNames[1]] = runtimeUrl;
     await assert.rejects(
       startPostgresAccountSite({
@@ -180,9 +193,10 @@ export async function exercisePostgresAccountProduct({
       }),
       { code: 'ACCOUNT_PG_SUBJECTS_REQUIRED' }
     );
-    await assert.rejects(
-      startPostgresAccountSite({ ...config, databaseUrlFile: join(at, 'not-present.url') }),
-      { code: 'ACCOUNT_PG_UNAVAILABLE' }
+    await refuse(
+      at,
+      { ...config, databaseUrlFile: join(at, 'not-present.url') },
+      'ACCOUNT_PG_UNAVAILABLE'
     );
     await assert.rejects(startPostgresAccountSite(config), { code: 'ENOENT' });
     assert.deepEqual(await readdir(projectRoot), []);
@@ -204,20 +218,12 @@ export async function exercisePostgresAccountProduct({
     const firstPath = join(projectRoot, accountProjectBasename(subjects[0]));
     const recordPath = join(firstPath, 'project.json');
     const before = await readFile(recordPath);
-    await assert.rejects(
-      startPostgresAccountSite({
-        ...config,
-        owners: [{ ...config.owners[0], projectId: randomUUID() }]
-      }),
-      { message: 'GUI_EXISTING_PROJECT_BINDING' }
+    await refuse(
+      at,
+      { ...config, owners: [{ ...config.owners[0], projectId: randomUUID() }] },
+      'GUI_EXISTING_PROJECT_BINDING'
     );
-    await assert.rejects(
-      startPostgresAccountSite({
-        ...config,
-        storeId: randomUUID()
-      }),
-      { code: 'ACCOUNT_PG_STORE_MISMATCH' }
-    );
+    await refuse(at, { ...config, storeId: randomUUID() }, 'ACCOUNT_PG_STORE_MISMATCH');
     app = await startPostgresAccountSite(config);
     const a = await signIn(app, users[0]),
       b = await signIn(app, users[1]);

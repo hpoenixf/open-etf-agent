@@ -1,39 +1,39 @@
-# PostgreSQL account backing: isolated qualification
+# The PostgreSQL account Workspace
 
-This is a candidate for [#218](https://github.com/hpoenixf/open-etf-agent/issues/218), not a hosted login cutover. It does not change `account-cli serve`, its routes, the Workbench owner adapter, Guest, or any existing account. No data transfer is provided. Do not prepare an existing deployment using these instructions.
+The supported account CLI uses PostgreSQL for identity and mounts only previously prepared PostgreSQL Workspaces. All three commands require explicit PostgreSQL configuration. Old SQLite `stateDir` configuration is rejected, not converted. This is the account slice of [#218](https://github.com/hpoenixf/open-etf-agent/issues/218), not a live cutover or data migration. Keep previous stores intact.
 
-## Roles and store identity
+## Roles and identity
 
-Better Auth remains at the lock's 1.7.27 and supports a native [pg Pool](https://better-auth.com/docs/adapters/postgresql). The adapter accepts a fixed HTTPS origin, the existing private auth secret format, an owner-only absolute file containing the account PostgreSQL DSN, and an explicit UUID for the expected identity store (`storeId`). Keep the selected UUID constant after preparation. It is not a user's ID or a credential. Reject a missing or mismatched binding; do not initialize from the server.
+Better Auth remains pinned to 1.7.27 with its [native PostgreSQL adapter](https://better-auth.com/docs/adapters/postgresql). Configure a fixed HTTPS origin, a private auth secret file, a private file containing the PostgreSQL DSN and a fixed UUID (`storeId`) for the selected identity store. The UUID is not a user's identity or a credential. Use TLS with verification for remote TCP, or a dedicated private Unix socket. Never pass passwords or DSNs in command arguments, logs or repository files.
 
-Instantiate the candidate only against a disposable account schema `open_etf_account`. The bootstrap operator pre-creates the empty schema with a dedicated migration owner; the migration itself accepts no elevated role and only a fresh schema. Grant no access to `open_etf_runtime`. Use separate principals for migration, server sign-in/sign-out, and offline provisioning. Use TLS with verification for remote TCP, or a dedicated private Unix socket. Never pass secret or DSN bytes in flags, logs, generated repository files, or fixtures.
+For qualification, use a disposable account schema `open_etf_account`. The operator pre-creates the empty schema with a dedicated migration owner. Use separate principals for migration, sign-in/sign-out and offline provisioning, with no access to `open_etf_runtime`. The test includes the exact role grants. Keep the cookie, session, logout and database-backed throttle policies unchanged. There is no public signup or account relinking.
 
-The explicit `preparePostgresAccountDatabase` operation applies the pinned adapter's compiled schema and exact store binding in the same transaction. The schema owner alone performs this. `openPostgresBetterAuth` only reads the pinned schema and verifies the store. `provisionPostgresOfflineAccount` is not an HTTP handler; it reads the new subject back from `"user"` before returning. Preserve all current operator-auth semantics: no public signup, no ID override, no account relinking, secure host-only cookie, database-backed throttle, existing subject-derived directory, immediate logout verified against the store. The regression test describes the role grants in executable SQL.
+## Prepare before serving
+
+From a source checkout with the locked app and Better Auth sidecar installed:
+
+```sh
+node src/account-cli.mjs migrate --config /absolute/private/migrate.json
+node src/account-cli.mjs provision --config /absolute/private/provision.json
+node src/account-cli.mjs serve --config /absolute/private/serve.json
+```
+
+Each config is a mode-0600 JSON file. The common keys are `origin`, `secretFile`, `databaseUrlFile` and `storeId`; use the matching role's DSN file for each action. `migrate` accepts only the common keys. It prepares the schema and the store binding in one transaction and refuses nonempty or already bound schemas. It neither loads old data nor runs automatically. `provision` adds `name`, `email` and `passwordFile`. It is only an offline operator command and returns the verified opaque subject and its deterministic Project basename.
+
+`serve` instead adds `projectRoot`, `port` and `owners`. Each owner entry has exactly `subject` and `projectId`, which the operator pins from the existing stores. Preserve the directory computed from the original account subject and the original immutable Project UUID. The Workspace runtime role and configuration come from `OPEN_ETF_AGENT_RUNTIME_STORE=postgres` and `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL`, separately from authentication. No browser request can supply these settings or choose a Project path.
+
+Before listening, the server checks the store UUID, requires already provisioned credential subjects, and verifies every pinned existing Project and its PostgreSQL registration. It does not initialize a missing Project, change its configuration or install its database schema. This mounts the restricted fixture Workspace profile only, with no provider credentials or scheduler. Removing a subject from the operator pins excludes it on restart even if it has an otherwise valid session. Guest remains separate.
 
 ## Qualification
 
-From a clean Node 26 install, use the existing pinned sidecar installer (`node scripts/install-account-deps.mjs`). For a disposable real PostgreSQL 17 test with an existing local installation and an owned temporary path:
+In a clean Node 26 install, run the existing pinned sidecar installer (`node scripts/install-account-deps.mjs`). With an installed PostgreSQL 17+ and an owned test directory, run:
 
 ```sh
 OPEN_ACCOUNT_TEST_PG_BIN=/absolute/path/to/postgres/bin \
-  OPEN_ACCOUNT_REAL_TEST=1 \
-  node --test --test-concurrency=1 test/account-postgres.test.mjs test/account-site.test.mjs
+  node --test --test-concurrency=1 \
+    test/account-postgres.test.mjs test/account-site.test.mjs test/guest-site.test.mjs
 ```
 
-The new test initializes and destroys its own private cluster on a new loopback port, with unique SCRAM passwords and no Unix listener. It does not accept a pre-existing DB URL. Test with real owner, sign-in, and provision principals, no egress required. The old account regression continues to exercise the pre-existing fixture entrypoint until the product path is separately switched.
+The account qualification initializes and destroys its own loopback-only cluster with unique test passwords. It does not accept an existing database URL. The dedicated CI job does not skip PostgreSQL. The suite executes the actual canonical commands, verifies missing or wrong configuration does not open a listener, and checks distinct users, the original report after restart, durable logout and Guest isolation. The in-process HTTP fixture suite is not a separate SQLite product mode.
 
-Not yet qualified: switching an existing site, transferring active identities/sessions/authorization, and rollback over a real deployment. The preserved SQLite file is not disposable merely because the new adapter works.
-
-## Explicit authenticated Workspace candidate
-
-The new launcher is separate from the old account server. It only serves the existing fixture/research Workspace profile; it injects no provider credentials, changes no scheduler, and is not an existing site's cutover. In an isolated validation environment, pre-provision the users and their individual PostgreSQL Workspaces using the existing operator paths. Keep each subject's original `accountProjectBasename(subject)` directory and persisted Project UUID. Do not point this launcher at a legacy or empty directory to convert it.
-
-Use a mode-0600 JSON configuration with exactly `origin`, `projectRoot`, `port`, `secretFile`, `databaseUrlFile`, `storeId`, and `owners`. Each entry in `owners` is an explicit operator pin with exactly `subject` and `projectId` from the pre-existing stores. A Project path is never a configurable owner override. Pins are not learned from browsers and do not create a second persistent registry. Trusted process configuration still supplies `OPEN_ETF_AGENT_RUNTIME_STORE=postgres` and `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL` for the independent Workspace runtime role. The auth and runtime roles must not be interchangeable.
-
-```sh
-node src/account/postgres-cli.mts serve --config /absolute/private/path
-```
-
-Before listening, it verifies the exact identity-store UUID, the already provisioned credential subjects, every selected Workspace's existing PostgreSQL registration, and matching immutable Project identifiers. There is no new-user signup or empty Project fallback; missing or mismatched binding stops startup. Mounted requests may only select the Project derived from the currently validated session subject. Removing a subject from the operator pin file and restarting excludes it even if an otherwise valid auth session still exists. Existing cookie/login/logout policies and the separate Guest path do not change.
-
-The real PostgreSQL test includes the actual launcher, a preserved synthetic report hash after restart, and cross-account/Guest-request rejection. Connection failures and invalid/missing pin configuration leave original stores unchanged. A deliberate live migration of identities, schedules or private content remains outside this candidate.
+A real deployment still needs a separate decision and proof that identities, sessions, authorization, original Projects and private data remain intact. Do not apply these setup commands to an existing account store.

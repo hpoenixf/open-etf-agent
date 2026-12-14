@@ -1,5 +1,7 @@
 # Open 0.43 account site | staged candidate, not activated
 
+> Historical v0.43 verification only. Current account commands require PostgreSQL; use the [account Workspace guide](../account-postgres-qualification.md). Do not apply the legacy SQLite setup below to a current deployment.
+
 The new account entrypoint does not replace the deployed single-owner gate and
 does not start a GUI socket behind each user. Production needs one HTTPS proxy
 to a single authenticated loopback listener. Every protected asset, API, report

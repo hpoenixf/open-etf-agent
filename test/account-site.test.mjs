@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { accountProjectBasename, startAccountSite } from '../src/account-site.mjs';
 import { sha256 } from '../src/source.mjs';
@@ -260,56 +261,37 @@ test('operator cookie policy fails closed and unsafe subject cannot become a fil
     { code: 'ACCOUNT_ORIGIN_CONFIG' }
   );
 });
-test(
-  'real Better Auth database revokes prior cookies and survives process restart',
-  { skip: process.env.OPEN_ACCOUNT_REAL_TEST !== '1' },
-  async (t) => {
-    const { openBetterAuth, prepareAccountDatabase, provisionOfflineAccount } =
-      await import('../src/account-better-auth.mjs');
-    const root = await workspace(t),
-      stateDir = join(root, 'auth'),
-      secretFile = join(root, 'secret');
-    await writeFile(secretFile, randomBytes(32).toString('base64url'), { mode: 0o600 });
-    const db = { origin, secretFile, stateDir };
-    await prepareAccountDatabase(db);
-    for (const [i, c] of creds.entries()) {
-      const passwordFile = join(root, 'password-' + i);
-      await writeFile(passwordFile, c.password, { mode: 0o600 });
-      const r = await provisionOfflineAccount({
-        ...db,
-        ...c,
-        passwordFile,
-        name: 'Local fixture ' + i
-      });
-      assert.match(accountProjectBasename(r.subject), /^u-[a-f0-9]{64}$/);
-    }
-    let auth = await openBetterAuth(db);
-    const projectRoot = join(root, 'projects');
-    let app = await startAccountSite({ origin, projectRoot, auth });
-    t.after(async () => {
-      await app.close();
-      auth?.close();
+test('canonical account commands reject SQLite configuration without creating a listener or state', async (t) => {
+  const root = await workspace(t);
+  const config = join(root, 'config.json');
+  const common = { origin, secretFile: join(root, 'secret'), stateDir: join(root, 'legacy') };
+  const actionConfigs = [
+    [
+      'serve',
+      { ...common, projectRoot: join(root, 'projects'), port: 0 },
+      'ACCOUNT_PG_SITE_CONFIG'
+    ],
+    ['migrate', common, 'ACCOUNT_PG_CLI_CONFIG'],
+    [
+      'provision',
+      { ...common, name: 'One', email: 'one@example.test', passwordFile: join(root, 'password') },
+      'ACCOUNT_PG_CLI_CONFIG'
+    ]
+  ];
+  for (const [action, data, expected] of actionConfigs) {
+    await writeFile(config, JSON.stringify(data), { mode: 0o600 });
+    const r = spawnSync(process.execPath, ['src/account-cli.mjs', action, '--config', config], {
+      env: { PATH: process.env.PATH, HOME: root, TMPDIR: root, LANG: 'C.UTF-8' },
+      encoding: 'utf8',
+      timeout: 8000
     });
-    const a = await signIn(app, creds[0]),
-      b = await signIn(app, creds[1]);
-    const report = await createSyntheticReport(app, a);
-    assert.equal((await send(app, report.reportPath, { cookie: b })).status, 404);
-    const out = await mutation(app, '/api/auth/sign-out', {}, a);
-    assert.equal(out.status, 200, out.text);
-    assert.equal((await send(app, report.reportPath, { cookie: a })).status, 401);
-    const again = await signIn(app, creds[0]);
-    await app.close();
-    auth.close();
-    auth = null;
-    auth = await openBetterAuth(db);
-    app = await startAccountSite({ origin, projectRoot, auth });
-    assert.equal(
-      sha256((await send(app, report.reportPath, { cookie: again })).text),
-      report.sha256
-    );
-    assert.equal((await send(app, report.reportPath, { cookie: a })).status, 401);
+    assert.equal(r.error, undefined);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr.trim(), expected);
+    assert.deepEqual(await readdir(root), ['config.json']);
   }
-);
+});
 test('logout does not claim revocation if a previously issued cookie still resolves', async (t) => {
   const root = await workspace(t);
   const auth = {
