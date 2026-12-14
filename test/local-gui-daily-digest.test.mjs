@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyHttpWorkspace, dailyHttpPostgres } from './fixtures/daily-http-workspace.mjs';
+import { dailyHttpWorkspace, dailyHttpCase } from './fixtures/daily-http-workspace.mjs';
 
 const at = (date, time) => Date.parse('2026-11-' + date + 'T' + time + ':00+08:00');
 const liveConfig = {
@@ -26,12 +26,12 @@ async function setup(t, postgres = false) {
   };
 }
 
-test('independent digest is consented, one local day, non-sensitive, and never starts research or legacy per-watch email', async (t) => {
+async function digestMembership(t, postgres = false) {
   let time = at('22', '07:45'),
     model = 0,
     legacy = 0,
     deliveries = [];
-  const launch = await setup(t);
+  const launch = await setup(t, postgres);
   const opts = {
     dailyClock: () => time,
     async fetchImpl(_url, options) {
@@ -54,7 +54,8 @@ test('independent digest is consented, one local day, non-sensitive, and never s
       version: 'owner-digest-mock',
       recipientPreview: 'm***@test.invalid',
       async deliver(value) {
-        assert.equal(value.confirmed(), true);
+        assert.equal(value.confirmed(), !postgres);
+        assert.equal(await value.confirmCurrent(), true);
         deliveries.push(value);
         return { status: 'unknown' };
       }
@@ -146,21 +147,26 @@ test('independent digest is consented, one local day, non-sensitive, and never s
     ).status,
     409
   );
-});
+}
+dailyHttpCase(
+  'independent digest is consented, one local day, non-sensitive, and never starts research or legacy per-watch email',
+  digestMembership
+);
 
-test('withdrawal between slot freeze and delivery disallows the original payload, not a new send', async (t) => {
+async function withdrawAtDispatch(t, postgres = false) {
   let time = at('22', '07:50'),
     calls = 0,
     allowed;
-  const launch = await setup(t);
+  const launch = await setup(t, postgres);
   let site, dropped;
   site = await launch({
     dailyClock: () => time,
     ownerDailyDigest: {
       version: 'verified-recipient',
-      async deliver({ confirmed }) {
+      async deliver({ confirmed, confirmCurrent }) {
         calls++;
-        assert.equal(confirmed(), true);
+        assert.equal(confirmed(), !postgres);
+        assert.equal(await confirmCurrent(), true);
         assert.equal(
           (
             await site.post('/api/daily-watch/' + dropped.id, {
@@ -172,7 +178,7 @@ test('withdrawal between slot freeze and delivery disallows the original payload
           ).status,
           200
         );
-        allowed = confirmed();
+        allowed = await confirmCurrent();
         return { status: allowed ? 'accepted' : 'not-dispatched' };
       }
     }
@@ -203,15 +209,19 @@ test('withdrawal between slot freeze and delivery disallows the original payload
   assert.equal(calls, 1);
   assert.equal(allowed, false);
   assert.equal((await site.daily()).digest.history[0].status, 'not-dispatched');
-});
+}
+dailyHttpCase(
+  'withdrawal between slot freeze and delivery disallows the original payload, not a new send',
+  withdrawAtDispatch
+);
 
-test('composed digest verifies original publication and cold-recovers provider acceptance without any second mail', async (t) => {
+async function recoverAcceptance(t, postgres = false) {
   const { createDailyDigestHook, inspectDailyDigestEmail } =
     await import('../src/daily-digest-email.mjs');
   let time = at('22', '07:50'),
     models = 0,
     mail = [];
-  const launch = await setup(t);
+  const launch = await setup(t, postgres);
   const target = {
     address: 'only-owner@example.invalid',
     version: 'synthetic-owner-revision',
@@ -226,7 +236,7 @@ test('composed digest verifies original publication and cold-recovers provider a
     async deliver(job) {
       const hook = createDailyDigestHook({
         ownerOrigin,
-        resolveConfirmedDestination: () => (job.confirmed() ? target : null),
+        resolveConfirmedDestination: async () => ((await job.confirmCurrent()) ? target : null),
         async transport(body) {
           mail.push(body);
           return { status: 'accepted', receiptId: 'mock-only-accepted' };
@@ -298,7 +308,11 @@ test('composed digest verifies original publication and cold-recovers provider a
   await cold.sweepDigest();
   assert.equal((await cold.daily()).digest.history[0].status, 'accepted');
   assert.deepEqual([models, mail.length], [1, 1]);
-});
+}
+dailyHttpCase(
+  'composed digest verifies original publication and cold-recovers provider acceptance without any second mail',
+  recoverAcceptance
+);
 
 test('Resend digest requires explicit exact transport and authenticated configured origin; rotation changes consent version', async () => {
   const { prepareOwnerDailyDigest } = await import('../src/gui-daily-digest-delivery.mjs');
@@ -516,5 +530,4 @@ async function fullDigest(t, postgres = false) {
 }
 const completeDigest =
   'Daily Watch Skill to full digest: fresh consent, exact Markdown, safe HTML, no repeat dispatch';
-test(completeDigest, (t) => fullDigest(t));
-test(completeDigest + ' [native PostgreSQL]', dailyHttpPostgres, (t) => fullDigest(t, true));
+dailyHttpCase(completeDigest, fullDigest);

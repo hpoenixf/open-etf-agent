@@ -181,6 +181,9 @@ test(
   { skip: !postgresReady },
   async (t) => {
     usePG(t);
+    // Freeze just the wall clock: the real Project must confirm before its
+    // deadline, even when PostgreSQL takes more than the chosen test interval.
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     const f = await fixture(t, { realClock: true }),
       projectDir = join(f.directory, 'cancel-native-project');
     const project = await createResearchProject({
@@ -200,16 +203,19 @@ test(
     await writeFile(file, 'SYNTHETIC cancellation input.');
     const source = await importProjectSources({ projectDir, files: [file] });
     let s,
+      controlsEntered = 0,
       calls = 0;
     const native = createNativeScheduledGenerator({
       project: { workspaceId: f.workspaceId, projectDir, projectId: project.projectId },
       resolveProject: async () => ({ sourceManifestSha256: source.manifestSha256 }),
       resolveControls: async () => {
-        await confirm(s, 'cancel-running', {
+        controlsEntered++;
+        const cancelled = await confirm(s, 'cancel-running', {
           operation: 'cancel',
           taskId: 'native-cancel',
           expectedRevision: 1
         });
+        assert.equal(cancelled.result.state, 'executed');
         return {
           gateway: {
             mode: 'fixture',
@@ -223,18 +229,26 @@ test(
     });
     s = f.service({ generator: native });
     const due = Date.now() + 400;
-    await create(s, 'native-cancel', {
+    const created = await create(s, 'native-cancel', {
       timing: { kind: 'once', at: new Date(due).toISOString() },
       maxLatenessMs: 10_000,
       emailEnabled: true
     });
-    await delay(Math.max(0, due - Date.now() + 5));
+    assert.equal(created.result.state, 'executed');
+    const [prepared] = (await s.history('native-cancel')).occurrences;
+    assert.equal(prepared.preparation.status, 'prepared', prepared.preparation.code);
+    assert.equal(prepared.due, due);
+    t.mock.timers.setTime(due + 5);
     await s.tick();
     const [occurrence] = (await s.history('native-cancel')).occurrences;
+    assert.equal(controlsEntered, 1);
+    assert.equal(occurrence.runId, prepared.runId);
     assert.equal(calls, 0);
     assert.equal(f.mail.length, 0);
     assert.equal(occurrence.cancelRequested, true);
     assert.equal(occurrence.generationCode, 'CANCELLED_BEFORE_GENERATION');
+    const original = await inspectResearchScheduledTask({ projectDir, runId: occurrence.runId });
+    assert.equal(original.schedule.state, 'cancelled');
   }
 );
 

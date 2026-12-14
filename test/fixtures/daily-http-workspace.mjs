@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pg from 'pg';
 import { startLocalGui } from '../../src/gui-server.mjs';
 import { inspectResearchProject } from '../../src/research-project.mjs';
+import { openPostgresDailyWatch } from '../../src/gui-host/daily-postgres.mts';
 
 export const dailyHttpPostgres = Object.freeze({
   skip:
     !process.env.OPEN_ETF_TEST_POSTGRES_URL && 'requires the disposable v118 PostgreSQL runtime',
   timeout: 75_000
 });
+
+export function dailyHttpCase(name, scenario) {
+  test(name, (t) => scenario(t, false));
+  test(name + ' [native PostgreSQL]', dailyHttpPostgres, (t) => scenario(t, true));
+}
 
 async function requireRestrictedFixture(connectionString) {
   assert.ok(connectionString, 'No disposable PostgreSQL test URL');
@@ -71,6 +78,13 @@ export async function dailyHttpWorkspace(t, { liveConfig, env, postgres = false,
   }
   return {
     projectDir,
+    openNativeLedger(now) {
+      assert.ok(
+        connectionString && scope,
+        'Launch and verify the PostgreSQL Project before opening its ledger'
+      );
+      return openPostgresDailyWatch(projectDir, { connectionString, workspace: scope }, false, now);
+    },
     async launch(options = {}) {
       const server = await startLocalGui({
         projectDir,

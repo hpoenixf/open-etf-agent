@@ -9,34 +9,49 @@ configured PostgreSQL Project is never a selector for that path. The
 native PostgreSQL adapter to claim and cold-read both kinds of schedule.
 That does not claim the entire Workspace process is free of all SQLite imports.
 
-## What remains before removing the temporary writer
+## Verified native PostgreSQL fixtures
 
-1. Give the Daily HTTP tests one reusable disposable PostgreSQL provisioning
-   path. Apply the existing schema as the migration owner, then open each
-   fresh Project (distinct UUID/scope) as the restricted runtime role.
-   `daily-http-workspace.mjs` now does this for the v118 test run: busy/edit
-   and stored mail preference (Watch); full report, fresh membership and
-   no duplicate after a cold reopen (Digest). The ordinary no-PG suite
-   still exercises the original scenarios until the legacy fixture is retired.
-   Keep
-   the pure Agent CLI and presentation-only browser tests independent of a DB.
-2. Move the Watch/Digest and adjacent behavior fixtures to that path. Keep
-   edits, consent boundaries, Watch/Digest membership, original baselines,
-   source refusals, and old/unknown delivery assertions from
-   `local-gui-daily-watch`, `local-gui-daily-digest`,
-   `local-gui-daily-continuity`, `daily-brief-web-recovery`,
-   `daily-brief-budget`, `daily-web-url-refusal`, and
-   `scheduled-smtp-daily`. Move the deliberate sidecar mutation cases to
-   scoped native receipts or audited fixture seeding without broadening the
-   runtime role. For Owner recommendations/recent context and feature tests
-   that create a Daily Watch, keep the exact RLS/owner identity and use the
-   native ledger instead of testing a second production backend.
-3. Keep actual Web/Worker restart, unrelated Project denial, and the original
-   report/no-resend proof, rather than dropping SQLite parity cases without
-   checking their scenario equivalents. Then remove the programmatic fallback,
-   its source writer, and the compatibility export as a separate checked batch.
+`daily-http-workspace.mjs` uses the existing v118 disposable database and its
+restricted runtime role. Each scenario pins its own fresh Project directory
+and UUID, and the fixture grants no database administration. Fixtures close their
+listeners and remove local scratch files; v118 removes the disposable database
+after the suite. The native variants reject sidecars and read the same Project
+on cold reopen.
 
-The documented offline `migrate-daily.mts import|verify|initialize-empty`
+Both core Daily suites now have native variants for all nine storage-backed
+scenarios: Watch timing/edits, held Shanghai slots, cold Run reconciliation,
+ambiguous delivery and retained consent; Digest membership/privacy, late
+withdrawal, accepted-delivery recovery and full original Markdown/HTML.
+The Resend option-shape test is pure and does not use a store. The original
+SQLite variants remain until the remaining callers below are ported.
+
+## Remaining live fixture callers before deleting the writer
+
+- `local-gui-daily-continuity`, `daily-brief-web-recovery`,
+  `daily-brief-budget` and `daily-web-url-refusal`: original baseline and
+  time-zone/rollover/early-late selection, valid evidence after an original
+  read refusal, and budgeted final publication. These exercise the actual
+  host/worker, not just a static render.
+- `exa-http-discovery` and `local-gui-linked-pdf`: end-to-end Daily paths
+  constrained by Search/PDF source provenance.
+- `scheduled-smtp-daily`: real local protocol and deliberate old-sidecar
+  injections; move fault seeding to scoped native receipts without broadening
+  the runtime role. `local-gui-scheduled-worker-role` retains equivalent PG
+  and legacy split/restart cases; use the PG cases as the replacement evidence.
+- `home-recommendations-owner-e2e` and `owner-recent-context-http` explicitly
+  open the legacy Watch adapter for genuine Owner pages. Within the PG
+  recommendation suite, finish verifying its mixed original store/read check
+  before retiring that comparison; do not weaken its stale-save or owner guards.
+- `postgres-runtime-daily-ledger` still seeds a legacy ledger for the documented
+  read-only offline migration/held receipt tests. Move that synthetic seed
+  outside the runtime writer before deleting it; keep import/verify coverage.
+- `schedule-browser`, `gui-composer-effort`, and capability/Guest denial checks
+  can stay on their mocks or denial fixtures; keep the pure Agent CLI
+  independent of PostgreSQL.
+
+After qualifying these behaviors, remove the programmatic fallback,
+`daily-legacy-sqlite.mts`, and the compatibility export in a separate checked
+batch. The documented offline `migrate-daily.mts import|verify|initialize-empty`
 commands are separate. Import/verify read an existing, quiesced copy and
 preserve migration/hold semantics; the native service does not invoke them.
 Do not remove a supported recovery command, move old active files, or infer an
