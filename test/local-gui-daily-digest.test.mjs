@@ -54,7 +54,7 @@ async function digestMembership(t, postgres = false) {
       version: 'owner-digest-mock',
       recipientPreview: 'm***@test.invalid',
       async deliver(value) {
-        assert.equal(value.confirmed(), !postgres);
+        assert.equal(value.confirmed(), false);
         assert.equal(await value.confirmCurrent(), true);
         deliveries.push(value);
         return { status: 'unknown' };
@@ -165,7 +165,7 @@ async function withdrawAtDispatch(t, postgres = false) {
       version: 'verified-recipient',
       async deliver({ confirmed, confirmCurrent }) {
         calls++;
-        assert.equal(confirmed(), !postgres);
+        assert.equal(confirmed(), false);
         assert.equal(await confirmCurrent(), true);
         assert.equal(
           (

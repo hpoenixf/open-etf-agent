@@ -625,11 +625,15 @@ async function openWorkspace(
     )
   );
   const hostSignal = new AbortController();
-  const dailyProject = freeform ? await inspectResearchProject({ projectDir }) : null;
+  // An unconfigured programmatic Research host can still serve ordinary
+  // conversations; only a verified PostgreSQL Project owns Daily state.
+  const dailyProject =
+    freeform && postgresUrl ? await inspectResearchProject({ projectDir }) : null;
+  const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
   const dailyConfigVersion = dailyProject ? dailyWatchConfigVersion(dailyProject) : null;
   const labeledDailyBriefOnly = env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE === 'labeled';
   const dailyBriefSkill =
-    freeform &&
+    dailyDatabase &&
     env.ETF_GUI_DAILY_AUTORUN === '1' &&
     env.ETF_GUI_DAILY_WATCH_SKILL === 'daily-watch-brief'
       ? await (
@@ -639,7 +643,6 @@ async function openWorkspace(
           })
         ).read('daily-watch-brief')
       : undefined;
-  const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
   if (
     isolatedDailyOpenAITrial !== undefined &&
     (isolatedDailyOpenAITrial !== true ||
@@ -670,15 +673,9 @@ async function openWorkspace(
       telemetry)
   )
     reject(400, 'DAILY_OPENAI_TRIAL_HOST_INVALID');
-  const daily = !freeform
-    ? null
-    : dailyDatabase
-      ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
-      : await // Legacy programmatic fixtures only. An explicitly configured PG
-        // Project either uses the original PG ledger or fails above.
-        (
-          await import('./daily-legacy-sqlite.mts')
-        ).openLegacyGuiDailyWatch(projectDir, { now: dailyClock });
+  const daily = dailyDatabase
+    ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
+    : null;
   const home =
     homeRecommendations && daily && live
       ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
@@ -1274,11 +1271,9 @@ async function openWorkspace(
           ownerId: demo.projectId,
           ...slot,
           signal: hostSignal.signal,
-          // Legacy synchronous hooks must not treat a pending Promise as consent.
-          confirmed: () =>
-            !dailyDatabase &&
-            !hostSignal.signal.aborted &&
-            daily.digest.confirmed(slot.date, digestVersion) === true,
+          // A synchronous hook cannot confirm native ledger consent.
+          // Adapters must await confirmCurrent before a send.
+          confirmed: () => false,
           confirmCurrent: async () =>
             (await daily.digest.confirmed(slot.date, digestVersion)) &&
             (await holdsDailyFence()) &&
@@ -1683,7 +1678,8 @@ async function openWorkspace(
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
               ...(acceptsPdf ? ['pdf-attachment'] : []),
-              ...(freeform ? ['daily-watch', 'deep-research', 'research-intent'] : []),
+              ...(daily ? ['daily-watch'] : []),
+              ...(freeform ? ['deep-research', 'research-intent'] : []),
               ...(chartAvailable ? ['financial-chart-skill'] : []),
               ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])
             ],

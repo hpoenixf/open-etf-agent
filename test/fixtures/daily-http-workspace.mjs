@@ -14,7 +14,6 @@ export const dailyHttpPostgres = Object.freeze({
 });
 
 export function dailyHttpCase(name, scenario) {
-  test(name, (t) => scenario(t, false));
   test(name + ' [native PostgreSQL]', dailyHttpPostgres, (t) => scenario(t, true));
 }
 

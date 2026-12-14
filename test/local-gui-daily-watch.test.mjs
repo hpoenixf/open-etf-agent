@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { dailyHttpWorkspace, dailyHttpCase } from './fixtures/daily-http-workspace.mjs';
-import { dailySlot, openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
+import { dailySlot } from '../src/gui-host/daily-watch.mts';
 import { createScheduledReportEmailHook } from '../src/scheduled-report-email.mjs';
 
 const at = (s) => Date.parse('2026-11-' + s + '+08:00');
@@ -153,10 +153,8 @@ async function heldSlot(t, postgres = false) {
   let now = at('22T08:01:00');
   const setup = await workspace(t, postgres);
   const clock = () => now;
-  if (postgres)
-    await setup.launch({ dailyClock: clock, env: { ...env, ETF_GUI_DAILY_AUTORUN: '0' } });
-  const reopen = () =>
-    postgres ? setup.openNativeLedger(clock) : openGuiDailyWatch(setup.projectDir, { now: clock });
+  await setup.launch({ dailyClock: clock, env: { ...env, ETF_GUI_DAILY_AUTORUN: '0' } });
+  const reopen = () => setup.openNativeLedger(clock);
   let db = await reopen();
   t.after(() => db?.close());
   const watch = await db.save({ question: 'late explicit', localTime: '08:00', enabled: true });
@@ -285,9 +283,7 @@ async function reconcileLostWatchIndex(t, postgres = false) {
     .then((r) => r.json());
   await g.close();
   const clock = () => now;
-  let watch = await (postgres
-    ? setup.openNativeLedger(clock)
-    : openGuiDailyWatch(setup.projectDir, { now: clock }));
+  let watch = await setup.openNativeLedger(clock);
   t.after(() => watch?.close());
   const { dailyWatchConfigVersion, inspectResearchProject } =
     await import('../src/research-project.mjs');

@@ -1,73 +1,45 @@
 # Daily Watch / Digest PostgreSQL boundary (#218)
 
-The Workspace command requires a configured PostgreSQL Project. The native
-Daily Watch and Digest share one PostgreSQL scope. Their contracts no longer
-import the legacy SQLite writer. The Workspace server loads that writer only
-on its pre-existing unconfigured programmatic fixture path; failure of a
-configured PostgreSQL Project is never a selector for that path. The
-`--no-experimental-sqlite` acceptance uses a separate process and the existing
-native PostgreSQL adapter to claim and cold-read both kinds of schedule.
-That does not claim the entire Workspace process is free of all SQLite imports.
+The Workspace command requires PostgreSQL. Daily Watch and Digest share the
+verified Project's native PostgreSQL ledger. A programmatic Research listener
+without PostgreSQL can still serve ordinary conversations but does not
+advertise Daily Watch; Daily GET and write routes are unavailable and its
+scheduled Worker will not start. If PostgreSQL is explicitly configured,
+failure stops startup rather than opening any local Daily writer.
 
-## Verified native PostgreSQL fixtures
+The independent `--no-experimental-sqlite` acceptance claims and cold-reads
+native Watch and Digest through the PostgreSQL adapter. This is proof about
+the Daily ledger, not a claim that the entire repository has no SQLite imports.
 
-`daily-http-workspace.mjs` uses the existing v118 disposable database and its
-restricted runtime role. Each scenario pins its own fresh Project directory
-and UUID, and the fixture grants no database administration. Fixtures close their
-listeners and remove local scratch files; v118 removes the disposable database
-after the suite. The native variants reject sidecars and read the same Project
-on cold reopen.
+## Native PostgreSQL qualification
 
-Both core Daily suites now have native variants for all nine storage-backed
-scenarios: Watch timing/edits, held Shanghai slots, cold Run reconciliation,
-ambiguous delivery and retained consent; Digest membership/privacy, late
-withdrawal, accepted-delivery recovery and full original Markdown/HTML.
-The Resend option-shape test is pure and does not use a store. The original
-SQLite variants remain until the remaining callers below are ported.
+`daily-http-workspace.mjs` uses the existing v118 disposable database with its
+restricted runtime role. Each native case pins its own Project directory and
+UUID, and the fixture grants no database administration. Tests close listeners,
+remove temporary files and assert that no SQLite sidecar was created; v118
+removes the disposable database after the suite.
 
-The same v118 lane now includes native variants for continuity and the Daily
-Brief budget/recovery fixtures. They check the original baseline and time
-windows, 25 search/60 tool closeout with the exact final body after reopening,
-a valid original citation after a real validator rejects a synthetic redirect,
-and retention of settled source records after a pre-dispatch URL refusal.
-The intentionally manufactured v1 SQLite-format upgrade case in the
-continuity suite remains historical fixture coverage; it is not a product
-backend test.
+The native cases cover Watch timing and edits, Shanghai slots held across
+restart, original Run reconciliation, ambiguous delivery and retained recipient
+consent. Digest acceptance covers membership and privacy, late consent
+withdrawal, accepted-delivery recovery, and original Markdown/HTML. The linked
+PDF and Exa cases keep interactive evidence separate from scheduled Daily work.
+Continuity, budget and recovery verify the exact final report and original
+citations on cold reopen without dispatching replacements.
 
-The native Daily evidence variants also exercise Exa discovery versus an
-opened HTTPS original, interactive linked-PDF authority staying out of
-scheduled Work, and an existing Watch retaining its schedule until its
-actual scheduled tool profile changes. The Owner Recent scheduled fixture
-creates the Watch through HTTP, executes it in a separate worker and
-verifies cold readback without binding or reading Owner history.
+The split Web and Worker cases independently check Web restart during a due
+slot, scheduler fencing, original delivery receipts, and separate report-copy
+receipts. The SMTP suite uses only a local TLS transport; it does not send
+external mail. Owner Home uses its separate PostgreSQL browser acceptance
+because the v118 lane does not provision Chromium.
 
-The Daily SMTP suite uses a local TLS transport and native PostgreSQL. It
-repairs only the lost status projection in the fixture, reads the original
-accepted or unknown receipt, and confirms there is no new send without fresh
-recipient consent. The split-process suite also verifies native Web and Worker
-restart, unchanged publication, separate copy receipts, and loss of the
-scheduler fence.
+## Offline import, not a serving backend
 
-The offline import test now creates the released SQLite input schema and
-fixed synthetic rows inside the test. It preserves malformed/import-conflict,
-byte-for-byte unchanged input, and held delivery checks without importing
-the old writer.
-
-## Remaining live fixture callers before deleting the writer
-
-- `home-recommendations-owner-e2e` explicitly opens the legacy Watch adapter
-  for the Owner browser page. It needs local Playwright/Chromium in its
-  qualification. The separate PG recommendation suite covers native stale
-  saves and owner isolation; preserve the browser visibility and receipt
-  assertions when porting the remaining comparison.
-- `schedule-browser`, `gui-composer-effort`, and capability/Guest denial checks
-  can stay on their mocks or denial fixtures; keep the pure Agent CLI
-  independent of PostgreSQL.
-
-After qualifying these behaviors, remove the programmatic fallback,
-`daily-legacy-sqlite.mts`, and the compatibility export in a separate checked
-batch. The documented offline `migrate-daily.mts import|verify|initialize-empty`
-commands are separate. Import/verify read an existing, quiesced copy and
-preserve migration/hold semantics; the native service does not invoke them.
-Do not remove a supported recovery command, move old active files, or infer an
-empty ledger solely from an absent directory as part of retiring the writer.
+`migrate-daily.mts import|verify|initialize-empty` remains an explicit operator
+tool separate from both live processes. Import and verify only read a quiesced
+copy of an existing ledger. An incomplete old input schema is refused
+unchanged. The synthetic historical fixture proves that import from the
+supported input schema leaves bytes unchanged, preserves the original Run
+identity, and does not infer a missing old question revision or use it as a
+new baseline. No deployed data or historical files are changed by retiring the
+runtime writer.

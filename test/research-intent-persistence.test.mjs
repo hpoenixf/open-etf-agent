@@ -124,6 +124,8 @@ for (const [backend, pgUrl] of [
         assert.equal(r.status, expect, text);
         return JSON.parse(text);
       };
+      const readWorkspace = async () => (await call('/api/workspace', 200)).capabilities;
+      assert.equal((await readWorkspace()).includes('daily-watch'), Boolean(pgUrl));
       const route = '/api/conversations/' + (await call('/api/conversations', 201, {})).id;
       const turn = {
         messageId: 'typed-intent-persistence',
@@ -195,6 +197,7 @@ for (const [backend, pgUrl] of [
       assert.equal(network.calls.filter(({ url }) => url === original).length, 1);
       await gui.close();
       gui = await startLocalGui(options);
+      assert.equal((await readWorkspace()).includes('daily-watch'), Boolean(pgUrl));
       assert.deepEqual((await call(route, 200)).messages[0], entry);
       assert.equal((await call(route + '/messages', 202, turn)).runId, runId);
       const reopened = await read();
@@ -203,17 +206,14 @@ for (const [backend, pgUrl] of [
       assert.deepEqual(await cliLedger(), ledger);
       assert.equal(sent.length, 4);
       assert.equal(network.calls.length, webRequests);
-      const sqliteFiles = (await readdir(projectDir, { recursive: true })).filter((name) =>
+      const files = await readdir(projectDir, { recursive: true });
+      assert.ok(!files.includes('gui-daily-watch'), 'the host never created a Daily sidecar');
+      const sqliteFiles = files.filter((name) =>
         /\.(?:sqlite3?|db)(?:-(?:wal|shm|journal))?$/i.test(name)
       );
-      // The separately mounted Daily Watch database is not a Project Session
-      // store. Allow only that exact pre-existing file in the PostgreSQL lane.
-      if (pgUrl) assert.deepEqual(sqliteFiles, [join('gui-daily-watch', 'watch.sqlite')]);
+      if (pgUrl) assert.deepEqual(sqliteFiles, []);
       else
-        assert.ok(
-          sqliteFiles.some((path) => path !== join('gui-daily-watch', 'watch.sqlite')),
-          'the actual Project used its SQLite compatibility store'
-        );
+        assert.ok(sqliteFiles.length > 0, 'the local Project still uses its Session SQLite store');
     }
   );
 }
