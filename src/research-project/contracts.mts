@@ -132,6 +132,7 @@ export type UserSelection = {
 export type SubmitTask = TaskRef &
   Omit<UserSelection, 'dailyBriefBudget'> & {
     dailyBriefBudget?: boolean;
+    harness?: 'single-call@1';
     expectedConfigSha256?: string;
     expectedPostgresProjectId?: string;
     enableOwnerClarification?: boolean;
@@ -139,6 +140,7 @@ export type SubmitTask = TaskRef &
     specialistSelection?: unknown;
   };
 export type FrozenTask = UserSelection & {
+  harness?: 'single-call@1';
   schemaVersion: string;
   runId: string;
   projectId: string;

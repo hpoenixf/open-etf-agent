@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import * as project from '../src/research-project/project.mts';
 import { importProjectSources } from '../src/research-project/sources.mts';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 const text = 'Readable original report <script>alert("x")</script> & evidence.';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 async function fixture(t, degraded = false, empty = false) {

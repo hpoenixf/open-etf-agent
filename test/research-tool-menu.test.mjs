@@ -10,7 +10,7 @@ import {
   submitResearchTask,
   workResearchTask
 } from '../src/research-project/project.mts';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 import { importUploadedPdf } from '../src/research-project/sources.mts';
 import {
   OPENCODE_GO_CURRENT_ENDPOINT,

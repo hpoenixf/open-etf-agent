@@ -16,7 +16,7 @@ import {
 } from '../src/research-project/project.mts';
 import { importProjectSources } from '../src/research-project/sources.mts';
 import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
-import { parseResearchArguments } from '../src/research-cli.mjs';
+import { parseResearchArguments } from '../src/research-project/cli.mts';
 const execution = {
   schemaVersion: 'child-execution@1',
   maxChildren: 2,

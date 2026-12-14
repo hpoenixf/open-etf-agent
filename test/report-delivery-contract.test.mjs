@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import * as project from '../src/research-project/project.mts';
 import { importProjectSources } from '../src/research-project/sources.mts';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 const contract = 'artifact-required@1';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 async function fixture(t, reportDelivery = contract) {

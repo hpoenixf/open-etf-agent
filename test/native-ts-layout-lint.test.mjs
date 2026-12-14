@@ -43,8 +43,7 @@ test('source root does not contain retired owner re-export shims', async () => {
       ts.ScriptTarget.Latest
     );
     if (
-      source.statements.length > 0 &&
-      source.statements.every(
+      source.statements.some(
         (statement) => ts.isExportDeclaration(statement) && statement.moduleSpecifier
       )
     )

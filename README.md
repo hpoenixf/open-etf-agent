@@ -54,7 +54,7 @@ GitHub treats embedded SVG as one image, so its cards are not individually click
 | L5 Publication & delivery | [Main → Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) |
 | L6 User interfaces | [Loopback Reader](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) |
 
-**Current map: v1.2.5** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**Current map: v1.2.6** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 Article links are reading navigation, not implementation parity or coverage qualification. This maps public implementation, not completion percentages. Live-model evidence qualifies only the paths in [version records](docs/verification/README.md), not financial accuracy, production or browser experience.
 <!-- module-map:end -->
@@ -141,9 +141,9 @@ Open [http://127.0.0.1:19876](http://127.0.0.1:19876). Compose starts its own Po
 
 **Three recent GitHub releases**
 
+- **[v1.2.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.5) · Runtime boundaries and Workspace build output.** Explicit Runtime contracts, retired internal aliases, and generated Workspace browser assets. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.5/docs/handoffs/v1.2.5-runtime-boundaries.md)
 - **[v1.2.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.4) · One PostgreSQL path for Workspace and schedules.** No SQLite fallback; the standalone Agent CLI remains database-free, with an optional synthetic Workspace trial in Compose. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.4/docs/handoffs/v1.2.4-postgres-workspace.md)
 - **[v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3) · Daily Watch ownership and TypeScript layout.** Schedule owns the Daily Watch definition and fingerprint; TypeScript implementations move into their owning modules. The Agent CLI and Workspace commands stay the same. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
-- **[v1.2.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.2) · Run progress and MCP recovery.** The Workspace and conversation CLI can reopen the original Run after a disconnect. An MCP reconnect refreshes only the affected connection and does not replay uncertain calls. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -151,6 +151,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.2.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.2) · Run progress and MCP recovery.** The Workspace and conversation CLI can reopen the original Run after a disconnect. An MCP reconnect refreshes only the affected connection and does not replay uncertain calls. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
 
 **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · Strict TypeScript checks and dependency maintenance.** Restores unused declaration checks in the typed implementations and updates the shared cross-spawn dependency. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
 

@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 import pg from 'pg';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 import { inspectResearchCapacity, inspectResearchTask } from '../src/research-project/project.mts';
 
 const pgUrl = process.env.OPEN_ETF_TEST_POSTGRES_URL;
