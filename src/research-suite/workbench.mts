@@ -10,6 +10,7 @@ import {
 import {
   inspectConversation,
   readConversationInput,
+  readConversationMessage,
   titleForConversationInput
 } from '../conversation.mjs';
 import { sha256 } from '../source.mjs';
@@ -32,13 +33,44 @@ type Snapshot = {
 type CursorToken = { v: 1; snapshot: string };
 type Source = { sourceId: string; text: string; sha256: string; page?: number; pdf?: unknown };
 type SavedOutput = {
+  runId?: string;
+  kind?: string;
+  publicationStatus?: string | null;
+  reportStatus?: string;
   report?: { text?: string; sha256?: string } | null;
   answer?: { text?: string; sha256?: string } | null;
-  publication?: { content?: { text?: string } } | null;
+  publication?: { content?: { text?: string }; receipt?: { revision?: number } } | null;
   delivery?: { parts?: { content: { text: string } }[] } | null;
-  revision?: { sources?: Source[] } | null;
+  revision?: { revisionId?: string; sources?: Source[] } | null;
 };
 type PageInput = Project & { filters?: unknown; limit?: number; cursor?: string | null };
+type SavedResultScope = Readonly<{ projectId: string; workspaceId: string; ownerId: string }>;
+type SavedKind = 'report' | 'published-answer' | 'unavailable';
+const webId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(v);
+function savedIdentity(output: SavedOutput | null, readError: string | null) {
+  if (readError || output?.reportStatus === 'unavailable') return { kind: 'unavailable' as const };
+  if (output?.publicationStatus !== 'published') return null;
+  const revision = output.publication?.receipt?.revision;
+  if (!Number.isSafeInteger(revision) || revision! < 1) return null;
+  if (output.kind === 'report' && output.report?.sha256 && output.revision?.revisionId)
+    return {
+      kind: 'report' as const,
+      publicationRevision: revision!,
+      artifactRevision: output.revision.revisionId,
+      sha256: output.report.sha256
+    };
+  if (
+    output.kind === 'published-answer' &&
+    output.reportStatus === 'not-created' &&
+    output.answer?.sha256
+  )
+    return {
+      kind: 'published-answer' as const,
+      publicationRevision: revision!,
+      sha256: output.answer.sha256
+    };
+  return null;
+}
 
 function fail(code: string, status = 400): never {
   throw Object.assign(new Error(code), { code, status });
@@ -105,18 +137,39 @@ async function conversationLinks(loc: WorkbenchLocation) {
   }
   return links;
 }
-async function rowFor(loc: WorkbenchLocation, runId: string, link?: ConversationLink) {
+async function rowFor(
+  loc: WorkbenchLocation,
+  runId: string,
+  link?: ConversationLink,
+  deliveredOnly = false
+) {
   const { definition, run } = await inspectResearchTask({ projectDir: loc.projectDir, runId });
   if (definition.projectId !== loc.projectId) fail('WORKBENCH_SCOPE_MISMATCH', 409);
   let question = definition.question;
-  if (link) question = (await readConversationInput({ projectDir: loc.projectDir, ...link })).text;
+  // For the hosted view only current Conversation admission may authorize a
+  // linked result. Fail the row closed rather than guessing a new target.
+  const savedCandidate =
+    link &&
+    webId(link.conversationId) &&
+    webId(link.messageId) &&
+    run?.status === 'completed' &&
+    run.rootStatus === 'completed';
+  if (link && !deliveredOnly)
+    question = (await readConversationInput({ projectDir: loc.projectDir, ...link })).text;
   const stat = await lstat(join(loc.projectDir, 'tasks', runId + '.json'), { bigint: true });
   if (!stat.isFile() || stat.isSymbolicLink()) fail('WORKBENCH_UNSAFE_TASK', 409);
   let output: SavedOutput | null = null;
   let readError: 'RESULT_UNAVAILABLE' | null = null;
   try {
-    output = await readResearchOutput({ projectDir: loc.projectDir, runId });
+    if (!deliveredOnly) output = await readResearchOutput({ projectDir: loc.projectDir, runId });
+    else if (link && savedCandidate) {
+      const read = await readConversationMessage({ projectDir: loc.projectDir, ...link });
+      if (read.output.runId !== runId) fail('WORKBENCH_SCOPE_MISMATCH', 409);
+      question = read.input.text;
+      output = read.output;
+    }
   } catch (e) {
+    if (errorCode(e) === 'WORKBENCH_SCOPE_MISMATCH') throw e;
     if (errorCode(e) !== 'PROJECT_REPORT_NOT_READY') readError = 'RESULT_UNAVAILABLE';
   }
   const text =
@@ -137,7 +190,9 @@ async function rowFor(loc: WorkbenchLocation, runId: string, link?: Conversation
     status: typeof status === 'string' ? status : 'scheduled',
     readable: !!text,
     readError,
-    ...(await metadata(loc, runId)),
+    ...(deliveredOnly
+      ? { revision: 0, tags: [], pinned: false, archived: false }
+      : await metadata(loc, runId)),
     sources:
       output?.revision?.sources?.map(({ sourceId, text, sha256, page, pdf }) => ({
         sourceId,
@@ -145,6 +200,7 @@ async function rowFor(loc: WorkbenchLocation, runId: string, link?: Conversation
         sha256,
         ...(pdf ? { page } : {})
       })) ?? [],
+    saved: deliveredOnly && savedCandidate ? savedIdentity(output, readError) : null,
     reportSha256: output?.report?.sha256 ?? output?.answer?.sha256 ?? null
   };
 }
@@ -222,11 +278,34 @@ function matches(row: SavedRow, f: ReturnType<typeof filterOptions>) {
     (f.to === null || time <= f.to)
   );
 }
-const summary = ({ text, question, sources, createdNs, ...row }: SavedRow) => ({
+const summary = ({ text, question, sources, createdNs, saved, ...row }: SavedRow) => ({
   ...row,
   excerpt: Array.from(text).slice(0, 240).join('')
 });
 
+function savedSummary(row: SavedRow) {
+  const saved = row.saved;
+  if (!saved || !row.conversationId || !row.messageId) return unavailable(row.runId);
+  const { conversationId, messageId } = row;
+  const prefix = '/api/conversations/' + conversationId + '/messages/' + messageId;
+  const { kind } = saved;
+  return {
+    runId: row.runId,
+    title: row.title,
+    createdAt: row.createdAt,
+    ...saved,
+    ...(kind !== 'unavailable'
+      ? {
+          openHref: '/#' + conversationId + '~' + messageId,
+          originalHref: prefix + (kind === 'report' ? '/report.md' : '/body'),
+          ...(kind === 'published-answer' ? { sourcesHref: prefix + '/sources' } : {})
+        }
+      : {})
+  };
+}
+function unavailable(runId: string): { runId: string; title: string; kind: SavedKind } {
+  return { runId, title: runId, kind: 'unavailable' };
+}
 function readTags(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
@@ -278,16 +357,17 @@ function isSnapshot(data: unknown): data is Snapshot {
 }
 
 /** A cursor freezes only ordered original Run references. No answer/report is copied. */
-export async function listResearchResults({
-  projectDir,
-  filters = {},
-  limit = 20,
-  cursor
-}: PageInput) {
+async function listResults(
+  { projectDir, filters = {}, limit = 20, cursor }: PageInput,
+  owner?: SavedResultScope
+) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail('WORKBENCH_PAGE_SIZE');
   const loc = await location(projectDir),
-    selection = filterOptions(filters),
-    queryHash = hash(selection);
+    selection = filterOptions(filters);
+  if (owner && owner.projectId !== loc.projectId) fail('WORKBENCH_SCOPE_MISMATCH', 409);
+  // Immutable cursor snapshots hold only ordered original IDs, not contents.
+  // A copied CLI cursor or different owner/workspace cannot be reused here.
+  const queryHash = hash(owner ? ['saved-research-results@1', owner, selection] : selection);
   let snapshot: Snapshot;
   let after: string | null = null;
   let token: CursorToken;
@@ -325,8 +405,8 @@ export async function listResearchResults({
     const rows = [];
     for (const e of entries) {
       const runId = e.name.slice(0, -5);
-      const row = await rowFor(loc, runId, links.get(runId));
-      if (matches(row, selection)) {
+      const row = await rowFor(loc, runId, links.get(runId), owner !== undefined);
+      if ((!owner || row.saved) && matches(row, selection)) {
         rows.push(row);
         cachedRows.set(runId, row);
       }
@@ -362,25 +442,26 @@ export async function listResearchResults({
   const refs = snapshot.entries.slice(at + 1, at + 1 + limit),
     items: (
       | ReturnType<typeof summary>
+      | ReturnType<typeof savedSummary>
       | (Run & Labels & { title: string; status: string; readable: false; readError: string })
     )[] = [];
   for (const ref of refs) {
     const { runId, ...link } = ref;
     try {
-      items.push(
-        summary(
-          cachedRows.get(runId) ??
-            (await rowFor(
-              loc,
-              runId,
-              link.conversationId && link.messageId
-                ? { conversationId: link.conversationId, messageId: link.messageId }
-                : undefined
-            ))
-        )
-      );
+      const row =
+        cachedRows.get(runId) ??
+        (await rowFor(
+          loc,
+          runId,
+          link.conversationId && link.messageId
+            ? { conversationId: link.conversationId, messageId: link.messageId }
+            : undefined,
+          owner !== undefined
+        ));
+      items.push(owner ? savedSummary(row) : summary(row));
     } catch (e) {
-      if (errorCode(e) === 'ENOENT')
+      if (owner && errorCode(e) === 'ENOENT') items.push(unavailable(runId));
+      else if (errorCode(e) === 'ENOENT')
         items.push({
           runId,
           title: runId,
@@ -408,11 +489,33 @@ export async function listResearchResults({
     snapshotExpiresAt: new Date(snapshot.expiresAt).toISOString()
   };
 }
+export async function listResearchResults(options: PageInput) {
+  return listResults(options);
+}
+// The trusted host resolves this scope anew on every request. Use title-only
+// filtering for the initial reader and do not expose CLI excerpts or labels.
+export async function listSavedResearchResults({
+  projectDir,
+  scope,
+  query = '',
+  limit,
+  cursor
+}: Project & { scope: SavedResultScope; query?: string; limit?: number; cursor?: string }) {
+  return listResults(
+    {
+      projectDir,
+      filters: { query, searchIn: 'title', status: 'completed', archived: 'all' },
+      limit,
+      cursor
+    },
+    scope
+  );
+}
 export async function readResearchResult({ projectDir, runId }: Project & Run) {
   if (!validId(runId)) fail('WORKBENCH_RUN_ID');
   const loc = await location(projectDir),
     links = await conversationLinks(loc);
-  const { createdNs, ...row } = await rowFor(loc, runId, links.get(runId));
+  const { createdNs, saved, ...row } = await rowFor(loc, runId, links.get(runId));
   return row;
 }
 export async function organizeResearchResult({
