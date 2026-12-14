@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.6",
-  "reviewedSource": "1fa38a983d50ef30c0c46a1cdd571e1ce54cf015",
+  "reviewedVersion": "1.2.7",
+  "reviewedSource": "4569999a2d990ce7e7679af4d3c711c3fd75d679",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.6-daily-harness-governance.md",
+  "evidence": "docs/handoffs/v1.2.7-owner-memory-recall.md",
   "layers": [
     {
       "id": "L1",
