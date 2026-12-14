@@ -17,7 +17,7 @@
 | 先选一条 | 第一步 | 你会看到什么 |
 | --- | --- | --- |
 | **[Agent CLI](#quickstart)** | `npm run agent` | 无需模型密钥，跑文档比较，查看报告、证据和执行轨迹。 |
-| **[试用投研工作台](#try-workspace)** | `npm run workspace` | 需要 PostgreSQL，不需要模型密钥。用浏览器体验对话、研究进度、报告和来源。 |
+| **[试用投研工作台](#try-workspace)** | `npm run workspace` 或本地 Compose | 需要 PostgreSQL，不需要模型密钥。用浏览器体验对话、研究进度、报告和来源。 |
 
 只想做一次计算？直接用 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)或[持仓账本](docs/portfolio-ledger.md)，不用先开工作台。
 
@@ -121,6 +121,14 @@ npm run workspace
 ```
 
 打开终端打印的本机地址，选一份自带的合成资料提问。你可以查看研究进度、打开报告，再从证据回到原文。离线试用不会调用真实模型、发邮件或开放公网。想研究真实资料，下一步是[配置本机真实模型与可选工具](docs/local-gui-live.md)；这不是共享的线上试用站，也不会载入托管环境的个人数据。
+
+**本机没有 PostgreSQL？** 在源码目录里，用 Docker Engine 28 及以上版本和支持 `--wait` 的 Compose v2 启动一份独立试用环境：
+
+```sh
+docker compose up --build --wait
+```
+
+打开 [http://127.0.0.1:19876](http://127.0.0.1:19876)。Compose 自带 PostgreSQL，不对外开放数据库端口，也不读取已有数据库、模型密钥或邮件设置。用 `docker compose down` 停止并保留试用数据；确认不再需要时，用 `docker compose down --volumes` 一并删除这套试用数据。
 
 `npm run gui` 是同一入口的旧名称，也需要 PostgreSQL；源码目录中的 `npm run demo` 不变。
 

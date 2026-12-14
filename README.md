@@ -19,7 +19,7 @@
 | Choose a path | First command | What you'll see |
 | --- | --- | --- |
 | **[Agent CLI](#quickstart)** | `npm run agent` | Compare documents and inspect the report, evidence, and execution trace. No model key needed. |
-| **[Try the research workspace](#try-workspace)** | `npm run workspace` | Open a browser and try conversations, progress, reports, and sources. Requires PostgreSQL, not a model key. |
+| **[Try the research workspace](#try-workspace)** | `npm run workspace` or local Compose | Open a browser and try conversations, progress, reports, and sources. Requires PostgreSQL, not a model key. |
 
 Just need a calculation? Run [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.en.md), or the [holdings ledger](docs/portfolio-ledger.md) without starting the workspace.
 
@@ -124,6 +124,14 @@ npm run workspace
 ```
 
 Open the local address printed by the command and ask about one of the bundled synthetic sources. Follow the research progress, open the report, and follow an evidence link back to the source. The offline workspace does not call a live model, send email, or open a public listener. To research real material, [configure a local model provider and optional tools](docs/local-gui-live.md). This is not a shared hosted demo and does not load private hosted data.
+
+**No local PostgreSQL yet?** In a source checkout, with Docker Engine 28+ and Compose v2 supporting `--wait`, start a disposable copy:
+
+```sh
+docker compose up --build --wait
+```
+
+Open [http://127.0.0.1:19876](http://127.0.0.1:19876). Compose starts its own PostgreSQL with no published database port; it does not use your existing database, model keys, or email. Run `docker compose down` to stop and keep the trial data, or `docker compose down --volumes` to remove the trial data.
 
 `npm run gui` is an alias with the same PostgreSQL requirement. `npm run demo` remains a source-checkout command.
 
