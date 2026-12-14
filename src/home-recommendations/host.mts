@@ -12,7 +12,7 @@ import {
   createHomeScheduleLookup,
   type VerifyReceipt
 } from './http.mts';
-import type { Snapshot } from './watch.mts';
+import type { WatchSnapshot } from '../schedule/daily-watch.mts';
 
 export type HomeOptions = {
   store: Store;
@@ -47,7 +47,7 @@ export function bindHome(
   options: HomeOptions,
   projectId: string,
   projectDir: string,
-  daily: { scheduleSnapshot(): Snapshot | Promise<Snapshot> }
+  daily: { scheduleSnapshot(): WatchSnapshot | Promise<WatchSnapshot> }
 ) {
   const resolveSession = (r: Request) => options.resolveSession(r, projectId);
   const lookup = createHomeScheduleLookup({ store: options.store, resolveSession });
