@@ -43,7 +43,7 @@ const fileCode = (error: unknown) =>
 
 import { open, constants, readdir, mkdir, lstat } from 'node:fs/promises';
 import { join, dirname, basename, resolve } from 'node:path';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
+import { safeDirectory, publishImmutable } from '../storage-files.mjs';
 import { sha256 } from '../source.mjs';
 import { normalizeChildMethod } from '../child.mjs';
 import { normalizeChildExecution } from '../child-execution.mjs';

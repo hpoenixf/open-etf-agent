@@ -140,7 +140,7 @@ export function validateKnowledgeQueryConfig(v: unknown): QueryProfile {
     fail('KNOWLEDGE_QUERY_CONFIG');
   return v as QueryProfile & Record<string, unknown>;
 }
-function* scopeEffects(db: Metadata, runId: string): Statements<Scope | null> {
+function* scopeEffects(_db: Metadata, runId: string): Statements<Scope | null> {
   const row = (yield ['row', 'SELECT * FROM runs WHERE run_id=$1', runId]) as
     (RunRow & Record<string, unknown>) | undefined;
   if (!row) fail('UNKNOWN_RUN');

@@ -10,8 +10,8 @@ const controlFlowRules = {
   'no-constant-condition': ['error', { checkLoops: 'allExceptWhileTrue' }]
 };
 
-// The stricter server rule set is scoped to the four core modules and extracted
-// runtime validators. Browser code does not inherit Node globals.
+// TypeScript checks undefined names and unused declarations in .mts implementations.
+// Keep the equivalent JS checks and Node globals scoped to the four server entry points.
 export default [
   { ignores: ['src/gui/vendor/**'] },
   {
@@ -24,13 +24,7 @@ export default [
     rules: { ...commonRules, ...controlFlowRules }
   },
   {
-    files: [
-      'src/runtime.mjs',
-      'src/session.mjs',
-      'src/research-project.mjs',
-      'src/tools.mjs',
-      'src/runtime/**/*.mjs'
-    ],
+    files: ['src/runtime.mjs', 'src/session.mjs', 'src/research-project.mjs', 'src/tools.mjs'],
     languageOptions: {
       globals: {
         AbortController: 'readonly',

@@ -69,7 +69,6 @@ const CACHE_LIMIT = 1048576 + 1024;
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }
-const hash = (value: unknown): string => sha256(JSON.stringify(value));
 const isHash = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const hasKeys = (value: unknown, keys: string): value is Record<string, unknown> =>
