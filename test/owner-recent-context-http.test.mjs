@@ -75,6 +75,12 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
   let originalsCalls = 0;
   let historyBinds = 0;
   let historyMode = 'normal';
+  let epochRevision = 0;
+  let timeoutReadStarted = false;
+  let lateReadChangedEpoch = false;
+  const releaseTimeoutRead = Promise.withResolvers();
+  const timeoutReadReturned = Promise.withResolvers();
+  t.after(() => releaseTimeoutRead.resolve());
   const scope = { ownerId: ownerSession, workspaceId: project.projectId };
   const now = Date.parse('2026-12-12T03:00:00Z');
   const zone = 'Asia/Shanghai';
@@ -102,9 +108,13 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
       }),
       originals: async (_s, q) => {
         originalsCalls++;
-        if (historyMode === 'unavailable') throw Error('synthetic scope history unavailable');
-        if (historyMode === 'timeout') await delay(350);
-        if (historyMode === 'revoked-mid-read') epoch = 'new-fixture-epoch';
+        const mode = historyMode;
+        if (mode === 'unavailable') throw Error('synthetic scope history unavailable');
+        if (mode === 'timeout') {
+          timeoutReadStarted = true;
+          await releaseTimeoutRead.promise;
+        }
+        if (mode === 'revoked-mid-read') epoch = 'revoked-fixture-epoch-' + ++epochRevision;
         assert.deepEqual(q.bound, today);
         assert.equal(q.throughInclusive, now);
         const row = {
@@ -115,10 +125,12 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
           temporary: false,
           role: 'user'
         };
-        return [
+        const rows = [
           { ...row, id: 'current-prior', text: 'ACTIVETHREADCANARYXZ' },
           { ...row, id: 'past-today', text: '今天定下青屿项目明天先做「核查页码」。' }
         ].filter(({ id }) => !q.excludeIds.includes(id));
+        if (mode === 'timeout') timeoutReadReturned.resolve();
+        return rows;
       },
       store: {
         read: async () => [
@@ -320,12 +332,23 @@ test('owner-gated localhost A/B runs normal app history, Admission and native en
   epoch = 'fixture-owner-epoch';
   for (const mode of ['unavailable', 'timeout', 'revoked-mid-read']) {
     historyMode = mode;
+    if (mode === 'revoked-mid-read' && timeoutReadStarted) {
+      // The previous read can finish after the caller timed out. Force that
+      // order, without letting an old read adopt the next turn's fault mode.
+      const before = epoch;
+      releaseTimeoutRead.resolve();
+      await timeoutReadReturned.promise;
+      lateReadChangedEpoch = epoch !== before;
+    }
     const id = await create();
     slots.add(keyed(id, 'gap'));
+    const readsBefore = originalsCalls;
     const fallback = await turn(id, 'gap', prompt);
     assert.match(fallback.body, /UNKNOWN/u, mode);
     assert.equal(findReference(wire.at(-1)), undefined, mode);
+    assert.ok(originalsCalls === readsBefore || originalsCalls === readsBefore + 1, mode);
   }
+  assert.equal(lateReadChangedEpoch, false);
   assert.equal(wire.length, 8);
   // An expired preparation can fail closed before starting a history read.
   // The isolated fault test below verifies each host boundary deterministically.
