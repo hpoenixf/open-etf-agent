@@ -1,12 +1,12 @@
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { brandPaths, brandViewBox } from '../src/gui/brand-mark.mjs';
+import { brandPaths, brandViewBox } from '../dist/browser/brand-mark.mjs';
 import assert from 'node:assert/strict';
 import {
   answerImageBlocks,
   wrapAnswerImageText,
   downloadAnswerImage
-} from '../src/gui/answer-image.mjs';
+} from '../dist/browser/answer-image.mjs';
 
 const txt = (textContent) => ({ nodeType: 3, textContent });
 const el = (tagName, ...childNodes) => ({

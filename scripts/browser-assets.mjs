@@ -1,5 +1,5 @@
 // Editor/build utility only. The Workspace and release archive do not run this compiler.
-import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -19,7 +19,7 @@ const browserAssets = new Map(
     name,
     {
       typed: new URL('../src/gui/' + name + '.mts', import.meta.url),
-      generated: new URL(
+      legacy: new URL(
         name === 'guest' ? '../src/guest-ui/guest.mjs' : '../src/gui/' + name + '.mjs',
         import.meta.url
       )
@@ -28,10 +28,18 @@ const browserAssets = new Map(
 );
 browserAssets.set('login', {
   typed: new URL('../src/account-ui/login.mts', import.meta.url),
-  generated: new URL('../src/account-ui/login.mjs', import.meta.url)
+  legacy: new URL('../src/account-ui/login.mjs', import.meta.url)
 });
-export const browserTypeSources = new Set(
-  [...browserAssets.values()].map(({ typed }) => fileURLToPath(typed))
+const dist = new URL('../dist/', import.meta.url);
+export const browserOutput = new URL('./browser/', dist);
+const vendor = 'vendor/marked-16.4.2.mjs';
+const vendorSource = new URL('../src/gui/' + vendor, import.meta.url);
+// Markdown is also a server dependency (citation identities) and remains in
+// dist/src as native TypeScript with its pinned vendored dependency.
+export const browserOnlyTypeSources = new Set(
+  [...browserAssets]
+    .filter(([name]) => name !== 'markdown')
+    .map(([, { typed }]) => fileURLToPath(typed))
 );
 
 function assetByName(name) {
@@ -40,8 +48,42 @@ function assetByName(name) {
   return asset;
 }
 
-async function ordinaryFile(path) {
-  if (!(await lstat(path)).isFile()) throw new Error('Browser asset requires an ordinary file');
+async function readAsset(url, hint = '') {
+  const file = await lstat(url).catch((error) => {
+    if (error.code === 'ENOENT') throw new Error('Missing browser asset: ' + url.pathname + hint);
+    throw error;
+  });
+  if (!file.isFile()) throw new Error('Browser asset requires an ordinary file: ' + url.pathname);
+  return readFile(url);
+}
+
+async function outputDirectory(url) {
+  const stat = await lstat(url).catch((error) => {
+    if (error.code === 'ENOENT')
+      throw new Error('Missing browser build directory; run npm run build');
+    throw error;
+  });
+  if (!stat.isDirectory()) throw new Error('Browser output must be an ordinary directory');
+}
+
+async function directory(url) {
+  await mkdir(url, { recursive: true });
+  await outputDirectory(url);
+}
+
+async function refuseLegacyCopies() {
+  const source = new URL('../', import.meta.url);
+  for (const { legacy } of browserAssets.values()) {
+    const packaged = new URL(legacy.href.slice(source.href.length), dist);
+    for (const file of [legacy, packaged]) {
+      const stale = await lstat(file).catch((error) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (stale)
+        throw new Error('Obsolete browser artifact: ' + file.pathname + '; remove it and rebuild');
+    }
+  }
 }
 
 // Use the repository's pinned dev compiler, not cross-version raw bytes from
@@ -59,7 +101,8 @@ export function renderBrowserAsset(name, source) {
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.ES2022,
       newLine: ts.NewLineKind.LineFeed,
-      verbatimModuleSyntax: true
+      verbatimModuleSyntax: true,
+      rewriteRelativeImportExtensions: true
     }
   });
   const errors = result.diagnostics.filter((d) => d.category === ts.DiagnosticCategory.Error);
@@ -77,27 +120,57 @@ export function assertBrowserAssetCurrent(name, source, generated) {
     );
 }
 
-export async function verifyBrowserAssets() {
-  for (const [name, { typed, generated }] of browserAssets) {
-    await ordinaryFile(typed);
-    await ordinaryFile(generated);
+const buildHint = '; run npm run build';
+export async function verifyBrowserAssets(output = browserOutput) {
+  await refuseLegacyCopies();
+  if (output === browserOutput) await outputDirectory(dist);
+  await outputDirectory(output);
+  const vendorDir = new URL('./vendor/', output);
+  await outputDirectory(vendorDir);
+  for (const [name, { typed }] of browserAssets) {
     assertBrowserAssetCurrent(
       name,
-      await readFile(typed, 'utf8'),
-      await readFile(generated, 'utf8')
+      (await readAsset(typed)).toString('utf8'),
+      (await readAsset(new URL(name + '.mjs', output), buildHint)).toString('utf8')
     );
   }
+  if (!(await readAsset(vendorSource)).equals(await readAsset(new URL(vendor, output), buildHint)))
+    throw new Error('Stale browser vendor; run npm run build');
+  const expected = new Set([...browserAssets.keys()].map((name) => name + '.mjs').concat('vendor'));
+  if (
+    (await readdir(output)).some((name) => !expected.has(name)) ||
+    (await readdir(vendorDir)).some((name) => 'vendor/' + name !== vendor)
+  )
+    throw new Error('Unexpected browser build file; remove the stale browser output and rebuild');
+}
+
+async function writeAsset(url, bytes) {
+  const file = await lstat(url).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (file && !file.isFile())
+    throw new Error('Browser output must be an ordinary file: ' + url.pathname);
+  await writeFile(url, bytes);
+}
+
+export async function writeBrowserAssets() {
+  await refuseLegacyCopies();
+  await directory(dist);
+  await directory(browserOutput);
+  await directory(new URL('./vendor/', browserOutput));
+  for (const [name, { typed }] of browserAssets)
+    await writeAsset(
+      new URL(name + '.mjs', browserOutput),
+      renderBrowserAsset(name, (await readAsset(typed)).toString('utf8'))
+    );
+  await writeAsset(new URL(vendor, browserOutput), await readAsset(vendorSource));
 }
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length === 0 || (args.length === 1 && args[0] === '--check'))
     await verifyBrowserAssets();
-  else if (args.length === 1 && args[0] === '--write') {
-    for (const [name, { typed, generated }] of browserAssets) {
-      await ordinaryFile(typed);
-      await ordinaryFile(generated);
-      await writeFile(generated, renderBrowserAsset(name, await readFile(typed, 'utf8')), 'utf8');
-    }
-  } else throw new Error('Usage: node scripts/browser-assets.mjs [--check|--write]');
+  else if (args.length === 1 && args[0] === '--write') await writeBrowserAssets();
+  else throw new Error('Usage: node scripts/browser-assets.mjs [--check|--write]');
 }

@@ -1,3 +1,4 @@
+import { readBrowserAsset } from './browser-assets.mts';
 import {
   permitsDailyOpenAIOccurrence,
   readDailyOpenAIApproval,
@@ -620,7 +621,15 @@ async function openWorkspace(
     await Promise.all(
       [...assets].map(
         async ([route, [name, type]]) =>
-          [route, { bytes: await readFile(new URL(name, uiRoot)), type }] as const
+          [
+            route,
+            {
+              bytes: await (name.endsWith('.mjs')
+                ? readBrowserAsset(name)
+                : readFile(new URL(name, uiRoot))),
+              type
+            }
+          ] as const
       )
     )
   );

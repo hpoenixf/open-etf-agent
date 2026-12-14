@@ -1,4 +1,4 @@
-import { drawBrandMark as drawBrowserBrandMark } from './brand-mark.mjs';
+import { drawBrandMark as drawBrowserBrandMark } from './brand-mark.mts';
 
 type AnswerNode = Node & Partial<Pick<Element, 'tagName' | 'children' | 'className'>>;
 type InlineFlags = Readonly<

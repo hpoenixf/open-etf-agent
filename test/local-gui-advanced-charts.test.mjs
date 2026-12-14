@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startLocalGui } from '../src/gui-server.mjs';
 import { INPUT_CHART_GUIDANCE, suppliedChartDatasets } from '../src/financial-chart-input.mjs';
 import { compileFinancialChart, sealFinancialChartEvidence } from '../src/financial-chart.mjs';
-import { createFinancialChartView } from '../src/gui/financial-chart-view.mjs';
+import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
 
 const asOf = '2026-11-26',
   unit = '%';

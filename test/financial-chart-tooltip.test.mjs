@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFinancialChartView } from '../src/gui/financial-chart-view.mjs';
+import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
 
 function draw(chart, series, keys = ['2026-01-01', '2026-01-02', '2026-01-09'], options = {}) {
   const nodes = [];

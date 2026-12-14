@@ -89,6 +89,17 @@ async function waitForRun(req, path) {
   throw new DOMException('Workspace fixture did not settle before timeout', 'TimeoutError');
 }
 
+async function assertBrowserBuild(req, root) {
+  for (const name of ['gui.mjs', 'financial-chart-view.mjs', 'vendor/marked-16.4.2.mjs']) {
+    const response = await req('/' + name);
+    assert.equal(response.status, 200, name);
+    assert.match(response.headers.get('content-type'), /javascript/);
+    const artifact = join(root, 'dist/browser', name);
+    assert.ok(existsSync(artifact), name + ' must exist in the browser build');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(artifact), name);
+  }
+}
+
 async function verify() {
   const fixture = process.env.OPEN_ETF_TEST_POSTGRES_URL;
   // Only the separately provisioned local qualification database is allowed
@@ -123,6 +134,7 @@ async function verify() {
     stage = 'warm-start';
     const warm = await run(context, undefined, async (req) => {
       stage = 'warm-workspace';
+      await assertBrowserBuild(req, root);
       const workspace = await json(req, '/api/workspace', 200);
       assert.equal(workspace.sources.length, 2);
       const projectRecord = JSON.parse(readFileSync(join(project, 'project.json'), 'utf8'));
@@ -153,6 +165,7 @@ async function verify() {
     stage = 'cold-start';
     await run(context, 'web', async (req) => {
       stage = 'cold-workspace';
+      await assertBrowserBuild(req, root);
       assert.equal((await json(req, '/api/workspace', 200)).projectId, warm.projectId);
       stage = 'cold-report';
       assert.equal(await readReport(req, warm.reportPath), warm.original);

@@ -41,6 +41,13 @@ const row = {
 let warmSnapshots = 0;
 const server = createServer(async (req, res) => {
   const respond = (status, object) => res.writeHead(status).end(JSON.stringify(object));
+  if (['/gui.mjs', '/financial-chart-view.mjs', '/vendor/marked-16.4.2.mjs'].includes(req.url)) {
+    const content =
+      cold && scenario === 'changed-browser' && req.url === '/financial-chart-view.mjs'
+        ? 'private-fixture-wrong-browser-marker'
+        : '// synthetic build: ' + req.url.slice(1) + '\n';
+    return res.writeHead(200, { 'content-type': 'text/javascript' }).end(content);
+  }
   if (req.url === '/api/workspace') return respond(200, workspace);
   if (req.method === 'POST' && req.url === '/api/conversations')
     return respond(201, { id: 'fixture-conversation' });

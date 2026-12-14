@@ -3,13 +3,13 @@ import type { readConversationProgress } from '../conversation/progress.mts';
 import {
   mountScheduleManagementPage,
   readScheduleManagement
-} from './schedule-management-page.mjs';
-import { downloadAnswerImage } from './answer-image.mjs';
-import { createFinancialChartView } from './financial-chart-view.mjs';
-import { publicPdfNavigationQuery } from './public-pdf-navigation.mjs';
-import { renderMarkdown } from './markdown.mjs';
-import { mountOwnerMemory } from './owner-memory.mjs';
-import { mountHomeRecommendations, homeActionId } from './home-recommendations.mjs';
+} from './schedule-management-page.mts';
+import { downloadAnswerImage } from './answer-image.mts';
+import { createFinancialChartView } from './financial-chart-view.mts';
+import { publicPdfNavigationQuery } from './public-pdf-navigation.mts';
+import { renderMarkdown } from './markdown.mts';
+import { mountOwnerMemory } from './owner-memory.mts';
+import { mountHomeRecommendations, homeActionId } from './home-recommendations.mts';
 import type { Card, RecommendationRef } from '../home-recommendations/engine.mts';
 type Draft = {
   question: string;

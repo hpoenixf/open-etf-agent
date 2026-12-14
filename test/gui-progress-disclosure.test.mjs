@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
-const gui = await readFile(new URL('../src/gui/gui.mjs', import.meta.url), 'utf8');
+const gui = await readFile(new URL('../dist/browser/gui.mjs', import.meta.url), 'utf8');
 function node(tag, text) {
   return {
     tag,

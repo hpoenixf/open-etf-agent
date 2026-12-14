@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { browserAssetUrl, readBrowserAsset } from '../src/gui-host/browser-assets.mts';
 import test from 'node:test';
-import * as brand from '../src/gui/brand-mark.mjs';
+import * as brand from '../dist/browser/brand-mark.mjs';
 import * as brandType from '../src/gui/brand-mark.mts';
-import * as image from '../src/gui/answer-image.mjs';
+import * as image from '../dist/browser/answer-image.mjs';
 import * as imageType from '../src/gui/answer-image.mts';
-import * as markdown from '../src/gui/markdown.mjs';
+import * as markdown from '../dist/browser/markdown.mjs';
 import * as markdownType from '../src/gui/markdown.mts';
 import {
   assertBrowserAssetCurrent,
-  browserTypeSources,
+  browserOnlyTypeSources,
+  browserOutput,
   renderBrowserAsset,
   verifyBrowserAssets
 } from '../scripts/browser-assets.mjs';
@@ -18,9 +23,9 @@ function guiFile(name) {
   return new URL('../src/gui/' + name, import.meta.url);
 }
 
-test('the fixed browser list matches the typed sources; generated asset drift fails closed', async () => {
+test('only browser-only authors are excluded; compiled output matches every named source', async () => {
   await verifyBrowserAssets();
-  assert.deepEqual([...browserTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
+  assert.deepEqual([...browserOnlyTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
     'answer-image.mts',
     'brand-mark.mts',
     'financial-chart-view.mts',
@@ -28,7 +33,6 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
     'gui.mts',
     'home-recommendations.mts',
     'login.mts',
-    'markdown.mts',
     'owner-memory.mts',
     'public-pdf-navigation.mts',
     'schedule-management-page.mts'
@@ -50,13 +54,16 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
       guiFile(name === 'login' ? '../account-ui/login.mts' : name + '.mts'),
       'utf8'
     );
-    const generated =
+    const obsolete =
       name === 'guest'
         ? '../guest-ui/guest.mjs'
         : name === 'login'
           ? '../account-ui/login.mjs'
           : name + '.mjs';
-    const asset = await readFile(guiFile(generated), 'utf8');
+    await assert.rejects(access(guiFile(obsolete)), { code: 'ENOENT' });
+    const output = new URL(name + '.mjs', browserOutput);
+    assert.equal(browserAssetUrl(name + '.mjs').href, output.href);
+    const asset = await readFile(output, 'utf8');
     assert.equal(asset, renderBrowserAsset(name, source));
     assert.throws(
       () => assertBrowserAssetCurrent(name, source, asset + '\n'),
@@ -64,6 +71,46 @@ test('the fixed browser list matches the typed sources; generated asset drift fa
     );
   }
   assert.throws(() => renderBrowserAsset('unknown', ''), /Unknown typed browser asset/);
+});
+
+test('release verification rejects stale and missing browser build files', async (t) => {
+  await mkdir('test-output', { recursive: true });
+  const folder = await mkdtemp(resolve('test-output/browser-assets-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const output = pathToFileURL(folder + '/');
+  await cp(browserOutput, output, { recursive: true });
+  await verifyBrowserAssets(output);
+  const unexpected = new URL('old-gui.mjs', output);
+  await writeFile(unexpected, '// obsolete');
+  await assert.rejects(verifyBrowserAssets(output), /Unexpected browser build file/);
+  await rm(unexpected);
+  const generated = new URL('gui.mjs', output);
+  await writeFile(generated, 'stale');
+  await assert.rejects(verifyBrowserAssets(output), /Stale browser asset gui/);
+  await rm(generated);
+  await assert.rejects(
+    verifyBrowserAssets(output),
+    /Missing browser asset.*gui\.mjs.*npm run build/
+  );
+  await assert.rejects(
+    readBrowserAsset('not-built.mjs'),
+    /Missing browser build asset.*npm run build/
+  );
+  assert.throws(() => browserAssetUrl('../gui.mjs'), /Invalid browser build asset/);
+});
+
+test('Workspace serves exact built GUI and financial chart bytes over their normal URLs', async (t) => {
+  await mkdir('test-output', { recursive: true });
+  const projectDir = await mkdtemp(resolve('test-output/browser-workspace-'));
+  t.after(() => rm(projectDir, { recursive: true, force: true }));
+  const workspace = await startLocalGui({ projectDir });
+  t.after(() => workspace.close());
+  for (const file of ['gui.mjs', 'financial-chart-view.mjs', 'vendor/marked-16.4.2.mjs']) {
+    const response = await fetch(workspace.origin + '/' + file);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /javascript/);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readBrowserAsset(file));
+  }
 });
 
 test('generated modules keep the brand, image, and Markdown JavaScript public exports', () => {

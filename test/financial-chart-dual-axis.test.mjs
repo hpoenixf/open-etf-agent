@@ -8,7 +8,7 @@ import {
 } from '../src/financial-chart.mjs';
 import { openAgentChart, readAgentChartViews } from '../src/financial-chart-agent.mjs';
 import { chartDisplayKey } from '../src/research-control-policy.mjs';
-import { createFinancialChartView } from '../src/gui/financial-chart-view.mjs';
+import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
 
 const runId = 'dual-axis-synthetic-fixture';
 const keys = ['2026-01-01', '2026-01-03', '2026-01-11', '2026-02-11', '2026-03-12'];

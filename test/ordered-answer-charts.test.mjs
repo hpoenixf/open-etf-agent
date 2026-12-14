@@ -43,7 +43,7 @@ test('an unknown, ambiguous or repeated chart cannot become an inline claim', ()
 
 test('screen and PNG share authored block order; legacy and incompletely stored text safely fall back', async () => {
   const { composeOrderedAnswer } = await import('../src/ordered-answer-charts.mjs');
-  const { answerImageBlocks } = await import('../src/gui/answer-image.mjs');
+  const { answerImageBlocks } = await import('../dist/browser/answer-image.mjs');
   const txt = (textContent) => ({ nodeType: 3, textContent });
   const p = (t) => ({ tagName: 'P', nodeType: 1, childNodes: [txt(t)] });
   const figure = (view) => ({ tagName: 'FIGURE', title: view.title });

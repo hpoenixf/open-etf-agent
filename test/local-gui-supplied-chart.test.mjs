@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { startLocalGui } from '../src/gui-server.mjs';
-import { createFinancialChartView } from '../src/gui/financial-chart-view.mjs';
+import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
 
 test('Owner gets four typed user-supplied charts via GUI tool calls, with cold read and plain-text fallback', async (t) => {
   const projectDir = await mkdtemp(resolve('.typed-chart-test-'));

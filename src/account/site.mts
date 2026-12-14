@@ -1,3 +1,4 @@
+import { readBrowserAsset } from '../gui-host/browser-assets.mts';
 import {
   createServer,
   type IncomingMessage,
@@ -267,7 +268,12 @@ export async function startAccountSite(options: AccountSiteOptions) {
   if (bySubject.size !== preparedWorkspaces.size) throw err(400, 'ACCOUNT_SITE_CONFIG');
   const assets = new Map<string, [Buffer, string]>();
   for (const [route, [file, type]] of loginAssets)
-    assets.set(route, [await readFile(new URL('../account-ui/' + file, import.meta.url)), type]);
+    assets.set(route, [
+      await (file.endsWith('.mjs')
+        ? readBrowserAsset(file)
+        : readFile(new URL('../account-ui/' + file, import.meta.url))),
+      type
+    ]);
   let closing: Promise<void> | undefined;
   async function handle(req: IncomingMessage, res: ServerResponse) {
     try {

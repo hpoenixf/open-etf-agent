@@ -19,6 +19,10 @@ function run(t, scenario) {
   mkdirSync(bin);
   mkdirSync(artifact);
   writeFileSync(join(bin, 'npm'), fixture, { mode: 0o700 });
+  const browser = join(artifact, 'dist/browser');
+  mkdirSync(join(browser, 'vendor'), { recursive: true });
+  for (const name of ['gui.mjs', 'financial-chart-view.mjs', 'vendor/marked-16.4.2.mjs'])
+    writeFileSync(join(browser, name), '// synthetic build: ' + name + '\n');
   writeFileSync(
     join(artifact, 'package.json'),
     JSON.stringify({
@@ -66,5 +70,15 @@ test('Workspace archive verifier rejects a duplicate submission that forks the R
   assert.equal(
     result.stderr,
     'Workspace PostgreSQL quickstart failure: stage=duplicate code=check-failed\n'
+  );
+});
+
+test('Workspace archive verifier rejects stale browser bytes without forwarding response contents', (t) => {
+  const result = run(t, 'changed-browser');
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(
+    result.stderr,
+    'Workspace PostgreSQL quickstart failure: stage=cold-workspace code=check-failed\n'
   );
 });

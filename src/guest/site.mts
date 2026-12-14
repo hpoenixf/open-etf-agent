@@ -1,3 +1,4 @@
+import { readBrowserAsset } from '../gui-host/browser-assets.mts';
 import type { Message } from '../providers/contracts.mts';
 import type { Gateway } from '../runtime/contracts.mts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -48,8 +49,8 @@ const fileRoutes = new Map([
   ['/', ['guest.html', 'text/html']],
   ['/guest.mjs', ['guest.mjs', 'text/javascript']],
   ['/guest.css', ['guest.css', 'text/css']],
-  ['/markdown.mjs', ['../gui/markdown.mjs', 'text/javascript']],
-  ['/vendor/marked-16.4.2.mjs', ['../gui/vendor/marked-16.4.2.mjs', 'text/javascript']]
+  ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
+  ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']]
 ]);
 const commonHeaders = {
   'cache-control': 'no-store',
@@ -502,7 +503,9 @@ export async function startGuestSite({
     for (const [route, [file, type]] of fileRoutes)
       assets.set(route, {
         type,
-        bytes: await readFile(new URL('../guest-ui/' + file, import.meta.url))
+        bytes: await (file.endsWith('.mjs')
+          ? readBrowserAsset(file)
+          : readFile(new URL('../guest-ui/' + file, import.meta.url)))
       });
     server = createServer(
       { maxHeaderSize: 8192, connectionsCheckingInterval: 1000 },

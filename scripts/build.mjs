@@ -3,10 +3,12 @@ import { sync } from './sync-module-map.mjs';
 await sync();
 import { mkdir, readdir, copyFile, lstat, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { openSyntaxChecker } from './build-syntax.mjs';
 import { safeDirectory } from '../src/tools.mjs';
-import { browserTypeSources, verifyBrowserAssets } from './browser-assets.mjs';
+import { browserOnlyTypeSources, browserOutput, verifyBrowserAssets, writeBrowserAssets } from './browser-assets.mjs';
+await writeBrowserAssets();
 await verifyBrowserAssets();
 
 const syntax = openSyntaxChecker();
@@ -19,16 +21,24 @@ async function copyTree(folder, targetDirectory) {
     try { if ((await lstat(target)).isSymbolicLink()) throw new Error('Refuse symlink build target'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (stat.isDirectory()) { await copyTree(source, target); continue; }
     if (!stat.isFile()) throw new Error('Build accepts ordinary files only');
-    // Ship the checked generated .mjs, not its browser-only authoring source.
-    if (browserTypeSources.has(resolve(source))) continue;
+    // Browser-only authoring sources are not needed by the Node program.
+    if (browserOnlyTypeSources.has(resolve(source))) continue;
     if (filename.endsWith('.mjs') || filename.endsWith('.mts')) {
       await syntax.check(source, await readFile(source, 'utf8'));
     }
     await copyFile(source, target);
   }
 }
+async function checkBrowserTree(directory) {
+  for (const name of await readdir(directory)) {
+    const entry = new URL(name, directory);
+    if ((await lstat(entry)).isDirectory()) await checkBrowserTree(new URL(name + '/', directory));
+    else await syntax.check(fileURLToPath(entry), await readFile(entry, 'utf8'));
+  }
+}
 await mkdir('dist', { recursive: true }); await safeDirectory('dist');
 try {
+  await checkBrowserTree(browserOutput);
   for (const folder of ['src', 'fixtures']) await copyTree(folder, join('dist', folder));
 } finally {
   await syntax.close();

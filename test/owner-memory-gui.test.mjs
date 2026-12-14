@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
-import { requestOwnerMemory } from '../src/gui/owner-memory.mjs';
+import { requestOwnerMemory } from '../dist/browser/owner-memory.mjs';
 const path = '/api/owner/memories';
 
 test('memory client sends only same-origin JSON and understands a 204 delete', async () => {
