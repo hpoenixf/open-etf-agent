@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.2",
-  "reviewedSource": "9cd541845607f9fe0d778c3ea0c94dd94bdbf2d2",
+  "reviewedVersion": "1.2.3",
+  "reviewedSource": "3c389046e642e6c64e20fc0ace80ae1157b2f5b6",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.2-run-recovery.md",
+  "evidence": "docs/handoffs/v1.2.3-daily-watch-boundary.md",
   "layers": [
     {
       "id": "L1",
@@ -230,15 +230,15 @@
       "group": "task",
       "name": "Daily Research Watch",
       "summary": {
-        "en": "PostgreSQL Watch and Digest",
-        "zh": "日报与摘要使用 PostgreSQL"
+        "en": "Shared schedule definition snapshot",
+        "zh": "共享的任务定义快照"
       },
       "boundary": {
-        "en": "Go default; isolated Responses trial",
-        "zh": "Go 默认；Responses 仅隔离试验"
+        "en": "No data or delivery migration",
+        "zh": "不迁移数据或投递记录"
       },
-      "status": "bounded",
-      "source": "src/gui-host/server.mts",
+      "status": "enhanced",
+      "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {
         "slug": "agent-autonomous-scheduled-research",
@@ -287,7 +287,7 @@
         "zh": "断线不取消，原成果不重做",
         "en": "Disconnect does not cancel the run"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/conversation/progress.mts",
       "kind": "module",
       "article": {
@@ -712,7 +712,7 @@
         "zh": "新任务复核授权，未知调用不重发",
         "en": "New scope; no uncertain call replay"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/mcp/session.mts",
       "kind": "module",
       "article": {
@@ -1112,7 +1112,7 @@
         "en": "Local offline mode needs no key",
         "zh": "本机离线入口无需密钥"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {
