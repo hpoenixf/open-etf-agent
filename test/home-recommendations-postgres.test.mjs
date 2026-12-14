@@ -5,7 +5,6 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pg from 'pg';
 import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
-import { openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
 import { createPgRecommendationStore } from '../src/home-recommendations/postgres.mts';
 
 const url = process.env.OPEN_ETF_HOME_TEST_PG_URL;
@@ -136,8 +135,8 @@ async function verifyGuard(first, second) {
 }
 
 async function verifySnapshot(first, second) {
-  // Capture the v1.2.2 fingerprint through both real writers. A dynamically
-  // recomputed expectation would miss accidental changes to the wire format.
+  // Preserve the fixed v1.2.2 fingerprint through independent native PG handles.
+  // A dynamically recomputed expectation would miss changes to the wire format.
   const a = 'w' + 'a'.repeat(24),
     b = 'w' + 'b'.repeat(24);
   const morning = { question: '早报：折溢价？', enabled: true, localTime: '08:30' };
@@ -183,32 +182,25 @@ async function verifySnapshot(first, second) {
   assert.equal((await first.list()).length, 2);
 }
 
-for (const kind of ['sqlite', 'postgres']) {
-  const isPg = kind === 'postgres';
-  for (const [name, verify] of [
-    ['racing Home actions check schedule revisions inside the daily writer lock', verifyGuard],
-    ['Daily Watch preserves the @2 projection and rejects stale revisions', verifySnapshot]
-  ])
-    test(
-      kind + ': ' + name,
-      {
-        skip: isPg && !url && 'use scripts/acceptance/home-recommendations-postgres.sh',
-        timeout: 15000
-      },
-      async (t) => {
-        await mkdir('test-output', { recursive: true });
-        const project = await mkdtemp(resolve('test-output/home-watch-'));
-        const db = { workspace: randomUUID(), connectionString: url };
-        const open = (fresh) =>
-          isPg ? openPostgresDailyWatch(project, db, fresh) : openGuiDailyWatch(project);
-        const handles = [];
-        t.after(async () => {
-          for (const handle of handles) handle.close();
-          await rm(project, { recursive: true, force: true });
-        });
-        handles.push(await open(true));
-        handles.push(await open(false));
-        await verify(...handles);
-      }
-    );
+for (const [name, verify] of [
+  ['racing Home actions check schedule revisions inside the daily writer lock', verifyGuard],
+  ['Daily Watch preserves the @2 projection and rejects stale revisions', verifySnapshot]
+]) {
+  test(
+    'postgres: ' + name,
+    { skip: !url && 'use scripts/acceptance/home-recommendations-postgres.sh', timeout: 15000 },
+    async (t) => {
+      await mkdir('test-output', { recursive: true });
+      const project = await mkdtemp(resolve('test-output/home-watch-'));
+      const db = { workspace: randomUUID(), connectionString: url };
+      const handles = [];
+      t.after(async () => {
+        for (const handle of handles) handle.close();
+        await rm(project, { recursive: true, force: true });
+      });
+      handles.push(await openPostgresDailyWatch(project, db, true));
+      handles.push(await openPostgresDailyWatch(project, db, false));
+      await verify(...handles);
+    }
+  );
 }

@@ -2,6 +2,20 @@
 # Opt-in local/CI fixture. Never takes a connection string from the environment.
 set -euo pipefail
 umask 077
+tests=(test/home-recommendations-postgres.test.mjs)
+browser_env=()
+if [[ -n ${GUI_HOME_PLAYWRIGHT:-} || -n ${GUI_HOME_CHROMIUM:-} ]]; then
+  : "${GUI_HOME_PLAYWRIGHT:?Set GUI_HOME_PLAYWRIGHT and GUI_HOME_CHROMIUM together}"
+  : "${GUI_HOME_CHROMIUM:?Set GUI_HOME_PLAYWRIGHT and GUI_HOME_CHROMIUM together}"
+  browser_env=("GUI_HOME_PLAYWRIGHT=$GUI_HOME_PLAYWRIGHT" "GUI_HOME_CHROMIUM=$GUI_HOME_CHROMIUM")
+  tests+=(test/home-recommendations-owner-e2e.test.mjs)
+fi
+run_home_tests() {
+  local url=$1
+  # Test-only URL and explicitly requested local browser paths. No host variables or keys.
+  env -i PATH="$PATH" LANG=C OPEN_ETF_HOME_TEST_PG_URL="$url" "${browser_env[@]}" \
+    node --no-experimental-sqlite --test --test-reporter=spec "${tests[@]}"
+}
 cd "$(git rev-parse --show-toplevel)"
 suffix=$(openssl rand -hex 6)
 database="home_rec_${suffix}"
@@ -33,6 +47,4 @@ admin -d "$database" -v role="$role" <<'SQL'
 GRANT USAGE ON SCHEMA public TO :"role";
 GRANT SELECT,INSERT,UPDATE ON TABLE public.home_recommendation_feeds TO :"role";
 SQL
-# A test-only URL for the disposable database; this is not a platform DSN.
-env -i PATH="$PATH" LANG=C OPEN_ETF_HOME_TEST_PG_URL="postgresql://$role:$password@127.0.0.1:$port/$database" \
-  node --test --test-reporter=spec test/home-recommendations-postgres.test.mjs
+run_home_tests "postgresql://$role:$password@127.0.0.1:$port/$database"
