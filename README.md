@@ -132,9 +132,9 @@ The existing `npm run demo` and `npm run gui` commands still work.
 
 **Three recent GitHub releases**
 
+- **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · Workspace evidence and recovery.** Opt in to local text-PDF research with source-page links and to recent-conversation references or homepage recommendations. PostgreSQL Daily Watch and Digest recovery avoids replaying accepted or unknown deliveries. This release does not upgrade hosted environments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 - **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · Strict TypeScript and native async PostgreSQL.** Typed production paths replace the synchronous PostgreSQL bridge on supported core paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
 - **[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · Typed research tools and result references.** Research tools, their output contracts, and saved result references gain TypeScript checks. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
-- **[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · Typed Workspace rendering and image export.** Three authoring modules for Markdown, answer-image export, and branding move to TypeScript. Browser-facing JavaScript entrypoints and the offline output stay unchanged. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -142,6 +142,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · Typed Workspace rendering and image export.** Three authoring modules for Markdown, answer-image export, and branding move to TypeScript. Browser-facing JavaScript entrypoints and the offline output stay unchanged. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
 **[v1.1.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.14) · Start from an unpacked release archive.** Both documented commands, `npm run agent` and `npm run workspace`, work without a source checkout or model key. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.14/docs/handoffs/v1.1.14-deployment-entrypoints.md)
 
@@ -163,13 +165,21 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · Local research workflows.** Use project-local research templates, browse saved research results and run offline portfolio scenarios through the CLI. [Scope and checks](docs/handoffs/v1.1.5-local-research-workflow.md)
 
+**[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · Runtime and Session governance.** Separated Runtime admission checks from execution and checkpoint validation from serialization.
+
 **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · Typed core boundaries and a faster Quickstart.** Strict TypeScript checks selected configuration, Session, Runtime and Research contracts. Start without an API key on Ubuntu or macOS. [Migration scope](docs/handoffs/v1.1.3-typescript-scope.md)
+
+**[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL concurrency and recovery.** Made Admission updates asynchronous and kept unrelated conversation history responsive while a dispatch held its lock.
+
+**[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · Independent Daily Worker.** Run Daily Watch and Digest separately from the Web process so a Web restart need not restart the schedule worker.
+
+**[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · Reproducible ETF comparisons.** Turned two saved issuer pages into a checked ETF comparison with a source receipt; missing holdings and returns stay missing.
 
 **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · Scheduled research with confirmation and recovery.** Confirm a draft before it runs, then read the saved report and its source conversation. [CLI/API guide](docs/schedule-delivery.md) · [Scheduling walkthrough](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research)
 
 **[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · Versioned local portfolio ledger.** Confirm local snapshots, compare holdings across dates, and run look-through analysis. [Usage guide](docs/portfolio-ledger.md)
 
-**[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · Reproducible financial reports.** Recalculate metrics from archived evidence, retaining source pages and calculation inputs. [Usage guide](docs/financial-report.md)
+**[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · Reproducible financial reports.** Recalculate metrics from archived evidence, retaining source pages and calculation inputs. [Usage guide](docs/financial-report.en.md)
 
 **[v1.0.24](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.24) · Ordered research delivery and recovery.** Commit sections with evidence and charts, then resume interrupted runs without replaying unknown requests. Enable it per project. [Usage guide](docs/research-recovery.md)
 

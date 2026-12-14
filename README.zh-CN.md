@@ -130,9 +130,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 - **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · 严格 TypeScript 与原生异步 PostgreSQL。** 生产实现迁移到严格 TypeScript，支持范围内的核心持久化不再走同步 PostgreSQL 桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
 - **[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · 研究工具与结果引用类型化。** 为研究工具、输出契约和已保存的结果引用增加 TypeScript 检查。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
-- **[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · 工作台渲染和图片导出 TypeScript 化。** Markdown、回答图片导出和品牌标识三个模块改用 TypeScript 编写，浏览器入口仍是 JavaScript，离线产物不变。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -140,6 +140,8 @@ npm run workspace
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · 工作台渲染和图片导出 TypeScript 化。** Markdown、回答图片导出和品牌标识三个模块改用 TypeScript 编写，浏览器入口仍是 JavaScript，离线产物不变。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
 **[v1.1.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.14) · 解包后可直接启动。** `npm run agent` 和 `npm run workspace` 都可直接运行，无需源码目录或模型密钥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.14/docs/handoffs/v1.1.14-deployment-entrypoints.md)
 
@@ -161,7 +163,15 @@ npm run workspace
 
 **[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · 本地投研工作流。** 在 CLI 使用项目内研究模板、回读已保存结果和运行离线持仓情景。[范围与验收](docs/handoffs/v1.1.5-local-research-workflow.md)
 
+**[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · Runtime 与 Session 治理。** 拆分运行准入和执行，并将检查点校验与序列化分离。
+
 **[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
+
+**[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL 并发与恢复。** 准入写入改用异步事务；派发持锁时，其他会话仍可读历史。
+
+**[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · 独立日报进程。** 早晚报可与 Web 分进程运行，重启 Web 不必重启日报进程。
+
+**[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · 可复算的 ETF 对比。** 用两份已保存的发行人网页生成对比与来源回执，不补造持仓和收益。
 
 **[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · 可确认、可恢复的定时研究。** 先预览并确认，再执行；执行后可回查原回答和来源对话。[CLI/API 指南](docs/schedule-delivery.md) · [定时研究实战](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research)
 
