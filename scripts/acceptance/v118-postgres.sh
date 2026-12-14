@@ -84,11 +84,21 @@ run_workspace_quickstart() {
   env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" \
     node scripts/ci/workspace-postgres-smoke.mjs "$@" >"$fixture_dir/workspace-quickstart.log" 2>&1 || status=$?
   if ((status)); then
-    echo 'Workspace PostgreSQL quickstart did not verify an original report after a cold restart' >&2
+    # Keep one known stage/code after fixture deletion; never echo raw diagnostics.
+    awk '
+      /^Workspace PostgreSQL quickstart failure: stage=(setup|warm-start|warm-workspace|submit|settle|warm-report|cold-start|cold-workspace|cold-report|cold-state|duplicate|storage-check|cleanup) code=(timeout|check-failed|unclassified)$/ {
+        print; found=1; exit
+      }
+      END { exit !found }
+    ' "$fixture_dir/workspace-quickstart.log" >&2 || \
+      echo 'Workspace PostgreSQL quickstart failure: stage=process code=unclassified' >&2
     return "$status"
   fi
-  awk '/^\{"artifact":(true|false),"backend":"postgres@1","originalReportReadBack":true,"providerCalls":0\}$/ { print; seen++ } END { exit !(seen == 1) }' \
-    "$fixture_dir/workspace-quickstart.log"
+  awk '/^\{"artifact":(true|false),"backend":"postgres@1","originalReportReadBack":true,"providerCalls":0\}$/ { receipt=$0; seen++ } END { if (seen != 1) exit 1; print receipt }' \
+    "$fixture_dir/workspace-quickstart.log" || {
+      echo 'Workspace PostgreSQL quickstart failure: stage=receipt code=check-failed' >&2
+      return 1
+    }
 }
 if [[ "$mode" == --workspace-artifact ]]; then
   run_workspace_quickstart "$workspace_artifact"
