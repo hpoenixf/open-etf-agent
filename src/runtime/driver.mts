@@ -16,7 +16,8 @@ import type {
   History,
   MemoryRef,
   Proposal,
-  Gateway
+  Gateway,
+  MeteredPolicy
 } from './contracts.mts';
 import type { CompactionOptions } from './compaction.mts';
 import { canonical, validateRuntimeCheckpoint } from './checkpoint.mts';
@@ -105,50 +106,61 @@ const modelReservation = modelReservations.mint;
 export function projectModelReservation(receipt: unknown) {
   return modelReservations.project(receipt);
 }
-export function run(options: Input) {
-  return drive(options, false);
-}
-export function submitRun(options: Input) {
-  return drive(options, true);
-}
-export function confirmScheduledRun(options: Input, schedule: unknown): Promise<PriorSchedule>;
-export function confirmScheduledRun(options: Input, schedule: unknown) {
-  return drive(options, true, { kind: 'confirm', schedule });
-}
-export function materializeScheduledRun(
-  options: Input,
-  reference: unknown,
-  observation?: { reportFresh?: boolean }
-): Promise<PriorSchedule>;
-export function materializeScheduledRun(
-  options: Input,
-  reference: unknown,
-  observation: { reportFresh?: boolean } = {}
-) {
-  if (
-    !observation ||
-    typeof observation !== 'object' ||
-    Array.isArray(observation) ||
-    Object.keys(observation).some((k) => k !== 'reportFresh') ||
-    (observation.reportFresh !== undefined && typeof observation.reportFresh !== 'boolean')
-  )
-    throw failure('INVALID_SCHEDULE_OBSERVATION');
-  if (typeof options?.durable?.store?.inspectSchedule !== 'function')
-    throw failure('SCHEDULE_PROFILE_REQUIRED');
-  const store = options.durable.store;
-  const materialize = (prior: PriorSchedule) =>
-    drive(options, true, {
-      kind: 'materialize',
-      schedule: prior.envelope.schedule,
-      reference,
-      reportFresh: observation.reportFresh === true
-    });
-  return store.inspectScheduleAsync
-    ? store.inspectScheduleAsync(reference).then(materialize)
-    : materialize(store.inspectSchedule(reference));
+type MeteredPolicyLoader = () => Promise<MeteredPolicy>;
+
+// The composition entry selects the policy; the driver owns admission and effects.
+export function createRuntime(loadMeteredPolicy: MeteredPolicyLoader) {
+  function run(options: Input) {
+    return drive(options, false, loadMeteredPolicy);
+  }
+  function submitRun(options: Input) {
+    return drive(options, true, loadMeteredPolicy);
+  }
+  function confirmScheduledRun(options: Input, schedule: unknown): Promise<PriorSchedule>;
+  function confirmScheduledRun(options: Input, schedule: unknown) {
+    return drive(options, true, loadMeteredPolicy, { kind: 'confirm', schedule });
+  }
+  function materializeScheduledRun(
+    options: Input,
+    reference: unknown,
+    observation?: { reportFresh?: boolean }
+  ): Promise<PriorSchedule>;
+  function materializeScheduledRun(
+    options: Input,
+    reference: unknown,
+    observation: { reportFresh?: boolean } = {}
+  ) {
+    if (
+      !observation ||
+      typeof observation !== 'object' ||
+      Array.isArray(observation) ||
+      Object.keys(observation).some((k) => k !== 'reportFresh') ||
+      (observation.reportFresh !== undefined && typeof observation.reportFresh !== 'boolean')
+    )
+      throw failure('INVALID_SCHEDULE_OBSERVATION');
+    if (typeof options?.durable?.store?.inspectSchedule !== 'function')
+      throw failure('SCHEDULE_PROFILE_REQUIRED');
+    const store = options.durable.store;
+    const materialize = (prior: PriorSchedule) =>
+      drive(options, true, loadMeteredPolicy, {
+        kind: 'materialize',
+        schedule: prior.envelope.schedule,
+        reference,
+        reportFresh: observation.reportFresh === true
+      });
+    return store.inspectScheduleAsync
+      ? store.inspectScheduleAsync(reference).then(materialize)
+      : materialize(store.inspectSchedule(reference));
+  }
+  return { run, submitRun, confirmScheduledRun, materializeScheduledRun };
 }
 
-async function drive(options: Input, submitting: boolean, scheduleOperation?: ScheduleOperation) {
+async function drive(
+  options: Input,
+  submitting: boolean,
+  loadMeteredPolicy: MeteredPolicyLoader,
+  scheduleOperation?: ScheduleOperation
+) {
   const prepared = await prepareRuntime(options, submitting, scheduleOperation);
   const {
     question,
@@ -192,7 +204,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
   let { gateway, extensions, hooks } = prepared;
   // Product policy is selected by verified host configuration, never by prompt text.
   // Keep the generic execution and accounting path usable without the product modules.
-  const researchPolicy = meteredControl ? await import('../research-control-policy.mjs') : null;
+  const researchPolicy = meteredControl ? await loadMeteredPolicy() : null;
   const omitDebit = (active: boolean, proposed: string, effective = proposed) =>
     active && researchPolicy!.omitsToolDebit(true, proposed, effective);
   validateWorker(prepared, submitting);
@@ -2336,7 +2348,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
             const ownerRequest = currentOwnerRequest(question);
             const final =
               researchControl === RESEARCH_CONTROL && researchPolicy!.complexFiling(ownerRequest)
-                ? (await import('../filing-answer-finalizer.mjs')).finalizeFilingAnswer({
+                ? await researchPolicy!.finalizeFilingAnswer({
                     text: state.proposal.text,
                     question: ownerRequest,
                     messages: state.messages

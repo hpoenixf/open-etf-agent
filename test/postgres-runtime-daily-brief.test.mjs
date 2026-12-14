@@ -36,13 +36,43 @@ const workerConfig = {
   OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: url
 };
 
-async function worker(t, directory, mode, key = '') {
+// Load a second implementation only at Runtime's public composition entry.
+// The rest of the real Daily Worker, fixture evidence and PostgreSQL are unmodified.
+const alternateDailyPolicy =
+  'data:text/javascript,' +
+  encodeURIComponent(`
+    import { registerHooks } from 'node:module';
+    let visits = 0;
+    globalThis[Symbol.for('daily-policy-proof')] = () => { visits++ };
+    registerHooks({
+      resolve(specifier, context, next) {
+        const result = next(specifier, context);
+        if (!context.parentURL?.endsWith('/src/runtime.mjs') ||
+            !result.url.endsWith('/src/research-control-policy.mjs')) return result;
+        const source = 'export * from ' + JSON.stringify(result.url) + ';' +
+          'export function dailyBriefTurn({ searches, remainingTools, slots }) {' +
+          "globalThis[Symbol.for('daily-policy-proof')]();" +
+          "return [[slots <= 2 || remainingTools <= 0, 'deliver']," +
+          "[searches >= 25, 'close-search'], [searches >= 15, 'recommend-close']]" +
+          ".find(([matches]) => matches)?.[1] ?? null; }";
+        return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(source) };
+      }
+    });
+    process.once('exit', () => {
+      if (!visits) {
+        console.error('The alternate Daily policy did not execute');
+        process.exitCode = 1;
+      }
+    });
+  `);
+
+async function worker(t, directory, mode, key = '', alternate = false) {
   const child = fork(
     new URL('./fixtures/daily-native-runner-process.mjs', import.meta.url),
     [directory, mode, key],
     {
       stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-      execArgv: [],
+      execArgv: alternate ? ['--import', alternateDailyPolicy] : [],
       env: workerConfig
     }
   );
@@ -90,9 +120,14 @@ async function worker(t, directory, mode, key = '') {
   };
 }
 
-for (const mode of ['normal', 'unknown-committed', 'unknown-rolled-back']) {
+for (const [mode, alternate] of [
+  ['normal', false],
+  ['normal', true],
+  ['unknown-committed', false],
+  ['unknown-rolled-back', false]
+]) {
   test(
-    `dedicated daily brief Runner is native and preserves delivery identity (${mode})`,
+    `dedicated daily brief Runner is native and preserves delivery identity (${mode}${alternate ? ' with alternate policy' : ''})`,
     max,
     async (t) => {
       const normal = mode === 'normal';
@@ -156,7 +191,7 @@ for (const mode of ['normal', 'unknown-committed', 'unknown-rolled-back']) {
       const history = async () => (await get()).items.find(({ id }) => id === watch.id).history;
       const empty = { provider: 0, publications: 0, acknowledgements: 0, mail: [] };
       const key = '-' + randomBytes(6).readUIntBE(0, 6);
-      const first = await worker(t, projectDir, mode, normal ? key : '');
+      const first = await worker(t, projectDir, mode, normal ? key : '', alternate);
       assert.deepEqual(await first.send('sweep', { at: start }), empty);
       assert.deepEqual(await history(), []);
       const lock = normal ? new pg.Client({ connectionString: url }) : null;

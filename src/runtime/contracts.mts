@@ -55,6 +55,47 @@ export type Message = {
   | { role: 'tool'; callId: string; result: Result }
   | { role: 'user' | 'assistant' | 'system'; callId?: never; result?: never }
 );
+// The driver consumes decisions and projections, not a concrete product module.
+export type MeteredPolicy = Readonly<{
+  FINANCIAL_CHART_VIEW_LIMIT: number;
+  DAILY_SEARCH_MAX: number;
+  omitsToolDebit(active: boolean, proposed: string, effective: string): boolean;
+  complexFiling(question: string): boolean;
+  evidenceUsage(messages: readonly Message[]): { calls: number };
+  closeFilingAcquisition(input: {
+    filing: boolean;
+    originalsRead: number;
+    acquisitionCalls: number;
+    slots: number;
+    modelLimit: number;
+  }): boolean;
+  savedChartCount(messages: readonly Message[]): number;
+  canOfferFilingChartComposition(question: string, messages: readonly Message[]): boolean;
+  repeatedInvalidChartInput(messages: readonly Message[]): boolean;
+  dailySearchCount(messages: readonly Message[]): number;
+  dailyBriefTurn(allowance: {
+    searches: number;
+    remainingTools: number;
+    slots: number;
+  }): 'deliver' | 'close-search' | 'recommend-close' | null;
+  filingPdfEvidence(
+    question: string,
+    messages: readonly Message[]
+  ): readonly { sourceRef: string }[];
+  isDailySearchTool(name: string): boolean;
+  evidenceMilestone(
+    messages: readonly Message[],
+    budget: { maxRounds: number; maxTools: number }
+  ): number;
+  evidenceAdvisory(level: number): string | null;
+  finalizeFilingAnswer(input: {
+    text: string;
+    question: string;
+    messages: readonly Message[];
+  }): Promise<
+    { text: string; degraded?: never } | { text: string; degraded: true; excerptCount: number }
+  >;
+}>;
 type Outcome = {
   runId: string;
   rootId: string;
