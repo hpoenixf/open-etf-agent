@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile, readFile, cp, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -18,7 +19,7 @@ const body =
   '# Synthetic report\n\nPublic observation [1]. Local observation [2]. Restricted link [3].\n\n## Acquired sources\n\nThis heading belongs to the report body.\n';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 const cli = (...args) => {
-  const offline = args[0] === 'verify' ? ['--permission', '--allow-fs-read=*'] : [];
+  const offline = ['verify', 'read'].includes(args[0]) ? ['--permission', '--allow-fs-read=*'] : [];
   return spawnSync(process.execPath, [...offline, 'src/report-bundle-cli.mjs', ...args], {
     encoding: 'utf8',
     timeout: 20000
@@ -139,11 +140,108 @@ test('published report exports complete body and only public citations; copy ver
   await rm(f.projectDir, { recursive: true });
   const manifest = JSON.parse(exported.stdout).manifestSha256;
   assert.equal(cli('verify', '--bundle', copied, '--expect-manifest', manifest).status, 0);
+
+  // Both expectations come from the trusted exporting side. The receiver
+  // only has a copied directory; the research project no longer exists.
+  const read = (path, options = {}) =>
+    cli(
+      'read',
+      '--bundle',
+      path,
+      '--expect-manifest',
+      options.manifest ?? manifest,
+      '--expect-revision',
+      options.revision ?? view.revision.revisionId,
+      '--expect-publication',
+      String(options.publication ?? view.publication.receipt.revision)
+    );
+  const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const saved = read(copied);
+  assert.equal(saved.status, 0, saved.stderr);
+  const expected = {
+    schemaVersion: 'offline-report-bundle@1',
+    manifestSha256: manifest,
+    verified: true,
+    reportVersion: {
+      artifactRevision: view.revision.revisionId,
+      publicationRevision: view.publication.receipt.revision
+    },
+    report: {
+      kind: 'authored-report-body',
+      text: body,
+      sha256: sha(body),
+      bytes: Buffer.byteLength(body)
+    },
+    citations,
+    attachments: { status: 'not-in-bundle-format' }
+  };
+  assert.deepEqual(JSON.parse(saved.stdout), expected);
+  assert.equal(read(copied).stdout, saved.stdout);
+  assert.notEqual(
+    expected.report.sha256,
+    view.report.sha256,
+    'not the full original artifact with appended sources'
+  );
+  const wrong = read(copied, { revision: 'revision:sha256:' + 'a'.repeat(64) });
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /^BUNDLE_REPORT_IDENTITY_MISMATCH/m);
+  const wrongPublication = read(copied, {
+    publication: view.publication.receipt.revision === 1 ? 2 : 1
+  });
+  assert.equal(wrongPublication.status, 1);
+  assert.match(wrongPublication.stderr, /^BUNDLE_REPORT_IDENTITY_MISMATCH/m);
+  const missingIdentity = cli('read', '--bundle', copied, '--expect-manifest', manifest);
+  assert.equal(missingIdentity.status, 1);
+  assert.match(missingIdentity.stderr, /^BUNDLE_RECOVERY_IDENTITY_REQUIRED/m);
+
+  // A complete replacement can make its own manifest consistent. It cannot
+  // present the original digest, and no partially checked bytes are emitted.
+  const rewritten = join(f.root, 'rewritten');
+  await cp(copied, rewritten, { recursive: true });
+  const json = (v) => Buffer.from(JSON.stringify(v, null, 2) + '\n');
+  const rewrite = async (name, bytes) => {
+    const { checksum: _previous, ...payload } = JSON.parse(
+      await readFile(join(rewritten, 'manifest.json'), 'utf8')
+    );
+    await writeFile(join(rewritten, name), bytes);
+    payload.files[name] = { bytes: bytes.length, sha256: sha(bytes) };
+    const newManifest = json({ ...payload, checksum: sha(json(payload)) });
+    await writeFile(join(rewritten, 'manifest.json'), newManifest);
+    return sha(newManifest);
+  };
+  const replacement = await rewrite(
+    'report.md',
+    Buffer.from('A different but well-formed report.\n')
+  );
+  assert.notEqual(replacement, manifest);
+  assert.equal(cli('verify', '--bundle', rewritten).status, 0);
+  const swapped = read(rewritten);
+  assert.equal(swapped.status, 1);
+  assert.match(swapped.stderr, /^MANIFEST_CHECKSUM_MISMATCH/m);
+  assert.equal(swapped.stdout, '');
+  const badCitationManifest = await rewrite(
+    'citations.json',
+    json({
+      ...citations,
+      publicCitations: citations.publicCitations.map((entry) => ({
+        ...entry,
+        url: 'https://example.com/a?hidden=synthetic'
+      }))
+    })
+  );
+  const badCitation = read(rewritten, { manifest: badCitationManifest });
+  assert.equal(badCitation.status, 1);
+  assert.match(badCitation.stderr, /^INVALID_BUNDLE_CITATIONS/m);
+  assert.equal(badCitation.stdout, '');
+
   for (const name of ['report.md', 'citations.json', 'manifest.json']) {
     const path = join(copied, name),
       original = await readFile(path);
     await writeFile(path, Buffer.concat([original, Buffer.from(' ')]));
     assert.equal(cli('verify', '--bundle', copied, '--expect-manifest', manifest).status, 1, name);
+    const tampered = read(copied);
+    assert.equal(tampered.status, 1, name);
+    assert.equal(tampered.stdout, '', name);
     await writeFile(path, original);
   }
   await rm(join(copied, 'report.md'));

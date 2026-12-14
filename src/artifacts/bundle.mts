@@ -44,9 +44,15 @@ type CatalogDocument = {
 type Member = keyof typeof memberLimits;
 type FileName = Exclude<Member, 'manifest.json'>;
 type BundleOptions = { directory: string; expectedManifest?: string };
+type ReportVersion = { artifactRevision: string; publicationRevision: number };
+type RecoveryOptions = {
+  directory: string;
+  expectedManifest: string;
+  expectedVersion: ReportVersion;
+};
 type ManifestCandidate = {
   schemaVersion?: unknown;
-  reportVersion?: { artifactRevision: string; publicationRevision: number };
+  reportVersion?: ReportVersion;
   files?: Partial<Record<FileName, { bytes: unknown; sha256: unknown }>>;
   checksum?: unknown;
 };
@@ -213,10 +219,7 @@ async function readMember(directory: string, name: Member) {
   }
 }
 
-export async function verifyReportBundle({
-  directory,
-  expectedManifest
-}: BundleOptions): Promise<ReportBundleReceipt & { verified: true }> {
+async function readVerifiedBundle({ directory, expectedManifest }: BundleOptions) {
   directory = await safeDirectory(directory);
   const entries = (await readdir(directory)).sort();
   if (!isDeepStrictEqual(entries, Object.keys(memberLimits).sort())) fail('INVALID_BUNDLE_FILES');
@@ -231,9 +234,7 @@ export async function verifyReportBundle({
   const payload = { schemaVersion: version, reportVersion, files };
   if (
     version !== schemaVersion ||
-    !reportVersion ||
-    !/^revision:sha256:[a-f0-9]{64}$/.test(reportVersion.artifactRevision) ||
-    ![1, 2, 3].includes(reportVersion.publicationRevision) ||
+    !validVersion(reportVersion) ||
     checksum !== sha256(json(payload)) ||
     !bytes.equals(json({ ...payload, checksum })) ||
     !files ||
@@ -241,6 +242,10 @@ export async function verifyReportBundle({
   ) {
     fail('INVALID_BUNDLE_MANIFEST');
   }
+  const contents: Record<FileName, Buffer> = {
+    'report.md': Buffer.alloc(0),
+    'citations.json': Buffer.alloc(0)
+  };
   for (const name of ['report.md', 'citations.json'] as const) {
     const data = await readMember(directory, name);
     const file = files[name];
@@ -251,6 +256,134 @@ export async function verifyReportBundle({
       file.bytes !== data.length
     )
       fail('BUNDLE_CHECKSUM_MISMATCH');
+    contents[name] = data;
   }
+  return { manifestSha256, reportVersion, contents };
+}
+
+export async function verifyReportBundle(
+  options: BundleOptions
+): Promise<ReportBundleReceipt & { verified: true }> {
+  const { manifestSha256 } = await readVerifiedBundle(options);
   return { schemaVersion, manifestSha256, verified: true };
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function keys(value: unknown, names: string[]): value is Record<string, unknown> {
+  return record(value) && isDeepStrictEqual(Object.keys(value).sort(), names);
+}
+function validVersion(value: unknown): value is ReportVersion {
+  return (
+    record(value) &&
+    typeof value.artifactRevision === 'string' &&
+    /^revision:sha256:[a-f0-9]{64}$/.test(value.artifactRevision) &&
+    (value.publicationRevision === 1 ||
+      value.publicationRevision === 2 ||
+      value.publicationRevision === 3)
+  );
+}
+function decode(bytes: Buffer) {
+  // A leading BOM in the authored body is content, not a removable marker.
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+function citationReadback(bytes: Buffer) {
+  try {
+    const value: unknown = JSON.parse(decode(bytes));
+    if (
+      !keys(value, ['omittedCitations', 'publicCitations']) ||
+      !Array.isArray(value.publicCitations) ||
+      typeof value.omittedCitations !== 'number' ||
+      !Number.isSafeInteger(value.omittedCitations) ||
+      value.omittedCitations < 0 ||
+      value.publicCitations.length + value.omittedCitations > 64 ||
+      !bytes.equals(json(value))
+    )
+      fail('INVALID_BUNDLE_CITATIONS');
+    const bound = value.omittedCitations + value.publicCitations.length;
+    let last = 0;
+    const publicCitations = value.publicCitations.map((entry: unknown) => {
+      if (
+        !keys(entry, ['location', 'number', 'retrievedAt', 'url']) ||
+        typeof entry.number !== 'number' ||
+        !Number.isSafeInteger(entry.number) ||
+        entry.number <= last ||
+        entry.number > bound ||
+        typeof entry.url !== 'string' ||
+        /[?#]/.test(entry.url) ||
+        typeof entry.retrievedAt !== 'string' ||
+        new Date(entry.retrievedAt).toISOString() !== entry.retrievedAt ||
+        !keys(entry.location, ['extractionChunk', 'page', 'section']) ||
+        entry.location.page !== null ||
+        entry.location.section !== null ||
+        typeof entry.location.extractionChunk !== 'number' ||
+        !Number.isSafeInteger(entry.location.extractionChunk) ||
+        entry.location.extractionChunk < 1
+      )
+        fail('INVALID_BUNDLE_CITATIONS');
+      const url = new URL(entry.url);
+      if (url.protocol !== 'https:' || url.username || url.password || url.href !== entry.url)
+        fail('INVALID_BUNDLE_CITATIONS');
+      last = entry.number;
+      return {
+        number: entry.number,
+        url: entry.url,
+        retrievedAt: entry.retrievedAt,
+        location: { page: null, section: null, extractionChunk: entry.location.extractionChunk }
+      };
+    });
+    return { publicCitations, omittedCitations: value.omittedCitations };
+  } catch {
+    fail('INVALID_BUNDLE_CITATIONS');
+  }
+}
+
+// The trusted manifest detects replacement of the entire bundle. Revisions
+// select a saved report without disclosing/admitting an executable Run.
+export async function readReportBundle({
+  directory,
+  expectedManifest,
+  expectedVersion
+}: RecoveryOptions) {
+  if (
+    !validHash(expectedManifest) ||
+    !keys(expectedVersion, ['artifactRevision', 'publicationRevision']) ||
+    !validVersion(expectedVersion)
+  )
+    fail('BUNDLE_RECOVERY_IDENTITY_REQUIRED');
+  const { manifestSha256, reportVersion, contents } = await readVerifiedBundle({
+    directory,
+    expectedManifest
+  });
+  if (
+    reportVersion.artifactRevision !== expectedVersion.artifactRevision ||
+    reportVersion.publicationRevision !== expectedVersion.publicationRevision
+  )
+    fail('BUNDLE_REPORT_IDENTITY_MISMATCH');
+  // Present the exact verified buffer, not a second open after validation.
+  const bytes = contents['report.md'];
+  let text: string;
+  try {
+    text = decode(bytes);
+  } catch {
+    fail('INVALID_BUNDLE_MEMBER');
+  }
+  return {
+    schemaVersion,
+    manifestSha256,
+    verified: true as const,
+    reportVersion: {
+      artifactRevision: reportVersion.artifactRevision,
+      publicationRevision: reportVersion.publicationRevision
+    },
+    report: {
+      kind: 'authored-report-body' as const,
+      text,
+      sha256: sha256(bytes),
+      bytes: bytes.length
+    },
+    citations: citationReadback(contents['citations.json']),
+    attachments: { status: 'not-in-bundle-format' as const }
+  };
 }
