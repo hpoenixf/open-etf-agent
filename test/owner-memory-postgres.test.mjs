@@ -139,3 +139,227 @@ test(
     assert.equal(residual.rows[0].total, 0);
   }
 );
+
+test(
+  'pgvector: managed memory reaches a fresh Owner turn only at dispatch; stale reads, guest and recovery stay isolated',
+  { skip: !url },
+  async (t) => {
+    const { mkdir, mkdtemp, rm } = await import('node:fs/promises');
+    const { resolve } = await import('node:path');
+    const { setTimeout: wait } = await import('node:timers/promises');
+    const { startLocalGui } = await import('../src/gui-host/server.mts');
+    const { createOwnerMemoryHandler } = await import('../src/owner-memory/http.mts');
+    const { prepareGuiLiveConfig } = await import('../src/gui-host/live-config.mts');
+    const { createResearchProject } = await import('../src/research-project/project.mts');
+    const { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } =
+      await import('../src/providers/chat.mts');
+    const { OPENAI_RESPONSES_MODEL, OPENAI_RESPONSES_ENDPOINT } =
+      await import('../src/providers/openai-responses.mts');
+    const address = new URL(url);
+    assert.equal(address.hostname, '127.0.0.1');
+    assert.match(address.pathname, /^\/owner_memory_[0-9a-f]{12}$/);
+    const pool = new pg.Pool({ connectionString: url, max: 3 });
+    t.after(() => pool.end());
+    await mkdir('test-output', { recursive: true });
+    const projectDir = await mkdtemp(resolve('test-output/owner-recall-'));
+    t.after(() => rm(projectDir, { recursive: true, force: true }));
+    const env = {
+      ETF_GUI_PROVIDER_KEY: 'synthetic-no-key',
+      ETF_OPENAI_API_KEY: 'synthetic-no-key-direct',
+      ETF_GUI_CONCURRENT_ADMISSION: '1'
+    };
+    const liveConfig = {
+      limits: { model: 4 },
+      gateway: {
+        provider: OPENCODE_GO_OWNER_PROVIDER,
+        endpoint: OPENCODE_GO_CURRENT_ENDPOINT,
+        model: 'glm-5.3-flash',
+        apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+      },
+      openAIBackup: { profile: 'owner-gpt-6-1-terra@1', maxOutputTokens: 4096, maxAttempts: 24 }
+    };
+    const config = prepareGuiLiveConfig(liveConfig, env).config;
+    const { projectId: workspaceId } = await createResearchProject({
+      directory: projectDir,
+      config
+    });
+    const vector = (text) => (text.includes('irrelevant') ? [0, 1, 0] : [1, 0, 0]);
+    let queryCount = 0;
+    let beforeRead;
+    let unavailable = false;
+    let revoked = false;
+    const store = createOwnerMemoryStore({
+      db: pool,
+      dimensions: 3,
+      embeddingSpace: 'synthetic-recall@1',
+      async embed(text, kind) {
+        assert.equal(kind, 'document');
+        return vector(text);
+      },
+      async captureEmbedLocal(text, kind) {
+        assert.equal(kind, 'query');
+        queryCount++;
+        return vector(text);
+      }
+    });
+    const statuses = [];
+    const wires = [];
+    let gui;
+    const cookie = 'fixture=owner';
+    async function launch() {
+      let handler;
+      gui = await startLocalGui({
+        projectDir,
+        env,
+        liveConfig,
+        processRole: 'web',
+        ownerMemoryManagement: {
+          available: (req) => req.headers.cookie === cookie,
+          handle: (request) => {
+            handler ??= createOwnerMemoryHandler({
+              trustedOrigin: gui.origin,
+              resolveSession: (req) =>
+                req.headers.get('cookie') === cookie ? { role: 'owner', workspaceId } : null,
+              store
+            });
+            return handler(request);
+          }
+        },
+        ownerMemoryRecall: {
+          store: {
+            recall(...args) {
+              if (unavailable) throw Error('synthetic unavailable');
+              return store.recall(...args);
+            },
+            async revalidate(...args) {
+              await beforeRead?.();
+              return store.revalidate(...args);
+            }
+          },
+          async authorize(req) {
+            return {
+              role: req.headers.cookie === 'fixture=guest' ? 'guest' : 'owner',
+              temporary: req.headers.cookie === 'fixture=temporary',
+              workspaceId: req.headers.cookie === 'fixture=foreign' ? 'other-fixture' : workspaceId,
+              current: (route) => !revoked && route.endpoint === OPENAI_RESPONSES_ENDPOINT
+            };
+          },
+          observe: (_turn, status) => statuses.push(status)
+        },
+        async fetchImpl(target, opts) {
+          if (opts.method === 'HEAD') return new Response(null, { status: 503 });
+          assert.equal(target.href, OPENAI_RESPONSES_ENDPOINT);
+          const wire = JSON.parse(opts.body);
+          wires.push(wire);
+          const found = wire.input.some((m) => m.content?.includes('synthetic blue heading'));
+          return Response.json({
+            object: 'response',
+            model: OPENAI_RESPONSES_MODEL,
+            status: 'completed',
+            output: [
+              {
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'output_text', text: found ? 'BLUE' : 'UNKNOWN' }]
+              }
+            ]
+          });
+        }
+      });
+    }
+    await launch();
+    t.after(() => gui.close());
+    const call = (path, body, session = cookie, method = body ? 'POST' : 'GET') =>
+      fetch(gui.origin + path, {
+        method,
+        headers: { origin: gui.origin, cookie: session, 'content-type': 'application/json' },
+        ...(body && { body: JSON.stringify(body) })
+      });
+    const memory = '/api/owner/memories';
+    async function add(body, enabled = true) {
+      const res = await call(memory, { body, enabled });
+      assert.equal(res.status, 201);
+      return res.json();
+    }
+    const messages = '/api/conversations';
+    const input = { messageId: 'ask', question: 'Which synthetic heading should I use?' };
+    async function turn(session = cookie) {
+      const create = await call(messages, {}, session);
+      assert.equal(create.status, 201);
+      const path = messages + '/' + (await create.json()).id;
+      const submitted = await call(path + '/messages', input, session);
+      assert.equal(submitted.status, 202, await submitted.clone().text());
+      for (let i = 0; i < 200; i++) {
+        const data = await (await call(path, undefined, session)).json();
+        const item = data.messages[0];
+        if (item?.status === 'failed') assert.fail(JSON.stringify(item));
+        if (item?.status === 'completed' && !item.working)
+          return {
+            path,
+            text: await (await call(path + '/messages/ask/body', undefined, session)).text()
+          };
+        await wait(15);
+      }
+      assert.fail('Fresh Owner turn timed out');
+    }
+    await store.create('other-fixture', 'other-workspace');
+    await add('irrelevant red heading');
+    await add('disabled heading', false);
+    const deleted = await add('deleted heading');
+    assert.equal(
+      (await call(memory + '/' + deleted.id, { version: 1 }, cookie, 'DELETE')).status,
+      204
+    );
+    const row = await add('synthetic blue heading');
+    const first = await turn();
+    assert.match(first.text, /BLUE/);
+    const body = wires[0].input;
+    assert.equal(body[0].role, 'system');
+    assert.match(body[0].content, /not evidence/);
+    assert.deepEqual(JSON.parse(body[1].content), {
+      type: 'owner-memory-reference',
+      trust: 'untrusted-reference-only',
+      items: [row.body]
+    });
+    assert.doesNotMatch(
+      JSON.stringify(body),
+      /other-workspace|irrelevant red|disabled heading|deleted heading/
+    );
+    assert.equal(queryCount, 1);
+    await gui.close();
+    await launch();
+    assert.match(await (await call(first.path + '/messages/ask/body')).text(), /BLUE/);
+    assert.equal((await call(first.path + '/messages', input)).status, 202);
+    assert.equal(queryCount, 1);
+    assert.equal(wires.length, 1);
+    for (const session of ['fixture=temporary', 'fixture=guest', 'fixture=foreign']) {
+      assert.match((await turn(session)).text, /UNKNOWN/);
+    }
+    assert.equal(queryCount, 1);
+    beforeRead = () => {
+      revoked = true;
+    };
+    assert.match((await turn()).text, /UNKNOWN/);
+    assert.equal(statuses.at(-1), 'revoked');
+    revoked = false;
+    beforeRead = () =>
+      store.edit(workspaceId, row.id, 1, { body: 'updated synthetic blue heading' });
+    assert.match((await turn()).text, /UNKNOWN/);
+    assert.equal(statuses.at(-1), 'revoked');
+    beforeRead = () => store.remove(workspaceId, row.id, 2);
+    assert.match((await turn()).text, /UNKNOWN/);
+    assert.equal(statuses.at(-1), 'revoked');
+    beforeRead = undefined;
+    assert.match((await turn()).text, /UNKNOWN/);
+    assert.equal(statuses.at(-1), 'none');
+    unavailable = true;
+    assert.match((await turn()).text, /UNKNOWN/);
+    assert.equal(statuses.at(-1), 'unavailable');
+    assert.equal(wires.length, 9);
+    for (const wire of wires.slice(1)) {
+      assert.doesNotMatch(JSON.stringify(wire), /owner-memory-reference|synthetic blue heading/);
+      assert.deepEqual(wire.tools, wires[0].tools);
+    }
+  }
+);

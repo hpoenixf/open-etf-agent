@@ -197,6 +197,7 @@ export type Controls = {
   onDelivery?: (value: unknown) => unknown;
   ownerMemoryCapture?: unknown;
   ownerRecentContext?: OwnerRecentContextGrant;
+  ownerMemoryRecall?: import('../providers/contracts.mts').PrivateReference;
   confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>;
 };
 export type Reservation = {
@@ -250,6 +251,7 @@ export type ProjectOptions = {
 };
 
 export type ProjectTransport = {
+  privateReference?: import('../providers/contracts.mts').PrivateReference;
   apiKey?: string;
   fetchImpl?: ProjectFetch;
   ownerIdleTimeout?: boolean;

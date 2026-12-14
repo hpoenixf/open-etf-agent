@@ -75,7 +75,11 @@ export interface OwnerMemoryStore {
     enabled: unknown
   ): Promise<OwnerMemoryRecord | null>;
   remove(workspace: string, id: string, version: unknown): Promise<boolean>;
-  recall(workspace: string, query: unknown): Promise<OwnerMemoryRecord[]>;
+  recall(
+    workspace: string,
+    query: unknown,
+    options?: { conversation: true }
+  ): Promise<OwnerMemoryRecord[]>;
   revalidate(workspace: string, entries: MemorySelection[]): Promise<OwnerMemoryRecord[]>;
 }
 
@@ -461,12 +465,19 @@ export function createOwnerMemoryStore({
         )
       ).rows[0];
     },
-    async recall(workspace, query) {
+    async recall(workspace, query, options) {
+      // A conversation must not send owner text to the general embedding backend.
+      const encoder = options?.conversation ? captureEmbedLocal : embed;
+      if (!encoder) throw new Error('OWNER_MEMORY_LOCAL_QUERY_UNAVAILABLE');
       const w = scope(workspace),
-        v = await vector(content(query), 'query');
+        v = await vector(content(query), 'query', encoder);
+      // A nearest neighbour can still be unrelated. Only the conversational
+      // projection requires cosine similarity >= 0.75, within the same space.
+      const distance = 'CASE WHEN vector_dims(embedding)=$3 THEN embedding <=> $2::vector END';
+      const relevance = options?.conversation ? `AND (${distance}) <= 0.25` : '';
       return (
         await db.query(
-          `SELECT ${fields} FROM owner_memory_records WHERE workspace_id=$1 AND deleted_at IS NULL AND enabled IS TRUE AND embedding_space=$4 AND vector_dims(embedding)=$3 ORDER BY CASE WHEN vector_dims(embedding)=$3 THEN embedding <=> $2::vector END NULLS LAST,id LIMIT 5`,
+          `SELECT ${fields} FROM owner_memory_records WHERE workspace_id=$1 AND deleted_at IS NULL AND enabled IS TRUE AND embedding_space=$4 AND vector_dims(embedding)=$3 ${relevance} ORDER BY ${distance} NULLS LAST,id LIMIT 5`,
           [w, v, dimensions, embeddingSpace]
         )
       ).rows

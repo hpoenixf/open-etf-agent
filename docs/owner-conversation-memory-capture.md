@@ -20,3 +20,46 @@ The production edge authenticates on a separate gate process. Do not activate wi
 
 - Runtime tests use a fixed model driver rather than a live provider. They check explicit request paraphrases, repeated facts, an inferred preference without a write, an unrelated task, quoted or sensitive text, invalid receipts and owner/visitor/temporary isolation.
 - The PostgreSQL acceptance test verifies two concurrent captures, one record/revision, true receipt readback, workspace separation and no revival after edit/disable/delete. It can run in the existing pgvector CI. The local stock PG 17 fixture uses an inert text domain for the vector column, so it proves transaction/receipt semantics, not pgvector precision.
+
+## Fresh Owner conversations: separate read capability (#203)
+
+A successful save is not permission to recall it. On the authenticated **web** mount, pass
+`ownerMemoryRecall` to `createLocalGuiWorkspace` independently of the capture and management
+options. Use the same PostgreSQL store and workspace partition as the management handler. The
+store needs a local `captureEmbedLocal` encoder supporting `query` in the same embedding space.
+The host must authenticate the request, verify a non-temporary Owner session in the exact
+project, then recheck the same session and the actual private model route at dispatch. For example:
+
+```ts
+ownerMemoryRecall: {
+  store,
+  async authorize(req, turn) {
+    const session = await authenticatedOwner(req, turn.projectId);
+    if (!session || session.temporary !== false || !session.memoryReadAllowed) return null;
+    return {
+      role: session.role,
+      workspaceId: session.workspaceId,
+      temporary: false,
+      current: route => stillAuthorized(session, turn, route)
+    };
+  },
+  observe: (_turn, status) => recordRecallStatus(status)
+}
+```
+
+The example's authorization and status callbacks belong to the trusted host. `stillAuthorized`
+must be synchronous and reject revoked sessions, mismatched projects and unapproved routes.
+Never infer an Owner from browser-supplied flags. Unconfigured mounts do not read memories.
+
+The new-turn lookup keeps up to three enabled, relevant items (cosine similarity ≥ 0.75,
+≤ 1,024 UTF-8 bytes each). Only their IDs, revisions and content digests travel to the
+one-use dispatch check. The provider sees a size-limited, untrusted reference, not record
+metadata, active commands, tool grants or a replacement question. A changed record is dropped,
+never silently replaced. Recovery and repeated submission do not acquire fresh read authority.
+`selected` is a candidate, **not** a delivery receipt; `none`, `revoked` and `unavailable`
+distinguish no match, invalidated selection and read failure. Ordinary chat continues without
+a reference on read failure, with no fallback to a local memory library.
+
+Run `bash scripts/acceptance/owner-memory-postgres.sh` for the disposable pgvector test.
+It exercises the actual Workspace HTTP routes and provider encoding with synthetic data and
+a simulated model response. It does not configure a deployed host or call a paid model.

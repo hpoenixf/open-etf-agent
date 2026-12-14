@@ -1,3 +1,4 @@
+import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readBrowserAsset } from './browser-assets.mts';
 import {
   permitsDailyOpenAIOccurrence,
@@ -235,6 +236,7 @@ type WorkspaceOptions = {
   homeRecommendations?: HomeOptions;
   ownerMemoryManagement?: HostEndpoint;
   ownerRecentContext?: OwnerRecentContextBinding;
+  ownerMemoryRecall?: OwnerMemoryRecallHost;
   resolveOwnerMemoryCapture?: (binding: {
     req: IncomingMessage;
     conversationId: string;
@@ -525,6 +527,7 @@ async function openWorkspace(
     homeRecommendations,
     ownerMemoryManagement,
     ownerRecentContext,
+    ownerMemoryRecall,
     resolveOwnerMemoryCapture,
     scheduleManagement,
     processRole = 'combined'
@@ -575,6 +578,7 @@ async function openWorkspace(
       homeRecommendations ||
       ownerMemoryManagement ||
       ownerRecentContext ||
+      ownerMemoryRecall ||
       resolveOwnerMemoryCapture ||
       scheduleManagement)
   )
@@ -672,6 +676,7 @@ async function openWorkspace(
       ownerWindFetch ||
       ownerMemoryManagement ||
       ownerRecentContext ||
+      ownerMemoryRecall ||
       resolveOwnerMemoryCapture ||
       scheduleManagement ||
       afterConversationWork ||
@@ -1047,6 +1052,7 @@ async function openWorkspace(
     ownerMemoryCapture?: ConversationBinding,
     attachment?: { id: string } | null,
     attachedContext?: OwnerRecentContextGrant,
+    memoryRecall?: Awaited<ReturnType<typeof bindOwnerMemoryRecall>>,
     confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>
   ) {
     const key = workKey(conversationId, messageId);
@@ -1081,6 +1087,7 @@ async function openWorkspace(
               ownerWindFetch,
               ownerAdmission,
               ownerRecentContext: attachedContext,
+              ownerMemoryRecall: memoryRecall,
               confirmDailyOpenAI,
               observeGuiRun: trace?.observe
             }
@@ -1446,6 +1453,7 @@ async function openWorkspace(
             conversationId,
             messageId,
             null,
+            undefined,
             undefined,
             undefined,
             undefined,
@@ -2166,7 +2174,20 @@ async function openWorkspace(
               sourceId,
               ownerMemoryCapture,
               attachment,
-              attachedContext
+              attachedContext,
+              processRole === 'web' && live && freeform && !attachment && !input.approveGeminiPublic
+                ? await bindOwnerMemoryRecall(
+                    ownerMemoryRecall,
+                    req,
+                    {
+                      projectId: demo.projectId,
+                      conversationId,
+                      messageId: input.messageId,
+                      runId: m.runId
+                    },
+                    input.question
+                  )
+                : undefined
             );
           }
           return send(202, { id: m.messageId, runId: m.runId, status: m.status });

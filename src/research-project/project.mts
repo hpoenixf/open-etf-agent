@@ -1731,6 +1731,7 @@ async function assemble(
     onDelivery,
     ownerMemoryCapture,
     ownerRecentContext,
+    ownerMemoryRecall,
     confirmDailyOpenAI
   }: Controls = {},
   allowSessionCreation = false
@@ -1819,6 +1820,14 @@ async function assemble(
       config.compaction?.pressureMode === 'encoded-request@1'
     )
       fail('PROJECT_FIXTURE_COMPACTION_METER_UNBOUND');
+    const privateReference =
+      dispatch &&
+      freeform &&
+      !definition.dailyBriefBudget &&
+      !definition.geminiPublicSha256 &&
+      !definition.memoryMode
+        ? ownerMemoryRecall
+        : undefined;
     const requestContext = new AsyncLocalStorage<Reservation | null>();
     if (!selectedGateway) {
       if (!dispatch)
@@ -1831,6 +1840,7 @@ async function assemble(
       else {
         if (config.gateway.mode !== 'live') fail('PROJECT_FIXTURE_GATEWAY_REQUIRED');
         const transport: ProjectTransport = {
+          privateReference,
           apiKey,
           authorization: definition.authorization,
           ownerIdleTimeout: ownerAdmission,
@@ -2024,6 +2034,7 @@ async function assemble(
         ownerIdleTimeout: ownerAdmission,
         observeTransport: observeGuiRun,
         ownerRecentContext: dailyPrimary ? undefined : context?.consume,
+        privateReference,
         ...(dailyPrimary
           ? {
               requireExactUsage: true,
