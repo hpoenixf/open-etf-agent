@@ -15,7 +15,7 @@ export const digest = (value: string) => createHash('sha256').update(value).dige
 export const hash = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 export const canonical = (value: unknown) =>
-  JSON.stringify(value, function (key, item) {
+  JSON.stringify(value, function (_key, item) {
     return object(item)
       ? Object.fromEntries(
           Object.keys(item)

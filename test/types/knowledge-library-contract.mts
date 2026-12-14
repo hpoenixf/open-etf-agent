@@ -19,6 +19,7 @@ const imported: Promise<{ sources: { page: number }[] }> = queryImportedKnowledg
   manifestSha256: 'synthetic',
   query: 'test'
 });
+void [status, text, count, imported];
 // @ts-expect-error document selection must be explicit, never unscoped
 queryKnowledge(index, { query: 'test', documentMode: 'all' });
 // @ts-expect-error index identity cannot be changed by a tool
@@ -35,6 +36,7 @@ readCurrentKnowledgePage({ ...project, id: 'a', page: 1 });
 type LocalFactory = NonNullable<Parameters<typeof queryCurrentKnowledge>[0]['backendFactory']>;
 // @ts-expect-error local backend must expose a manifest identity and close on all exits
 const invalidFactory: LocalFactory = async () => ({ maxTokens: 4 });
+void [physicalPage, invalidFactory];
 
 import {
   acquireKnowledgeVectors,
@@ -45,9 +47,10 @@ declare const inspected: Awaited<ReturnType<typeof inspectKnowledgeAcquisition>>
 if (inspected.status === 'succeeded') {
   const id: string = inspected.vectorEvidence.pages[0].sourceId;
   const replay: false = inspected.automaticReplayAllowed;
+  void [id, replay];
 } else {
   // @ts-expect-error no evidence may be used before a successful terminal record
-  const evidence = inspected.vectorEvidence;
+  void inspected.vectorEvidence;
 }
 declare const preparedTask: Parameters<typeof submitPreparedKnowledgeTask>[0];
 // @ts-expect-error prepared admission cannot invoke an embedding adapter

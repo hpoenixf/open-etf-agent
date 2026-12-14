@@ -7,6 +7,7 @@ const effect = projectMemoryEffect(untrusted);
 if (effect) {
   const consumed: true = effect.intentConsumed;
   const published: boolean = effect.revisionPublished;
+  void [consumed, published];
   // @ts-expect-error public partial effects never carry an entry body
   effect.text;
 }
@@ -17,6 +18,7 @@ const projected: Promise<typeof messages> = projectMemory({
 });
 declare const library: Parameters<typeof createMemoryBindings>[0]['library'];
 const bindings = createMemoryBindings({ library });
+void [projected, bindings];
 // @ts-expect-error arbitrary untrusted data is not a model write grant
 createMemoryBindings({ library, intents: [untrusted] });
 // @ts-expect-error retrieval must remain scoped
@@ -29,10 +31,11 @@ declare const selected: Awaited<ReturnType<typeof openSelectedMemory>>;
 declare const local: Awaited<ReturnType<typeof openMemoryLibrary>>;
 declare const durable: Awaited<ReturnType<typeof openDurableMemory>>;
 const snap = await durable.snapshotCurrentness();
-const read = snap({ libraryId: local.libraryId, id: 'entry' });
+void snap({ libraryId: local.libraryId, id: 'entry' });
 const current = await local.readOptional('entry');
 if (current.kind === 'memory-entry') {
   const text: string = current.text;
+  void text;
 } else {
   // @ts-expect-error forgotten observations carry no historical body
   current.text;
@@ -56,8 +59,10 @@ const card = await readConversationMemoryCard(grant, untrusted, untrusted);
 if (card?.status === 'saved') {
   const id: string = card.id;
   const version: number = card.version;
+  void [id, version];
 } else if (card?.status === 'confirmation-required') {
   const callId: string = card.callId;
+  void callId;
   // @ts-expect-error a suggestion is not an acknowledged write
   card.id;
 }

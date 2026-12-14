@@ -704,7 +704,7 @@ async function openSessionOwner(
       parsed
     );
   }
-  function* grantFromEffects(connection: Metadata, documentId: string): Statements<Grant> {
+  function* grantFromEffects(_connection: Metadata, documentId: string): Statements<Grant> {
     const row = (yield [
       'row',
       'SELECT * FROM document_grants WHERE document_id=$1',
@@ -875,7 +875,7 @@ async function openSessionOwner(
     }
   }
   function* scheduleFactEffects(
-    connection: Metadata,
+    _connection: Metadata,
     scheduleId: string
   ): Statements<ScheduleFact> {
     const row = (yield [
