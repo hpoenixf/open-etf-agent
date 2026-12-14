@@ -88,4 +88,5 @@ OPEN_ETF_TEST_POSTGRES_URL="$OPEN_ETF_AGENT_RUNTIME_DATABASE_URL" \
     test/schedule-delivery-native.test.mjs test/schedule-delivery-adapter-contract.test.mjs \
     test/postgres-default-cancellation.test.mjs test/postgres-runtime-project-control.test.mjs
 unset V127_BOOTSTRAP_URL V127_BOOTSTRAP_DATABASE_URL
-"$V127_NODE" --test --test-reporter=tap --test-concurrency=1 test/schedule-delivery-project-postgres.test.mjs
+"$V127_NODE" --test --test-reporter=tap --test-concurrency=1 \
+  test/schedule-delivery-project-postgres.test.mjs test/scheduled-tasks-cli.test.mjs

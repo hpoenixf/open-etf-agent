@@ -1,11 +1,13 @@
 import {
   submitResearchTask,
+  inspectResearchProject,
   listResearchScheduledTasks,
   inspectResearchScheduledTask,
   materializeResearchScheduledTask,
   workResearchTask,
   cancelResearchTask
 } from '../research-project.mjs';
+import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
 type OperationInput<F> = F extends (request: infer P) => unknown ? P : never;
 type Project = { projectDir: string };
 type Task = Project & { runId: string };
@@ -18,6 +20,7 @@ type Controls = Omit<
   'projectDir' | 'runId' | 'hostSignal' | 'requireFreshSchedule'
 >;
 type Sweep = Project & {
+  expectedPostgresProjectId?: string;
   limit?: number;
   hostSignal?: AbortSignal;
   gateway?: Controls extends { gateway?: infer Gateway } ? Gateway : object;
@@ -50,6 +53,7 @@ export async function cancelScheduledTask({
 // resume of an already materialized/possibly unknown Run. Original Worker owns work.
 export async function runDueScheduledTasks({
   projectDir,
+  expectedPostgresProjectId,
   limit = 16,
   hostSignal,
   gateway,
@@ -58,6 +62,23 @@ export async function runDueScheduledTasks({
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 32) fail('SCHEDULE_INVALID_LIMIT');
   if (resolveControls !== undefined && typeof resolveControls !== 'function')
     fail('SCHEDULE_INVALID_CONTROLS');
+  // The product CLI pins an existing PostgreSQL Project. The unpinned
+  // programmatic port remains for isolated fixtures, not as a CLI fallback.
+  if (expectedPostgresProjectId !== undefined) {
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(expectedPostgresProjectId))
+      fail('PROJECT_POSTGRES_BINDING_INVALID');
+    if (!configuredProjectPostgresUrl()) fail('PROJECT_POSTGRES_REQUIRED');
+    await inspectResearchProject({ projectDir, expectedPostgresProjectId });
+  }
+  async function readBoundTask(runId: string) {
+    const current = await inspectScheduledTask({ projectDir, runId });
+    if (
+      expectedPostgresProjectId !== undefined &&
+      current.definition.projectId !== expectedPostgresProjectId
+    )
+      fail('PROJECT_POSTGRES_BINDING_MISMATCH');
+    return current;
+  }
   const listed = await listScheduledTasks({ projectDir });
   const items = [];
   let attempted = 0;
@@ -65,7 +86,7 @@ export async function runDueScheduledTasks({
     if (hostSignal?.aborted || attempted >= limit) break;
     const runId = listedTask.definition.runId;
     // Re-read immediately before the original atomic materialization and claim.
-    const current = await inspectScheduledTask({ projectDir, runId });
+    const current = await readBoundTask(runId);
     if (current.schedule.state !== 'confirmed') continue;
     if (!current.definition.schedule) fail('PROJECT_SCHEDULE_REQUIRED');
     const due = Date.parse(current.definition.schedule.scheduledInstant);
@@ -74,7 +95,7 @@ export async function runDueScheduledTasks({
       await materializeResearchScheduledTask({ projectDir, runId });
       items.push({
         runId,
-        state: (await inspectScheduledTask({ projectDir, runId })).schedule.state
+        state: (await readBoundTask(runId)).schedule.state
       });
       continue;
     }
@@ -82,7 +103,7 @@ export async function runDueScheduledTasks({
     if (hostSignal?.aborted) break;
     // Controls are resolved before a final fresh eligibility observation. They may
     // be asynchronous; cancellation or another wake during it must remain effective.
-    const latest = await inspectScheduledTask({ projectDir, runId });
+    const latest = await readBoundTask(runId);
     if (latest.schedule.state !== 'confirmed') continue;
     if (Date.now() >= due + current.definition.schedule.maxLatenessMs) {
       const occurrence = await materializeResearchScheduledTask({ projectDir, runId });
@@ -99,7 +120,7 @@ export async function runDueScheduledTasks({
     });
     items.push({
       runId,
-      state: (await inspectScheduledTask({ projectDir, runId })).schedule.state,
+      state: (await readBoundTask(runId)).schedule.state,
       workerStatus: 'workerStatus' in result ? (result.workerStatus ?? null) : null
     });
   }

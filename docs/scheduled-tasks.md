@@ -16,9 +16,15 @@ node src/research-cli.mjs schedule confirm --project PROJECT --run report-once \
   --confirm-once --approve-provider --approve-data --approve-cost
 node src/research-cli.mjs schedule list --project PROJECT
 node src/research-cli.mjs schedule inspect --project PROJECT --run report-once
-node src/research-cli.mjs schedule run-due --project PROJECT --limit 16
+node src/research-cli.mjs schedule run-due --project PROJECT --project-id PROJECT_UUID --limit 16
 node src/research-cli.mjs schedule cancel --project PROJECT --run report-once
 ```
+
+Before a worker sweep, pin the existing Project UUID from trusted local
+`project inspect --project PROJECT` output. `run-due` requires
+`OPEN_ETF_AGENT_RUNTIME_STORE=postgres` and `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL`.
+An invalid Project identity, unavailable database, or non-PostgreSQL binding
+stops the sweep before it claims work. It never falls back to SQLite.
 
 Confirmation, list, inspect and cancellation do not request a model. Live execution
 uses only the Project's configured environment variable and its already confirmed
