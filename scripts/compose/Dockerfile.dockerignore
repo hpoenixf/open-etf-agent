@@ -1,0 +1,24 @@
+# Default-deny context; the final image only receives dist and production dependencies.
+**
+!package.json
+!package-lock.json
+!README.md
+!README.zh-CN.md
+!docs/
+!docs/**
+!fixtures/
+!fixtures/**
+!src/
+!src/**
+!scripts/
+!scripts/**
+**/.env*
+**/*.pem
+**/*.key
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+**/*.sqlite3-*
+**/*.db
+**/*.db-*
+**/node_modules/
