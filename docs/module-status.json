@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.1",
-  "reviewedSource": "735c23494c6cff97b90483282a38fa42a49987ca",
+  "reviewedVersion": "1.2.2",
+  "reviewedSource": "9cd541845607f9fe0d778c3ea0c94dd94bdbf2d2",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.1-typescript-checks.md",
+  "evidence": "docs/handoffs/v1.2.2-run-recovery.md",
   "layers": [
     {
       "id": "L1",
@@ -237,7 +237,7 @@
         "en": "Go default; isolated Responses trial",
         "zh": "Go 默认；Responses 仅隔离试验"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-host/server.mts",
       "kind": "module",
       "article": {
@@ -280,15 +280,15 @@
       "group": "task",
       "name": "Conversation",
       "summary": {
-        "zh": "同会话旧消息按页回读",
-        "en": "Page older turns in one conversation"
+        "zh": "沿同一任务回看进度",
+        "en": "Resume progress on the original run"
       },
       "boundary": {
-        "zh": "续问沿用原上下文限制",
-        "en": "Same bounded context; no old Run replay"
+        "zh": "断线不取消，原成果不重做",
+        "en": "Disconnect does not cancel the run"
       },
-      "status": "bounded",
-      "source": "src/conversation.mjs",
+      "status": "enhanced",
+      "source": "src/conversation/progress.mts",
       "kind": "module",
       "article": {
         "slug": "agent-conversation-admission-task-continuation",
@@ -337,7 +337,7 @@
         "en": "No PDF or scheduled attachment",
         "zh": "PDF 和定时任务不注入"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/recent-context/dispatch.mts",
       "kind": "module",
       "article": {
@@ -705,15 +705,15 @@
       "group": "tools",
       "name": "MCP",
       "summary": {
-        "zh": "连接外部工具",
-        "en": "Connect external tools"
+        "zh": "失效工具表隔离到单个连接",
+        "en": "Retire stale tools per connection"
       },
       "boundary": {
-        "zh": "接入不等于授予全权",
-        "en": "Connection is not blanket authority"
+        "zh": "新任务复核授权，未知调用不重发",
+        "en": "New scope; no uncertain call replay"
       },
-      "status": "bounded",
-      "source": "src/mcp.mjs",
+      "status": "enhanced",
+      "source": "src/mcp/session.mts",
       "kind": "module",
       "article": {
         "slug": "mcp-host-from-discovery-to-consumption",
@@ -787,7 +787,7 @@
         "en": "Explicit consent; text layer only",
         "zh": "明确同意，只支持文字层"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-host/live-config.mts",
       "kind": "module",
       "article": {

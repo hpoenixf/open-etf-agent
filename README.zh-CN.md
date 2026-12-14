@@ -52,7 +52,7 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 | L5 结果发布与交付 | [Main → Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) |
 | L6 用户界面 | [Loopback Reader](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) |
 
-**当前地图: v1.2.1** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**当前地图: v1.2.2** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 文章关联是阅读导航，不等于实现全文能力或覆盖资格。图中是公开实现范围，不是全功能完成率。真实模型验证只覆盖[各版记录](docs/verification/README.md)中的指定路径；金融语义、生产与浏览器体验不因此获得认证。
 <!-- module-map:end -->
@@ -130,9 +130,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · 补强 TypeScript 检查与依赖维护。** 恢复 TypeScript 实现的未使用声明检查，并升级共用的 cross-spawn 依赖。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
 - **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 - **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · 严格 TypeScript 与原生异步 PostgreSQL。** 生产实现迁移到严格 TypeScript，支持范围内的核心持久化不再走同步 PostgreSQL 桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
-- **[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · 研究工具与结果引用类型化。** 为研究工具、输出契约和已保存的结果引用增加 TypeScript 检查。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -140,6 +140,8 @@ npm run workspace
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · 研究工具与结果引用类型化。** 为研究工具、输出契约和已保存的结果引用增加 TypeScript 检查。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 
 **[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · 工作台渲染和图片导出 TypeScript 化。** Markdown、回答图片导出和品牌标识三个模块改用 TypeScript 编写，浏览器入口仍是 JavaScript，离线产物不变。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
