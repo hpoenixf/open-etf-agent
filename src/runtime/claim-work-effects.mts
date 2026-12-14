@@ -33,9 +33,13 @@ export function bindClaimWorkEffects(
   needsUnmetered: boolean
 ): ClaimWorkEffects {
   const native = mode === 'postgres';
-  const read = native ? claim.readAsync : claim.read;
-  const reserve = native ? claim.reserveAsync : claim.reserve;
-  const reject = native ? claim.rejectProposalGroupAsync : claim.rejectProposalGroup;
+  const read: ClaimWorkEffects['read'] = native ? claim.readAsync : claim.read;
+  const reserve: (kind: 'tool', state: State) => Awaitable<ReturnType<Claim['reserve']>> = native
+    ? claim.reserveAsync
+    : claim.reserve;
+  const reject: ClaimWorkEffects['rejectToolGroup'] = native
+    ? claim.rejectProposalGroupAsync
+    : claim.rejectProposalGroup;
   const persistUnmetered = native ? claim.dispatchUnmeteredToolAsync : claim.dispatchUnmeteredTool;
   if (
     native &&
