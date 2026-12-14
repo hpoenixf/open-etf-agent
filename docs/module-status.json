@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.3",
-  "reviewedSource": "3c389046e642e6c64e20fc0ace80ae1157b2f5b6",
+  "reviewedVersion": "1.2.4",
+  "reviewedSource": "5bdcf6c73485b4d1a09a14231ad1d2241404c3ac",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.3-daily-watch-boundary.md",
+  "evidence": "docs/handoffs/v1.2.4-postgres-workspace.md",
   "layers": [
     {
       "id": "L1",
@@ -205,14 +205,14 @@
       "group": "task",
       "name": "Schedule",
       "summary": {
-        "en": "Recurring research and optional mail",
-        "zh": "重复研究任务与可选邮件"
+        "en": "PostgreSQL-backed scheduled research",
+        "zh": "由 PostgreSQL 承接定时研究"
       },
       "boundary": {
-        "en": "Opt-in; no hosted scheduler install",
-        "zh": "按需启用，不接管托管调度"
+        "en": "No hosted cutover or data migration",
+        "zh": "不切换托管环境或迁移旧库"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/schedule-delivery/service.mjs",
       "kind": "module",
       "article": {
@@ -237,7 +237,7 @@
         "en": "No data or delivery migration",
         "zh": "不迁移数据或投递记录"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {
@@ -1105,14 +1105,14 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "Workspace with optional home ideas",
-        "zh": "工作台支持可选首页推荐"
+        "en": "PostgreSQL-backed local Workspace",
+        "zh": "由 PostgreSQL 承接本地工作台"
       },
       "boundary": {
-        "en": "Local offline mode needs no key",
-        "zh": "本机离线入口无需密钥"
+        "en": "Optional no-key Compose trial",
+        "zh": "可选免模型密钥的 Compose 试用"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {
