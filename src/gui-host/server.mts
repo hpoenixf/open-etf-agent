@@ -107,7 +107,9 @@ import { createGoHealth } from '../go-health.mjs';
 import { prepareGuiLiveConfig } from '../gui-live-config.mjs';
 import { prepareOwnerLangfuse } from '../gui-langfuse.mjs';
 import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
-import { projectPostgres } from '../project-persistence.mjs';
+import { configuredProjectPostgresUrl, projectPostgres } from '../project-persistence.mjs';
+import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
+import { dailyTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
 type Config = ReturnType<typeof validateResearchConfig>;
@@ -588,6 +590,11 @@ async function openWorkspace(
   const ownerWindSettings = connectivity.wind
     ? (await import('../gui-owner-wind.mjs')).prepareOwnerWind(true, env)
     : undefined;
+  // Qualify the explicitly selected store before creating the Project or opening
+  // a listener/worker. Provider overrides cannot change the persistence binding
+  // used by the Project, and a database failure must not select a local store.
+  const postgresUrl = configuredProjectPostgresUrl();
+  if (postgresUrl) await verifyPostgresRuntime(postgresUrl, freeform ? dailyTables : []);
   const demo = await guiProject(configuredProjectDir, expectedConfig, live, freeform);
   const projectDir = demo.projectDir;
   const assetsByPath = new Map(

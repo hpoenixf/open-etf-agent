@@ -79,7 +79,28 @@ if [[ "$mode" == --restore-project ]]; then
   restore_project_checkpoint
   exit
 fi
+# The explicit PG ingress must succeed with the addon and refuse to create a
+# Project before it is installed. Run this against the actual isolated database.
+check_workspace_startup() {
+  local status=0
+  env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" \
+    node --test-reporter=tap test/fixtures/workspace-postgres-startup.mjs "$1" \
+    >"$fixture_dir/workspace-startup.tap" 2>&1 || status=$?
+  awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^not ok [0-9]+ - /' \
+    "$fixture_dir/workspace-startup.tap"
+  if ((status)); then
+    echo "Workspace and Worker PostgreSQL startup check failed: $1" >&2
+    return "$status"
+  fi
+  awk '
+    /^# tests [0-9]+$/ { tests=$3 }
+    /^# pass [0-9]+$/ { passed=$3 }
+    END { exit !(tests == 1 && passed == 1) }
+  ' "$fixture_dir/workspace-startup.tap"
+}
+if [[ "$mode" == qualify ]]; then check_workspace_startup missing-daily-schema; fi
 admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-watch.sql
+if [[ "$mode" == qualify ]]; then check_workspace_startup ready; fi
 if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$mode" == --async-owner-http-gate || "$mode" == --async-openai-http-gate ]]; then
   # This narrow gate owns the same isolated database. The baseline suite must
   # not turn green on its behalf when this specific test is unregistered.
