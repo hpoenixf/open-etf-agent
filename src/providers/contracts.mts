@@ -61,7 +61,14 @@ export type TransportFact =
       code: unknown;
       connectivityFailure?: true;
     };
+// Optional, transport-only prefix. Never part of the replayable message history.
+export type PrivateReference = (input: {
+  route: Readonly<{ provider?: string; endpoint: string; model: string }>;
+  reservation?: Reservation;
+  signal?: AbortSignal;
+}) => Promise<{ current(): boolean; messages: readonly Message[] } | undefined>;
 export type TransportOptions = Readonly<{
+  privateReference?: PrivateReference;
   ownerIdleTimeout?: boolean;
   fetchImpl?: (url: URL, options: RequestInit, reservation?: Reservation) => Promise<Response>;
   observeTransport?: (

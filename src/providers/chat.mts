@@ -377,6 +377,7 @@ export function createChatGateway({
   reasoningEffort,
   reasoningEffortProfile,
   observeTransport,
+  privateReference,
   ownerIdleTimeout = false
 }: ChatConfig) {
   if (
@@ -592,6 +593,25 @@ export function createChatGateway({
         throw error;
       }
       async function dispatch(): Promise<Proposal> {
+        let outgoing = body;
+        if (privateReference) {
+          const prefix = await privateReference({
+            route: { provider, endpoint, model },
+            reservation,
+            signal
+          });
+          signal?.throwIfAborted();
+          if (prefix?.current()) {
+            const enriched = encodeInput({
+              messages: [...prefix.messages, ...messages],
+              tools,
+              wireEffort,
+              finalOnly
+            });
+            if (Buffer.byteLength(enriched) <= maxInputBytes && !enriched.includes(apiKey))
+              outgoing = enriched;
+          }
+        }
         const received = await fetchImpl(
           url,
           {
@@ -599,7 +619,7 @@ export function createChatGateway({
             redirect: 'error',
             signal,
             headers,
-            body
+            body: outgoing
           },
           reservation
         );

@@ -297,6 +297,7 @@ export function createOpenAIResponsesGateway({
   fetchImpl = globalThis.fetch,
   observeTransport,
   ownerRecentContext,
+  privateReference,
   requireExactUsage,
   standardTier
 }: ResponsesConfig = {}) {
@@ -356,8 +357,21 @@ export function createOpenAIResponsesGateway({
             signal?.throwIfAborted();
             const limit = finalOnly === true ? finalOnlyMaxInputBytes : maxInputBytes;
             const input = { messages, tools, reasoningByCall, finalOnly };
+            const prefix =
+              privateReference &&
+              (await privateReference({
+                route: {
+                  provider: 'openai',
+                  endpoint: OPENAI_RESPONSES_ENDPOINT,
+                  model: OPENAI_RESPONSES_MODEL
+                },
+                reservation,
+                signal
+              }));
+            signal?.throwIfAborted();
             const projected = ownerRecentContext?.({ ...input, signal, reservation });
             let body = encode(input, maxOutputTokens, standardTier);
+            let accepted = messages;
             if (projected?.current()) {
               const enriched = encode(
                 { ...input, messages: projected.messages },
@@ -365,6 +379,17 @@ export function createOpenAIResponsesGateway({
                 standardTier
               );
               // Optional untrusted text must not break the ordinary credential or size guards.
+              if (Buffer.byteLength(enriched) <= limit && !enriched.includes(apiKey)) {
+                body = enriched;
+                accepted = projected.messages;
+              }
+            }
+            if (prefix?.current()) {
+              const enriched = encode(
+                { ...input, messages: [...prefix.messages, ...accepted] },
+                maxOutputTokens,
+                standardTier
+              );
               if (Buffer.byteLength(enriched) <= limit && !enriched.includes(apiKey))
                 body = enriched;
             }

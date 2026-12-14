@@ -32,6 +32,8 @@ admin -d "$database" -v role="$role" <<'SQL'
 GRANT USAGE ON SCHEMA public TO :"role";
 GRANT SELECT,INSERT,UPDATE ON TABLE public.owner_memory_records,public.owner_memory_revisions TO :"role";
 SQL
+# The fresh conversation uses the normal Workspace host and its compiled browser assets.
+node scripts/build.mjs
 # A test-only URL for the disposable database; this is not a platform DSN.
 env -i PATH="$PATH" LANG=C OPEN_ETF_OWNER_MEMORY_TEST_PG_URL="postgresql://$role:$password@127.0.0.1:$port/$database" \
   node --test --test-reporter=spec test/owner-memory-postgres.test.mjs
