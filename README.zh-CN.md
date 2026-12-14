@@ -130,9 +130,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · 补强 TypeScript 检查与依赖维护。** 恢复 TypeScript 实现的未使用声明检查，并升级共用的 cross-spawn 依赖。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
 - **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 - **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · 严格 TypeScript 与原生异步 PostgreSQL。** 生产实现迁移到严格 TypeScript，支持范围内的核心持久化不再走同步 PostgreSQL 桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
-- **[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · 研究工具与结果引用类型化。** 为研究工具、输出契约和已保存的结果引用增加 TypeScript 检查。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -140,6 +140,8 @@ npm run workspace
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · 研究工具与结果引用类型化。** 为研究工具、输出契约和已保存的结果引用增加 TypeScript 检查。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 
 **[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · 工作台渲染和图片导出 TypeScript 化。** Markdown、回答图片导出和品牌标识三个模块改用 TypeScript 编写，浏览器入口仍是 JavaScript，离线产物不变。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
