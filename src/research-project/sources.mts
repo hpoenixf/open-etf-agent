@@ -767,3 +767,70 @@ export async function persistWebAcquisition({
   const manifestSha256 = await put(dirs.manifests, encode(manifest), 'json', signal);
   return loadProjectSources({ projectDir, manifestSha256, signal });
 }
+
+// Local selection composition reuses the original objects and snapshots.
+// It never re-reads paths or synthesizes a web acquisition.
+type SelectedBundle = Awaited<ReturnType<typeof loadProjectSources>>;
+export type EvidenceFreezeRecord = Readonly<{
+  schemaVersion: 'research-evidence-freeze@1';
+  scopeSha256: string;
+  materials: readonly Readonly<{ id: string; revision: number; manifestSha256: string }>[];
+  sourceManifestSha256: string;
+}>;
+
+export function prepareSelectedLocalEvidence(bundles: SelectedBundle[]) {
+  if (
+    bundles.length < 1 ||
+    bundles.length > 2 ||
+    bundles.some(
+      (bundle) =>
+        bundle.manifest.schemaVersion !== 'project-sources@1' || bundle.manifest.files.length !== 1
+    )
+  )
+    fail('PROJECT_SOURCE_INVALID_INPUT');
+  const files = bundles.map((bundle) => bundle.manifest.files[0]);
+  const documents = bundles.flatMap((bundle) => bundle.catalog?.documents ?? []);
+  const catalog = catalogFor(documents),
+    pdf = bundles.find((bundle) => bundle.pdfSnapshot)?.pdfSnapshot;
+  const manifest = validateManifest({
+    schemaVersion: 'project-sources@1',
+    files,
+    catalogBinding: catalog ? documentCatalogBinding(catalog) : null,
+    pdfBinding: pdf ? pdfSnapshotBinding(pdf) : null
+  });
+  return { manifest, manifestSha256: sha256(encode(manifest)) };
+}
+
+/** Existing immutable manifest CAS. This record marks a selection, not a new source or grant. */
+export async function writeFrozenEvidenceRecord({
+  projectDir,
+  manifest,
+  receipt,
+  signal
+}: Selection & { manifest: Manifest; receipt: EvidenceFreezeRecord }) {
+  if (
+    manifest.schemaVersion !== 'project-sources@1' ||
+    sha256(encode(manifest)) !== receipt.sourceManifestSha256
+  )
+    fail('PROJECT_SOURCE_BINDING_MISMATCH');
+  const dirs = await directories(projectDir, false);
+  await put(dirs.manifests, encode(manifest), 'json', signal);
+  await loadProjectSources({ projectDir, manifestSha256: receipt.sourceManifestSha256, signal });
+  return put(dirs.manifests, encode(receipt), 'json', signal);
+}
+
+export async function readFrozenEvidenceRecord({
+  projectDir,
+  reference,
+  signal
+}: Selection & { reference: string }): Promise<unknown> {
+  if (!hash(reference)) fail('PROJECT_SOURCE_INVALID_MANIFEST');
+  const dirs = await directories(projectDir, false);
+  const bytes = await readBounded(join(dirs.manifests, reference + '.json'), 4096, signal);
+  if (sha256(bytes) !== reference) fail('PROJECT_SOURCE_HASH_MISMATCH');
+  try {
+    return JSON.parse(bytes.toString('utf8'));
+  } catch {
+    fail('PROJECT_SOURCE_INVALID_MANIFEST');
+  }
+}
