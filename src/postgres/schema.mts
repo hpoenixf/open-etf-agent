@@ -34,6 +34,10 @@ const dailyStateTables = [
   'daily_digest_day'
 ] as const;
 export const dailyTables = Object.freeze(['daily_binding', ...dailyStateTables] as const);
+export const jaegerReceiptTables = Object.freeze([
+  'jaeger_receipt_clock',
+  'jaeger_receipt_slots'
+] as const);
 export const mutableTables = Object.freeze([
   'roots',
   'runs',
@@ -46,9 +50,14 @@ export const mutableTables = Object.freeze([
   'schedule_occurrences',
   'capacity',
   'requests',
-  ...dailyStateTables
+  ...dailyStateTables,
+  ...jaegerReceiptTables
 ] as const);
 
 // Additive, administrator-installed capabilities. Absence keeps ordinary v1
 // projects usable; a feature owner must refuse a Run requiring its table.
-export const optionalTables = Object.freeze(['research_delivery_parts', ...dailyTables] as const);
+export const optionalTables = Object.freeze([
+  'research_delivery_parts',
+  ...dailyTables,
+  ...jaegerReceiptTables
+] as const);

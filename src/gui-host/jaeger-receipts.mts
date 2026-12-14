@@ -4,12 +4,16 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { safeDirectory } from '../storage-files.mjs';
 
-export const receiptRetentionMs = 7 * 24 * 60 * 60 * 1000;
-const hour = 60 * 60 * 1000,
-  maxReceipts = 50000;
-const validTime = (n: unknown): n is number =>
-  typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
-const validId = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
+import {
+  receiptRetentionMs,
+  receiptSweepIntervalMs,
+  maxReceipts,
+  validTime,
+  validId,
+  type TraceSettlement
+} from './jaeger-receipt-contract.mts';
+
+export { receiptRetentionMs, type TraceSettlement } from './jaeger-receipt-contract.mts';
 const fileFor = async (projectDir: string) => {
   const dir = join(await safeDirectory(projectDir), 'jaeger-export');
   let created = false;
@@ -42,7 +46,6 @@ const fileFor = async (projectDir: string) => {
 };
 const errorCode = (e: unknown) => (e && typeof e === 'object' && 'code' in e ? e.code : undefined);
 type Clock = { trusted: boolean; started: number; high: number };
-export type TraceSettlement = 'transport-accepted' | 'rejected' | 'partial' | 'unknown';
 function inStore<T>(
   file: string,
   time: number,
@@ -68,7 +71,7 @@ function inStore<T>(
       throw new Error('invalid telemetry clock state');
     const high = Math.max(prior.high, time);
     db.prepare('UPDATE clock SET high=? WHERE id=1').run(high);
-    const sweeps = act === null || high - prior.swept >= hour;
+    const sweeps = act === null || high - prior.swept >= receiptSweepIntervalMs;
     if (sweeps) {
       db.prepare('DELETE FROM receipt WHERE recorded<=?').run(high - receiptRetentionMs);
       db.prepare('UPDATE clock SET swept=? WHERE id=1').run(high);
