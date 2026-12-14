@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pg from 'pg';
 import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
-import { openGuiDailyWatch } from '../src/gui-host/daily-watch.mts';
+import { openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
 import { createPgRecommendationStore } from '../src/home-recommendations/postgres.mts';
 
 const url = process.env.OPEN_ETF_HOME_TEST_PG_URL;

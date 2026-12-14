@@ -121,6 +121,43 @@ test(
 );
 
 test(
+  'PG Daily Watch and Digest open, claim and cold-read without the SQLite module',
+  limits,
+  async (t) => {
+    const { projectDir, web, counters, sidecar } = await fixture(t);
+    const { projectId } = await inspectResearchProject({ projectDir });
+    const cli = async (mode) =>
+      JSON.parse(
+        (
+          await exec(
+            process.execPath,
+            [
+              '--no-experimental-sqlite',
+              'test/fixtures/daily-postgres-no-sqlite.mjs',
+              mode,
+              projectDir,
+              projectId
+            ],
+            { timeout: 15_000 }
+          )
+        ).stdout
+      );
+    const { pid, ...before } = await cli('seed');
+    const { pid: coldPid, ...cold } = await cli('cold');
+    assert.notEqual(coldPid, pid);
+    assert.deepEqual(cold, before);
+    const page = await read(await web());
+    assert.deepEqual(
+      page.items.map((item) => item.history),
+      cold.history.map((item) => item.history)
+    );
+    assert.deepEqual(page.digest.history, cold.digest.history);
+    assert.deepEqual(counters, { models: 0, mail: 0 });
+    await assert.rejects(lstat(sidecar), { code: 'ENOENT' });
+  }
+);
+
+test(
   'PG import verifies four legacy tables, preserves identity and holds ambiguous sends across restart',
   limits,
   async (t) => {

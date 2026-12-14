@@ -98,7 +98,7 @@ import {
   prepareFullWatchEmail
 } from '../scheduled-report-email.mjs';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
-import { openGuiDailyWatch, DAILY_TIME_ZONE, dailySlot } from '../gui-daily-watch.mjs';
+import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
 import { createSkillCatalog } from '../skills.mjs';
 import { offerReasoningEffort } from '../gateway.mjs';
 import { readConversationProgress } from '../conversation/progress.mts';
@@ -674,7 +674,11 @@ async function openWorkspace(
     ? null
     : dailyDatabase
       ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
-      : await openGuiDailyWatch(projectDir, { now: dailyClock });
+      : await // Legacy programmatic fixtures only. An explicitly configured PG
+        // Project either uses the original PG ledger or fails above.
+        (
+          await import('./daily-legacy-sqlite.mts')
+        ).openLegacyGuiDailyWatch(projectDir, { now: dailyClock });
   const home =
     homeRecommendations && daily && live
       ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
