@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "reviewedVersion": "1.2.0",
-  "reviewedSource": "a5f546947038a59cf7000722dcf1b0940f0aabdf",
+  "reviewedSource": "4c04bdcdab1c0114aac82b414a53e19ee2f38c8a",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
   "evidence": "docs/handoffs/v1.2.0-workspace-governance.md",
   "layers": [
@@ -230,15 +230,15 @@
       "group": "task",
       "name": "Daily Research Watch",
       "summary": {
-        "en": "PostgreSQL daily and digest runs",
+        "en": "PostgreSQL Watch and Digest",
         "zh": "日报与摘要使用 PostgreSQL"
       },
       "boundary": {
-        "en": "Native asynchronous sessions",
-        "zh": "异步持久化，交接防止重复投递"
+        "en": "Go default; isolated Responses trial",
+        "zh": "Go 默认；Responses 仅隔离试验"
       },
       "status": "enhanced",
-      "source": "src/gui-host/daily-postgres.mts",
+      "source": "src/gui-host/server.mts",
       "kind": "module",
       "article": {
         "slug": "agent-autonomous-scheduled-research",
