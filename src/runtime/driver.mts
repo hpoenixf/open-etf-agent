@@ -28,6 +28,7 @@ import {
   releaseUnboundClaim,
   type ModelClaimEffects
 } from './model-claim-effects.mts';
+import { bindClaimHeartbeat, type ClaimHeartbeat } from './claim-heartbeat.mts';
 import {
   hasPrimaryResponsesBinding,
   validateOpenAIReasoning
@@ -290,6 +291,7 @@ async function drive(
     let stored: Saved | undefined,
       claim: Claim | undefined,
       modelClaim: ModelClaimEffects | undefined,
+      claimHeartbeat: ClaimHeartbeat | undefined,
       directory: string,
       runId: string,
       boundChild = false,
@@ -672,10 +674,10 @@ async function drive(
     if (claim) {
       try {
         modelClaim = bindModelClaimEffects(claim, claimMode);
+        claimHeartbeat = bindClaimHeartbeat(claim, claimMode);
         if (
           asyncCheckpoint &&
           (typeof claim.readAsync !== 'function' ||
-            typeof claim.renewAsync !== 'function' ||
             (protectedMode &&
               (typeof claim.bindProtectedSourceAsync !== 'function' ||
                 typeof claim.queryProtectedPagesAsync !== 'function' ||
@@ -840,8 +842,7 @@ async function drive(
       () => controller.abort(ownDeadline),
       Math.max(1, deadlineAt - Date.now())
     );
-    let heartbeat: ReturnType<typeof setInterval> | undefined,
-      pendingRenewal: Promise<unknown> | undefined;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
     const reportRenewalFailure = (error: unknown) => {
       controller.abort(
         failure(
@@ -851,26 +852,9 @@ async function drive(
         )
       );
     };
-    if (claim)
+    if (claimHeartbeat)
       heartbeat = setInterval(
-        () => {
-          if (asyncCheckpoint) {
-            // Never queue another lease writer while the previous one waits.
-            if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = claim
-                .renewAsync()
-                .catch(reportRenewalFailure)
-                .finally(() => {
-                  pendingRenewal = undefined;
-                });
-          } else {
-            try {
-              claim.renew();
-            } catch (error) {
-              reportRenewalFailure(error);
-            }
-          }
-        },
+        () => claimHeartbeat.tick(controller.signal, reportRenewalFailure),
         Math.max(10, Math.floor(session().store.leaseMs / 3))
       );
     let host!: Host,
@@ -2790,6 +2774,7 @@ async function drive(
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);
+        const pendingRenewal = claimHeartbeat?.pending();
         if (pendingRenewal) await pendingRenewal;
       }
       // Keep external cancellation observable through asynchronous cleanup/release.
