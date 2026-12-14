@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { receiptRetentionMs, type TraceSettlement } from './jaeger-receipt-contract.mts';
 import { createJaegerReceiptOwner } from './jaeger-receipt-owner.mts';
 import { jaegerTransport } from './jaeger-transport.mts';
-import { ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
+import { ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 
 const endpoint = new Map([
   ['eu', 'https://cloud.langfuse.com'],

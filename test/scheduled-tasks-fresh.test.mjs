@@ -6,13 +6,13 @@ import {
   createResearchProject,
   materializeResearchScheduledTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   confirmScheduledTask,
   inspectScheduledTask,
   runDueScheduledTasks
-} from '../src/scheduled-tasks.mjs';
+} from '../src/schedule/tasks.mts';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fixture(ids = ['once']) {
   await mkdir('test-output', { recursive: true });
@@ -161,8 +161,9 @@ test('serial sweep limit leaves another confirmed task unmaterialized', async ()
   }
 });
 test('concurrent original materializations report freshness only to the inserting transaction', async () => {
-  const { openSession } = await import('../src/session.mjs');
-  const { confirmScheduledRun, materializeScheduledRun } = await import('../src/runtime.mjs');
+  const { openSession } = await import('../src/session/owner.mts');
+  const { confirmScheduledRun, materializeScheduledRun } =
+    await import('../src/composition/runtime.mts');
   const { scheduleDemoOptions } = await import('../src/schedule-demo.mjs');
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/fresh-atomic-'));

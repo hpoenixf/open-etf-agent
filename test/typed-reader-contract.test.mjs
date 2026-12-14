@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createToolHost } from '../src/tools.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
+import { createToolHost } from '../src/tools/host.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
 async function dir() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/typed-reader-'));
@@ -191,7 +191,7 @@ test(
     assert.equal(old.state.definition.hostProjection, 'host-results@1');
     assert.equal(old.state.run.status, 'active');
     assert.notEqual(old.pid, process.pid);
-    const p = await import('../src/research-project.mjs');
+    const p = await import('../src/research-project/project.mts');
     let requests = 0;
     await p.workResearchTask({
       ...old.args,

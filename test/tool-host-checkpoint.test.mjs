@@ -7,9 +7,9 @@ import {
   assertHostSnapshotVersion,
   validateProtectedCsvResult,
   validateProtectedHostSnapshot
-} from '../src/tools.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
+} from '../src/tools/host.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../src/artifacts/source.mts';
 
 test('saved tool request fingerprint remains stable across nested key order', () => {
   const first = { id: 'c1', name: 'calculate', arguments: { z: 7, a: { m: 2, b: 0 } } };

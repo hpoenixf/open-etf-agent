@@ -1,5 +1,5 @@
-import { openSession } from '../../src/session.mjs';
-import { run } from '../../src/runtime.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { run } from '../../src/composition/runtime.mts';
 
 const [directory, stop, runId, logicalTick] = process.argv.slice(2);
 const tick = logicalTick ? Number(logicalTick) : Date.now();

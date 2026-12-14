@@ -6,14 +6,17 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import {
   inspectResearchCapacity,
   inspectResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const open = { skip: !connectionString && 'requires a disposable PostgreSQL role', timeout: 35000 };

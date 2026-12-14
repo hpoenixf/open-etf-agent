@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { openArtifactStore } from '../artifacts.mjs';
-import { sha256, validateSource } from '../source.mjs';
-import { openSession } from '../session.mjs';
-import { run, submitRun, validateRuntimeCheckpoint } from '../runtime.mjs';
+import { openArtifactStore } from './store.mts';
+import { sha256, validateSource } from './source.mts';
+import { openSession } from '../session/owner.mts';
+import { run, submitRun, validateRuntimeCheckpoint } from '../composition/runtime.mts';
 
 import type { ArtifactStore } from './store.mts';
 type Revision = Extract<

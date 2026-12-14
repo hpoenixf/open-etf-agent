@@ -8,8 +8,8 @@ import {
   submitResearchTask,
   inspectResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 const profile = 'source-faithful-report@6';
 const canonical = (v) =>
   v === null || typeof v !== 'object'
@@ -79,8 +79,8 @@ test('unknown frozen report profile fails closed before original Gateway dispatc
   assert.equal(calls, 0);
 });
 
-import { reportGuidanceFor, REPORT_GUIDANCE_PROFILE } from '../src/report-guidance.mjs';
-import { readResearchReport } from '../src/research-project.mjs';
+import { reportGuidanceFor, REPORT_GUIDANCE_PROFILE } from '../src/artifacts/guidance.mts';
+import { readResearchReport } from '../src/research-project/project.mts';
 const call = (id, name, args) => ({
   kind: 'calls',
   calls: [{ id, name, arguments: args }],
@@ -105,7 +105,7 @@ function reportingGateway(doc, seen) {
 for (const legacy of [false])
   test(`${legacy ? 'legacy missing-profile' : 'new frozen-profile'} task preserves actual Main question through stop, duplicate submit and cold reopen`, async (t) => {
     const f = await fixture(t);
-    const { loadProjectSources } = await import('../src/project-sources.mjs');
+    const { loadProjectSources } = await import('../src/research-project/sources.mts');
     const loaded = await loadProjectSources({
       projectDir: f.root,
       manifestSha256: f.request.sourceManifestSha256
@@ -155,7 +155,7 @@ test('profile bytes are explicit and malformed profiles cannot become legacy def
 
 test('new Host projection preserves guidance and full question beyond the legacy 16000-byte boundary', async (t) => {
   const f = await fixture(t);
-  const { loadProjectSources } = await import('../src/project-sources.mjs');
+  const { loadProjectSources } = await import('../src/research-project/sources.mts');
   const sources = await loadProjectSources({
     projectDir: f.root,
     manifestSha256: f.request.sourceManifestSha256

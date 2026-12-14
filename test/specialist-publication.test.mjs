@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
 import {
   sourceCheckBinding,
   createSpecialistChildBinding,
   readSpecialistHandoff
-} from '../src/specialist-child.mjs';
+} from '../src/child/specialist.mts';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 test('Main Publication remains Main-only while original specialist completes under narrower child bindings', async () => {
   const base = join(import.meta.dirname, '../test-output');

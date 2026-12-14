@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
+import { run } from '../src/composition/runtime.mts';
 async function options(extra = {}) {
   await mkdir('test-output', { recursive: true });
   return {

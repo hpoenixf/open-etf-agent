@@ -1,4 +1,4 @@
-import { renderMarkdown } from './markdown.mjs';
+import { renderMarkdown } from './markdown.mts';
 
 type Turn = { question: string; answer: string };
 type Tab = { token: string | null; history: Turn[] };

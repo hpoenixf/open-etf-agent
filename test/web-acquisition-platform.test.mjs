@@ -7,10 +7,10 @@ import {
   submitResearchTask,
   workResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { acquireProjectWebSources, inspectWebAcquisition } from '../src/web-acquisition.mjs';
-import { loadProjectSources } from '../src/project-sources.mjs';
-import { validateWebTransportRecord } from '../src/web-acquisition-records.mjs';
+} from '../src/research-project/project.mts';
+import { acquireProjectWebSources, inspectWebAcquisition } from '../src/web/acquisition.mts';
+import { loadProjectSources } from '../src/research-project/sources.mts';
+import { validateWebTransportRecord } from '../src/web/acquisition-records.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 const profile = 'platform-doh-pinned@1',
   host = 'example.com',

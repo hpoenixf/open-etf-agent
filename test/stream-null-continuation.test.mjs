@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createChatGateway, projectProviderProtocolDiagnostic } from '../src/gateway.mjs';
-import { run } from '../src/runtime.mjs';
-import { readChatStream } from '../src/stream.mjs';
+import { createChatGateway, projectProviderProtocolDiagnostic } from '../src/providers/chat.mts';
+import { run } from '../src/composition/runtime.mts';
+import { readChatStream } from '../src/providers/stream.mts';
 const grant = { providerApproved: true, syntheticDataApproved: true, costApproved: true };
 const event = (x) => 'data: ' + JSON.stringify(x) + '\n\n';
 function fixture(nullable) {

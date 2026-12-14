@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createToolHost, readFixturePage } from '../src/tools.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { readChildSources } from '../src/child-results.mjs';
+import { createToolHost, readFixturePage } from '../src/tools/host.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { readChildSources } from '../src/artifacts/child-results.mts';
 import { prepareRetrieval } from '../src/retrieval-demo.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
-import { run } from '../src/runtime.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { run } from '../src/composition/runtime.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/research-'));
@@ -153,7 +153,7 @@ test('4.3 actual Gateway proposals follow query candidates into ordinary read_pa
   assert.notDeepEqual(observed[0], observed[1]);
 });
 test('4.2 Runtime projects old acquired bytes into actionable refs while retaining latest group', async () => {
-  const { sha256 } = await import('../src/source.mjs');
+  const { sha256 } = await import('../src/artifacts/source.mts');
   let step = 0,
     projected;
   const extensions = [

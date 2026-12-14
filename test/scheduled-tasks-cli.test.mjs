@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createResearchProject } from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import { createResearchProject } from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { runResearchCli, parseResearchArguments } from '../src/research-cli.mjs';
 test('once CLI confirms, lists, inspects and cancels a real Project without credentials', async () => {
   await mkdir('test-output', { recursive: true });

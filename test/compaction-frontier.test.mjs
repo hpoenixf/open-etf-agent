@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compactWorkingView } from '../src/compaction.mjs';
-import { sha256 } from '../src/source.mjs';
-import { noteRef } from '../src/working-note.mjs';
+import { compactWorkingView } from '../src/runtime/compaction.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { noteRef } from '../src/runtime/working-note.mts';
 function fixture() {
   const sources = new Map(),
     notes = new Map();

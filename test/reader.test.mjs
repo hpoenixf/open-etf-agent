@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { request } from 'node:http';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { startReader } from '../src/reader.mjs';
-import { readFixturePage, sha256 } from '../src/source.mjs';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { startReader } from '../src/reader/server.mts';
+import { readFixturePage, sha256 } from '../src/artifacts/source.mts';
 async function setup() {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/reader-'));

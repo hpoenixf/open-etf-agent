@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractWebText } from '../src/web-extraction.mjs';
+import { extractWebText } from '../src/web/extraction.mts';
 const sizes = (text) => [
   Buffer.byteLength(text),
   Buffer.byteLength(JSON.stringify(text)) - 2,
@@ -32,22 +32,22 @@ test('Web 256KiB ASCII remains two pages; pure paginator sixteen encoded pages f
 });
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createResultStore } from '../src/results.mjs';
+import { createResultStore } from '../src/artifacts/result-store.mts';
 import {
   createResearchProject,
   submitResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 import {
   sha256,
   normalizeDocumentCatalog,
   readCatalogPage,
   validateSource
-} from '../src/source.mjs';
-import { webDocumentIdentity, webOriginalBytes } from '../src/web-source.mjs';
-import { persistWebAcquisition, loadProjectSources } from '../src/project-sources.mjs';
-import { ACQUISITION_LIMITS } from '../src/web-acquisition-records.mjs';
-import { paginateWebText, validWebTextPage } from '../src/web-text-pages.mjs';
+} from '../src/artifacts/source.mts';
+import { webDocumentIdentity, webOriginalBytes } from '../src/artifacts/web-source.mts';
+import { persistWebAcquisition, loadProjectSources } from '../src/research-project/sources.mts';
+import { ACQUISITION_LIMITS } from '../src/web/acquisition-records.mts';
+import { paginateWebText, validWebTextPage } from '../src/artifacts/web-text-pages.mts';
 const url = 'https://example.org/text';
 const projectIds = new Map();
 async function directory(t, contextBytes) {
@@ -301,7 +301,7 @@ test('Web legacy v2 65536-byte page survives catalog Source Result and cold pers
   assert.throws(() => normalizeDocumentCatalog(ordinary));
 });
 
-import { createChatGateway } from '../src/gateway.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
 test('Web v3 128KiB exact page is cold-readable while v2 and unknown profiles remain strict', async (t) => {
   const text = 'z'.repeat(131072),
     projectDir = await directory(t),

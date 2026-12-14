@@ -6,7 +6,7 @@ import {
   materializeResearchScheduledTask,
   workResearchTask,
   cancelResearchTask
-} from '../research-project.mjs';
+} from '../research-project/project.mts';
 import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
 type OperationInput<F> = F extends (request: infer P) => unknown ? P : never;
 type Project = { projectDir: string };

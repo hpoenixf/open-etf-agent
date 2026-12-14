@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../src/storage-files.mjs';
-import { openSession } from '../src/session.mjs';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../src/storage/files.mts';
+import { openSession } from '../src/session/owner.mts';
 
 test(
   'macOS /var alias works for durable storage and a cold Session read',

@@ -1,4 +1,4 @@
-import { paginateWebText, webTextProfile } from '../web-text-pages.mjs';
+import { paginateWebText, webTextProfile } from '../artifacts/web-text-pages.mts';
 import {
   parse,
   defaultTreeAdapter,
@@ -151,7 +151,7 @@ function boundedTreeAdapter(limits: WebLimits): typeof defaultTreeAdapter {
   };
   return adapter;
 }
-import { publicPdfNavigationQuery } from '../public-pdf-navigation.mjs';
+import { publicPdfNavigationQuery } from './public-pdf-navigation.mts';
 
 export function extractWebText(
   body: Buffer,

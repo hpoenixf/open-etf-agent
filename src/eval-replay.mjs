@@ -4,9 +4,9 @@ import { z } from 'zod';
 import definitions from '../fixtures/cases.json' with { type: 'json' };
 import documents from '../fixtures/documents.json' with { type: 'json' };
 import { readEvalTimeline } from './eval-observation.mjs';
-import { readTimeline } from './observe.mjs';
-import { readFixturePage, sha256, validateSource } from './source.mjs';
-import { safeDirectory } from './storage-files.mjs';
+import { readTimeline } from './runtime/observe.mts';
+import { readFixturePage, sha256, validateSource } from './artifacts/source.mts';
+import { safeDirectory } from './storage/files.mts';
 
 const schemaVersion = 'open-etf-eval-replay@1';
 const caseIds = definitions.cases.map((row) => row.id);

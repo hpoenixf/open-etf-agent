@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { sha256 } from '../src/source.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
 const child = (args) =>
   spawnSync(process.execPath, args, {
     encoding: 'utf8',
@@ -26,8 +26,8 @@ test('RC CLI exits then a separate reader process verifies original report CSV a
     '--eval',
     `
   import {readFile} from 'node:fs/promises';
-  import {openArtifactStore} from ${JSON.stringify(pathToFileURL(resolve('src/artifacts.mjs')).href)};
-  import {createResultStore} from ${JSON.stringify(pathToFileURL(resolve('src/results.mjs')).href)};
+  import {openArtifactStore} from ${JSON.stringify(pathToFileURL(resolve('src/artifacts/store.mts')).href)};
+  import {createResultStore} from ${JSON.stringify(pathToFileURL(resolve('src/artifacts/result-store.mts')).href)};
   const directory=process.argv[1];
   const manifest=JSON.parse(await readFile(directory+'/manifest.json','utf8'));
   const artifacts=await openArtifactStore({directory,readOnly:true});

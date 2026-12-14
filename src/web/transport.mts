@@ -5,7 +5,7 @@ import {
   readPreparedWebNetworkProfile,
   platformPinnedTransport,
   createPlatformResolver
-} from '../web-platform-profile.mjs';
+} from './platform-profile.mts';
 import https from 'node:https';
 import { createHash } from 'node:crypto';
 import robotsParser from 'robots-parser';
@@ -19,11 +19,11 @@ import {
   forwardWebAcquisitionAbort,
   boundedRobotsText,
   normalizeRobotsOctets
-} from '../web-policy.mjs';
-import { LINKED_PDF_LIMITS } from '../pdf-parse-limits.mjs';
-import { extractWebText } from '../web-extraction.mjs';
-export { prepareWebNetworkProfile } from '../web-platform-profile.mjs';
-export { WEB_LIMITS, WEB_USER_AGENT, normalizeWebUrl } from '../web-policy.mjs';
+} from './policy.mts';
+import { LINKED_PDF_LIMITS } from '../pdf/parse-limits.mts';
+import { extractWebText } from './extraction.mts';
+export { prepareWebNetworkProfile } from './platform-profile.mts';
+export { WEB_LIMITS, WEB_USER_AGENT, normalizeWebUrl } from './policy.mts';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import type { WebLimits, PublicAddress, WebDispatchState } from './policy.mts';
 import type {

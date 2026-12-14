@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderMarkdown, markdownCitationRefs } from '../src/gui/markdown.mjs';
+import { renderMarkdown, markdownCitationRefs } from '../dist/browser/markdown.mjs';
 
 const doc = {
   createElement(tag) {

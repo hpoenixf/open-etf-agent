@@ -1,4 +1,4 @@
-import { scheduleRunId } from '../schedule.mjs';
+import { scheduleRunId } from './schedule.mts';
 import { confirmScheduledTask } from './tasks.mts';
 import type { NativeRequest } from './draft-confirm.mts';
 

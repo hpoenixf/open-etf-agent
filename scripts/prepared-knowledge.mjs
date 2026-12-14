@@ -1,13 +1,13 @@
 import {open,constants} from 'node:fs/promises';
 import {isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {sha256} from '../src/source.mjs';
-import {safeDirectory} from '../src/storage-files.mjs';
-import {loadProjectSources} from '../src/project-sources.mjs';
-import {acquireKnowledgeVectors,inspectKnowledgeAcquisition} from '../src/knowledge-acquisition.mjs';
-import {createLocalEmbeddingBackend} from '../src/local-embedding-process.mjs';
-import {createKnowledgeIndex,queryKnowledge} from '../src/knowledge.mjs';
-import {evaluateKnowledgeRetrieval} from '../src/knowledge-evaluation.mjs';
+import {sha256} from '../src/artifacts/source.mts';
+import {safeDirectory} from '../src/storage/files.mts';
+import {loadProjectSources} from '../src/research-project/sources.mts';
+import {acquireKnowledgeVectors,inspectKnowledgeAcquisition} from '../src/knowledge/acquisition.mts';
+import {createLocalEmbeddingBackend} from '../src/embedding/local-embedding-process.mts';
+import {createKnowledgeIndex,queryKnowledge} from '../src/knowledge/index.mts';
+import {evaluateKnowledgeRetrieval} from '../src/evaluation/knowledge.mts';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const schemas={prepare:['project','manifest','acquisition','model-dir','model-manifest','model-sha','python','queries','approve-selected-text','reuse?','timeout-ms?'],inspect:['project','acquisition'],query:['project','manifest','acquisition','query'],export:['project','acquisition','output'],evaluate:['project','manifest','acquisition','labels']};
 function parse(args){const [command,...rest]=args,fields=schemas[command];if(!fields)fail('PREPARED_KNOWLEDGE_USAGE');const allowed=new Set(fields.map(s=>s.replace(/\?$/,''))),options={};for(let i=0;i<rest.length;i++){const token=rest[i];if(!token.startsWith('--'))fail('PREPARED_KNOWLEDGE_USAGE');const name=token.slice(2);if(!allowed.has(name)||Object.hasOwn(options,name))fail('PREPARED_KNOWLEDGE_USAGE');if(name==='approve-selected-text')options[name]=true;else{const value=rest[++i];if(!value||value.startsWith('--'))fail('PREPARED_KNOWLEDGE_USAGE');options[name]=value;}}if(fields.filter(s=>!s.endsWith('?')).some(s=>!Object.hasOwn(options,s)))fail('PREPARED_KNOWLEDGE_USAGE');return{command,options};}

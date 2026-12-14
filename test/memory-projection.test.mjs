@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectMemory } from '../src/memory-projection.mjs';
-import { sha256 } from '../src/source.mjs';
+import { projectMemory } from '../src/memory/projection.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const secret = 'SYNTHETIC_FORGOTTEN_PREFERENCE_517';
 const entry = {
   kind: 'memory-entry',

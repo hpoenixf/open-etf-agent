@@ -11,8 +11,8 @@ import {
   inspectResearchTask,
   inspectResearchRequests,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 
 const authorization = { providerApproved: true, dataApproved: true, costApproved: true };
 const apiKey = 'synthetic-capacity-placeholder-not-a-secret';

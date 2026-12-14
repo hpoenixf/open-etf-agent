@@ -8,12 +8,15 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
-import { openSession } from '../src/session.mjs';
-import { createSharedAdmission } from '../src/admission.mjs';
-import { run, submitRun } from '../src/runtime.mjs';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
-import { RESEARCH_DELIVERY_BINDING, deliveryCanonical } from '../src/research-delivery-parts.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { createSharedAdmission } from '../src/admission/owner.mts';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
+import {
+  RESEARCH_DELIVERY_BINDING,
+  deliveryCanonical
+} from '../src/research-project/delivery-parts.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { randomBytes } from 'node:crypto';
 import {
@@ -23,9 +26,9 @@ import {
   readResearchOutput,
   submitResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { inspectResearchRecovery } from '../src/research-recovery.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { inspectResearchRecovery } from '../src/research-project/recovery.mts';
 import {
   orderedFetch,
   orderedEndpoint,

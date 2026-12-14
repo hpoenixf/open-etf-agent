@@ -8,7 +8,7 @@ type ResearchNeeds = (
   | { kind: 'original-question'; items: { id: string; needRef: string; status: 'open' }[] }
 ) & { updateError?: 'invalid_input' | 'update_failed' };
 type ReceiptContext = { callId: string };
-import { isDeepResearchNeedsActive } from '../research-intent.mjs';
+import { isDeepResearchNeedsActive } from '../tools/research-intent.mts';
 import { isDeepStrictEqual } from 'node:util';
 import {
   parseResearchNeeds,

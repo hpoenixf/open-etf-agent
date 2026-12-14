@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, unlink, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { importProjectSources, loadProjectSources } from '../src/project-sources.mjs';
+import { importProjectSources, loadProjectSources } from '../src/research-project/sources.mts';
 import {
   acquireKnowledgeVectors,
   inspectKnowledgeAcquisition
-} from '../src/knowledge-acquisition.mjs';
-import { createKnowledgeIndex, queryKnowledge } from '../src/knowledge.mjs';
+} from '../src/knowledge/acquisition.mts';
+import { createKnowledgeIndex, queryKnowledge } from '../src/knowledge/index.mts';
 async function setup(t) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/acquisition-'));
@@ -56,7 +56,7 @@ test('acquisition feeds existing hybrid and cold readback, without provider repl
     [
       '--input-type=module',
       '-e',
-      `import {inspectKnowledgeAcquisition} from './src/knowledge-acquisition.mjs'; console.log((await inspectKnowledgeAcquisition(${JSON.stringify(a)})).status)`
+      `import {inspectKnowledgeAcquisition} from './src/knowledge/acquisition.mts'; console.log((await inspectKnowledgeAcquisition(${JSON.stringify(a)})).status)`
     ],
     { encoding: 'utf8' }
   );

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { open, constants, readFile, realpath } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
-import { sha256, validateSource, type AcquiredSource } from '../source.mjs';
+import { sha256, validateSource, type AcquiredSource } from '../artifacts/source.mts';
 import { UPLOADED_PDF_LIMITS, LINKED_PDF_LIMITS, type PdfLimits } from './parse-limits.mts';
 import {
   validPdfTables,

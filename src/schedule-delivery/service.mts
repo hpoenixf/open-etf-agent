@@ -1,4 +1,4 @@
-import { createActionConfirmations } from '../action-confirmation.mjs';
+import { createActionConfirmations } from '../actions/confirmation.mts';
 import { clockValue, fail, id, normalizeDefinition, occurrenceSchedule, owner } from './model.mts';
 import type { Definition, EmailBinding, Report } from './model.mts';
 import type { NativeItem } from './native.mts';

@@ -5,9 +5,9 @@ import { watch, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { loadProjectPlugins } from '../src/project-plugins.mjs';
-import { inspectTrustedPlugins } from '../src/plugins.mjs';
-import { sha256 } from '../src/source.mjs';
+import { loadProjectPlugins } from '../src/research-project/plugins.mts';
+import { inspectTrustedPlugins } from '../src/tools/plugins.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const base = fileURLToPath(new URL('../test-output/', import.meta.url));
 async function setup(fn) {
   await mkdir(base, { recursive: true });
@@ -121,7 +121,7 @@ test('FIFO selection is rejected without waiting for a writer', () =>
       capabilities: ['trusted-tools'],
       trustedPackages: [{ modulePath: path, sha256: 'a'.repeat(64), trustedCodeApproved: true }]
     };
-    const script = `import {loadProjectPlugins} from ${JSON.stringify(new URL('../src/project-plugins.mjs', import.meta.url).href)};try{await loadProjectPlugins(${JSON.stringify({ projectDir: dir, config })});process.exit(2);}catch(e){if(e.code!=='PROJECT_TRUSTED_PACKAGE_CHANGED')process.exit(3);}`;
+    const script = `import {loadProjectPlugins} from ${JSON.stringify(new URL('../src/research-project/plugins.mts', import.meta.url).href)};try{await loadProjectPlugins(${JSON.stringify({ projectDir: dir, config })});process.exit(2);}catch(e){if(e.code!=='PROJECT_TRUSTED_PACKAGE_CHANGED')process.exit(3);}`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
       timeout: 3000,
       encoding: 'utf8'

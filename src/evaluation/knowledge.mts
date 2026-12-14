@@ -1,11 +1,11 @@
-import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../source.mjs';
+import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../artifacts/source.mts';
 import {
   createKnowledgeIndex,
   queryKnowledge,
   KNOWLEDGE_VERSION,
   BM25_HEALTH_KNOWLEDGE_VERSION,
   HYBRID_KNOWLEDGE_VERSION
-} from '../knowledge.mjs';
+} from '../knowledge/index.mts';
 type Input = {
   catalog: unknown;
   allowedDocuments: unknown;

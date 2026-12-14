@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { decideRunControl } from '../src/run-control.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { decideRunControl } from '../src/runtime/run-control.mts';
 
 const body = '已发布的原始正文。\nOriginal canonical body.';
 const bindings = {

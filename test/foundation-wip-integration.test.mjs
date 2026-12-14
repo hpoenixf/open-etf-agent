@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/source.mjs';
-import { run } from '../src/runtime.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/artifacts/source.mts';
+import { run } from '../src/composition/runtime.mts';
 import { initialize, gateway, options, bindings } from './protected-runtime-fixture.mjs';
 
 async function fixture(t) {

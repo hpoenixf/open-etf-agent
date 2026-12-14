@@ -6,9 +6,9 @@ import {
   runPortfolioRebalance,
   preparePortfolioRebalance
 } from '../src/portfolio-rebalance-demo.mjs';
-import { openArtifactStore, encodeCsv } from '../src/artifacts.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openArtifactStore, encodeCsv } from '../src/artifacts/store.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 
 test('portfolio: actual Runtime binds six original calculations and conserves synthetic cash', async () => {
   await mkdir('test-output', { recursive: true });

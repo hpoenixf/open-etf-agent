@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sha256 } from '../src/source.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { main } from '../scripts/prepared-knowledge.mjs';
 async function setup(t) {
   await mkdir('test-output', { recursive: true });

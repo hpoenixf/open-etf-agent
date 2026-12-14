@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { suppliedChartDatasets } from '../src/financial-chart-input.mjs';
+import { suppliedChartDatasets } from '../src/finance/chart/input.mts';
 import {
   compileFinancialChart,
   projectFinancialChart,
   sealFinancialChartEvidence
-} from '../src/financial-chart.mjs';
-import { openAgentChart, readAgentChartViews } from '../src/financial-chart-agent.mjs';
-import { chartDisplayKey } from '../src/research-control-policy.mjs';
-import { createFinancialChartView } from '../src/gui/financial-chart-view.mjs';
+} from '../src/finance/chart/core.mts';
+import { openAgentChart, readAgentChartViews } from '../src/finance/chart/agent.mts';
+import { chartDisplayKey } from '../src/research-project/control-policy.mts';
+import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
 
 const runId = 'dual-axis-synthetic-fixture';
 const keys = ['2026-01-01', '2026-01-03', '2026-01-11', '2026-02-11', '2026-03-12'];

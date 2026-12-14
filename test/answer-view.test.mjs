@@ -10,19 +10,19 @@ import {
   readResearchReport,
   readResearchOutput,
   cancelResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { startReader } from '../src/reader.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { startReader } from '../src/reader/server.mts';
 import { runResearchCli } from '../src/research-cli.mjs';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { preparePublication } from '../src/publication.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { preparePublication } from '../src/artifacts/publication.mts';
 import {
   publicReportAssessment,
   prepareReportAssessment,
   verifyReportDeliveryState
-} from '../src/report-assessment.mjs';
+} from '../src/artifacts/assessment.mts';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 async function delivered(
   t,

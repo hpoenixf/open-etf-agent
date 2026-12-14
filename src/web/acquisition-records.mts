@@ -1,7 +1,7 @@
-import { validWebTextProfile } from '../web-text-pages.mjs';
-import { sha256 } from '../source.mjs';
-import { validateDnsAnswer } from '../web-platform-profile.mjs';
-import { normalizeWebUrl, publicAddresses, WEB_LIMITS } from '../web-policy.mjs';
+import { validWebTextProfile } from '../artifacts/web-text-pages.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { validateDnsAnswer } from './platform-profile.mts';
+import { normalizeWebUrl, publicAddresses, WEB_LIMITS } from './policy.mts';
 
 type Fields = Record<string, unknown>;
 type Limits = Readonly<{

@@ -1,11 +1,11 @@
 import { mkdir, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
-import { readProjectJson } from '../research-project.mjs';
-import { loadProjectSources } from '../project-sources.mjs';
-import { sha256 } from '../source.mjs';
-import { encodeTypedInputs } from '../embedding-protocol.mjs';
-import { freezeVectorEvidence } from '../knowledge-vectors.mjs';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
+import { readProjectJson } from '../research-project/project.mts';
+import { loadProjectSources } from '../research-project/sources.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { encodeTypedInputs } from '../embedding/embedding-protocol.mts';
+import { freezeVectorEvidence } from '../embedding/knowledge-vectors.mts';
 import type { Backend, Input, Identity, Receipt } from './ports.mts';
 import type { FrozenVectors, KnowledgeCatalog } from './index.mts';
 type Evidence = FrozenVectors['snapshot'];

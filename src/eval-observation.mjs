@@ -1,4 +1,4 @@
-import { readTimeline } from './observe.mjs';
+import { readTimeline } from './runtime/observe.mts';
 
 const isIdentity = (value) => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(value);
 const safeCode = (value) =>

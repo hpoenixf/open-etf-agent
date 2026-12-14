@@ -1,7 +1,7 @@
-import { validateArtifactProtection } from '../artifacts.mjs';
-import { DOCUMENT_REVOCATION_PROFILE, validateDocumentAuthority } from '../source.mjs';
+import { validateArtifactProtection } from '../artifacts/store.mts';
+import { DOCUMENT_REVOCATION_PROFILE, validateDocumentAuthority } from '../artifacts/source.mts';
 import { readSessionRowViewAsync } from './row-view.mts';
-import { validateProtectedHostSnapshot } from '../tools.mjs';
+import { validateProtectedHostSnapshot } from '../tools/host.mts';
 
 export const DOCUMENT_AUTHORITY_ROWS_SQL = 'SELECT * FROM document_authority';
 

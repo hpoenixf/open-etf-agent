@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { resolve, join } from 'node:path';
-import { openMemoryLibrary } from '../src/memory.mjs';
-import { createMemoryBindings } from '../src/memory-tools.mjs';
-import { run } from '../src/runtime.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openMemoryLibrary } from '../src/memory/library.mts';
+import { createMemoryBindings } from '../src/memory/tools.mts';
+import { run } from '../src/composition/runtime.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 test('5.4 consumed intent and unpublished revision remain explicit in Runtime after Memory write failure', async (t) => {
   await fs.mkdir('test-output', { recursive: true });
   const root = await fs.mkdtemp(resolve('test-output/memory-effects-'));

@@ -4,13 +4,17 @@ import { mkdir, mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
-import { SCHEDULE_PROFILE, scheduleRunId, validateSchedule } from '../src/schedule.mjs';
-import { confirmScheduledRun, materializeScheduledRun, submitRun } from '../src/runtime.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { SCHEDULE_PROFILE, scheduleRunId, validateSchedule } from '../src/schedule/schedule.mts';
+import {
+  confirmScheduledRun,
+  materializeScheduledRun,
+  submitRun
+} from '../src/composition/runtime.mts';
 import { scheduleDemoOptions } from '../src/schedule-demo.mjs';
-import { workRun } from '../src/worker.mjs';
-import { startReader } from '../src/reader.mjs';
-import { createSharedAdmission } from '../src/admission.mjs';
+import { workRun } from '../src/runtime/worker.mts';
+import { startReader } from '../src/reader/server.mts';
+import { createSharedAdmission } from '../src/admission/owner.mts';
 
 async function fixture() {
   await mkdir('test-output', { recursive: true });

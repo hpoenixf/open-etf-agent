@@ -1,6 +1,6 @@
 import { join } from 'node:path';
-import { accountProjectBasename, startAccountSite } from '../../src/account-site.mjs';
-import { createLocalGuiWorkspace } from '../../src/gui-server.mjs';
+import { accountProjectBasename, startAccountSite } from '../../src/account/site.mts';
+import { createLocalGuiWorkspace } from '../../src/gui-host/server.mts';
 
 // Disposable browser fixtures are bound before opening HTTP. They are not a
 // product startup mode or an account authentication database.

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createHookChain } from '../src/hooks.mjs';
-import { INTERACTION_BINDING, INTERACTION_PROFILE } from '../src/human-interaction.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createHookChain } from '../src/tools/hooks.mts';
+import { INTERACTION_BINDING, INTERACTION_PROFILE } from '../src/human/interaction.mts';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bindings = {

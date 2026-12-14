@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLiveOptions } from '../src/live-options.mjs';
+import { parseLiveOptions } from '../src/providers/live-options.mts';
 const args = [
   '--version',
   'v01',

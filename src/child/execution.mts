@@ -73,8 +73,8 @@ import { childExecutionBinding, inputShapeIssue, scope, select } from './executi
 export { childExecutionBinding, normalizeChildExecution } from './execution-profile.mts';
 import { setTimeout as waitForLease } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { childMethodQuestion, runMethodChild } from '../child.mjs';
-import { sha256 } from '../source.mjs';
+import { childMethodQuestion, runMethodChild } from './runner.mts';
+import { sha256 } from '../artifacts/source.mts';
 
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });

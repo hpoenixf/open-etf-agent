@@ -8,8 +8,8 @@ import {
   submitResearchTask,
   workResearchTask,
   inspectResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { inspectResearchCohortDelivery } from '../scripts/acceptance/research-cohort-delivery.mjs';
 const canonical = (v) =>
   v === null || typeof v !== 'object'

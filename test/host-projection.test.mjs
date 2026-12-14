@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createResultStore } from '../src/results.mjs';
+import { createResultStore } from '../src/artifacts/result-store.mts';
 async function dir() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/host-projection-'));
@@ -82,8 +82,8 @@ test('typed derived complete immutable storage, Unicode pages, foreign owner rej
   });
   await assert.rejects(foreign.readDerived(ref.resultRef));
 });
-import { createToolHost } from '../src/tools.mjs';
-import { projectContext } from '../src/context.mjs';
+import { createToolHost } from '../src/tools/host.mts';
+import { projectContext } from '../src/runtime/context.mts';
 test('legacy Host definitions unchanged; only frozen new policy expands unified reader', async () => {
   const directory = await dir(),
     old = await createToolHost({ directory }),

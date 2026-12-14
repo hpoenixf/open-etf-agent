@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { resolve } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { run } from '../src/runtime.mjs';
+import { run } from '../src/composition/runtime.mts';
 
 test(
   'cancelled Runtime drains admitted Host initialization before returning',

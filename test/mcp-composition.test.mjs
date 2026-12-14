@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { connectTrustedMcp, mcpPageContract } from '../src/mcp.mjs';
-import { sha256 } from '../src/source.mjs';
+import { connectTrustedMcp, mcpPageContract } from '../src/mcp/session.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const documents = [
   { documentId: 'new-guide', pages: 3 },
   { documentId: 'short-guide', pages: 1 }

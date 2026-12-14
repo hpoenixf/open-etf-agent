@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { createSkillCatalog } from '../skills.mjs';
+import { createSkillCatalog } from '../skills/catalog.mts';
 export const FINANCIAL_ANALYSIS_METHOD_TOOL = 'read_research_skill';
 export const FINANCIAL_METHODS_REVISION = 'financial-methods@1';
 const ids = Object.freeze(['market-hotspot-analysis', 'long-horizon-analysis'] as const);

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readConversationTurn } from './service.mts';
-import { readResearchPublication, readResearchReport } from '../research-project.mjs';
+import { readResearchPublication, readResearchReport } from '../research-project/project.mts';
 import { classifyResearchRecovery } from '../research-project/recovery.mts';
-import { RESEARCH_CONTROL, evidenceMilestone } from '../research-control-policy.mjs';
+import { RESEARCH_CONTROL, evidenceMilestone } from '../research-project/control-policy.mts';
 import { dirname, resolve } from 'node:path';
-import { readTimeline } from '../observe.mjs';
+import { readTimeline } from '../runtime/observe.mts';
 
 // Only fields projected by the timeline reader may cross this boundary.
 // Native progress metadata is optional: incomplete rows never prove a dispatch.

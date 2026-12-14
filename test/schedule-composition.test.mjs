@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { confirmScheduledRun, materializeScheduledRun } from '../src/runtime.mjs';
-import { workRun } from '../src/worker.mjs';
-import { SCHEDULE_PROFILE, SCHEDULE_COMPOSITION_BINDING } from '../src/schedule.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { confirmScheduledRun, materializeScheduledRun } from '../src/composition/runtime.mts';
+import { workRun } from '../src/runtime/worker.mts';
+import { SCHEDULE_PROFILE, SCHEDULE_COMPOSITION_BINDING } from '../src/schedule/schedule.mts';
 test('versioned Schedule composition keeps original confirmation and Worker with custom catalog', async () => {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/schedule-composition-'));

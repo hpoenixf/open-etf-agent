@@ -4,7 +4,7 @@ import {
   reserveKnowledgeQueryEffects,
   completeKnowledgeQueryEffects,
   readKnowledgeQueryBudgetEffects
-} from '../../src/knowledge-query-session.mjs';
+} from '../../src/knowledge/query-session.mts';
 import type { Metadata, Call, Statements, KnowledgeBudget } from '../../src/session/contracts.mts';
 import type { RunRow } from '../../src/session/row-view.mts';
 declare const db: Metadata;
@@ -30,7 +30,7 @@ if (item.done && item.value) {
 // @ts-expect-error a bare claim is not the fenced run row
 reserveKnowledgeQueryEffects(db, { run_id: 'other' }, call);
 
-import { createDynamicKnowledgeTool } from '../../src/knowledge-query-tool.mjs';
+import { createDynamicKnowledgeTool } from '../../src/knowledge/query-tool.mts';
 import type { ToolExtension } from '../../src/tools/host-contract.mts';
 declare const options: Parameters<typeof createDynamicKnowledgeTool>[0];
 const query = createDynamicKnowledgeTool(options);

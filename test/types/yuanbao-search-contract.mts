@@ -1,4 +1,4 @@
-import { callYuanbaoSearchMcp, type YuanbaoRequest } from '../../src/yuanbao-search-mcp.mjs';
+import { callYuanbaoSearchMcp, type YuanbaoRequest } from '../../src/web/yuanbao-search-mcp.mts';
 async function searchContract(request: YuanbaoRequest) {
   const raw = await callYuanbaoSearchMcp(request);
   // @ts-expect-error the fixed endpoint cannot be supplied by the request

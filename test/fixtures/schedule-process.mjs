@@ -1,8 +1,8 @@
-import { openSession } from '../../src/session.mjs';
-import { SCHEDULE_PROFILE } from '../../src/schedule.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { SCHEDULE_PROFILE } from '../../src/schedule/schedule.mts';
 import { scheduleDemoOptions } from '../../src/schedule-demo.mjs';
-import { materializeScheduledRun } from '../../src/runtime.mjs';
-import { workRun } from '../../src/worker.mjs';
+import { materializeScheduledRun } from '../../src/composition/runtime.mts';
+import { workRun } from '../../src/runtime/worker.mts';
 const input = JSON.parse(process.argv[2]);
 let store;
 try {

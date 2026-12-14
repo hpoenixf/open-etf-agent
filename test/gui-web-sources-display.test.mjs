@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
-import { publicPdfNavigationQuery } from '../src/gui/public-pdf-navigation.mjs';
+import { publicPdfNavigationQuery } from '../dist/browser/public-pdf-navigation.mjs';
 
-const source = await readFile(new URL('../src/gui/gui.mjs', import.meta.url), 'utf8');
+const source = await readFile(new URL('../dist/browser/gui.mjs', import.meta.url), 'utf8');
 function setup() {
   const calls = [],
     requests = [];

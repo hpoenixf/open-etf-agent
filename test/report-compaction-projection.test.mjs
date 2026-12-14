@@ -8,16 +8,16 @@ import {
   workResearchTask,
   inspectResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { projectContext } from '../src/context.mjs';
-import { compactWorkingView } from '../src/compaction.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
-import { readFixturePage } from '../src/source.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { projectContext } from '../src/runtime/context.mts';
+import { compactWorkingView } from '../src/runtime/compaction.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { readFixturePage } from '../src/artifacts/source.mts';
 import { spawnSync } from 'node:child_process';
-import { noteRef } from '../src/working-note.mjs';
+import { noteRef } from '../src/runtime/working-note.mts';
 
 test('opt-in compaction preserves the frozen Host report projection before cold continuation', async () => {
   await mkdir('test-output', { recursive: true });
@@ -123,7 +123,7 @@ test('opt-in compaction preserves the frozen Host report projection before cold 
       .arguments.text.kind,
     'persisted-report-text-ref'
   );
-  const script = `import assert from 'node:assert/strict';import {workResearchTask} from ${JSON.stringify(new URL('../src/research-project.mjs', import.meta.url).href)};let calls=0;const done=await workResearchTask({...${JSON.stringify(request)},gateway:{mode:'fixture',inputBudget:{maxBytes:16384,measure:v=>Buffer.byteLength(JSON.stringify(v))},async next({messages,tools}){calls++;assert.ok(Buffer.byteLength(JSON.stringify({messages,tools}))<=16384);assert.equal(messages.find(m=>m.calls?.[0].name==='save_report').calls[0].arguments.text.kind,'persisted-report-text-ref');return {kind:'final',text:'Report saved; semantic review remains separate.'};}}});console.log(JSON.stringify({pid:process.pid,status:done.run.status,code:done.run.snapshot.code,calls}));`;
+  const script = `import assert from 'node:assert/strict';import {workResearchTask} from ${JSON.stringify(new URL('../src/research-project/project.mts', import.meta.url).href)};let calls=0;const done=await workResearchTask({...${JSON.stringify(request)},gateway:{mode:'fixture',inputBudget:{maxBytes:16384,measure:v=>Buffer.byteLength(JSON.stringify(v))},async next({messages,tools}){calls++;assert.ok(Buffer.byteLength(JSON.stringify({messages,tools}))<=16384);assert.equal(messages.find(m=>m.calls?.[0].name==='save_report').calls[0].arguments.text.kind,'persisted-report-text-ref');return {kind:'final',text:'Report saved; semantic review remains separate.'};}}});console.log(JSON.stringify({pid:process.pid,status:done.run.status,code:done.run.snapshot.code,calls}));`;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
     encoding: 'utf8',
     timeout: 10000

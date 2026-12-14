@@ -9,18 +9,21 @@ import {
   readResearchOutput,
   submitResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 import { runResearchCli } from '../src/research-cli.mjs';
-import { importUploadedPdf } from '../src/project-sources.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
-import { OWNER_LINKED_PDF_REVISION } from '../src/gui-owner-web.mjs';
+import { importUploadedPdf } from '../src/research-project/sources.mts';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
+import { OWNER_LINKED_PDF_REVISION } from '../src/gui-host/owner-web.mts';
 import {
   isResearchToolMenu,
   planResearchToolMenu,
   projectResearchToolMenu
-} from '../src/research-tool-menu.mjs';
-import { run } from '../src/runtime.mjs';
-import { readTimeline } from '../src/observe.mjs';
+} from '../src/tools/research-tool-menu.mts';
+import { run } from '../src/composition/runtime.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
 const approvals = { providerApproved: true, dataApproved: true, costApproved: true };

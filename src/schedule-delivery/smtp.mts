@@ -1,4 +1,4 @@
-import { prepareScheduledSmtp } from '../scheduled-smtp.mjs';
+import { prepareScheduledSmtp } from '../schedule/smtp.mts';
 import { fail, id } from './model.mts';
 
 // Thin adapter for the already-existing verified SMTP configuration. Credentials

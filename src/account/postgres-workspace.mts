@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { createLocalGuiWorkspace } from '../gui-server.mjs';
+import { createLocalGuiWorkspace } from '../gui-host/server.mts';
 import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
-import { safeDirectory } from '../storage-files.mjs';
+import { safeDirectory } from '../storage/files.mts';
 import { fail, privateRead } from './auth-engine.mts';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
 import {

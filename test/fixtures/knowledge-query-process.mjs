@@ -1,12 +1,12 @@
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openSession, openNativePostgresSession } from '../../src/session.mjs';
+import { openSession, openNativePostgresSession } from '../../src/session/owner.mts';
 import workers from 'node:worker_threads';
 import { syncBuiltinESMExports } from 'node:module';
-import { submitRun } from '../../src/runtime.mjs';
-import { workRun } from '../../src/worker.mjs';
-import { createDynamicKnowledgeTool } from '../../src/knowledge-query-tool.mjs';
-import { sha256 } from '../../src/source.mjs';
+import { submitRun } from '../../src/composition/runtime.mts';
+import { workRun } from '../../src/runtime/worker.mts';
+import { createDynamicKnowledgeTool } from '../../src/knowledge/query-tool.mts';
+import { sha256 } from '../../src/artifacts/source.mts';
 const [directory, action, runId, pause = '', tick, workspace] = process.argv.slice(2),
   leaseTick = Number(tick);
 if (!['submit', 'work'].includes(action) || !Number.isSafeInteger(leaseTick))

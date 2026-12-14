@@ -9,8 +9,8 @@ import {
   inspectResearchTask,
   workResearchTask,
   submitResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 const exec = promisify(execFile);
 async function newDirectory(t) {
   await mkdir('test-output', { recursive: true });

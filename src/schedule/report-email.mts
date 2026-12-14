@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage-files.mjs';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage/files.mts';
 
 type Dictionary = Record<string, unknown>;
 const recordValue = (input: unknown): input is Dictionary =>
@@ -440,7 +440,7 @@ export async function readCompletedConversationEmailReport({
   runId,
   readPublishedParts
 }: Input & { readPublishedParts?: PartReader }) {
-  const { readConversationMessage } = await import('../conversation.mjs');
+  const { readConversationMessage } = await import('../conversation/service.mts');
   const { output }: { output: unknown } = await readConversationMessage({
     projectDir,
     conversationId,

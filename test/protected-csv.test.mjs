@@ -5,18 +5,22 @@ import { join, resolve } from 'node:path';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile, sha256, readFixturePage } from '../src/source.mjs';
-import { run } from '../src/runtime.mjs';
+import { openSession } from '../src/session/owner.mts';
+import {
+  DOCUMENT_REVOCATION_PROFILE as profile,
+  sha256,
+  readFixturePage
+} from '../src/artifacts/source.mts';
+import { run } from '../src/composition/runtime.mts';
 import {
   openArtifactStore,
   encodeCsv,
   validateProtectedOutputProof,
   validateProtectedOutputFact,
   PROTECTED_OUTPUT_BYTES
-} from '../src/artifacts.mjs';
-import { saveReport } from '../src/report.mjs';
-import { createResultStore } from '../src/results.mjs';
+} from '../src/artifacts/store.mts';
+import { saveReport } from '../src/artifacts/report.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
 import { initialize, options, bindings } from './protected-runtime-fixture.mjs';
 import { csvGateway, rows } from './protected-csv-fixture.mjs';
 async function fixture(t) {

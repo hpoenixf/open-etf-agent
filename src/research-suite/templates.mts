@@ -1,12 +1,12 @@
 import { readdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../storage-files.mjs';
+import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../storage/files.mts';
 import {
   inspectResearchProject,
   submitResearchTask,
   inspectResearchTask
-} from '../research-project.mjs';
+} from '../research-project/project.mts';
 import { errorCode, object, readSuiteJson } from './boundary.mts';
 
 function fail(code: string): never {

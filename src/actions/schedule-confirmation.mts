@@ -1,4 +1,4 @@
-import { createActionConfirmations } from '../action-confirmation.mjs';
+import { createActionConfirmations } from './confirmation.mts';
 
 import type { Scope as Key, Port } from '../schedule/draft-confirm.mts';
 type Session = Readonly<{ role: string; workspaceId: string }>;

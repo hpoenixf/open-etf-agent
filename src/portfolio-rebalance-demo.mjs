@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { sha256 } from './source.mjs';
+import { sha256 } from './artifacts/source.mts';
 import { join } from 'node:path';
-import { run } from './runtime.mjs';
-import { openArtifactStore } from './artifacts.mjs';
+import { run } from './composition/runtime.mts';
+import { openArtifactStore } from './artifacts/store.mts';
 
 const buckets = ['dividend', 'overseas', 'bond', 'gold', 'ai', 'cash'];
 const labels = ['红利基金', '海外基金', '债券基金', '黄金基金', 'AI主题基金', '现金'];

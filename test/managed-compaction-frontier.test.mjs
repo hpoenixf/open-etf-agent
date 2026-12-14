@@ -4,10 +4,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { openSession } from '../src/session.mjs';
-import { createSharedAdmission } from '../src/admission.mjs';
-import { run, submitRun } from '../src/runtime.mjs';
-import { readTimeline } from '../src/observe.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { createSharedAdmission } from '../src/admission/owner.mts';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
 const encodedMeasure = ({ messages, tools }) =>
   Buffer.byteLength(JSON.stringify({ messages, tools, header: 'x'.repeat(10000) }));
 const bindings = {

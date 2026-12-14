@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as publicMenu from '../src/research-tool-menu.mjs';
+import * as publicMenu from '../src/tools/research-tool-menu.mts';
 import * as typedMenu from '../src/tools/research-tool-menu.mts';
-import * as publicIntent from '../src/research-intent.mjs';
+import * as publicIntent from '../src/tools/research-intent.mts';
 import * as typedIntent from '../src/tools/research-intent.mts';
-import { sha256 } from '../src/source.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
 
 test('stable menu and intent imports resolve to the strict production functions', () => {
   assert.deepEqual(Object.keys(publicMenu).sort(), Object.keys(typedMenu).sort());

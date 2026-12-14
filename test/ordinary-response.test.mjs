@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { run } from '../src/runtime.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run } from '../src/composition/runtime.mts';
 const base = resolve('test-output');
 async function setup() {
   await mkdir(base, { recursive: true });

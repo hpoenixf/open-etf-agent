@@ -6,15 +6,15 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { acquireKnowledgeVectors } from '../src/knowledge-acquisition.mjs';
-import { pageVectorIdentity } from '../src/knowledge-query-tool.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import { acquireKnowledgeVectors } from '../src/knowledge/acquisition.mts';
+import { pageVectorIdentity } from '../src/knowledge/query-tool.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   createResearchProject,
   submitResearchTask,
   updateResearchProject,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 
 const exec = promisify(execFile);
 const repository = fileURLToPath(new URL('../', import.meta.url));
@@ -173,8 +173,8 @@ test(
 async function coldKnowledgeEffect(projectDir, runId, callId) {
   const script = `
     import { join } from 'node:path';
-    import { readProjectJson } from './src/research-project.mjs';
-    import { openSession } from './src/session.mjs';
+    import { readProjectJson } from './src/research-project/project.mts';
+    import { openSession } from './src/session/owner.mts';
     const [directory, run, call] = process.argv.slice(1);
     const project = await readProjectJson(join(directory, 'project.json'));
     const store = await openSession({ directory: join(directory, 'sessions', run), profile: 'local-knowledge-query@1',

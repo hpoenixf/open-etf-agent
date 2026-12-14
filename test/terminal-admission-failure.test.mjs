@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { run, submitRun, validateRuntimeCheckpoint } from '../src/runtime.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run, submitRun, validateRuntimeCheckpoint } from '../src/composition/runtime.mts';
 test('failed Host admission with no receipt remains a readable terminal Run, not a new execution', async () => {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/terminal-admission-'));

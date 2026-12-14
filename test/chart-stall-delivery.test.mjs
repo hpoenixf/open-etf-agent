@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repeatedInvalidChartInput } from '../src/research-control-policy.mjs';
+import { repeatedInvalidChartInput } from '../src/research-project/control-policy.mts';
 
 const rejected = 'CHART_DATA_INVALID';
 function chartGroup(entries) {

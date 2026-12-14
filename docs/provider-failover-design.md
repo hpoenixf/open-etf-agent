@@ -1,6 +1,6 @@
 # Owner model failover: scoped Go runtime pilot and qualification policy
 
-The operator-requested model order is OpenCode Go DeepSeek V4.1 Flash, Muse Spark 1.3 Contributor, then MiMo-V2.6-Flash, with separately qualified optional direct providers. `src/provider-failover-plan.mjs` implements and tests a closed route/decision policy; it has no network, credential loading, provider-health mutation, or production activation. The private GUI keeps its current interface; an explicit, frozen Host config can enable the runtime pilot below.
+The operator-requested model order is OpenCode Go DeepSeek V4.1 Flash, Muse Spark 1.3 Contributor, then MiMo-V2.6-Flash, with separately qualified optional direct providers. `src/providers/failover-plan.mts` implements and tests a closed route/decision policy; it has no network, credential loading, provider-health mutation, or production activation. The private GUI keeps its current interface; an explicit, frozen Host config can enable the runtime pilot below.
 
 ## Executable Go pilot
 

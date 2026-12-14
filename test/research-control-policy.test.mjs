@@ -6,7 +6,7 @@ import {
   evidenceAdvisory,
   omitsToolDebit,
   savedChartCount
-} from '../src/research-control-policy.mjs';
+} from '../src/research-project/control-policy.mts';
 
 const proposal = (...names) => names.map((name, i) => ({ id: name + i, name }));
 const result = (c) => ({ role: 'tool', callId: c.id, result: { callId: c.id, dispatched: true } });
@@ -34,7 +34,7 @@ test('highest crossed acquisition watermark is selected without implying complet
   assert.equal(evidenceAdvisory(0), null);
 });
 
-import { researchIntentTool, readResearchIntent } from '../src/research-intent.mjs';
+import { researchIntentTool, readResearchIntent } from '../src/tools/research-intent.mts';
 test('mid-run Deep needs a verified original and physical room, and its receipt remains stable', async () => {
   const time = Date.now();
   const args = { intent: 'deep' },
@@ -90,7 +90,7 @@ test('mid-run Deep needs a verified original and physical room, and its receipt 
 });
 
 test('filing output preserves chart turns after repeated acquisition or when four model slots remain', async () => {
-  const { closeFilingAcquisition } = await import('../src/research-control-policy.mjs');
+  const { closeFilingAcquisition } = await import('../src/research-project/control-policy.mts');
   const active = { filing: true, originalsRead: 2, acquisitionCalls: 9, slots: 6, modelLimit: 24 };
   assert.equal(closeFilingAcquisition(active), false);
   assert.equal(closeFilingAcquisition({ ...active, acquisitionCalls: 10 }), true);

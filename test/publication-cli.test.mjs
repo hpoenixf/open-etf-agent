@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, stat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openArtifactStore } from '../src/artifacts.mjs';
+import { openArtifactStore } from '../src/artifacts/store.mts';
 const entry = resolve('src/session-cli.mjs');
 async function directory() {
   await mkdir('test-output', { recursive: true });

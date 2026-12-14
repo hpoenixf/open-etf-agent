@@ -6,9 +6,12 @@ import test from 'node:test';
 import workers from 'node:worker_threads';
 import { syncBuiltinESMExports } from 'node:module';
 import pg from 'pg';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { inspectResearchCapacity, inspectResearchTask } from '../src/research-project.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { inspectResearchCapacity, inspectResearchTask } from '../src/research-project/project.mts';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,

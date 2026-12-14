@@ -12,7 +12,7 @@ import {
   postgresOwnerScope,
   postgresScopeLockKey
 } from '../src/postgres/owner-scope.mts';
-import { newProjectPersistence, projectPostgres } from '../src/project-persistence.mjs';
+import { newProjectPersistence, projectPostgres } from '../src/research-project/persistence.mts';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../src/research-cli.mjs', import.meta.url));
@@ -298,7 +298,7 @@ test(
       assert.equal(original.schedule.state, 'confirmed');
       if (materialized) {
         await new Promise((resolve) => setTimeout(resolve, Math.max(0, due - Date.now() + 10)));
-        const module = new URL('../src/research-project.mjs', import.meta.url).href;
+        const module = new URL('../src/research-project/project.mts', import.meta.url).href;
         const script =
           'const {materializeResearchScheduledTask} = await import(process.argv[1]); ' +
           'console.log(JSON.stringify(await materializeResearchScheduledTask({projectDir: process.argv[2], runId: process.argv[3]})))';
@@ -418,11 +418,11 @@ test(
       throw new Error('The fixture has no external transport');
     };
     const { createResearchProject, submitResearchTask, workResearchTask } =
-      await import('../src/research-project.mjs');
+      await import('../src/research-project/project.mts');
     const { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } =
-      await import('../src/gateway.mjs');
+      await import('../src/providers/chat.mts');
     const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL } =
-      await import('../src/openai-responses-gateway.mjs');
+      await import('../src/providers/openai-responses.mts');
     const project = join(await directory(t), 'project');
     const owner = {
       ...config,

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { inspectConversationMessage, readConversationInput } from '../conversation.mjs';
+import { inspectConversationMessage, readConversationInput } from '../conversation/service.mts';
 import {
   readRecommendationRef,
   type RecommendationRef,

@@ -1,7 +1,7 @@
 import { open, constants, lstat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ensureSafeDirectory, safeDirectory } from '../storage-files.mjs';
+import { ensureSafeDirectory, safeDirectory } from '../storage/files.mts';
 import type { FileHandle } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import type { loadLiveConfig } from './live-config.mts';

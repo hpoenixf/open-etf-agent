@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { createToolHost } from '../src/tools.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { createToolHost } from '../src/tools/host.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/extensions-'));

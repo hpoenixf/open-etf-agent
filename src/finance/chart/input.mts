@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { financialChartInputLimits, sealFinancialChartEvidence } from '../../financial-chart.mjs';
+import { financialChartInputLimits, sealFinancialChartEvidence } from './core.mts';
 export const INPUT_CHART_SKILL = 'financial-chart-input@1';
 export const INPUT_CHART_AUTO = 'financial-chart-input-auto@1';
 export const inputChartChoice = (

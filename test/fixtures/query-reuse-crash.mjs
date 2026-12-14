@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { acquireKnowledgeVectors } from '../../src/knowledge-acquisition.mjs';
+import { acquireKnowledgeVectors } from '../../src/knowledge/acquisition.mts';
 const [projectDir, manifestSha256] = process.argv.slice(2),
   original = fs.link;
 fs.link = async (source, destination) => {

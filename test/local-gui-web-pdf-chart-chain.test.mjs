@@ -6,11 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   chartComputeAvailable,
   CHART_PDF_COMPUTE_CANONICAL
-} from '../src/financial-chart-compute.mjs';
-import { OWNER_LINKED_PDF_INDEXED_CELLS } from '../src/gui-owner-web.mjs';
-import { inspectResearchRequests, inspectResearchTask } from '../src/research-project.mjs';
-import { GO_DEEPSEEK_MODEL, GO_MIMO_MODEL } from '../src/gateway.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
+} from '../src/finance/chart/compute.mts';
+import { OWNER_LINKED_PDF_INDEXED_CELLS } from '../src/gui-host/owner-web.mts';
+import { inspectResearchRequests, inspectResearchTask } from '../src/research-project/project.mts';
+import { GO_DEEPSEEK_MODEL, GO_MIMO_MODEL } from '../src/providers/chat.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 import { multiPagePdf, pdf } from './fixtures/native-table-pdf.mjs';
 
@@ -557,7 +557,7 @@ for (const [cite, offMenu] of [
         if (method === 'HEAD') return new Response(null, { status: 405 });
         if (cite && count === 12) {
           const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL } =
-            await import('../src/openai-responses-gateway.mjs');
+            await import('../src/providers/openai-responses.mts');
           assert.equal(_url.href, OPENAI_RESPONSES_ENDPOINT);
           const w = JSON.parse(body);
           assert.deepEqual(w.tools, []);

@@ -1,18 +1,18 @@
 import { readdir, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import {
   inspectResearchProject,
   inspectResearchTask,
   readResearchOutput
-} from '../research-project.mjs';
+} from '../research-project/project.mts';
 import {
   inspectConversation,
   readConversationInput,
   titleForConversationInput
-} from '../conversation.mjs';
-import { sha256 } from '../source.mjs';
+} from '../conversation/service.mts';
+import { sha256 } from '../artifacts/source.mts';
 import { errorCode, object, readSuiteJson } from './boundary.mts';
 
 type Project = { projectDir: string };

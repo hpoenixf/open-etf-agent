@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRootBudget, batchRead } from '../src/cooperation.mjs';
+import { createRootBudget, batchRead } from '../src/runtime/cooperation.mts';
 const tasks = [
   { taskId: 'a', documentId: 'atlas-a', page: 1 },
   { taskId: 'b', documentId: 'atlas-b', page: 1 }

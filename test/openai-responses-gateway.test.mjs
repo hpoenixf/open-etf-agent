@@ -6,7 +6,7 @@ import {
   OPENAI_RESPONSES_MODEL,
   OPENAI_RESPONSES_ENDPOINT,
   OPENAI_OWNER_REQUEST_BYTES
-} from '../src/openai-responses-gateway.mjs';
+} from '../src/providers/openai-responses.mts';
 const authorization = { providerApproved: true, dataApproved: true, costApproved: true };
 const apiKey = 'synthetic-not-a-credential';
 const typed = (output, override = {}) =>
@@ -148,7 +148,7 @@ test('incomplete, canceled, mixed or unverifiable output cannot become a tool pr
 });
 
 test('native Responses watchdog preserves branded three-minute idle failure and does not resend', async (t) => {
-  const { isProviderIdleTransport, PROVIDER_IDLE_CODE } = await import('../src/gateway.mjs');
+  const { isProviderIdleTransport, PROVIDER_IDLE_CODE } = await import('../src/providers/chat.mts');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let calls = 0,
     notified;

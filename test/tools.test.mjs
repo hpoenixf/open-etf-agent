@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, mkdir, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { createToolHost } from '../src/tools.mjs';
+import { createToolHost } from '../src/tools/host.mts';
 const digest = (s) => createHash('sha256').update(s).digest('hex');
 async function setup() {
   await mkdir('test-output', { recursive: true });

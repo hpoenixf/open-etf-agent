@@ -4,8 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
-import * as project from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import * as project from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 for (const kind of ['expired', 'live-lease', 'not-due'])
   test('Project new task work discovers old dispatched: ' + kind, async (t) => {
     const directory = await mkdtemp(

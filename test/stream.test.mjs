@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readChatStream } from '../src/stream.mjs';
+import { readChatStream } from '../src/providers/stream.mts';
 const event = (delta, finish_reason = null) =>
   'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n';
 function body(text, fragment = 7) {

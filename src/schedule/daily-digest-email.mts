@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage-files.mjs';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage/files.mts';
 import { readCompletedConversationEmailReport } from './report-email.mts';
 import { renderFullDailyDigestHtml } from './daily-digest-render.mts';
 

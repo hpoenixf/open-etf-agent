@@ -11,6 +11,7 @@ on:
       - scripts/deploy/postgres-runtime.sql
       - scripts/deploy/build-open-release.sh
       - scripts/build.mjs
+      - scripts/browser-assets.mjs
       - package*.json
       - src/**/*.mts
       - test/macos-storage-root.test.mjs

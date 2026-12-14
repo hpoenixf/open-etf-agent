@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
-import { SCHEDULE_PROFILE, scheduleRunId } from '../src/schedule.mjs';
+import { SCHEDULE_PROFILE, scheduleRunId } from '../src/schedule/schedule.mts';
 import {
   createResearchProject,
   submitResearchTask,
@@ -16,12 +16,12 @@ import {
   inspectResearchTask,
   inspectResearchScheduledTask,
   materializeResearchScheduledTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { createNativeScheduledGenerator } from '../src/schedule-delivery/native.mjs';
 import { occurrenceIdentity } from '../src/schedule-delivery/model.mjs';
 import { withPostgresDispatchProof } from '../src/postgres/async-transaction.mts';
-import { cancelExistingPostgresSession, openSession } from '../src/session.mjs';
+import { cancelExistingPostgresSession, openSession } from '../src/session/owner.mts';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,

@@ -23,7 +23,7 @@ Knowledge 复用已准入的页面向量，在原 Run 内编码新查询。本�
 }
 ```
 
-先用 `scripts/prepared-knowledge.mjs prepare` 准备页面向量，种子查询应与实际业务查询不同；`export` 导出给 `run submit --knowledge-vectors` 使用的证据文件。`src/knowledge-query-tool.mjs` 的 `pageVectorIdentity` 绑定提供方、维度与页面身份，不绑定有限的预备查询缓存。[实际十题配置](../engineering/v032-dynamic-20261118/final/config.json)及[冻结计划](../engineering/v032-dynamic-20261118/final/PLAN.safe.json)记录本次精确输入。
+先用 `scripts/prepared-knowledge.mjs prepare` 准备页面向量，种子查询应与实际业务查询不同；`export` 导出给 `run submit --knowledge-vectors` 使用的证据文件。`src/knowledge/query-tool.mts` 的 `pageVectorIdentity` 绑定提供方、维度与页面身份，不绑定有限的预备查询缓存。[实际十题配置](../engineering/v032-dynamic-20261118/final/config.json)及[冻结计划](../engineering/v032-dynamic-20261118/final/PLAN.safe.json)记录本次精确输入。
 
 运行时提供本地私有映射，只允许绝对路径：
 

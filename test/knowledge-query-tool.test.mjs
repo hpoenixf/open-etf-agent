@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { sha256 } from '../src/source.mjs';
-import { createDynamicKnowledgeTool } from '../src/knowledge-query-tool.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { createDynamicKnowledgeTool } from '../src/knowledge/query-tool.mts';
 const catalog = {
   schemaVersion: 'document-catalog@1',
   id: 'dynamic-test',

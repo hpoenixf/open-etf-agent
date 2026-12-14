@@ -13,9 +13,9 @@ import {
   inspectResearchTask,
   inspectResearchChildren,
   readResearchReport
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import { parseResearchArguments } from '../src/research-cli.mjs';
 const execution = {
   schemaVersion: 'child-execution@1',
@@ -142,7 +142,7 @@ test('report guidance execution Child cold inspection: 22.project three-source p
   );
   const report = await readResearchReport({ projectDir, runId: 'original' });
   assert.match(report.report.text, /20 units versus 30 units/);
-  const code = `import {inspectResearchChildren,workResearchTask,readResearchReport} from ${JSON.stringify(new URL('../src/research-project.mjs', import.meta.url).href)};let calls=0;const projectDir=${JSON.stringify(projectDir)};const run=await workResearchTask({projectDir,runId:'original',gateway:{mode:'fixture',next(){calls++;throw Error('Forbidden terminal dispatch');}}});const history=await inspectResearchChildren({projectDir,runId:'original'}),report=await readResearchReport({projectDir,runId:'original'});process.stdout.write(JSON.stringify({pid:process.pid,calls,status:run.run.status,history,sha256:report.report.sha256}));`;
+  const code = `import {inspectResearchChildren,workResearchTask,readResearchReport} from ${JSON.stringify(new URL('../src/research-project/project.mts', import.meta.url).href)};let calls=0;const projectDir=${JSON.stringify(projectDir)};const run=await workResearchTask({projectDir,runId:'original',gateway:{mode:'fixture',next(){calls++;throw Error('Forbidden terminal dispatch');}}});const history=await inspectResearchChildren({projectDir,runId:'original'}),report=await readResearchReport({projectDir,runId:'original'});process.stdout.write(JSON.stringify({pid:process.pid,calls,status:run.run.status,history,sha256:report.report.sha256}));`;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
     encoding: 'utf8',
     timeout: 10000,

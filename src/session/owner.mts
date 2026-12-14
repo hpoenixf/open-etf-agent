@@ -84,7 +84,7 @@ import {
 } from './definition.mts';
 import { safeExistingDirectory } from './directory.mts';
 import { requireDeclaredPostgresBinding } from '../postgres/runtime-selection.mts';
-import { runSessionEffectsAsync, runSessionEffectsSync } from '../session-row-effects.mjs';
+import { runSessionEffectsAsync, runSessionEffectsSync } from './row-effects.mts';
 import {
   preparePostgresOwner,
   withExistingPostgresSession,
@@ -100,7 +100,7 @@ import {
   appendResearchDeliveryPart,
   appendResearchDeliveryPartEffects,
   validateResearchDeliveryDatabaseEffects
-} from '../research-delivery-parts.mjs';
+} from '../research-project/delivery-parts.mts';
 import { RESEARCH_CONTROL, DAILY_BRIEF_BUDGET } from '../runtime/product-contract.mts';
 import { createRequire } from 'node:module';
 import {
@@ -114,39 +114,39 @@ import {
   reserveKnowledgeQueryEffects,
   dispatchKnowledgeQueryEffects,
   completeKnowledgeQueryEffects
-} from '../knowledge-query-session.mjs';
-import { verifyReportDeliveryState, publicReportAssessment } from '../report-assessment.mjs';
+} from '../knowledge/query-session.mts';
+import { verifyReportDeliveryState, publicReportAssessment } from '../artifacts/assessment.mts';
 import {
   INTERACTION_PROFILE,
   validateInteractionFacts,
   interactionResult,
   interactionAdoptionHash
-} from '../human-interaction.mjs';
-import { ORIGINAL_READ_CORRECTION } from '../run-control.mjs';
+} from '../human/interaction.mts';
+import { ORIGINAL_READ_CORRECTION } from '../runtime/run-control.mts';
 import {
   SCHEDULE_PROFILE,
   prepareSchedule,
   hasScheduleComposition,
   validateScheduleReference,
   scheduleCanonical
-} from '../schedule.mjs';
-import { searchPages } from '../retrieval.mjs';
-import { validateProtectedHostSnapshot, validateProtectedCsvResult } from '../tools.mjs';
+} from '../schedule/schedule.mts';
+import { searchPages } from '../memory/retrieval.mts';
+import { validateProtectedHostSnapshot, validateProtectedCsvResult } from '../tools/host.mts';
 import type { Dependency } from '../artifacts/store.mts';
 import {
   validateProtectedOutputFact,
   validateProtectedOutputProof,
   validateProtectedSourcePayload,
   PROTECTED_OUTPUT_BYTES
-} from '../artifacts.mjs';
+} from '../artifacts/store.mts';
 import {
   DOCUMENT_REVOCATION_PROFILE,
   validateDocumentManifest,
   documentManifestHash,
   bindProtectedSource,
   validateProtectedSourceBinding
-} from '../source.mjs';
-import { validateRuntimeCheckpoint } from '../runtime.mjs';
+} from '../artifacts/source.mts';
+import { validateRuntimeCheckpoint } from '../composition/runtime.mts';
 import { createCancelledCheckpointEncoder } from './checkpoint-profile.mts';
 import {
   RESPONSE_PROFILE,
@@ -160,7 +160,7 @@ import {
   responseId,
   responseResult,
   adoptionHash
-} from '../human-response.mjs';
+} from '../human/response.mts';
 import type { PostgresBinding } from '../postgres/owner-scope.mts';
 import { bindPostgresSession } from '../postgres/owner-binding.mts';
 import { randomUUID, createHash } from 'node:crypto';
@@ -170,14 +170,14 @@ import {
   validatePublication,
   validatePublicationReceipt,
   committedPublicationEvent
-} from '../publication.mjs';
+} from '../artifacts/publication.mts';
 import {
   cancelSessionRootEffects,
   cancelSessionRootSync,
   cancelSessionRunAsync,
   cancelSessionRunSync
-} from '../session-cancellation.mjs';
-import { readSessionRowViewAsync, readSessionRowViewSync } from '../session-row-view.mjs';
+} from './cancellation.mts';
+import { readSessionRowViewAsync, readSessionRowViewSync } from './row-view.mts';
 import {
   DOCUMENT_AUTHORITY_ROWS_SQL,
   validateDocumentAuthorityRows,
@@ -185,14 +185,14 @@ import {
   protectedSessionArtifactScope,
   validateProtectedSessionView,
   readProtectedSessionViewAsync
-} from '../session-protected-view.mjs';
+} from './protected-view.mts';
 import {
   RESPONSE_ROW_SQL,
   INTERACTION_ROWS_SQL,
   validateStoredResponse,
   validateStoredInteractions,
   readSessionResponseAsync
-} from '../session-response-rows.mjs';
+} from './response-rows.mts';
 
 // Only an original writable Session instance can hold the terminal proof lock.
 const terminalAdmissionOwners = new WeakMap<

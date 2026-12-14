@@ -3,8 +3,8 @@ import { lstat, open } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ensureSafeDirectory } from '../storage-files.mjs';
-import { readPrivatePortfolioJson } from '../owner-portfolio-snapshot.mjs';
+import { ensureSafeDirectory } from '../storage/files.mts';
+import { readPrivatePortfolioJson } from './statement.mts';
 import {
   canonical,
   digest,

@@ -7,8 +7,8 @@ const script = fileURLToPath(new URL('../scripts/financial-chart-producer.py', i
 const runtime = process.env.OPEN_ETF_CHART_TEST_SOURCE
   ? new URL(process.env.OPEN_ETF_CHART_TEST_SOURCE, 'file:///')
   : new URL('../src/', import.meta.url);
-const { suppliedChartDatasets } = await import(new URL('financial-chart-input.mjs', runtime));
-const { compileFinancialChart } = await import(new URL('financial-chart.mjs', runtime));
+const { suppliedChartDatasets } = await import(new URL('finance/chart/input.mts', runtime));
+const { compileFinancialChart } = await import(new URL('finance/chart/core.mts', runtime));
 const hasPython = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const profileCases = [
   ['financial-share', 'pie', '%', 'period,数值\n一季度,60\n二季度,30', ['数值']],

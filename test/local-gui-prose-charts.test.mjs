@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { createFinancialChartView } from '../src/gui/financial-chart-view.mjs';
-import { suppliedChartDatasets } from '../src/financial-chart-input.mjs';
-import { openSuppliedChartTools } from '../src/financial-chart-owner.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
+import { suppliedChartDatasets } from '../src/finance/chart/input.mts';
+import { openSuppliedChartTools } from '../src/finance/chart/owner.mts';
 
 const question =
   '请只用我提供的虚构数据，不联网、不查持仓。请实际生成两张图：柱状图：基金甲 8%、基金乙 3%、基金丙 5%；饼图：科技 50%、金融 30%、消费 20%。请渲染图表，不要用表格或代码块代替。';

@@ -13,10 +13,10 @@ import {
   readResearchReport,
   readResearchOutput,
   applyProjectMemoryIntent
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { startReader } from '../src/reader.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { startReader } from '../src/reader/server.mts';
 const config = (extra = {}) => ({
   schemaVersion: 'research-project@1',
   gateway: {
@@ -268,7 +268,7 @@ test('Knowledge query text is data and model arguments cannot expand admitted do
 test('Knowledge consumed result survives actual worker process exit and restart without query redispatch', async (t) => {
   const f = await setup(t);
   await submit(f, 'cold');
-  const program = `import {workResearchTask} from './src/research-project.mjs'; const c=new AbortController(); const result=await workResearchTask({projectDir:${JSON.stringify(f.root)},runId:'cold',hostSignal:c.signal,gateway:{mode:'fixture',async next(){return {kind:'calls',calls:[{id:'query',name:'knowledge_query',arguments:{query:'export'}}]};}},onCheckpoint({phase}){if(phase==='result-consumed')c.abort();}}); console.log(JSON.stringify({status:result.workerStatus}));`;
+  const program = `import {workResearchTask} from './src/research-project/project.mts'; const c=new AbortController(); const result=await workResearchTask({projectDir:${JSON.stringify(f.root)},runId:'cold',hostSignal:c.signal,gateway:{mode:'fixture',async next(){return {kind:'calls',calls:[{id:'query',name:'knowledge_query',arguments:{query:'export'}}]};}},onCheckpoint({phase}){if(phase==='result-consumed')c.abort();}}); console.log(JSON.stringify({status:result.workerStatus}));`;
   const first = spawnSync(process.execPath, ['--input-type=module', '--eval', program], {
     encoding: 'utf8'
   });

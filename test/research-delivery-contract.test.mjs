@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   RESEARCH_DELIVERY_LIMITS,
   validateDeliveryArguments
-} from '../src/research-delivery-parts.mjs';
+} from '../src/research-project/delivery-parts.mts';
 
 test('delivery arguments preserve exact text and ordered references within byte limits', () => {
   const input = {

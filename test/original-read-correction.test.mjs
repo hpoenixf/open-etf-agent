@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fork } from 'node:child_process';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createToolHost } from '../src/tools.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createToolHost } from '../src/tools/host.mts';
 
 const calls = (...items) => ({ kind: 'calls', calls: items });
 const page = (id, page) => ({ id, name: 'read_page', arguments: { documentId: 'atlas-a', page } });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLAIM_COMPARISON_METHOD, childMethodQuestion } from '../src/child.mjs';
-import { sha256 } from '../src/source.mjs';
+import { CLAIM_COMPARISON_METHOD, childMethodQuestion } from '../src/child/runner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const projection = 'host-context@1';
 const input = {
   method: CLAIM_COMPARISON_METHOD,

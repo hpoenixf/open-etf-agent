@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { preparePdfSnapshot, pdfSnapshotBinding } from '../src/pdf-input.mjs';
-import { openSession } from '../src/session.mjs';
-import { submitRun } from '../src/runtime.mjs';
-import { workRun } from '../src/worker.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
+import { preparePdfSnapshot, pdfSnapshotBinding } from '../src/pdf/input.mts';
+import { openSession } from '../src/session/owner.mts';
+import { submitRun } from '../src/composition/runtime.mts';
+import { workRun } from '../src/runtime/worker.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
 test('prepared original PDF composes durable Worker and Publication across host stop without parsing replacement input', async () => {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/pdf-composition-'));

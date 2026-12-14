@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile, readFile, cp, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { acquireProjectWebSources } from '../src/web-acquisition.mjs';
+import { acquireProjectWebSources } from '../src/web/acquisition.mts';
 import {
   createResearchProject,
   submitResearchTask,
   workResearchTask,
   readResearchOutput
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 const url = 'https://example.com/selected';
 const query = 'https://example.com/account?key=secret-fixture-token';

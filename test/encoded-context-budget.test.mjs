@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createChatGateway } from '../src/gateway.mjs';
-import { projectContext } from '../src/context.mjs';
-import { compactWorkingView } from '../src/compaction.mjs';
-import { sha256 } from '../src/source.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { projectContext } from '../src/runtime/context.mts';
+import { compactWorkingView } from '../src/runtime/compaction.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
 
 function sourceGroup(id, text) {
   const source = {

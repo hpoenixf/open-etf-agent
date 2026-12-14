@@ -7,7 +7,7 @@ import {
   DEEP_EVIDENCE_REVISION,
   readDeepResearchProgress,
   deepResearchInstruction
-} from '../src/research-intent.mjs';
+} from '../src/tools/research-intent.mts';
 const user = { role: 'user', content: 'Not a control signal' };
 const call = { id: 'intent', name: 'select_research_intent', arguments: { intent: 'deep' } };
 const response = (calls) => ({ role: 'assistant', calls });
@@ -161,9 +161,9 @@ test('Deep sees only matched settled original source entries; old admitted profi
 });
 
 test('financial analysis system guidance changes only the new deep route', async () => {
-  const { createChatGateway } = await import('../src/gateway.mjs');
+  const { createChatGateway } = await import('../src/providers/chat.mts');
   const { ANALYSIS_RESEARCH_REVISION, RESEARCH_NEEDS_REVISION } =
-    await import('../src/research-intent.mjs');
+    await import('../src/tools/research-intent.mts');
   async function capture(profile, messages) {
     let wire;
     const gateway = createChatGateway({

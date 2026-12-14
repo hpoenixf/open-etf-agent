@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compactWorkingView } from '../src/compaction.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
-import { sha256 } from '../src/source.mjs';
+import { compactWorkingView } from '../src/runtime/compaction.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 function fixture() {
   const source = {
     sourceId: 'bounds@V1:p1',

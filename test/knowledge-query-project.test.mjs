@@ -19,10 +19,10 @@ import {
   inspectResearchKnowledge,
   inspectResearchTask,
   readResearchPublication
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { acquireKnowledgeVectors } from '../src/knowledge-acquisition.mjs';
-import { pageVectorIdentity } from '../src/knowledge-query-tool.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { acquireKnowledgeVectors } from '../src/knowledge/acquisition.mts';
+import { pageVectorIdentity } from '../src/knowledge/query-tool.mts';
 import { parseResearchArguments } from '../src/research-cli.mjs';
 const identity = { model: 'synthetic-local', manifestSha256: 'a'.repeat(64) };
 async function setup(t, maxQueries = 2) {

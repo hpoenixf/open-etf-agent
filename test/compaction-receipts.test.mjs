@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
-import { sha256 } from '../src/source.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 
 // Real original Host/Report/Runtime, controlled model/summary and a trusted
 // synthetic source adapter. Large read material keeps compaction actually useful
@@ -117,10 +117,10 @@ test('older successful save receipt remains exact in next Gateway input after co
   assert.deepEqual(captured[3].slice(at, at + 2), savedPair);
 });
 
-import { createToolHost } from '../src/tools.mjs';
-import { readFixturePage } from '../src/source.mjs';
-import { compactWorkingView } from '../src/compaction.mjs';
-import { createHookChain } from '../src/hooks.mjs';
+import { createToolHost } from '../src/tools/host.mts';
+import { readFixturePage } from '../src/artifacts/source.mts';
+import { compactWorkingView } from '../src/runtime/compaction.mts';
+import { createHookChain } from '../src/tools/hooks.mts';
 async function dir() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/history-capability-'));
@@ -297,8 +297,8 @@ test('history policy is stable on reopen, rejects old or changed capabilities, a
   assert.equal((await legacy.execute(call)).status, 'succeeded');
 });
 
-import { openMemoryLibrary } from '../src/memory.mjs';
-import { createMemoryBindings } from '../src/memory-tools.mjs';
+import { openMemoryLibrary } from '../src/memory/library.mts';
+import { createMemoryBindings } from '../src/memory/tools.mts';
 test('real acknowledged Memory write pair remains; only original factory read bindings opt in', async () => {
   const library = await openMemoryLibrary({ directory: await dir(), writable: true });
   try {

@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { openSession } from './session.mjs';
-import { run, submitRun } from './runtime.mjs';
-import { workRun } from './worker.mjs';
-import { taskTimeMessage } from './temporal.mjs';
-import { sha256 } from './source.mjs';
+import { openSession } from './session/owner.mts';
+import { run, submitRun } from './composition/runtime.mts';
+import { workRun } from './runtime/worker.mts';
+import { taskTimeMessage } from './runtime/temporal.mts';
+import { sha256 } from './artifacts/source.mts';
 
 const demoQuestion = 'Compare yesterday with the most recent completed venue session.';
 function marketSummary(calendar) {

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const checkpoint = (phase = 'ready', extra = {}) => ({
   schemaVersion: 'runtime-checkpoint@1',

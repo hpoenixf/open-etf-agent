@@ -1,8 +1,8 @@
-import { SCHEDULE_PROFILE } from '../schedule.mjs';
+import { SCHEDULE_PROFILE } from '../schedule/schedule.mts';
 import { lstat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../source.mjs';
+import { openSession } from './owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../artifacts/source.mts';
 
 const cases = [
   'revocable-rag',

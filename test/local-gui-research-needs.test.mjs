@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
 
 const ownerConfig = {
   gateway: {

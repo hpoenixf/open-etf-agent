@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { reportGuidanceFor, REPORT_GUIDANCE_PROFILE } from '../src/report-guidance.mjs';
+import { reportGuidanceFor, REPORT_GUIDANCE_PROFILE } from '../src/artifacts/guidance.mts';
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 test('v3 makes permission direction and explicit exclusivity clear without claiming semantic enforcement', () => {
   const s = reportGuidanceFor({ reportGuidance: 'source-faithful-report@3' });

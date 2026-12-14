@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const canonical = (v) =>
   JSON.stringify(v, (_, x) =>
     x && typeof x === 'object' && !Array.isArray(x)

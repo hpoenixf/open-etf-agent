@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fork, spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 const fixture = resolve('test/fixtures/human-interaction-process.mjs');
 function resume(dir, runId = '') {
   const p = spawnSync(process.execPath, [fixture, dir, runId, ''], {

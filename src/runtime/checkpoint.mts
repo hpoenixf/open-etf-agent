@@ -1,12 +1,12 @@
 import { validateCompactionCheckpoint } from './compaction-checkpoint.mts';
 import { RESEARCH_CONTROL } from './product-contract.mts';
-import { INTERACTION_PROFILE, validateInteractionCheckpoint } from '../human-interaction.mjs';
-import { RESPONSE_PROFILE, validateResponseCheckpoint } from '../human-response.mjs';
-import { validateTaskTime, taskTimeMessage } from '../temporal.mjs';
+import { INTERACTION_PROFILE, validateInteractionCheckpoint } from '../human/interaction.mts';
+import { RESPONSE_PROFILE, validateResponseCheckpoint } from '../human/response.mts';
+import { validateTaskTime, taskTimeMessage } from './temporal.mts';
 import {
   hasPrimaryResponsesBinding,
   validateOpenAIReasoning
-} from '../openai-responses-gateway.mjs';
+} from '../providers/openai-responses.mts';
 import { validateControlObservations } from './run-control.mts';
 import { validateGatewayOutcomeCheckpoint } from './checkpoint-effects.mts';
 import { validateProposal } from './proposal.mts';

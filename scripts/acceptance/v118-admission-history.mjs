@@ -11,9 +11,11 @@ import {Client} from 'pg';
 
 const source = resolve(process.argv[2] ?? '.');
 const moduleAt = name => import(pathToFileURL(join(source, 'src', name)).href);
-const {createSharedAdmission} = await moduleAt('admission.mjs');
-const {openSession} = await moduleAt('session.mjs');
-const {submitRun, run} = await moduleAt('runtime.mjs');
+// A separately archived historical checkout uses its own original module names.
+const pinnedArchive = process.argv[3] === '--pinned-archive';
+const {createSharedAdmission} = await moduleAt(pinnedArchive ? 'admission.mjs' : 'admission/owner.mts');
+const {openSession} = await moduleAt(pinnedArchive ? 'session.mjs' : 'session/owner.mts');
+const {submitRun, run} = await moduleAt(pinnedArchive ? 'runtime.mjs' : 'composition/runtime.mts');
 
 const sqlCount = `SELECT COALESCE(sum(calls), 0)::text AS calls
   FROM public.pg_stat_statements

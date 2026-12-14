@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectFixtureMcp } from '../src/mcp.mjs';
+import { connectFixtureMcp } from '../src/mcp/session.mts';
 const args = { documentId: 'atlas-b', page: 1 };
 async function rejectsConnection(mode, pattern) {
   let unexpected;

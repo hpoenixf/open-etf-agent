@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { parseArgs } from 'node:util';
-import { readPrivatePortfolioJson } from '../owner-portfolio-snapshot.mjs';
+import { readPrivatePortfolioJson } from './statement.mts';
 import { analyzePortfolioScenarios } from './scenarios.mts';
 import { exportPortfolioScenarios } from './scenario-export.mts';
 

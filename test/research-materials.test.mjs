@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, rm, readFile, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openResearchMaterials } from '../src/research-materials.mjs';
-import { loadProjectSources } from '../src/project-sources.mjs';
+import { openResearchMaterials } from '../src/research-project/materials.mts';
+import { loadProjectSources } from '../src/research-project/sources.mts';
 async function setup(fn) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/materials-'));
@@ -125,7 +125,7 @@ test('selected old manifest is frozen by original task owner after replacement/r
       inspectResearchTask,
       workResearchTask,
       readResearchReport
-    } = await import('../src/research-project.mjs');
+    } = await import('../src/research-project/project.mts');
     const p = await createResearchProject({
       directory: root,
       config: {
@@ -207,7 +207,8 @@ test('selected old manifest is frozen by original task owner after replacement/r
 
 test('two independent processes race the same expected revision: exactly one commit', () =>
   setup(async ({ root, file, open }) => {
-    const { spawn } = await import('node:child_process');
+    const { fork } = await import('node:child_process');
+    const { once } = await import('node:events');
     await writeFile(file, 'base');
     const store = await open();
     await store.import({ id: 's', file });
@@ -215,23 +216,51 @@ test('two independent processes race the same expected revision: exactly one com
       b = join(root, 'b.txt');
     await writeFile(a, 'first');
     await writeFile(b, 'second');
-    const run = (path) =>
-      new Promise((resolve) => {
-        const script = `import {openResearchMaterials} from ${JSON.stringify(new URL('../src/research-materials.mjs', import.meta.url).href)};try{const s=await openResearchMaterials(${JSON.stringify({ projectDir: root, projectId: 'synthetic' })});await s.import(${JSON.stringify({ id: 's', file: path, expectedRevision: 1 })});console.log('ok');}catch(e){console.log(e.code);}`;
-        const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
-        let out = '',
-          err = '';
-        child.stdout.on('data', (x) => (out += x));
-        child.stderr.on('data', (x) => (err += x));
-        child.on('close', (code) => resolve({ code, out: out.trim(), err }));
+    const workers = [a, b].map((input) => {
+      const child = fork(
+        new URL('./fixtures/research-material-race-process.mjs', import.meta.url),
+        [root, input],
+        {
+          execArgv: [],
+          stdio: ['ignore', 'ignore', 'inherit', 'ipc']
+        }
+      );
+      const closed = once(child, 'close');
+      const receive = () =>
+        Promise.race([
+          once(child, 'message', { signal: AbortSignal.timeout(10000) }).then(([value]) => value),
+          closed.then(([status, signal]) =>
+            assert.fail(`Material worker exited: ${status ?? signal}`)
+          )
+        ]);
+      return { child, closed, receive };
+    });
+    try {
+      assert.deepEqual(await Promise.all(workers.map((worker) => worker.receive())), [
+        'ready',
+        'ready'
+      ]);
+      const replies = Promise.all(workers.map((worker) => worker.receive()));
+      for (const { child } of workers) child.send('release');
+      const results = await replies;
+      assert.deepEqual([...results].sort(), ['MATERIAL_CONFLICT', 'ok']);
+      assert.deepEqual(await Promise.all(workers.map((worker) => worker.closed)), [
+        [0, null],
+        [0, null]
+      ]);
+      const current = await store.read('s');
+      assert.equal(current.revision, 2);
+      assert.equal(current.versions.length, 2);
+      const winner = await loadProjectSources({
+        projectDir: root,
+        manifestSha256: current.versions[1].manifestSha256
       });
-    const results = await Promise.all([run(a), run(b)]);
-    assert.ok(
-      results.every((r) => r.code === 0),
-      JSON.stringify(results)
-    );
-    assert.deepEqual(results.map((r) => r.out).sort(), ['MATERIAL_CONFLICT', 'ok']);
-    assert.equal((await store.read('s')).revision, 2);
+      assert.equal(winner.catalog.documents[0].pages[0], results[0] === 'ok' ? 'first' : 'second');
+    } finally {
+      for (const { child } of workers)
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+      await Promise.allSettled(workers.map((worker) => worker.closed));
+    }
   }));
 
 test('scope mismatch, symlinks and corrupt seals fail closed without blank reinitialization', () =>
@@ -275,9 +304,9 @@ test('new material version cannot reuse old dynamic-knowledge source binding or 
       updateResearchProject,
       submitResearchTask,
       inspectResearchProject
-    } = await import('../src/research-project.mjs');
-    const { acquireKnowledgeVectors } = await import('../src/knowledge-acquisition.mjs');
-    const { pageVectorIdentity } = await import('../src/knowledge-query-tool.mjs');
+    } = await import('../src/research-project/project.mts');
+    const { acquireKnowledgeVectors } = await import('../src/knowledge/acquisition.mts');
+    const { pageVectorIdentity } = await import('../src/knowledge/query-tool.mts');
     const config = {
       schemaVersion: 'research-project@1',
       gateway: { mode: 'fixture', provider: 'test', protocol: 'fixture@1', model: 'fixture' },

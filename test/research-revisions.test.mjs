@@ -9,8 +9,8 @@ import {
   submitResearchTask,
   inspectResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 const config = (extra = {}) => ({
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'synthetic', protocol: 'fixture@1', model: 'revision-one' },

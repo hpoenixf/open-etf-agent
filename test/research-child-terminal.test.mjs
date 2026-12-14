@@ -11,8 +11,8 @@ import {
   inspectResearchTask,
   readResearchReport,
   applyProjectMemoryIntent
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 const call = (id, name, args) => ({
   kind: 'calls',
   calls: [{ id, name, arguments: args }],
@@ -148,7 +148,7 @@ for (const [name, memory, custom, text] of [
       (await readResearchReport({ projectDir, runId: 'original' })).report.sha256,
       report.report.sha256
     );
-    const code = `import {workResearchTask,inspectResearchTask,readResearchReport} from ${JSON.stringify(new URL('../src/research-project.mjs', import.meta.url).href)};let calls=0;const projectDir=${JSON.stringify(projectDir)};const worked=await workResearchTask({projectDir,runId:'original',gateway:{mode:'fixture',next(){calls++;throw Error('Forbidden terminal dispatch');}}});const state=await inspectResearchTask({projectDir,runId:'original'}),report=await readResearchReport({projectDir,runId:'original'});process.stdout.write(JSON.stringify({pid:process.pid,calls,status:worked.run.status,runId:state.run.runId,rootId:state.run.rootId,grantId:state.definition.grantId,sourceManifestSha256:state.definition.sourceManifestSha256,rootUsage:state.run.rootUsage,reportSha256:report.report.sha256,revisionId:report.revision.revisionId}));`;
+    const code = `import {workResearchTask,inspectResearchTask,readResearchReport} from ${JSON.stringify(new URL('../src/research-project/project.mts', import.meta.url).href)};let calls=0;const projectDir=${JSON.stringify(projectDir)};const worked=await workResearchTask({projectDir,runId:'original',gateway:{mode:'fixture',next(){calls++;throw Error('Forbidden terminal dispatch');}}});const state=await inspectResearchTask({projectDir,runId:'original'}),report=await readResearchReport({projectDir,runId:'original'});process.stdout.write(JSON.stringify({pid:process.pid,calls,status:worked.run.status,runId:state.run.runId,rootId:state.run.rootId,grantId:state.definition.grantId,sourceManifestSha256:state.definition.sourceManifestSha256,rootUsage:state.run.rootUsage,reportSha256:report.report.sha256,revisionId:report.revision.revisionId}));`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
       encoding: 'utf8',
       timeout: 10000,

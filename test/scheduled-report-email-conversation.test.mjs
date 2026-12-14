@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { createConversation } from '../src/conversation.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { createConversation } from '../src/conversation/service.mts';
 import {
   readCompletedConversationEmailReport,
   deliverScheduledReportEmail,
   createScheduledReportEmailHook
-} from '../src/scheduled-report-email.mjs';
+} from '../src/schedule/report-email.mts';
 
 test('completed original freeform Publication transfers through mock email without any new research or cross-conversation read', async (t) => {
   const projectDir = await mkdtemp(resolve('.email-conversation-'));

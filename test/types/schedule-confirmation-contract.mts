@@ -1,8 +1,8 @@
-import { createScheduleConfirmHandler } from '../../src/schedule-confirm-http.mjs';
-import { createOnceScheduleConfirmer } from '../../src/schedule-draft-confirm.mjs';
-import { createNativeOnceSchedulePort } from '../../src/schedule-once-native.mjs';
-import { previewScheduleDraft } from '../../src/schedule-draft.mjs';
-import { openOnceScheduleActions } from '../../src/action-schedule-confirmation.mjs';
+import { createScheduleConfirmHandler } from '../../src/schedule/confirm-http.mts';
+import { createOnceScheduleConfirmer } from '../../src/schedule/draft-confirm.mts';
+import { createNativeOnceSchedulePort } from '../../src/schedule/once-native.mts';
+import { previewScheduleDraft } from '../../src/schedule/draft.mts';
+import { openOnceScheduleActions } from '../../src/actions/schedule-confirmation.mts';
 
 async function contracts(request: Request, directory: string) {
   const session = { workspaceId: 'example', role: 'owner' };

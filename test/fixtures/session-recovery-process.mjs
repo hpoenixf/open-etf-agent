@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../../src/session.mjs';
+import { openSession } from '../../src/session/owner.mts';
 const [mode, directory, rawHold] = process.argv.slice(2);
 if (mode === 'lock') {
   const hold = Number(rawHold);

@@ -17,6 +17,7 @@ git -C "$repo" archive "$commit" | tar xf - -C "$out/source"
   version=$(node -p 'require("./package.json").version')
   npm ci --ignore-scripts --no-audit --no-fund
   npm run build
+  node scripts/browser-assets.mjs --check
   npm prune --omit=dev --ignore-scripts --no-audit --no-fund
   node dist/src/cli.mjs --case document-compare --output "$out/smoke-runs" > "$out/cli-smoke.txt" 2>&1
   node --input-type=module -e 'import { readFileSync } from "node:fs"; const r = JSON.parse(readFileSync(process.argv[1], "utf8")); if (r.mode !== "fixture" || !r.cases?.length || r.cases.some(c => c.status !== "completed")) process.exit(1);' "$out/cli-smoke.txt"

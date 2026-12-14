@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:http';
-import { createOwnerPortfolioHttp } from '../src/owner-portfolio-http.mjs';
+import { createOwnerPortfolioHttp } from '../src/portfolio-ledger/owner-http.mts';
 
 const route = '/api/owner/portfolio/overview',
   origin = 'https://owner.example.invalid';

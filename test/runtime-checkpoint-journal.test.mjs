@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validateRuntimeCheckpoint } from '../src/runtime.mjs';
+import { validateRuntimeCheckpoint } from '../src/composition/runtime.mts';
 
 const question = 'Synthetic checkpoint journal test';
 const definition = { question, limits: { maxRounds: 4, maxTools: 3 }, config: {} };

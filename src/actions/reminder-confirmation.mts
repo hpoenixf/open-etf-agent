@@ -1,8 +1,4 @@
-import {
-  actionReminder,
-  inspectReminderExecution,
-  previewReminderWrite
-} from '../action-reminders.mjs';
+import { actionReminder, inspectReminderExecution, previewReminderWrite } from './reminders.mts';
 
 // These domain rejections occur before the native transaction commits an effect.
 // SQLite errors or interrupted dispatches have indeterminate outcomes.

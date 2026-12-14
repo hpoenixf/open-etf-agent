@@ -4,7 +4,7 @@ import {
   createFinancialChartSkill,
   projectFinancialChart,
   sealFinancialChartEvidence
-} from '../../financial-chart.mjs';
+} from './core.mts';
 
 import { CHART_COMPUTE_DATE_MODE, linkedChartComputeMode } from './compute.mts';
 import { addExplicitOperatorChartEvents, agentChartChoice, readAgentChartViews } from './agent.mts';

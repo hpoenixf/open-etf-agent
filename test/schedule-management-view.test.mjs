@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { scheduleManagementView } from '../src/schedule-management-view.mjs';
+import { scheduleManagementView } from '../src/schedule/management-view.mts';
 
 const once = (id, state) => ({
   definition: {

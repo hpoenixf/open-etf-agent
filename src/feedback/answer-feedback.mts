@@ -1,9 +1,9 @@
 import { closeSync, lstatSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
-import { openSession } from '../session.mjs';
+import { openSession } from '../session/owner.mts';
 import type { Published } from '../session/contracts.mts';
-import { safeDirectory } from '../storage-files.mjs';
+import { safeDirectory } from '../storage/files.mts';
 
 type Revision = 1 | 2 | 3;
 type Rating = 1 | 2 | 3 | 4 | 5;

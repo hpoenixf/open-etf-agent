@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { readTimeline } from '../src/observe.mjs';
+import { readTimeline } from '../src/runtime/observe.mts';
 
 test('provider errors and failovers preserve the timeline without leaking diagnostics', async () => {
   const output = resolve('test-output');

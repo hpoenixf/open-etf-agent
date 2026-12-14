@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
+import { readOwnerWebSources } from '../src/conversation/owner-read-sources.mts';
+import { readResearchOutput, inspectResearchTask } from '../src/research-project/project.mts';
+import {
+  OPENCODE_GO_OWNER_PROVIDER as provider,
+  OPENCODE_GO_CURRENT_ENDPOINT as endpoint,
+  GO_DEEPSEEK_MODEL as model
+} from '../src/providers/chat.mts';
 import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
-const src = '../src';
-const { readOwnerWebSources } = await import(src + '/conversation-owner-read-sources.mjs');
-const { readResearchOutput, inspectResearchTask } = await import(src + '/research-project.mjs');
-const {
-  OPENCODE_GO_OWNER_PROVIDER: provider,
-  OPENCODE_GO_CURRENT_ENDPOINT: endpoint,
-  GO_DEEPSEEK_MODEL: model
-} = await import(src + '/gateway.mjs');
 const good = 'https://verified.example/notice',
   bad = 'https://missing.example/notice';
 const result = (message, finish_reason) =>

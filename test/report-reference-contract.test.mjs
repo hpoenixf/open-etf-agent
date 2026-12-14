@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createToolHost } from '../src/tools.mjs';
+import { createToolHost } from '../src/tools/host.mts';
 test('publication contract separates original sources from derived calculations without widening acceptance', async (t) => {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/report-contract-'));

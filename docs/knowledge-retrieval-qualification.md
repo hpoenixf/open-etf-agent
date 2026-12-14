@@ -20,7 +20,7 @@ Use a separate local evaluation JSON file with up to 16 manually reviewed querie
 The `knowledge-vector-evidence@1` file must contain provider id/model/revision,
 fixed dimensions, every admitted page's SourceID and original text SHA256 plus
 its vector, and each supported query's SHA256 plus its vector. The schema and
-bounds are checked by `src/knowledge-vectors.mjs`. Vectors must come from the same
+bounds are checked by `src/embedding/knowledge-vectors.mts`. Vectors must come from the same
 model/revision and compatible dimensions; the supplied labels are a claim, not
 an authenticated proof that this happened. Manually authored vectors must use
 `synthetic` evaluation provenance. Missing exact query vectors are reported and

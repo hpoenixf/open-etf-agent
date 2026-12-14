@@ -1,4 +1,4 @@
-import { run } from '../runtime.mjs';
+import { run } from '../composition/runtime.mts';
 import type { Input } from './prepare.mts';
 
 // One selected original Run. Session/Runtime owns the only execution lease.

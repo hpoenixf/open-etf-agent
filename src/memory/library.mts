@@ -1,8 +1,8 @@
 import { open, constants, lstat, rename, unlink, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
-import { sha256 } from '../source.mjs';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
+import { sha256 } from '../artifacts/source.mts';
 
 import type { FileHandle } from 'node:fs/promises';
 import type { Stats } from 'node:fs';

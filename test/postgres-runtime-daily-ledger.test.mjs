@@ -11,9 +11,9 @@ import {
   createResearchProject,
   dailyWatchConfigVersion,
   inspectResearchProject
-} from '../src/research-project.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
-import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
+} from '../src/research-project/project.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
+import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import { seedLegacyDailyImport } from './fixtures/legacy-daily-import-source.mjs';
 import { dailyScope, openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
 import { migrateDaily } from '../src/gui-host/migrate-daily.mts';

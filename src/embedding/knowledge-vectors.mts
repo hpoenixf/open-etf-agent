@@ -1,4 +1,4 @@
-import { sha256, normalizeDocumentCatalog } from '../source.mjs';
+import { sha256, normalizeDocumentCatalog } from '../artifacts/source.mts';
 
 interface Catalog {
   readonly documents: readonly { id: string; version: string; pages: readonly string[] }[];

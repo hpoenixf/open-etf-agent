@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { createSkillCatalog } from '../src/skills.mjs';
+import { createSkillCatalog } from '../src/skills/catalog.mts';
 async function root() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/skill-'));

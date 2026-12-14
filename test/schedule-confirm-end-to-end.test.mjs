@@ -2,17 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createResearchProject } from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import { createResearchProject } from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   listScheduledTasks,
   cancelScheduledTask,
   runDueScheduledTasks
-} from '../src/scheduled-tasks.mjs';
-import { previewScheduleDraft } from '../src/schedule-draft.mjs';
-import { createScheduleConfirmHandler } from '../src/schedule-confirm-http.mjs';
-import { createOnceScheduleConfirmer } from '../src/schedule-draft-confirm.mjs';
-import { createNativeOnceSchedulePort } from '../src/schedule-once-native.mjs';
+} from '../src/schedule/tasks.mts';
+import { previewScheduleDraft } from '../src/schedule/draft.mts';
+import { createScheduleConfirmHandler } from '../src/schedule/confirm-http.mts';
+import { createOnceScheduleConfirmer } from '../src/schedule/draft-confirm.mts';
+import { createNativeOnceSchedulePort } from '../src/schedule/once-native.mts';
 
 test('HTTP owner confirmation persists a single occurrence across concurrent submits and reopening', async () => {
   await mkdir('test-output', { recursive: true });

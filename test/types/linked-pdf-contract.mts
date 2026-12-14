@@ -2,8 +2,12 @@ import {
   openLinkedWebPdfOwner,
   LINKED_PDF_NATIVE_TABLES,
   type LinkedPdfOptions
-} from '../../src/web-linked-pdf.mjs';
-import { webTextProfile, webTextPageSizes, validWebTextPage } from '../../src/web-text-pages.mjs';
+} from '../../src/pdf/linked.mts';
+import {
+  webTextProfile,
+  webTextPageSizes,
+  validWebTextPage
+} from '../../src/artifacts/web-text-pages.mts';
 declare const input: LinkedPdfOptions;
 declare const wire: unknown;
 const profile: string = webTextProfile('text/html');

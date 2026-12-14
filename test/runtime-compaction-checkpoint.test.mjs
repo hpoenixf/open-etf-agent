@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateCompactionCheckpoint } from '../src/runtime/compaction-checkpoint.mts';
-import { sha256 } from '../src/source.mjs';
-import { compactWorkingView as compatibilityCompaction } from '../src/compaction.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
+import { compactWorkingView as compatibilityCompaction } from '../src/runtime/compaction.mts';
 import { compactWorkingView } from '../src/runtime/compaction.mts';
 
 test('the old compaction import calls the actual strict TypeScript implementation', () => {

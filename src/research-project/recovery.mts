@@ -27,12 +27,8 @@ import {
   readResearchOutput,
   workResearchTask,
   inspectResearchCapacity
-} from '../research-project.mjs';
-import {
-  RESEARCH_DELIVERY_TOOL,
-  deliveryCanonical,
-  deliverySha256
-} from '../research-delivery-parts.mjs';
+} from './project.mts';
+import { RESEARCH_DELIVERY_TOOL, deliveryCanonical, deliverySha256 } from './delivery-parts.mts';
 
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { runLocal as run, completed } from './run.mts';
-import { createFixtureGateway } from '../fixture-gateway.mjs';
+import { createFixtureGateway } from '../providers/fixture.mts';
 
 const agentCases = Object.freeze([
   'document-compare',
@@ -139,7 +139,7 @@ export async function runAgentCli(
       seen.has('--temporary')
     )
       throw new Error('INVALID_ARGUMENT: observe is read-only and cannot combine with case/output');
-    const { readTimeline } = await import('../observe.mjs');
+    const { readTimeline } = await import('../runtime/observe.mts');
     process.stdout.write(JSON.stringify(await readTimeline(options.observe), null, 2) + '\n');
     return;
   }
@@ -375,7 +375,7 @@ export async function runAgentCli(
     let result;
     let closed;
     try {
-      const { prepareSkillMcp } = await import('../extensions.mjs');
+      const { prepareSkillMcp } = await import('../mcp/extensions.mts');
       assembled = await prepareSkillMcp({ signal: controller.signal });
       result = await run({
         question:

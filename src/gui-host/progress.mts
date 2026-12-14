@@ -1,7 +1,7 @@
 import { readProgressWindow, type ProgressRun } from '../conversation/progress.mts';
 import { dirname, resolve } from 'node:path';
-import { readTimeline } from '../observe.mjs';
-import { isReasoningEffort } from '../gateway.mjs';
+import { readTimeline } from '../runtime/observe.mts';
+import { isReasoningEffort } from '../providers/chat.mts';
 
 type TimelineEntry = {
   runId?: string;

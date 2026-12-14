@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
-import { mountOwnerMemory } from '../src/gui/owner-memory.mjs';
+import { mountOwnerMemory } from '../dist/browser/owner-memory.mjs';
 import {
   mountScheduleManagementPage,
   readScheduleManagement
-} from '../src/gui/schedule-management-page.mjs';
+} from '../dist/browser/schedule-management-page.mjs';
 
-const src = await readFile(new URL('../src/gui/gui.mjs', import.meta.url), 'utf8');
+const src = await readFile(new URL('../dist/browser/gui.mjs', import.meta.url), 'utf8');
 const html = await readFile(new URL('../src/gui/index.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/gui/gui.css', import.meta.url), 'utf8');
 const nodes = () => new Map();

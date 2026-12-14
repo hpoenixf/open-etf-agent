@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, appendFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { inspectResearchTask } from '../src/research-project.mjs';
-import { readGuiResearchProgress } from '../src/gui-progress.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { inspectResearchTask } from '../src/research-project/project.mts';
+import { readGuiResearchProgress } from '../src/gui-host/progress.mts';
 
 async function setup(t) {
   await mkdir('test-output', { recursive: true });

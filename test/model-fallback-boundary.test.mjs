@@ -3,32 +3,32 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createSharedAdmission } from '../src/admission.mjs';
+import { createSharedAdmission } from '../src/admission/owner.mts';
 import {
   createChatGateway,
   GO_DEEPSEEK_MODEL,
   GO_MIMO_MODEL,
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
-} from '../src/gateway.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
-import { readTimeline } from '../src/observe.mjs';
+} from '../src/providers/chat.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
 import {
   createOpenAIResponsesGateway,
   OPENAI_RESPONSES_ENDPOINT,
   OPENAI_RESPONSES_MODEL
-} from '../src/openai-responses-gateway.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
+} from '../src/providers/openai-responses.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
 import {
   createResearchProject,
   inspectResearchCapacity,
   readResearchOutput,
   submitResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { run, submitRun } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
+} from '../src/research-project/project.mts';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
 
 const apiKey = 'synthetic-local-fixture-key';
 const providerError = (status, code) =>
@@ -306,7 +306,7 @@ test('timeout after dispatch and a stream with unsealed output stay unknown with
         '--input-type=module',
         '-e',
         `
-      import { inspectResearchCapacity, workResearchTask } from './src/research-project.mjs';
+      import { inspectResearchCapacity, workResearchTask } from './src/research-project/project.mts';
       const [projectDir,runId] = process.argv.slice(1);
       const identity = {projectDir,runId};
       let outbound = 0;

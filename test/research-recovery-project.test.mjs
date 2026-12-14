@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import {
   createResearchProject,
   submitResearchTask,
@@ -14,11 +14,14 @@ import {
   readResearchOutput,
   inspectResearchTask,
   validateResearchConfig
-} from '../src/research-project.mjs';
-import { inspectResearchRecovery, resumeResearchDelivery } from '../src/research-recovery.mjs';
-import { RESEARCH_DELIVERY, deliveryCanonical } from '../src/research-delivery-parts.mjs';
-import { OWNER_LINKED_PDF_LOCAL_MISS } from '../src/gui-owner-web.mjs';
-import { AGENT_CHART_SKILL } from '../src/financial-chart-agent.mjs';
+} from '../src/research-project/project.mts';
+import {
+  inspectResearchRecovery,
+  resumeResearchDelivery
+} from '../src/research-project/recovery.mts';
+import { RESEARCH_DELIVERY, deliveryCanonical } from '../src/research-project/delivery-parts.mts';
+import { OWNER_LINKED_PDF_LOCAL_MISS } from '../src/gui-host/owner-web.mts';
+import { AGENT_CHART_SKILL } from '../src/finance/chart/agent.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 import { multiPagePdf } from './fixtures/native-table-pdf.mjs';
 

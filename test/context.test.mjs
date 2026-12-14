@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectContext } from '../src/context.mjs';
-import { sha256 } from '../src/source.mjs';
+import { projectContext } from '../src/runtime/context.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const user = { role: 'user', content: 'Keep my original question and conditions.' };
 const known = new Map();
 const group = (id, text, status = 'succeeded') => {

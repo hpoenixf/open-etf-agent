@@ -20,6 +20,12 @@ try {
     assert.equal(existsSync(join(root, 'src')), false, 'no source checkout inside the archive');
     assert.equal(existsSync(join(root, 'node_modules/typescript')), false, 'no dev compiler');
   }
+  const browserFiles = ['gui.mjs', 'financial-chart-view.mjs', 'guest.mjs', 'login.mjs'];
+  for (const name of browserFiles) {
+    assert.ok(existsSync(join(root, 'dist/browser', name)), name + ' is in the build output');
+    for (const dir of ['gui', 'guest-ui', 'account-ui'])
+      assert.equal(existsSync(join(sources, dir, name)), false, 'no source-side browser copy');
+  }
   const options = ['--case', 'document-compare', '--output', join(home, 'runs')];
   const start = performance.now();
   const raw = run('npm', ['run', '--silent', 'agent', '--', ...options]);
@@ -45,7 +51,7 @@ try {
   }
   const coldReadMs = Math.round(performance.now() - coldStart);
 
-  const { loadLiveConfig } = await load('live-config.mjs');
+  const { loadLiveConfig } = await load('providers/live-config.mts');
   await assert.rejects(loadLiveConfig(), { code: 'LIVE_BLOCKED' });
   const capability = JSON.parse(
     run('npm', [

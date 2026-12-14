@@ -4,8 +4,8 @@ import {
   validateDnsAnswer,
   createPlatformResolver,
   type DnsObservation
-} from '../../src/web-platform-profile.mjs';
-import type { PublicAddress } from '../../src/web-policy.mjs';
+} from '../../src/web/platform-profile.mts';
+import type { PublicAddress } from '../../src/web/policy.mts';
 declare const raw: unknown;
 const saved = prepareWebNetworkProfile('system-direct@1');
 readPreparedWebNetworkProfile(saved, 'system-direct@1');

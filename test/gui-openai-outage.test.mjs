@@ -3,20 +3,23 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createGoHealth } from '../src/go-health.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { createGoHealth } from '../src/providers/go-health.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import {
   inspectResearchRequests,
   inspectResearchTask,
   maintainOwnerGuiAdmission,
   releaseResearchUnknownCapacity
-} from '../src/research-project.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
+} from '../src/research-project/project.mts';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
 import {
   OPENAI_RESPONSES_MODEL,
   OPENAI_RESPONSES_ENDPOINT
-} from '../src/openai-responses-gateway.mjs';
+} from '../src/providers/openai-responses.mts';
 
 const primary = 'synthetic-go-not-a-secret',
   backup = 'synthetic-openai-not-a-secret';

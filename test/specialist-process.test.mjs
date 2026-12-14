@@ -6,7 +6,7 @@ import { spawnSync, fork } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/specialist-process-'));

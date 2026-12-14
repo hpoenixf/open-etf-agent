@@ -6,8 +6,8 @@ import {
   createResearchProject,
   readResearchReport,
   inspectResearchScheduledTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { createNativeScheduledGenerator } from '../src/schedule-delivery/native.mjs';
 import { databaseReady, fixture, create, confirm } from './fixtures/schedule-delivery-harness.mjs';
 // The queue suites use randomized schemas; the Project uses the independently

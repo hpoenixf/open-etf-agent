@@ -4,14 +4,14 @@ import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { validateControlObservations } from '../src/run-control.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { validateControlObservations } from '../src/runtime/run-control.mts';
 import {
   childExecutionBinding,
   createAsyncChildExecutionBindings
-} from '../src/child-execution.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+} from '../src/child/execution.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 
 const bindings = {
   gateway: {

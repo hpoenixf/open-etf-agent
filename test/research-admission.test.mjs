@@ -9,9 +9,9 @@ import {
   readResearchReport,
   cancelResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 const config = (capabilities = [], extra = {}) => ({
   schemaVersion: 'research-project@1',
   gateway: {

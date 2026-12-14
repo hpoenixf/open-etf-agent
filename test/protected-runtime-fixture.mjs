@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { sha256, DOCUMENT_REVOCATION_PROFILE as profile } from '../src/source.mjs';
+import { sha256, DOCUMENT_REVOCATION_PROFILE as profile } from '../src/artifacts/source.mts';
 export const question =
   'Read the first page of Atlas A, reread that exact ResultRef, save a short cited report, then finish.';
 export const bindings = {

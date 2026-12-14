@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createScheduleConfirmHandler } from '../src/schedule-confirm-http.mjs';
-import { createOnceScheduleConfirmer } from '../src/schedule-draft-confirm.mjs';
+import { createScheduleConfirmHandler } from '../src/schedule/confirm-http.mts';
+import { createOnceScheduleConfirmer } from '../src/schedule/draft-confirm.mts';
 const origin = 'https://fixture.example',
   path = '/api/schedule-management/confirm-once';
 const payload = { conversationId: 'c1', draftId: 'd1', revision: 3, confirm: true };

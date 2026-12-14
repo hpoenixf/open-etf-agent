@@ -4,11 +4,11 @@ import {
   fenceExpiredAdmissionOwner,
   withAdmissionDispatchOwner,
   withPostgresAdmissionSettlementOwner
-} from '../session.mjs';
+} from '../session/owner.mts';
 import { requireDeclaredPostgresBinding } from '../postgres/runtime-selection.mts';
 import { readAdmissionReservation } from './reservation.mts';
 import { admissionTransitionStatement } from './transition.mts';
-import { localRows } from '../local-runtime-rows.mjs';
+import { localRows } from '../runtime/local-rows.mts';
 import { assertAdmissionWorkspace } from '../postgres/owner-binding.mts';
 import { preparePostgresOwner, withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { postgresOwnerScope } from '../postgres/owner-scope.mts';
@@ -16,7 +16,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { lstatSync, openSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ensureSafeDirectory, safeDirectory } from '../storage-files.mjs';
+import { ensureSafeDirectory, safeDirectory } from '../storage/files.mts';
 import {
   projectExactGoModelDenial,
   isExactGoMimoGateway,
@@ -25,9 +25,12 @@ import {
   GO_GLM_MODEL,
   projectProviderProtocolDiagnostic,
   PROVIDER_IDLE_CODE
-} from '../gateway.mjs';
-import { isOpenAIResponsesGateway, OPENAI_RESPONSES_MODEL } from '../openai-responses-gateway.mjs';
-import { projectModelReservation } from '../runtime.mjs';
+} from '../providers/chat.mts';
+import {
+  isOpenAIResponsesGateway,
+  OPENAI_RESPONSES_MODEL
+} from '../providers/openai-responses.mts';
+import { projectModelReservation } from '../composition/runtime.mts';
 
 import type { PostgresTransaction } from '../postgres/async-transaction.mts';
 import type { PostgresBinding } from '../postgres/owner-scope.mts';

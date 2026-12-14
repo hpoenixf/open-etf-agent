@@ -1,4 +1,4 @@
-import { webFailure } from '../web-policy.mjs';
+import { webFailure } from '../web/policy.mts';
 export const WEB_TEXT_PAGE_BYTES = 131072;
 export const WEB_TEXT_MAX_PAGES = 16;
 const profiles = Object.freeze({

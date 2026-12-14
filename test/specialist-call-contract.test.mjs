@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { run } from '../src/runtime.mjs';
-import { createSpecialistChildBinding, sourceCheckBinding } from '../src/specialist-child.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run } from '../src/composition/runtime.mts';
+import { createSpecialistChildBinding, sourceCheckBinding } from '../src/child/specialist.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 for (const method of [undefined, CLAIM_COMPARISON_METHOD])
   test(
     'serial Child pairs a mixed refusal before dispatch and rejects repeated IDs ' +

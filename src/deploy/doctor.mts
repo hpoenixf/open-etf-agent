@@ -240,7 +240,7 @@ async function configuration(
           'LIVE_VALIDATOR_UNAVAILABLE',
           'Complete the installation, then retry live config validation.'
         );
-      const { prepareGuiLiveConfig } = await import('../gui-live-config.mjs');
+      const { prepareGuiLiveConfig } = await import('../gui-host/live-config.mts');
       prepareGuiLiveConfig(config, process.env);
     } catch (error) {
       if (errorCode(error) === 'ENOENT')

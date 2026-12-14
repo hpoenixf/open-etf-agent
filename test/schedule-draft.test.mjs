@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { previewScheduleDraft } from '../src/schedule-draft.mjs';
+import { previewScheduleDraft } from '../src/schedule/draft.mts';
 
 const context = { nowMs: Date.parse('2026-12-01T15:55:00Z'), timeZone: 'Asia/Shanghai' };
 const preview = (timing, options = context) =>

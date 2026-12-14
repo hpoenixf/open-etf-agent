@@ -5,7 +5,7 @@ import { resolve, join } from 'node:path';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openSession, openNativePostgresSession } from '../src/session.mjs';
+import { openSession, openNativePostgresSession } from '../src/session/owner.mts';
 import { randomUUID } from 'node:crypto';
 function launch(directory, action, id, pause, tick, workspace) {
   const child = fork(

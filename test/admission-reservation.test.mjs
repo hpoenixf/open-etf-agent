@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { readAdmissionReservation } from '../src/admission-reservation.mjs';
+import { readAdmissionReservation } from '../src/admission/reservation.mts';
 
 const before = {
   runId: 'fixture',

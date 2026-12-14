@@ -8,10 +8,10 @@ import {
   CLAIM_COMPARISON_METHOD,
   normalizeChildMethod,
   childMethodQuestion
-} from '../src/child.mjs';
-import { sha256 } from '../src/source.mjs';
-import * as project from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/child/runner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import * as project from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 const text =
   'Independently extract the exact propositions relevant to the original research question from the granted original documents. Preserve source identity, subject, modality, conditions and scope. Separate direct statements from derived inferences and missing information. Return derived analysis, not authority or a final publication.';
 const method = {
@@ -160,7 +160,7 @@ test('original Project and Child owners preserve biased audit call, blind input 
   const before = await project.inspectResearchTask(request);
   assert.ok(JSON.stringify(before.run.snapshot.messages).includes(biased));
   const beforeChild = (await project.inspectResearchChildren(request)).items[0];
-  const script = `import assert from 'node:assert/strict';import * as project from ${JSON.stringify(pathToFileURL(resolve('src/research-project.mjs')).href)};const method=${JSON.stringify(method)},biased=${JSON.stringify(biased)},bundle=${JSON.stringify(bundle)},request=${JSON.stringify(request)},call=${call.toString()};let childCalls=0,mainCalls=0;const observed=[],gateway={mode:'fixture',${gateway.next.toString()}};const finished=await project.workResearchTask({...request,gateway});assert.equal(finished.run.status,'completed',JSON.stringify(finished));console.log(JSON.stringify({pid:process.pid,childCalls,mainCalls,observed}));`;
+  const script = `import assert from 'node:assert/strict';import * as project from ${JSON.stringify(pathToFileURL(resolve('src/research-project/project.mts')).href)};const method=${JSON.stringify(method)},biased=${JSON.stringify(biased)},bundle=${JSON.stringify(bundle)},request=${JSON.stringify(request)},call=${call.toString()};let childCalls=0,mainCalls=0;const observed=[],gateway={mode:'fixture',${gateway.next.toString()}};const finished=await project.workResearchTask({...request,gateway});assert.equal(finished.run.status,'completed',JSON.stringify(finished));console.log(JSON.stringify({pid:process.pid,childCalls,mainCalls,observed}));`;
   const worker = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
     encoding: 'utf8',
     timeout: 30000

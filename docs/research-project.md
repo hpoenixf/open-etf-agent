@@ -182,7 +182,7 @@ A response supplies untrusted task data; it does not grant authority. It is sepa
 
 `report` is required. Optional capabilities are `calculation`, `csv`, `memory`, `child`, `pdf`, `response`, `schedule`, `compaction`, `task-time` and `trusted-tools`. `allowedTools`, when supplied, is a subset of the assembled tool set and must include `save_report`. Configuration cannot switch off original owner checks.
 
-`child` uses the existing source-check method, with one or two selected text documents. A Host-supplied `childMethod` can choose a versioned `child-method@1` descriptor; `CLAIM_COMPARISON_METHOD` in `src/child.mjs` is a bounded comparison example. Its text hash, allowed reader tools, input/output limits and execution limits are validated. Only `read_page` and `read_result` are eligible descriptor tools. Children share root accounting, return derived findings, and cannot write Memory, expand document access, publish final reports or spawn arbitrary descendants. This is not a model-created role registry.
+`child` uses the existing source-check method, with one or two selected text documents. A Host-supplied `childMethod` can choose a versioned `child-method@1` descriptor; `CLAIM_COMPARISON_METHOD` in `src/child/runner.mts` is a bounded comparison example. Its text hash, allowed reader tools, input/output limits and execution limits are validated. Only `read_page` and `read_result` are eligible descriptor tools. Children share root accounting, return derived findings, and cannot write Memory, expand document access, publish final reports or spawn arbitrary descendants. This is not a model-created role registry.
 
 `trusted-tools` accepts explicitly approved `trustedPackages` records with `modulePath`, `sha256` and `trustedCodeApproved:true`. Entry files are snapshotted and hash-bound for recovery. Relative and bare imports are unsupported. Node builtins and absolute dependency imports, where allowed, are explicitly trusted code: this is **not a sandbox or a complete dependency-closure snapshot**. Review imported code as part of approval. Do not load untrusted document-provided code. Existing trusted MCP reader contracts do not imply support for arbitrary MCP servers or tools.
 
@@ -194,7 +194,7 @@ There is no Python execution environment, arbitrary network crawler, general MCP
 
 ## Importable application APIs
 
-After `npm run build`, import from `./dist/src/research-project.mjs` and `./dist/src/project-sources.mjs` (or corresponding `src/` files during development):
+After `npm run build`, import from `./dist/src/research-project/project.mts` and `./dist/src/research-project/sources.mts` (or corresponding `src/` files during development):
 
 - `validateResearchConfig`, `createResearchProject({directory,config})`, `inspectResearchProject({projectDir})`, `updateResearchProject({projectDir,config,expectedConfigSha256})`.
 - `importProjectSources({projectDir,files})`, `loadProjectSources({projectDir,manifestSha256})`.

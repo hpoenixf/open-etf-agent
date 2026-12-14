@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { safeDirectory } from '../storage-files.mjs';
-import { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL } from '../openai-responses-gateway.mjs';
+import { safeDirectory } from '../storage/files.mts';
+import {
+  OPENAI_RESPONSES_ENDPOINT,
+  OPENAI_RESPONSES_MODEL
+} from '../providers/openai-responses.mts';
 
 export const DAILY_OPENAI_TRIAL_FILE = 'daily-watch-openai-approval.json';
 const profile = 'isolated-daily-openai-primary@1' as const;

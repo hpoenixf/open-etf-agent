@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { scheduleRows, readScheduleManagement } from '../src/gui/schedule-management-page.mjs';
+import { scheduleRows, readScheduleManagement } from '../dist/browser/schedule-management-page.mjs';
 
 test('management has readable status, schedule and last execution for different task kinds', () => {
   const rows = scheduleRows({

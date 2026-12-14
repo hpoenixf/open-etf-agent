@@ -1,11 +1,14 @@
-import { FINANCIAL_CHART_VIEW_LIMIT, chartDisplayKey } from '../../research-control-policy.mjs';
+import {
+  FINANCIAL_CHART_VIEW_LIMIT,
+  chartDisplayKey
+} from '../../research-project/control-policy.mts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { CHART_COMPUTE_DATE_MODE, linkedChartComputeMode, chartComputeMode } from './compute.mts';
-import { publicPdfNavigationQuery } from '../../public-pdf-navigation.mjs';
+import { publicPdfNavigationQuery } from '../../web/public-pdf-navigation.mts';
 import { sealDataset } from './input.mts';
-import { compileFinancialChart, financialChartInputLimits } from '../../financial-chart.mjs';
+import { compileFinancialChart, financialChartInputLimits } from './core.mts';
 
 type JsonRecord = Record<string, unknown>;
 type ChartCall = { id: string; name: string; arguments: unknown };

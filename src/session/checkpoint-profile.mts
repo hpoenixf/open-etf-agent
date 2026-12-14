@@ -1,6 +1,6 @@
-import { validateInteractionCheckpoint } from '../human-interaction.mjs';
-import { validateResponseCheckpoint } from '../human-response.mjs';
-import { validateControlObservations } from '../run-control.mjs';
+import { validateInteractionCheckpoint } from '../human/interaction.mts';
+import { validateResponseCheckpoint } from '../human/response.mts';
+import { validateControlObservations } from '../runtime/run-control.mts';
 import {
   cancelRuntimeCheckpoint,
   validateGatewayOutcomeCheckpoint

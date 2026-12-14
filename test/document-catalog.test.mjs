@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { normalizeDocumentCatalog, documentCatalogBinding } from '../src/source.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { openSession } from '../src/session.mjs';
-import { submitRun } from '../src/runtime.mjs';
-import { workRun } from '../src/worker.mjs';
+import { normalizeDocumentCatalog, documentCatalogBinding } from '../src/artifacts/source.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { openSession } from '../src/session/owner.mts';
+import { submitRun } from '../src/composition/runtime.mts';
+import { workRun } from '../src/runtime/worker.mts';
 const catalog = () => ({
   schemaVersion: 'document-catalog@1',
   id: 'custom-research',

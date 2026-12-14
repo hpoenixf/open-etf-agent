@@ -6,14 +6,14 @@ import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import {
   createResearchProject,
   inspectResearchCapacity,
   inspectResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 
-import { createConversation } from '../src/conversation.mjs';
+import { createConversation } from '../src/conversation/service.mts';
 
 const exec = promisify(execFile);
 const sha = (text) => createHash('sha256').update(text).digest('hex');

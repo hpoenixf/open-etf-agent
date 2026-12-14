@@ -10,9 +10,9 @@ import {
   readResearchReport,
   applyProjectMemoryIntent,
   validateResearchConfig
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { taskTimeMessage } from '../src/temporal.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { taskTimeMessage } from '../src/runtime/temporal.mts';
 const cfg = (caps) => ({
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'test', protocol: 'fixture@1', model: 'public-app' },

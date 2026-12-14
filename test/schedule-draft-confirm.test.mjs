@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createOnceScheduleConfirmer } from '../src/schedule-draft-confirm.mjs';
-import { previewScheduleDraft } from '../src/schedule-draft.mjs';
+import { createOnceScheduleConfirmer } from '../src/schedule/draft-confirm.mts';
+import { previewScheduleDraft } from '../src/schedule/draft.mts';
 
 function fixture(patch = {}) {
   const session = { role: 'owner', workspaceId: 'owner-ws' };

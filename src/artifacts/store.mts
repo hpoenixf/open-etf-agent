@@ -1,10 +1,10 @@
-import { WEB_ORIGINAL_MAX_BYTES } from '../web-policy.mjs';
-import { webOriginalArtifactId } from '../web-source.mjs';
+import { WEB_ORIGINAL_MAX_BYTES } from '../web/policy.mts';
+import { webOriginalArtifactId } from './web-source.mts';
 import { validateProtectedReportReceipt } from './report.mts';
 import { open, constants, readdir, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
-import { sha256, validateSource, DOCUMENT_REVOCATION_PROFILE } from '../source.mjs';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
+import { sha256, validateSource, DOCUMENT_REVOCATION_PROFILE } from './source.mts';
 import type { ReportReceipt } from './report.mts';
 import type { StoredSource } from './result-store.mts';
 

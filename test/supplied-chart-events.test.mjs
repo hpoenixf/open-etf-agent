@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openSuppliedChartTools, readOwnerChartViews } from '../src/financial-chart-owner.mjs';
-import { INPUT_CHART_AUTO } from '../src/financial-chart-input.mjs';
+import { openSuppliedChartTools, readOwnerChartViews } from '../src/finance/chart/owner.mts';
+import { INPUT_CHART_AUTO } from '../src/finance/chart/input.mts';
 
 const dates = ['2026-08-01', '2026-08-10', '2026-08-15', '2026-08-24'];
 const d = {

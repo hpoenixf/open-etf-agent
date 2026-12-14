@@ -15,8 +15,8 @@ import {
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
-import { prepareSessionRecovery } from '../src/session-recovery.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { prepareSessionRecovery } from '../src/session/recovery.mts';
 const MAGIC = Buffer.from('d9d505f920a163d7', 'hex');
 const shape = (db) => ({
   version: db.prepare('PRAGMA user_version').get().user_version,

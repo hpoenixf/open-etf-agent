@@ -82,7 +82,7 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
-需要 **Node.js 26.8.1 至 26.x** 和 npm。安装依赖后，示例可离线运行，不需要模型密钥。[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web-platform-profile.mjs)单独要求 **26.11.1**；若该配置报 `WEB_PLATFORM_RUNTIME_UNQUALIFIED`，请为该进程使用 26.11.1。
+需要 **Node.js 26.8.1 至 26.x** 和 npm。安装依赖后，示例可离线运行，不需要模型密钥。[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)单独要求 **26.11.1**；若该配置报 `WEB_PLATFORM_RUNTIME_UNQUALIFIED`，请为该进程使用 26.11.1。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag

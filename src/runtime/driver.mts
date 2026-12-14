@@ -16,44 +16,50 @@ import type {
   History,
   MemoryRef,
   Proposal,
-  Gateway
+  Gateway,
+  MeteredPolicy
 } from './contracts.mts';
 import type { CompactionOptions } from './compaction.mts';
 import { canonical, validateRuntimeCheckpoint } from './checkpoint.mts';
 import { prepareRuntime, validateWorker, encodedPressure } from './prepare.mts';
 import { runtimeConfiguration } from './definition.mts';
 import {
+  bindModelClaimEffects,
+  releaseUnboundClaim,
+  type ModelClaimEffects
+} from './model-claim-effects.mts';
+import {
   hasPrimaryResponsesBinding,
   validateOpenAIReasoning
-} from '../openai-responses-gateway.mjs';
+} from '../providers/openai-responses.mts';
 import { RESEARCH_CONTROL } from './product-contract.mts';
-import { projectResearchToolMenu } from '../research-tool-menu.mjs';
-import { finalizeFromOriginals } from '../protected-final-originals.mjs';
-import { currentOwnerRequest } from '../conversation-owner-context.mjs';
+import { projectResearchToolMenu } from '../tools/research-tool-menu.mts';
+import { finalizeFromOriginals } from './protected-final-originals.mts';
+import { currentOwnerRequest } from '../conversation/owner-context.mts';
 import {
   readResearchNeeds,
   researchNeedsInstruction,
   RESEARCH_NEEDS_TOOL
-} from '../research-needs.mjs';
+} from '../research-project/needs.mts';
 import {
   canOfferMidrunIntent,
   RESEARCH_INTENT_TOOL,
   isDeepResearchNeedsActive,
   readDeepResearchProgress,
   deepResearchInstruction
-} from '../research-intent.mjs';
-import { settleAsyncChildExecutions } from '../child-execution.mjs';
-import { publicReportAssessment } from '../report-assessment.mjs';
+} from '../tools/research-intent.mts';
+import { settleAsyncChildExecutions } from '../child/execution.mts';
+import { publicReportAssessment } from '../artifacts/assessment.mts';
 import {
   decideRunControl,
   validateControlObservations,
   controlErrorCode,
   ORIGINAL_READ_CORRECTION,
   matchesOriginalReadCorrection
-} from '../run-control.mjs';
+} from './run-control.mts';
 import { projectReservationCancellation } from './run-control.mts';
-import { validateResponseCall } from '../human-response.mjs';
-import { createTaskTime, projectTaskTime } from '../temporal.mjs';
+import { validateResponseCall } from '../human/response.mts';
+import { createTaskTime, projectTaskTime } from './temporal.mts';
 import { mkdtemp, open } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -62,14 +68,14 @@ import {
   ensureSafeDirectory,
   assertHostSnapshotVersion,
   assertWorkingInputToolSelection
-} from '../tools.mjs';
-import { createRootBudget } from '../cooperation.mjs';
+} from '../tools/host.mts';
+import { createRootBudget } from './cooperation.mts';
 import { compactWorkingView } from './compaction.mts';
-import { projectMemory } from '../memory-projection.mjs';
-import { projectContext, projectControlProofs, assertContextCapacity } from '../context.mjs';
-import { activateTrustedPlugins, inspectTrustedPlugins } from '../plugins.mjs';
-import { sha256 } from '../source.mjs';
-import { preparePublication } from '../publication.mjs';
+import { projectMemory } from '../memory/projection.mts';
+import { projectContext, projectControlProofs, assertContextCapacity } from './context.mts';
+import { activateTrustedPlugins, inspectTrustedPlugins } from '../tools/plugins.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { preparePublication } from '../artifacts/publication.mts';
 import { validateProposal } from './proposal.mts';
 import {
   assertSameRecoveredRun,
@@ -81,12 +87,12 @@ import {
   projectProviderProtocolDiagnostic,
   isProviderIdleTransport,
   PROVIDER_IDLE_CODE
-} from '../gateway.mjs';
+} from '../providers/chat.mts';
 import {
   projectSettledModelRejection,
   isSettledEmptyFinalStop,
   isKnownAdmissionNonDispatch
-} from '../admission.mjs';
+} from '../admission/owner.mts';
 
 import {
   cancelRuntimeCheckpoint,
@@ -105,50 +111,61 @@ const modelReservation = modelReservations.mint;
 export function projectModelReservation(receipt: unknown) {
   return modelReservations.project(receipt);
 }
-export function run(options: Input) {
-  return drive(options, false);
-}
-export function submitRun(options: Input) {
-  return drive(options, true);
-}
-export function confirmScheduledRun(options: Input, schedule: unknown): Promise<PriorSchedule>;
-export function confirmScheduledRun(options: Input, schedule: unknown) {
-  return drive(options, true, { kind: 'confirm', schedule });
-}
-export function materializeScheduledRun(
-  options: Input,
-  reference: unknown,
-  observation?: { reportFresh?: boolean }
-): Promise<PriorSchedule>;
-export function materializeScheduledRun(
-  options: Input,
-  reference: unknown,
-  observation: { reportFresh?: boolean } = {}
-) {
-  if (
-    !observation ||
-    typeof observation !== 'object' ||
-    Array.isArray(observation) ||
-    Object.keys(observation).some((k) => k !== 'reportFresh') ||
-    (observation.reportFresh !== undefined && typeof observation.reportFresh !== 'boolean')
-  )
-    throw failure('INVALID_SCHEDULE_OBSERVATION');
-  if (typeof options?.durable?.store?.inspectSchedule !== 'function')
-    throw failure('SCHEDULE_PROFILE_REQUIRED');
-  const store = options.durable.store;
-  const materialize = (prior: PriorSchedule) =>
-    drive(options, true, {
-      kind: 'materialize',
-      schedule: prior.envelope.schedule,
-      reference,
-      reportFresh: observation.reportFresh === true
-    });
-  return store.inspectScheduleAsync
-    ? store.inspectScheduleAsync(reference).then(materialize)
-    : materialize(store.inspectSchedule(reference));
+type MeteredPolicyLoader = () => Promise<MeteredPolicy>;
+
+// The composition entry selects the policy; the driver owns admission and effects.
+export function createRuntime(loadMeteredPolicy: MeteredPolicyLoader) {
+  function run(options: Input) {
+    return drive(options, false, loadMeteredPolicy);
+  }
+  function submitRun(options: Input) {
+    return drive(options, true, loadMeteredPolicy);
+  }
+  function confirmScheduledRun(options: Input, schedule: unknown): Promise<PriorSchedule>;
+  function confirmScheduledRun(options: Input, schedule: unknown) {
+    return drive(options, true, loadMeteredPolicy, { kind: 'confirm', schedule });
+  }
+  function materializeScheduledRun(
+    options: Input,
+    reference: unknown,
+    observation?: { reportFresh?: boolean }
+  ): Promise<PriorSchedule>;
+  function materializeScheduledRun(
+    options: Input,
+    reference: unknown,
+    observation: { reportFresh?: boolean } = {}
+  ) {
+    if (
+      !observation ||
+      typeof observation !== 'object' ||
+      Array.isArray(observation) ||
+      Object.keys(observation).some((k) => k !== 'reportFresh') ||
+      (observation.reportFresh !== undefined && typeof observation.reportFresh !== 'boolean')
+    )
+      throw failure('INVALID_SCHEDULE_OBSERVATION');
+    if (typeof options?.durable?.store?.inspectSchedule !== 'function')
+      throw failure('SCHEDULE_PROFILE_REQUIRED');
+    const store = options.durable.store;
+    const materialize = (prior: PriorSchedule) =>
+      drive(options, true, loadMeteredPolicy, {
+        kind: 'materialize',
+        schedule: prior.envelope.schedule,
+        reference,
+        reportFresh: observation.reportFresh === true
+      });
+    return store.inspectScheduleAsync
+      ? store.inspectScheduleAsync(reference).then(materialize)
+      : materialize(store.inspectSchedule(reference));
+  }
+  return { run, submitRun, confirmScheduledRun, materializeScheduledRun };
 }
 
-async function drive(options: Input, submitting: boolean, scheduleOperation?: ScheduleOperation) {
+async function drive(
+  options: Input,
+  submitting: boolean,
+  loadMeteredPolicy: MeteredPolicyLoader,
+  scheduleOperation?: ScheduleOperation
+) {
   const prepared = await prepareRuntime(options, submitting, scheduleOperation);
   const {
     question,
@@ -185,14 +202,13 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
     budget,
     protectedMode,
     asyncCheckpoint,
-    knowledgeQueryEffects,
     protectionFor,
     protectedAccess
   } = prepared;
   let { gateway, extensions, hooks } = prepared;
   // Product policy is selected by verified host configuration, never by prompt text.
   // Keep the generic execution and accounting path usable without the product modules.
-  const researchPolicy = meteredControl ? await import('../research-control-policy.mjs') : null;
+  const researchPolicy = meteredControl ? await loadMeteredPolicy() : null;
   const omitDebit = (active: boolean, proposed: string, effective = proposed) =>
     active && researchPolicy!.omitsToolDebit(true, proposed, effective);
   validateWorker(prepared, submitting);
@@ -273,6 +289,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
     const config = runtimeConfiguration(prepared, temporal, encodedCompaction);
     let stored: Saved | undefined,
       claim: Claim | undefined,
+      modelClaim: ModelClaimEffects | undefined,
       directory: string,
       runId: string,
       boundChild = false,
@@ -357,6 +374,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         canonical
       );
     }
+    const claimMode = asyncCheckpoint ? 'postgres' : 'local';
     const nativeStore = asyncCheckpoint ? session().store : undefined;
     const nativeClaim = nativeStore
       ? (nativeStore.schemaVersion === 5
@@ -653,17 +671,13 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
     }
     if (claim) {
       try {
+        modelClaim = bindModelClaimEffects(claim, claimMode);
         if (
           asyncCheckpoint &&
-          (typeof claim.checkpointAsync !== 'function' ||
-            typeof claim.readAsync !== 'function' ||
+          (typeof claim.readAsync !== 'function' ||
             typeof claim.renewAsync !== 'function' ||
-            typeof claim.finishAsync !== 'function' ||
-            typeof claim.releaseAsync !== 'function' ||
-            (knowledgeQueryEffects && typeof claim.reserveAsync !== 'function') ||
             (protectedMode &&
-              (typeof claim.reserveAsync !== 'function' ||
-                typeof claim.bindProtectedSourceAsync !== 'function' ||
+              (typeof claim.bindProtectedSourceAsync !== 'function' ||
                 typeof claim.queryProtectedPagesAsync !== 'function' ||
                 typeof claim.registerProtectedOutputAsync !== 'function')) ||
             (ordinaryResponse &&
@@ -683,9 +697,8 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         boundChild = current.parentRunId !== null;
       } catch (error) {
         try {
-          if (asyncCheckpoint && typeof claim.releaseAsync === 'function')
-            await claim.releaseAsync();
-          else claim.release();
+          if (modelClaim) await modelClaim.release();
+          else await releaseUnboundClaim(claim, claimMode);
         } catch {}
         throw error;
       }
@@ -716,6 +729,10 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
       hostInitializationAbandoned = false,
       awaitingResponse = false;
     let cancellationReservation: Saved | undefined, pendingCancellation: Promise<void> | undefined;
+    function activeModelClaim() {
+      if (!modelClaim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
+      return modelClaim;
+    }
     function activeClaim() {
       if (!claim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
       return claim;
@@ -936,7 +953,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
       }
     }
     record.sequence = 0;
-    async function checkpoint(phase: string, { reserve }: { reserve?: 'tool' | 'model' } = {}) {
+    async function checkpoint(phase: string, { reserveModel = false } = {}) {
       const previousPhase = state.phase;
       state.phase = phase;
       state.host = host.snapshot();
@@ -945,13 +962,11 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
       if (claim) {
         let reservedView;
         try {
-          if (reserve) {
-            reservedView =
-              asyncCheckpoint && typeof claim.reserveAsync === 'function'
-                ? await claim.reserveAsync(reserve, state)
-                : claim.reserve(reserve, state);
-            if (reserve === 'model') gatewayUnsettled = true;
-          } else if (asyncCheckpoint) await claim.checkpointAsync(state);
+          if (reserveModel) {
+            reservedView = await activeModelClaim().reserveModel(state);
+            gatewayUnsettled = true;
+          } else if (phase === 'proposal-sealed') await activeModelClaim().sealProposal(state);
+          else if (asyncCheckpoint) await claim.checkpointAsync(state);
           else claim.checkpoint(state);
         } catch (error) {
           state.phase = previousPhase;
@@ -1463,8 +1478,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                         memoryMessages[0],
                         {
                           role: 'system',
-                          content: (await import('../financial-chart-input.mjs'))
-                            .INPUT_CHART_GUIDANCE
+                          content: (await import('../finance/chart/input.mts')).INPUT_CHART_GUIDANCE
                         },
                         ...memoryMessages.slice(1)
                       ]
@@ -1585,10 +1599,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                         host: host.snapshot(),
                         gatewayOutcome: 'unknown'
                       };
-                      const reserved =
-                        asyncCheckpoint && typeof activeClaim().reserveAsync === 'function'
-                          ? await activeClaim().reserveAsync('model', pending)
-                          : activeClaim().reserve('model', pending);
+                      const reserved = await activeModelClaim().reserveModel(pending);
                       state = structuredClone(reserved.snapshot);
                       gatewayUnsettled = true;
                       if (session().onCheckpoint)
@@ -1678,13 +1689,11 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
                   lookupMemoryState: workingInput.memoryLibrary ? lookupMemory : undefined,
                   rootBudget: claim
                     ? {
-                        claim(kind) {
+                        claim() {
                           state.phase = 'model-reserved';
                           state.purpose = 'compaction';
                           state.host = host.snapshot();
-                          return asyncCheckpoint && typeof claim.reserveAsync === 'function'
-                            ? claim.reserveAsync(kind, state)
-                            : claim.reserve(kind, state);
+                          return activeModelClaim().reserveModel(state);
                         }
                       }
                     : rootBudget,
@@ -1964,7 +1973,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
               state.gatewayOutcome = 'unknown';
               reservation = undefined;
               if (claim) {
-                const reservedView = await checkpoint('model-reserved', { reserve: 'model' });
+                const reservedView = await checkpoint('model-reserved', { reserveModel: true });
                 if (gateway.admission === 'shared-admission@1')
                   reservation = modelReservation(reservedView!);
               } else {
@@ -2336,7 +2345,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
             const ownerRequest = currentOwnerRequest(question);
             const final =
               researchControl === RESEARCH_CONTROL && researchPolicy!.complexFiling(ownerRequest)
-                ? (await import('../filing-answer-finalizer.mjs')).finalizeFilingAnswer({
+                ? await researchPolicy!.finalizeFilingAnswer({
                     text: state.proposal.text,
                     question: ownerRequest,
                     messages: state.messages
@@ -2922,8 +2931,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
       }
       if (awaitingResponse) {
         try {
-          if (asyncCheckpoint) await activeClaim().releaseAsync();
-          else activeClaim().release();
+          await activeModelClaim().release();
           const current = inspectPostgresRun
             ? await inspectPostgresRun(runId)
             : session().store.inspect(runId);
@@ -2954,9 +2962,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         let leaseReleased = false;
         if (effectsStopped) {
           try {
-            leaseReleased = asyncCheckpoint
-              ? await activeClaim().releaseAsync()
-              : activeClaim().release();
+            leaseReleased = await activeModelClaim().release();
           } catch {}
         }
         const original = inspectPostgresRun
@@ -2969,22 +2975,17 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
           interruption: { effectsStopped, leaseReleased }
         };
       }
-      if (claim) {
+      if (modelClaim) {
         let releaseAfterFinish = true;
         try {
           state.phase = 'terminal';
           state.host = host?.snapshot() ?? state.host;
           state.outcome = outcome;
-          if (asyncCheckpoint) {
-            await claim.finishAsync(state);
-            // Native finish commits terminal state and clears the lease together.
-            releaseAfterFinish = false;
-          } else claim.finish(state);
+          await modelClaim.finish(state);
+          // Native finish commits terminal state and clears the lease together.
+          releaseAfterFinish = !modelClaim.finishClearsLease;
         } catch (error) {
           let proof;
-          const finish = asyncCheckpoint
-            ? ({ native: true, confirm: claim.confirmTerminalFinishAsync } as const)
-            : ({ native: false, confirm: claim.confirmTerminalFinish } as const);
           if (
             !boundChild &&
             !protectedMode &&
@@ -2995,12 +2996,10 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
             effectsStopped &&
             state.status === 'completed' &&
             state.publication &&
-            typeof finish.confirm === 'function'
+            modelClaim.confirmFinish
           ) {
             try {
-              proof = finish.native
-                ? await finish.confirm.call(claim, state)
-                : finish.confirm.call(claim, state);
+              proof = await modelClaim.confirmFinish(state);
             } catch {
               /* Unreadable state is not proof. */
             }
@@ -3011,7 +3010,8 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
           // to unlock a possibly-active writer. Let the original lease expire.
           releaseAfterFinish =
             !verifiedFinish &&
-            (!asyncCheckpoint || (error as { code?: string }).code !== 'POSTGRES_ACK_UNKNOWN');
+            (!modelClaim.finishClearsLease ||
+              (error as { code?: string }).code !== 'POSTGRES_ACK_UNKNOWN');
           if (!verifiedFinish) {
             outcome.status =
               (error as { code?: string }).code === 'RUN_CANCELLED' ? 'cancelled' : 'failed';
@@ -3023,8 +3023,7 @@ async function drive(options: Input, submitting: boolean, scheduleOperation?: Sc
         } finally {
           if (releaseAfterFinish) {
             try {
-              if (asyncCheckpoint) await claim.releaseAsync();
-              else claim.release();
+              await modelClaim.release();
             } catch {}
           }
         }

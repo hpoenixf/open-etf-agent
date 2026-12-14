@@ -8,17 +8,17 @@ import {
   queryKnowledge,
   KNOWLEDGE_QUERY_GUIDANCE,
   KNOWLEDGE_TASK_GUIDANCE
-} from '../src/knowledge.mjs';
+} from '../src/knowledge/index.mts';
 import {
   createResearchProject,
   submitResearchTask,
   workResearchTask,
   inspectResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { sha256 } from '../src/source.mjs';
-import { REPORT_GUIDANCE_PROFILE, reportGuidanceFor } from '../src/report-guidance.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { REPORT_GUIDANCE_PROFILE, reportGuidanceFor } from '../src/artifacts/guidance.mts';
 
 test('Knowledge guidance is generic and never rewrites valid original query arguments', () => {
   const text =

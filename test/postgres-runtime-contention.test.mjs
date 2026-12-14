@@ -6,8 +6,8 @@ import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openSession } from '../src/session.mjs';
-import { createSharedAdmission } from '../src/admission.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { createSharedAdmission } from '../src/admission/owner.mts';
 import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
 import {
   preparePostgresOwner,

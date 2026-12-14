@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { resolve } from 'node:path';
-import { openMemoryLibrary } from '../src/memory.mjs';
+import { openMemoryLibrary } from '../src/memory/library.mts';
 test('5.1 failed initial lock write removes only the lock inode owned by this open', async (t) => {
   await fs.mkdir('test-output', { recursive: true });
   const directory = await fs.mkdtemp(resolve('test-output/lock-failure-'));

@@ -11,7 +11,7 @@ Start a narrow, read-only check while Main continues its own work; inspect its o
 Opt in through the existing project configuration, with the `child` capability:
 
 ```js
-import {CLAIM_COMPARISON_METHOD} from './src/child.mjs';
+import {CLAIM_COMPARISON_METHOD} from './src/child/runner.mts';
 const childExecution = {
   schemaVersion: 'child-execution@2',
   maxChildren: 2,

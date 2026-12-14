@@ -1,5 +1,5 @@
-import { activateTrustedPlugins, inspectTrustedPlugins } from '../../src/plugins.mjs';
-import { createHookChain } from '../../src/hooks.mjs';
+import { activateTrustedPlugins, inspectTrustedPlugins } from '../../src/tools/plugins.mts';
+import { createHookChain } from '../../src/tools/hooks.mts';
 import type { ToolHooks, ToolExtension } from '../../src/tools/host-contract.mts';
 async function contracts(plugins: unknown) {
   const selection = await inspectTrustedPlugins({ plugins });

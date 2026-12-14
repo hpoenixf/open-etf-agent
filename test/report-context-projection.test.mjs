@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createToolHost } from '../src/tools.mjs';
-import { projectContext } from '../src/context.mjs';
+import { createToolHost } from '../src/tools/host.mts';
+import { projectContext } from '../src/runtime/context.mts';
 async function setup(policy = 'host-results@3') {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/report-view-'));
@@ -95,8 +95,8 @@ import {
   submitResearchTask,
   workResearchTask,
   inspectResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 test('real runtime saves oversized report then resumes projected working input without replay or false completion', async () => {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/report-runtime-'));
@@ -215,7 +215,7 @@ test('saved effect-time basis survives later calculations without rewriting repo
   const cold = await createToolHost({ ...options, restore: host.snapshot(), readOnly: true });
   assert.deepEqual(await cold.projectOwnedCall(call, result), view);
 });
-import { projectControlProofs } from '../src/context.mjs';
+import { projectControlProofs } from '../src/runtime/context.mts';
 test('reference correction proof retains its legitimate projection across cold working view verification', async () => {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/report-repair-view-'));

@@ -163,7 +163,7 @@
         "en": "Frozen inputs; local CLI organization"
       },
       "status": "bounded",
-      "source": "src/research-project.mjs",
+      "source": "src/research-project/project.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-research-project-workshop",
@@ -188,7 +188,7 @@
         "en": "Removal does not revoke admitted Runs"
       },
       "status": "bounded",
-      "source": "src/research-materials.mjs",
+      "source": "src/research-project/materials.mts",
       "kind": "module",
       "article": {
         "slug": "agent-research-assets-identity-version-lifecycle",
@@ -313,7 +313,7 @@
         "en": "Zone anchor, not market calendar"
       },
       "status": "bounded",
-      "source": "src/temporal.mjs",
+      "source": "src/runtime/temporal.mts",
       "kind": "module",
       "article": {
         "slug": "agent-temporal-semantics-market-calendar",
@@ -388,7 +388,7 @@
         "en": "Exact selection or temporary opt-out"
       },
       "status": "bounded",
-      "source": "src/memory.mjs",
+      "source": "src/memory/library.mts",
       "kind": "module",
       "article": {
         "slug": "026-agent-memory-forget-durable-effects",
@@ -413,7 +413,7 @@
         "en": "Eligible owner research, not approvals"
       },
       "status": "bounded",
-      "source": "src/human-response.mjs",
+      "source": "src/human/response.mts",
       "kind": "module",
       "article": {
         "slug": "agent-durable-human-interaction-response-adoption",
@@ -438,7 +438,7 @@
         "en": "Inherit original task boundaries"
       },
       "status": "bounded",
-      "source": "src/specialist-profiles.mjs",
+      "source": "src/child/specialist-profiles.mts",
       "kind": "module",
       "article": {
         "slug": "agent-custom-expert-from-prompt-to-recovery",
@@ -463,7 +463,7 @@
         "en": "Instructions add no authority"
       },
       "status": "bounded",
-      "source": "src/skills.mjs",
+      "source": "src/skills/catalog.mts",
       "kind": "module",
       "article": {
         "slug": "agent-skill-from-markdown-to-callable-research",
@@ -513,7 +513,7 @@
         "en": "Legacy transaction paths remain"
       },
       "status": "bounded",
-      "source": "src/admission.mjs",
+      "source": "src/admission/owner.mts",
       "kind": "module",
       "article": {
         "slug": "agent-provider-admission-capacity-lease",
@@ -538,7 +538,7 @@
         "zh": "结果未知时不重发"
       },
       "status": "bounded",
-      "source": "src/gateway.mjs",
+      "source": "src/providers/chat.mts",
       "kind": "module",
       "article": {
         "slug": "agent-provider-architecture-and-admission",
@@ -588,7 +588,7 @@
         "en": "Original control plane applies"
       },
       "status": "bounded",
-      "source": "src/hooks.mjs",
+      "source": "src/tools/hooks.mts",
       "kind": "module",
       "article": {
         "slug": "agent-multi-ecosystem-hook-execution",
@@ -638,7 +638,7 @@
         "en": "Original Session / Root budget"
       },
       "status": "bounded",
-      "source": "src/child-execution.mjs",
+      "source": "src/child/execution.mts",
       "kind": "call-site",
       "article": {
         "slug": "agent-subagent-context-specialization",
@@ -663,7 +663,7 @@
         "en": "Late-result fence / cold recovery"
       },
       "status": "bounded",
-      "source": "src/child-execution.mjs",
+      "source": "src/child/execution.mts",
       "kind": "module",
       "article": {
         "slug": "agent-subagent-context-specialization",
@@ -688,7 +688,7 @@
         "en": "Preserves persisted fingerprints"
       },
       "status": "bounded",
-      "source": "src/tools.mjs",
+      "source": "src/tools/host.mts",
       "kind": "module",
       "article": {
         "slug": "agent-tool-lifecycle-and-model-input",
@@ -738,7 +738,7 @@
         "en": "Not a JavaScript sandbox"
       },
       "status": "bounded",
-      "source": "src/plugins.mjs",
+      "source": "src/tools/plugins.mts",
       "kind": "module",
       "article": {
         "slug": "020-agent-extension-host-smartphone",
@@ -763,7 +763,7 @@
         "zh": "需启用；遵循现有访问规则"
       },
       "status": "bounded",
-      "source": "src/web-acquisition.mjs",
+      "source": "src/web/acquisition.mts",
       "kind": "module",
       "article": {
         "slug": "021-agent-web-research-from-search-to-deep-reading",
@@ -813,7 +813,7 @@
         "en": "Source version ≠ selection"
       },
       "status": "bounded",
-      "source": "src/results.mjs",
+      "source": "src/artifacts/result-store.mts",
       "kind": "module",
       "article": {
         "slug": "tool-results-outside-model-context",
@@ -838,7 +838,7 @@
         "en": "Search hit ≠ acquired original"
       },
       "status": "bounded",
-      "source": "src/retrieval.mjs",
+      "source": "src/memory/retrieval.mts",
       "kind": "module",
       "article": {
         "slug": "agent-knowledge-retrieval-end-to-end",
@@ -863,7 +863,7 @@
         "zh": "本地索引，不依赖共享向量服务"
       },
       "status": "bounded",
-      "source": "src/current-knowledge.mjs",
+      "source": "src/knowledge/current.mts",
       "kind": "module",
       "article": {
         "slug": "agent-knowledge-retrieval-end-to-end",
@@ -888,7 +888,7 @@
         "en": "Same arithmetic and output bytes"
       },
       "status": "bounded",
-      "source": "src/calculation.mjs",
+      "source": "src/core/calculation.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-v010-system-design",
@@ -913,7 +913,7 @@
         "en": "Advice is not original evidence"
       },
       "status": "bounded",
-      "source": "src/child-results.mjs",
+      "source": "src/artifacts/child-results.mts",
       "kind": "module",
       "article": {
         "slug": "agent-subagent-contribution-evidence",
@@ -938,7 +938,7 @@
         "en": "Completion claims need receipts"
       },
       "status": "bounded",
-      "source": "src/report.mjs",
+      "source": "src/artifacts/report.mts",
       "kind": "call-site",
       "article": {
         "slug": "open-etf-agent-v01-first-readable-report",
@@ -963,7 +963,7 @@
         "en": "Readable ≠ financially accurate"
       },
       "status": "bounded",
-      "source": "src/report.mjs",
+      "source": "src/artifacts/report.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-v01-first-readable-report",
@@ -1013,7 +1013,7 @@
         "en": "File exists ≠ published answer"
       },
       "status": "bounded",
-      "source": "src/artifacts.mjs",
+      "source": "src/artifacts/store.mts",
       "kind": "module",
       "article": {
         "slug": "agent-artifact-version-access-sharing",
@@ -1038,7 +1038,7 @@
         "zh": "有序分段与恢复需要显式启用"
       },
       "status": "bounded",
-      "source": "src/publication.mjs",
+      "source": "src/artifacts/publication.mts",
       "kind": "module",
       "article": {
         "slug": "019-agent-answer-publication",
@@ -1063,7 +1063,7 @@
         "en": "Advisory review, not certification"
       },
       "status": "bounded",
-      "source": "src/report-review.mjs",
+      "source": "src/artifacts/review.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-report-review-workshop",
@@ -1088,7 +1088,7 @@
         "en": "Local HTTP, not full Web UI"
       },
       "status": "bounded",
-      "source": "src/reader.mjs",
+      "source": "src/reader/server.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-v010-system-design",
@@ -1138,7 +1138,7 @@
         "en": "Optional; public TLS not qualified"
       },
       "status": "bounded",
-      "source": "src/account-site.mjs",
+      "source": "src/account/site.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-v010-system-design",
@@ -1288,7 +1288,7 @@
         "en": "Off by default; no owner data"
       },
       "status": "bounded",
-      "source": "src/guest-site.mjs",
+      "source": "src/guest/site.mts",
       "kind": "module",
       "article": {
         "slug": "agent-account-identity-private-scope",
@@ -1338,7 +1338,7 @@
         "zh": "限 CLI 提醒与一次性调度适配"
       },
       "status": "bounded",
-      "source": "src/action-confirmation.mjs",
+      "source": "src/actions/confirmation.mts",
       "kind": "module",
       "article": {
         "slug": "agent-durable-human-interaction-response-adoption",

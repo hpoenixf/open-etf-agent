@@ -1,7 +1,7 @@
 import { resolve, isAbsolute } from 'node:path';
 import { createPortfolioLedger } from './store.mts';
 import { createPortfolioConversationTool } from './query.mts';
-import { readPrivatePortfolioJson } from '../owner-portfolio-snapshot.mjs';
+import { readPrivatePortfolioJson } from './statement.mts';
 
 const usage = `Portfolio lifecycle (local OS owner only)
   node src/portfolio-ledger/cli.mjs preflight --store /private/ledger --input /private/statement.json

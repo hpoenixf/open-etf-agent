@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { activateTrustedPlugins } from '../src/plugins.mjs';
+import { activateTrustedPlugins } from '../src/tools/plugins.mts';
 import { createExamplePlugins } from '../src/example-plugins.mjs';
-import { sha256 } from '../src/source.mjs';
-import { run } from '../src/runtime.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
+import { run } from '../src/composition/runtime.mts';
 const sourceUrl = import.meta.url;
 const contentSha256 = sha256(await readFile(new URL(sourceUrl)));
 const tool = (name = 'custom_tool', text = 'original') => ({

@@ -11,6 +11,7 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM node:26.11.1-bookworm-slim
 WORKDIR /app
+COPY --from=build /build/package.json ./package.json
 COPY --from=build /build/dist ./dist
 COPY --from=build /build/node_modules ./node_modules
 COPY scripts/compose/launch-workspace.mjs ./

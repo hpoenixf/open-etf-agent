@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import * as project from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import * as project from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 const call = (id, name, args) => ({
   kind: 'calls',
   calls: [{ id, name, arguments: args }],
@@ -97,7 +97,7 @@ test('selected Project task freezes one method body; ACK and cold Child consume 
   const { execFile } = await import('node:child_process'),
     { promisify } = await import('node:util'),
     { pathToFileURL } = await import('node:url');
-  const worker = `import assert from 'node:assert/strict';import * as project from ${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/research-project.mjs')).href)};const root=${JSON.stringify(root)},bundle=${JSON.stringify(bundle)};const call=${call.toString()},CLAIM_COMPARISON_METHOD=${JSON.stringify(CLAIM_COMPARISON_METHOD)};let childCalls=0;const gateway={mode:'fixture',${gateway.next.toString()}};const result=await project.workResearchTask({projectDir:root,runId:'selected',gateway});assert.equal(result.run.status,'completed',JSON.stringify(result));assert.ok(childCalls>=2);console.log(JSON.stringify({pid:process.pid,status:result.run.status,childCalls}));`;
+  const worker = `import assert from 'node:assert/strict';import * as project from ${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/research-project/project.mts')).href)};const root=${JSON.stringify(root)},bundle=${JSON.stringify(bundle)};const call=${call.toString()},CLAIM_COMPARISON_METHOD=${JSON.stringify(CLAIM_COMPARISON_METHOD)};let childCalls=0;const gateway={mode:'fixture',${gateway.next.toString()}};const result=await project.workResearchTask({projectDir:root,runId:'selected',gateway});assert.equal(result.run.status,'completed',JSON.stringify(result));assert.ok(childCalls>=2);console.log(JSON.stringify({pid:process.pid,status:result.run.status,childCalls}));`;
   const { stdout } = await promisify(execFile)(
     process.execPath,
     ['--input-type=module', '--eval', worker],
@@ -107,7 +107,7 @@ test('selected Project task freezes one method body; ACK and cold Child consume 
   assert.notEqual(result.pid, process.pid);
   assert.equal(result.status, 'completed');
   assert.ok(result.childCalls >= 2);
-  const replay = `import * as project from ${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/research-project.mjs')).href)};const result=await project.workResearchTask({projectDir:${JSON.stringify(root)},runId:'selected',gateway:{mode:'fixture',next(){throw new Error('MUST_NOT_DISPATCH')}}});if(result.run.status!=='completed')process.exitCode=1;`;
+  const replay = `import * as project from ${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/research-project/project.mts')).href)};const result=await project.workResearchTask({projectDir:${JSON.stringify(root)},runId:'selected',gateway:{mode:'fixture',next(){throw new Error('MUST_NOT_DISPATCH')}}});if(result.run.status!=='completed')process.exitCode=1;`;
   await promisify(execFile)(process.execPath, ['--input-type=module', '--eval', replay], {
     timeout: 30000,
     maxBuffer: 1048576
@@ -200,9 +200,9 @@ test('operator CLI lifecycle and preset selection uses explicit revisions', asyn
 });
 
 test('original constructed Child 16000-byte and Session 65536-byte bounds remain exact', async (t) => {
-  const { childMethodQuestion } = await import('../src/child.mjs');
-  const { sha256 } = await import('../src/source.mjs');
-  const { openSession } = await import('../src/session.mjs');
+  const { childMethodQuestion } = await import('../src/child/runner.mts');
+  const { sha256 } = await import('../src/artifacts/source.mts');
+  const { openSession } = await import('../src/session/owner.mts');
   const root = await mkdtemp(join(process.env.V027_TEST_ROOT ?? tmpdir(), 'specialist-bounds-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = await openSession({ directory: root, clock: () => 100 });
@@ -267,7 +267,7 @@ test('original constructed Child 16000-byte and Session 65536-byte bounds remain
 });
 
 test('two meaningful specialist methods reach original Child; old inline execution remains usable', async (t) => {
-  const { sha256 } = await import('../src/source.mjs');
+  const { sha256 } = await import('../src/artifacts/source.mts');
   const methods = [
     CLAIM_COMPARISON_METHOD,
     {

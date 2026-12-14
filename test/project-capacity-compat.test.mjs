@@ -14,8 +14,8 @@ import {
   inspectResearchCapacity,
   workResearchTask,
   validateResearchConfig
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 
 const canonical = (v) =>
   JSON.stringify(v, (_, x) =>

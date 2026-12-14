@@ -9,8 +9,8 @@ type DigestJob = {
   confirmCurrent?: () => Promise<boolean>;
 };
 import { createHash } from 'node:crypto';
-import { createDailyDigestHook, inspectDailyDigestEmail } from '../daily-digest-email.mjs';
-import { prepareScheduledSmtp } from '../scheduled-smtp.mjs';
+import { createDailyDigestHook, inspectDailyDigestEmail } from '../schedule/daily-digest-email.mts';
+import { prepareScheduledSmtp } from '../schedule/smtp.mts';
 
 function fail(): never {
   throw Object.assign(new Error('GUI_DAILY_DIGEST_CONFIG_INVALID'), {

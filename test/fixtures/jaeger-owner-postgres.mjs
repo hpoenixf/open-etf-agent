@@ -8,9 +8,9 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 import { prepareOwnerLangfuse } from '../../src/gui-host/langfuse.mts';
 import { provisionFreshPostgresJaeger } from '../../src/gui-host/jaeger-receipt-owner.mts';
-import { createResearchProject } from '../../src/research-project.mjs';
-import { prepareGuiLiveConfig } from '../../src/gui-live-config.mjs';
-import { startLocalGui } from '../../src/gui-server.mjs';
+import { createResearchProject } from '../../src/research-project/project.mts';
+import { prepareGuiLiveConfig } from '../../src/gui-host/live-config.mts';
+import { startLocalGui } from '../../src/gui-host/server.mts';
 import { withPostgresRuntimeScope } from '../../src/postgres/async-transaction.mts';
 import { postgresOwnerScope } from '../../src/postgres/owner-scope.mts';
 

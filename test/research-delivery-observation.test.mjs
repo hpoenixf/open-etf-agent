@@ -8,8 +8,8 @@ import {
   submitResearchTask,
   workResearchTask,
   readResearchOutput
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { inspectResearchDelivery } from '../scripts/acceptance/research-delivery.mjs';
 async function setup() {
   await mkdir('test-output', { recursive: true });

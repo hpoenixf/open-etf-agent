@@ -3,7 +3,7 @@ import { fork } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createSharedAdmission } from './admission.mjs';
+import { createSharedAdmission } from './admission/owner.mts';
 
 const scenario = process.argv[2] ?? 'normal';
 if (!['normal', 'unknown'].includes(scenario))

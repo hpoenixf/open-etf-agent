@@ -14,11 +14,11 @@ Task entry. **Offline demo / explicit submit**.  [Agents in 15 Minutes](https://
 
 ### Research Project · Bounded public implementation
 
-Research templates and saved results. **Frozen inputs; local CLI organization**.  [Bring Your Own Documents to an Agent: From the First Report to a Resumable Research Project](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-research-project-workshop) (workshop) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/research-project.mjs) · [Scope guide](scheduled-tasks.md)
+Research templates and saved results. **Frozen inputs; local CLI organization**.  [Bring Your Own Documents to an Agent: From the First Report to a Resumable Research Project](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-research-project-workshop) (workshop) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/research-project/project.mts) · [Scope guide](scheduled-tasks.md)
 
 ### Research Materials · Bounded public implementation
 
-Material versions & selection. **Removal does not revoke admitted Runs**.  [Why a Research Report Must Become an Asset Before an Agent Can Reuse It](https://hpoenixf.com/eff-agent-article/en/articles/agent-research-assets-identity-version-lifecycle) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/research-materials.mjs) · [Scope guide](scheduled-tasks.md)
+Material versions & selection. **Removal does not revoke admitted Runs**.  [Why a Research Report Must Become an Asset Before an Agent Can Reuse It](https://hpoenixf.com/eff-agent-article/en/articles/agent-research-assets-identity-version-lifecycle) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/research-project/materials.mts) · [Scope guide](scheduled-tasks.md)
 
 ### Schedule · v1.2.4 enhanced
 
@@ -40,7 +40,7 @@ Resume progress on the original run. **Disconnect does not cancel the run**.  [K
 
 ### Temporal · Bounded public implementation
 
-Pin task time. **Zone anchor, not market calendar**.  [When an Agent Says “Today,” Which Day Does It Mean? Task Time, User Time, and Market Sessions](https://hpoenixf.com/eff-agent-article/en/articles/agent-temporal-semantics-market-calendar) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/temporal.mjs) · [Scope guide](project-context.md)
+Pin task time. **Zone anchor, not market calendar**.  [When an Agent Says “Today,” Which Day Does It Mean? Task Time, User Time, and Market Sessions](https://hpoenixf.com/eff-agent-article/en/articles/agent-temporal-semantics-market-calendar) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/runtime/temporal.mts) · [Scope guide](project-context.md)
 
 ### Context · Bounded public implementation
 
@@ -52,19 +52,19 @@ Typed context compaction. **Opt in; keep originals and final slot**.  [When Cont
 
 ### Memory · Bounded public implementation
 
-Pin, pause, restore or forget. **Exact selection or temporary opt-out**.  [The Full Lifecycle of Agent Memory: From Remembering Preferences to Safe Forgetting](https://hpoenixf.com/eff-agent-article/en/articles/026-agent-memory-forget-durable-effects) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/memory.mjs) · [Scope guide](project-context.md)
+Pin, pause, restore or forget. **Exact selection or temporary opt-out**.  [The Full Lifecycle of Agent Memory: From Remembering Preferences to Safe Forgetting](https://hpoenixf.com/eff-agent-article/en/articles/026-agent-memory-forget-durable-effects) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/memory/library.mts) · [Scope guide](project-context.md)
 
 ### Human Interaction · Bounded public implementation
 
-Clarify, reply, resume the same Run. **Eligible owner research, not approvals**.  [After an Agent Asks the User: Returning a Durable Human Response to the Original Research](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/human-response.mjs) · [Scope guide](project-context.md)
+Clarify, reply, resume the same Run. **Eligible owner research, not approvals**.  [After an Agent Asks the User: Returning a Durable Human Response to the Original Research](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/human/response.mts) · [Scope guide](project-context.md)
 
 ### Specialist Profile · Bounded public implementation
 
-Freeze specialist profiles. **Inherit original task boundaries**.  [A Custom Expert Should Be More Than a Prompt Field](https://hpoenixf.com/eff-agent-article/en/articles/agent-custom-expert-from-prompt-to-recovery) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/specialist-profiles.mjs) · [Scope guide](project-context.md)
+Freeze specialist profiles. **Inherit original task boundaries**.  [A Custom Expert Should Be More Than a Prompt Field](https://hpoenixf.com/eff-agent-article/en/articles/agent-custom-expert-from-prompt-to-recovery) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/child/specialist-profiles.mts) · [Scope guide](project-context.md)
 
 ### Skill · Bounded public implementation
 
-Explicit or optional auto Skill. **Instructions add no authority**.  [How Is a Skill Different from a Prompt? From Loading to Script Execution](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/skills.mjs) · [Scope guide](project-context.md)
+Explicit or optional auto Skill. **Instructions add no authority**.  [How Is a Skill Different from a Prompt? From Loading to Script Execution](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/skills/catalog.mts) · [Scope guide](project-context.md)
 
 ## L3 · Agent decisions & execution
 
@@ -74,11 +74,11 @@ Async leases and original readback. **Unknown outcomes never replay**.  [Agent D
 
 ### Admission · Bounded public implementation
 
-Durable admission and async queue. **Legacy transaction paths remain**.  [Why the Next Model Request Still Queues After HTTP 200: Provider Admission, Leases and Unknown Occupancy](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-admission-capacity-lease) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/admission.mjs) · [Scope guide](child-lifecycle.md)
+Durable admission and async queue. **Legacy transaction paths remain**.  [Why the Next Model Request Still Queues After HTTP 200: Provider Admission, Leases and Unknown Occupancy](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-admission-capacity-lease) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/admission/owner.mts) · [Scope guide](child-lifecycle.md)
 
 ### Gateway · Bounded public implementation
 
-Classify model route boundaries. **Do not replay unknown outcomes**.  [Inside an Agent’s Provider Layer: Why a Unified API Still Needs Shared Admission](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-architecture-and-admission) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/gateway.mjs) · [Scope guide](child-lifecycle.md)
+Classify model route boundaries. **Do not replay unknown outcomes**.  [Inside an Agent’s Provider Layer: Why a Unified API Still Needs Shared Admission](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-architecture-and-admission) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/providers/chat.mts) · [Scope guide](child-lifecycle.md)
 
 ### Runtime · Bounded public implementation
 
@@ -86,7 +86,7 @@ Strict TS Runtime and checkpoints. **Original ESM entry and proof formats**.  [A
 
 ### Hooks · Bounded public implementation
 
-Execution hooks. **Original control plane applies**.  [From Claude and Pi to Codex: Running Multi-Ecosystem Hooks Inside Our Agent Runtime](https://hpoenixf.com/eff-agent-article/en/articles/agent-multi-ecosystem-hook-execution) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/hooks.mjs) · [Scope guide](child-lifecycle.md)
+Execution hooks. **Original control plane applies**.  [From Claude and Pi to Codex: Running Multi-Ecosystem Hooks Inside Our Agent Runtime](https://hpoenixf.com/eff-agent-article/en/articles/agent-multi-ecosystem-hook-execution) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/tools/hooks.mts) · [Scope guide](child-lifecycle.md)
 
 ### Run Control · Bounded public implementation
 
@@ -94,21 +94,21 @@ Typed cancellation proof and outcome. **Original import and authority retained**
 
 ### Main → Child · Bounded public implementation
 
-Delegate, inspect, cancel. **Original Session / Root budget**. This is an existing owner’s call-site, not another independent module. [Subagent Panorama: Independent Context, Specialist Work and Real Handoffs](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/child-execution.mjs) · [Scope guide](child-lifecycle.md)
+Delegate, inspect, cancel. **Original Session / Root budget**. This is an existing owner’s call-site, not another independent module. [Subagent Panorama: Independent Context, Specialist Work and Real Handoffs](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/child/execution.mts) · [Scope guide](child-lifecycle.md)
 
 ### Child Lifecycle · Bounded public implementation
 
-Independent child lifecycle. **Late-result fence / cold recovery**.  [Subagent Panorama: Independent Context, Specialist Work and Real Handoffs](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/child-execution.mjs) · [Scope guide](child-lifecycle.md)
+Independent child lifecycle. **Late-result fence / cold recovery**.  [Subagent Panorama: Independent Context, Specialist Work and Real Handoffs](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/child/execution.mts) · [Scope guide](child-lifecycle.md)
 
 ### Action Confirmation · Bounded public implementation
 
-Review and confirm explicit actions. **CLI reminders and one-time adapter**.  [After an Agent Asks the User: Returning a Durable Human Response to the Original Research](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/action-confirmation.mjs) · [Scope guide](child-lifecycle.md)
+Review and confirm explicit actions. **CLI reminders and one-time adapter**.  [After an Agent Asks the User: Returning a Durable Human Response to the Original Research](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/actions/confirmation.mts) · [Scope guide](child-lifecycle.md)
 
 ## L4 · Tools & domain capabilities
 
 ### Tool Host · Bounded public implementation
 
-Typed tool-host checkpoints. **Preserves persisted fingerprints**.  [From Tool Invocation to Model Input: Connecting an Agent's Observability Chain](https://hpoenixf.com/eff-agent-article/en/articles/agent-tool-lifecycle-and-model-input) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/tools.mjs) · [Scope guide](local-knowledge.md)
+Typed tool-host checkpoints. **Preserves persisted fingerprints**.  [From Tool Invocation to Model Input: Connecting an Agent's Observability Chain](https://hpoenixf.com/eff-agent-article/en/articles/agent-tool-lifecycle-and-model-input) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/tools/host.mts) · [Scope guide](local-knowledge.md)
 
 ### MCP · Bounded public implementation
 
@@ -116,11 +116,11 @@ Retire stale tools per connection. **New scope; no uncertain call replay**.  [Fr
 
 ### Trusted Plugin · Bounded public implementation
 
-Trusted local extension. **Not a JavaScript sandbox**.  [How Agent Extensions Enter the Host: Plugin Lifecycle and Runtime Boundaries](https://hpoenixf.com/eff-agent-article/en/articles/020-agent-extension-host-smartphone) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/plugins.mjs) · [Scope guide](local-knowledge.md)
+Trusted local extension. **Not a JavaScript sandbox**.  [How Agent Extensions Enter the Host: Plugin Lifecycle and Runtime Boundaries](https://hpoenixf.com/eff-agent-article/en/articles/020-agent-extension-host-smartphone) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/tools/plugins.mts) · [Scope guide](local-knowledge.md)
 
 ### Web Acquisition · Bounded public implementation
 
-Separate original reads and links. **Opt-in; existing access rules apply**.  [From Finding Pages to Reading Further: How We Taught an Agent to Browse the Web](https://hpoenixf.com/eff-agent-article/en/articles/021-agent-web-research-from-search-to-deep-reading) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/web-acquisition.mjs) · [Scope guide](local-knowledge.md)
+Separate original reads and links. **Opt-in; existing access rules apply**.  [From Finding Pages to Reading Further: How We Taught an Agent to Browse the Web](https://hpoenixf.com/eff-agent-article/en/articles/021-agent-web-research-from-search-to-deep-reading) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/web/acquisition.mts) · [Scope guide](local-knowledge.md)
 
 ### PDF · Bounded public implementation
 
@@ -128,33 +128,33 @@ Local source-bound PDF research. **Explicit consent; text layer only**.  [From B
 
 ### Result / ResultRef · Bounded public implementation
 
-Originals and exact references. **Source version ≠ selection**.  [Why Tool Results Should Not All Enter Model Context](https://hpoenixf.com/eff-agent-article/en/articles/tool-results-outside-model-context) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/results.mjs) · [Scope guide](local-knowledge.md)
+Originals and exact references. **Source version ≠ selection**.  [Why Tool Results Should Not All Enter Model Context](https://hpoenixf.com/eff-agent-article/en/articles/tool-results-outside-model-context) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts/result-store.mts) · [Scope guide](local-knowledge.md)
 
 ### Retrieval · Bounded public implementation
 
-Find and reread sources. **Search hit ≠ acquired original**.  [The RAG Lifecycle: From Document Ingestion to Cited Answers](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/retrieval.mjs) · [Scope guide](local-knowledge.md)
+Find and reread sources. **Search hit ≠ acquired original**.  [The RAG Lifecycle: From Document Ingestion to Cited Answers](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/memory/retrieval.mts) · [Scope guide](local-knowledge.md)
 
 ### Knowledge · Bounded public implementation
 
-Versioned local sources & page reads. **Local index; no shared vector service**.  [The RAG Lifecycle: From Document Ingestion to Cited Answers](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/current-knowledge.mjs) · [Scope guide](local-knowledge.md)
+Versioned local sources & page reads. **Local index; no shared vector service**.  [The RAG Lifecycle: From Document Ingestion to Cited Answers](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/knowledge/current.mts) · [Scope guide](local-knowledge.md)
 
 ### Calculation · Bounded public implementation
 
-Typed calculation result contract. **Same arithmetic and output bytes**.  [Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/calculation.mjs) · [Scope guide](local-knowledge.md)
+Typed calculation result contract. **Same arithmetic and output bytes**.  [Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/core/calculation.mts) · [Scope guide](local-knowledge.md)
 
 ### Child Results · Bounded public implementation
 
-Return sources and advice. **Advice is not original evidence**.  [How Do We Know the Main Agent Actually Used a Specialist’s Findings?](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-contribution-evidence) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/child-results.mjs) · [Scope guide](local-knowledge.md)
+Return sources and advice. **Advice is not original evidence**.  [How Do We Know the Main Agent Actually Used a Specialist’s Findings?](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-contribution-evidence) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts/child-results.mts) · [Scope guide](local-knowledge.md)
 
 ## L5 · Publication & delivery
 
 ### Main → Report · Bounded public implementation
 
-Consume sources, save report. **Completion claims need receipts**. This is an existing owner’s call-site, not another independent module. [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/report.mjs) · [Scope guide](report-review.md)
+Consume sources, save report. **Completion claims need receipts**. This is an existing owner’s call-site, not another independent module. [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts/report.mts) · [Scope guide](report-review.md)
 
 ### Report · Bounded public implementation
 
-Compose source-linked report. **Readable ≠ financially accurate**.  [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/report.mjs) · [Scope guide](report-review.md)
+Compose source-linked report. **Readable ≠ financially accurate**.  [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts/report.mts) · [Scope guide](report-review.md)
 
 ### Financial Report · Bounded public implementation
 
@@ -162,21 +162,21 @@ Recompute a page-pinned report. **CLI only; no model or OCR**.  [Start with a Re
 
 ### Artifact / Revision · Bounded public implementation
 
-Save immutable revisions. **File exists ≠ published answer**.  [A Report Is Generated: Why Can’t It Be Shared Yet?](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts.mjs) · [Scope guide](report-review.md)
+Save immutable revisions. **File exists ≠ published answer**.  [A Report Is Generated: Why Can’t It Be Shared Yet?](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts/store.mts) · [Scope guide](report-review.md)
 
 ### Publication · Bounded public implementation
 
-Durable sections and revisions. **Ordered recovery is opt-in**.  [The Agent Has Generated an Answer. Why Does It Still Need a Separate Publication System?](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/publication.mjs) · [Scope guide](report-review.md)
+Durable sections and revisions. **Ordered recovery is opt-in**.  [The Agent Has Generated an Answer. Why Does It Still Need a Separate Publication System?](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts/publication.mts) · [Scope guide](report-review.md)
 
 ### Report Review · Bounded public implementation
 
-Review frozen report text. **Advisory review, not certification**.  [After the report: source checks, specialist work, and independent review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) (workshop) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/report-review.mjs) · [Scope guide](report-review.md)
+Review frozen report text. **Advisory review, not certification**.  [After the report: source checks, specialist work, and independent review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) (workshop) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/artifacts/review.mts) · [Scope guide](report-review.md)
 
 ## L6 · User interfaces
 
 ### Loopback Reader · Bounded public implementation
 
-Read reports and attachments. **Local HTTP, not full Web UI**.  [Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/reader.mjs) · [Scope guide](module-guide.md)
+Read reports and attachments. **Local HTTP, not full Web UI**.  [Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/reader/server.mts) · [Scope guide](module-guide.md)
 
 ### Local Research GUI · v1.2.4 enhanced
 
@@ -184,7 +184,7 @@ PostgreSQL-backed local Workspace. **Optional no-key Compose trial**. This is an
 
 ### Account Site · Bounded public implementation
 
-Invited login and isolated Projects. **Optional; public TLS not qualified**.  [Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/account-site.mjs) · [Scope guide](module-guide.md)
+Invited login and isolated Projects. **Optional; public TLS not qualified**.  [Agent Deep Dive: From One Report to Durable Execution and Specialist Collaboration](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) (overview) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/account/site.mts) · [Scope guide](module-guide.md)
 
 ### CLI Delivery Eval · Bounded public implementation
 
@@ -208,7 +208,7 @@ Rehearse pinned release recovery. **Isolated fixtures; no hosted promotion**. Th
 
 ### Guest Session · Bounded public implementation
 
-Transient guest chat and model route. **Off by default; no owner data**.  [Account identity and private research scope](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/guest-site.mjs) · [Scope guide](module-guide.md)
+Transient guest chat and model route. **Off by default; no owner data**.  [Account identity and private research scope](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) (module-article) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/5bdcf6c73485b4d1a09a14231ad1d2241404c3ac/src/guest/site.mts) · [Scope guide](module-guide.md)
 
 ### Owner Portfolio · Bounded public implementation
 

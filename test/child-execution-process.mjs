@@ -1,13 +1,13 @@
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { run, submitRun } from '../src/runtime.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import {
   childExecutionBinding,
   createChildExecutionBinding,
   inspectChildExecutions
-} from '../src/child-execution.mjs';
+} from '../src/child/execution.mts';
 const [directory, mode, target] = process.argv.slice(2);
 const question = 'Check the selected original synthetic page.',
   documents = ['atlas-a'],

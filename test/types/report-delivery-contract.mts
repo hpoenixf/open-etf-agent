@@ -3,7 +3,7 @@ import {
   exportReportBundle,
   verifyReportBundle,
   type ReportBundleReceipt
-} from '../../src/report-bundle.mjs';
+} from '../../src/artifacts/bundle.mts';
 import {
   prepareReportAssessment,
   publicReportAssessment,
@@ -12,8 +12,8 @@ import {
   verifyReportDeliveryState,
   type ReportAssessment,
   type PublicReportAssessment
-} from '../../src/report-assessment.mjs';
-import { reportGuidanceFor } from '../../src/report-guidance.mjs';
+} from '../../src/artifacts/assessment.mts';
+import { reportGuidanceFor } from '../../src/artifacts/guidance.mts';
 
 declare const raw: unknown;
 declare const text: string;

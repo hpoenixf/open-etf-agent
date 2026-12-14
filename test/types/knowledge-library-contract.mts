@@ -4,8 +4,8 @@ import {
   queryKnowledge,
   type KnowledgeIndex,
   type KnowledgeQuery
-} from '../../src/knowledge.mjs';
-import { queryImportedKnowledge } from '../../src/local-knowledge.mjs';
+} from '../../src/knowledge/index.mts';
+import { queryImportedKnowledge } from '../../src/knowledge/imported.mts';
 declare const index: KnowledgeIndex;
 declare const query: KnowledgeQuery;
 const status: 'no-evidence' | 'partial' | 'complete' = queryKnowledge(index, query).status;
@@ -27,7 +27,7 @@ index.indexSha256 = 'new';
 // @ts-expect-error limit is a count, not a CLI string
 createKnowledgeTool(index).execute({ query: 'test', limit: '1' });
 
-import { queryCurrentKnowledge, readCurrentKnowledgePage } from '../../src/current-knowledge.mjs';
+import { queryCurrentKnowledge, readCurrentKnowledgePage } from '../../src/knowledge/current.mts';
 declare const current: Awaited<ReturnType<typeof queryCurrentKnowledge>>;
 const physicalPage: number = current.sources[0].page;
 const project = { projectDir: 'local', projectId: 'docs' };
@@ -41,8 +41,8 @@ void [physicalPage, invalidFactory];
 import {
   acquireKnowledgeVectors,
   inspectKnowledgeAcquisition
-} from '../../src/knowledge-acquisition.mjs';
-import { submitPreparedKnowledgeTask } from '../../src/knowledge-prepared-task.mjs';
+} from '../../src/knowledge/acquisition.mts';
+import { submitPreparedKnowledgeTask } from '../../src/knowledge/prepared-task.mts';
 declare const inspected: Awaited<ReturnType<typeof inspectKnowledgeAcquisition>>;
 if (inspected.status === 'succeeded') {
   const id: string = inspected.vectorEvidence.pages[0].sourceId;
@@ -60,6 +60,6 @@ declare const backend: NonNullable<typeof options.backend>;
 // @ts-expect-error choose a single port per acquisition
 acquireKnowledgeVectors({ ...options, backend, embed: async () => [] });
 
-import { verifyKnowledgeResult } from '../../src/knowledge.mjs';
+import { verifyKnowledgeResult } from '../../src/knowledge/index.mts';
 declare const hostCall: { name: string; arguments: unknown };
 verifyKnowledgeResult(createKnowledgeTool(index), hostCall, {});

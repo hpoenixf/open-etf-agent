@@ -1,8 +1,8 @@
 import pg from 'pg';
-import { startLocalScheduledWorker } from '../../src/gui-server.mjs';
-import { inspectResearchTask } from '../../src/research-project.mjs';
+import { startLocalScheduledWorker } from '../../src/gui-host/server.mts';
+import { inspectResearchTask } from '../../src/research-project/project.mts';
 import { POSTGRES_SCOPE_LOCK } from '../../src/postgres/owner-scope.mts';
-import { createScheduledReportEmailHook } from '../../src/scheduled-report-email.mjs';
+import { createScheduledReportEmailHook } from '../../src/schedule/report-email.mts';
 
 const [projectDir, mode, key] = process.argv.slice(2);
 const endpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';

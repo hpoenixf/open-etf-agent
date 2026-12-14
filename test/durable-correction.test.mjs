@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fork } from 'node:child_process';
-import { openSession } from '../src/session.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 async function directory() {
   const p = resolve(import.meta.dirname, '../test-output');
   await mkdir(p, { recursive: true });

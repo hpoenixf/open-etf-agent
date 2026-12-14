@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openSession } from '../../src/session.mjs';
-import { openArtifactStore } from '../../src/artifacts.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { openArtifactStore } from '../../src/artifacts/store.mts';
 
 const [kind, directory, identity] = process.argv.slice(2);
 const hash = (value) => createHash('sha256').update(value).digest('hex');

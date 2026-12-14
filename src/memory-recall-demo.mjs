@@ -1,7 +1,7 @@
-import { run } from './runtime.mjs';
-import { createChatGateway } from './gateway.mjs';
-import { openMemoryConsumer } from './memory-consumer.mjs';
-import { sha256 } from './source.mjs';
+import { run } from './composition/runtime.mts';
+import { createChatGateway } from './providers/chat.mts';
+import { openMemoryConsumer } from './memory/consumer.mts';
+import { sha256 } from './artifacts/source.mts';
 
 export function validateMemoryQuery(query) {
   if (typeof query !== 'string' || !query.trim() || query.length > 256)

@@ -4,10 +4,10 @@ import {mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {openOnceScheduleActions} from '../src/action-schedule-confirmation.mjs';
-import {createResearchProject} from '../src/research-project.mjs';
-import {importProjectSources} from '../src/project-sources.mjs';
-import {cancelScheduledTask, listScheduledTasks} from '../src/scheduled-tasks.mjs';
+import {openOnceScheduleActions} from '../src/actions/schedule-confirmation.mts';
+import {createResearchProject} from '../src/research-project/project.mts';
+import {importProjectSources} from '../src/research-project/sources.mts';
+import {cancelScheduledTask, listScheduledTasks} from '../src/schedule/tasks.mts';
 
 // Pass an isolated checkout containing the three reviewed public owner modules.
 // All other dependencies may come from the candidate being assessed.

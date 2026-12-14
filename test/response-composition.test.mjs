@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { submitRun } from '../src/runtime.mjs';
-import { workRun } from '../src/worker.mjs';
-import { RESPONSE_PROFILE, RESPONSE_COMPOSITION_BINDING } from '../src/human-response.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { submitRun } from '../src/composition/runtime.mts';
+import { workRun } from '../src/runtime/worker.mts';
+import { RESPONSE_PROFILE, RESPONSE_COMPOSITION_BINDING } from '../src/human/response.mts';
 test('versioned ordinary reply composes Worker, custom sources and Publication without granting reply authority', async () => {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/response-composition-'));

@@ -11,15 +11,40 @@ const testRoot = join(root, 'test-output');
 mkdirSync(testRoot, { recursive: true });
 const out = mkdtempSync(join(testRoot, 'agent-boundary-'));
 test.after(() => rmSync(out, { recursive: true, force: true }));
-// An actual load (including a dynamic import) fails rather than merely checking import spellings.
+// An actual load (including a dynamic import) fails rather than merely checking
+// import spellings. These four leaves project needs and already committed
+// delivery parts for the shared Runtime; they don't open a Project or a store.
 const forbidProduct =
   'data:text/javascript,' +
   encodeURIComponent(`
  import { registerHooks } from 'node:module';
+ const sharedProjections = new Set([
+   'research-project/needs-input.mts',
+   'research-project/needs.mts',
+   'research-project/delivery-contract.mts',
+   'research-project/delivery-parts.mts'
+ ]);
+ // The native Session graph currently references pg during import. Don't load
+ // its implementation in this test; neither pure CLI path may construct a client.
+ const deniedPostgres = 'data:text/javascript,' + encodeURIComponent(
+   "export class Client { constructor() { throw Error('PostgreSQL client used from pure Agent CLI'); } }" +
+   "export const Pool = Client;" +
+   "export class DatabaseError extends Error {};" +
+   "export default { Client, Pool, DatabaseError };"
+ );
  registerHooks({resolve(spec, ctx, next) {
+   if (spec === 'node:sqlite') throw Error('SQLite module used from pure Agent CLI');
+   if (['pg', 'pg-pool', 'pg-native'].includes(spec))
+     return { shortCircuit: true, url: deniedPostgres };
    const r = next(spec,ctx);
-   if (/[/]src[/](?:gui[/.-]|guest-ui[/]|finance[/]|portfolio[-/]|owner-portfolio|financial-chart|filing-answer|research-(?:project[/])?(?:control|budget)-policy|daily-brief|account-|schedule-delivery[/]|watch-worker)/.test(r.url))
-     throw Error('Business module imported from Agent CLI: ' + r.url);
+   const source = r.url.split('/src/').at(-1);
+   if (r.url === 'node:sqlite')
+     throw Error('SQLite module used from pure Agent CLI');
+   if (r.url.includes('/node_modules/pg/') || r.url.includes('/node_modules/pg-pool/'))
+     throw Error('PostgreSQL package loaded from pure Agent CLI');
+   if (source !== r.url && !sharedProjections.has(source) &&
+       /^(?:gui[/.-]|guest-ui[/]|finance[/]|portfolio[-/]|owner-portfolio|financial-chart|filing-answer|research-(?:project[/])?(?:control|budget)-policy|research-project[/.-]|home-recommendations[/.-]|daily-brief|account[/.-]|schedule-delivery[/]|watch-worker)/.test(source))
+     throw Error('Business module imported from Agent CLI: ' + source);
    return r;
  }});
 `);
@@ -32,6 +57,29 @@ function cli(args, input = '', gated = true, entry = 'src/agent/cli.mjs') {
   if (r.error) throw r.error;
   return r;
 }
+test('the pure entry guard actually refuses Project ownership and database access', () => {
+  for (const [input, diagnostic] of [
+    [
+      "await import('./src/research-project/project.mts')",
+      'Business module imported from Agent CLI: research-project/project.mts'
+    ],
+    ["await import('node:sqlite')", 'SQLite module used from pure Agent CLI'],
+    [
+      "const { Client } = await import('pg'); new Client()",
+      'PostgreSQL client used from pure Agent CLI'
+    ]
+  ]) {
+    const child = spawnSync(
+      process.execPath,
+      ['--import', forbidProduct, '--input-type=module', '--eval', input],
+      { cwd: root, encoding: 'utf8', timeout: 15000 }
+    );
+    if (child.error) throw child.error;
+    assert.equal(child.status, 1);
+    assert.ok(child.stderr.includes('Error: ' + diagnostic), child.stderr);
+  }
+});
+
 test('generic catalog excludes finance, legacy explicit example still works', () => {
   const list = cli(['--list']);
   assert.equal(list.status, 0, list.stderr);

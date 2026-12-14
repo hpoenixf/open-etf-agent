@@ -5,8 +5,8 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import * as project from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import * as project from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { runResearchCli } from '../src/research-cli.mjs';
 const text = 'Readable original report <script>alert("x")</script> & evidence.';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
@@ -234,7 +234,7 @@ test('no persisted output preserves original failure and explicitly reports no r
   assert.match(work.value.output.deliveryWarning, /尚无可读交付/);
   assert.equal(work.value.output.error, 'PROJECT_REPORT_NOT_READY');
 });
-import { startReader } from '../src/reader.mjs';
+import { startReader } from '../src/reader/server.mts';
 test('inline report refuses a changed projection rather than rendering unverified body', async (t) => {
   const req = await fixture(t),
     view = await project.readResearchOutput(req);

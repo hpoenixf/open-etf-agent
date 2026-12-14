@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fork } from 'node:child_process';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 function start(args) {
   const child = fork(new URL('./fixtures/csv-correction-child.mjs', import.meta.url), args, {
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],

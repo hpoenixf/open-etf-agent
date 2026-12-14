@@ -8,11 +8,11 @@ import {
   dailyHttpWorkspace,
   dailyHttpPostgres
 } from './fixtures/daily-http-workspace.mjs';
-import { createResearchProject, inspectResearchProject } from '../src/research-project.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { createResearchProject, inspectResearchProject } from '../src/research-project/project.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import { migrateDaily } from '../src/gui-host/migrate-daily.mts';
 import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
-import { buildDailyQuestion, validateDailyContext } from '../src/conversation-daily-context.mjs';
+import { buildDailyQuestion, validateDailyContext } from '../src/conversation/daily-context.mts';
 
 const at = (day, hour = '08:00') => Date.parse('2026-11-' + day + 'T' + hour + ':00+08:00');
 const liveConfig = {

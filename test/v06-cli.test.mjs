@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { run } from '../src/runtime.mjs';
-import { createFixtureGateway } from '../src/fixture-gateway.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { createFixtureGateway } from '../src/providers/fixture.mts';
 async function root() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/v06-cli-'));

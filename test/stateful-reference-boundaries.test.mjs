@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { sha256 } from '../src/source.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const bindings = {
   gateway: {
     mode: 'fixture',
@@ -339,8 +339,8 @@ test('original Session anchors first reference rejection to its prior proposal H
 });
 
 test('original PDF integrity failure outranks out-of-range reference correction and cannot request another model', async () => {
-  const { preparePdfSnapshot } = await import('../src/pdf-input.mjs');
-  const { openArtifactStore } = await import('../src/artifacts.mjs');
+  const { preparePdfSnapshot } = await import('../src/pdf/input.mts');
+  const { openArtifactStore } = await import('../src/artifacts/store.mts');
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/reference-pdf-integrity-'));
   let store,

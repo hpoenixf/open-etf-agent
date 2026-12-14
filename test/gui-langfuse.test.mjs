@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { prepareOwnerLangfuse } from '../src/gui-langfuse.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { prepareOwnerLangfuse } from '../src/gui-host/langfuse.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
 const keys = {
   ETF_LANGFUSE_ENABLED: '1',
   ETF_LANGFUSE_REGION: 'us',

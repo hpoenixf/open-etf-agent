@@ -1,4 +1,4 @@
-import { loadProjectSources } from '../project-sources.mjs';
+import { loadProjectSources } from '../research-project/sources.mts';
 import { createKnowledgeIndex, queryKnowledge, BM25_KNOWLEDGE_VERSION } from './index.mts';
 
 // An explicit local search, not an Agent run or a publication receipt.

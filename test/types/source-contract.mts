@@ -6,9 +6,9 @@ import {
   readCatalogPage,
   readFixturePage,
   validateSource
-} from '../../src/source.mjs';
-import { publishImmutable } from '../../src/storage-files.mjs';
-import { validateWebPage } from '../../src/web-source.mjs';
+} from '../../src/artifacts/source.mts';
+import { publishImmutable } from '../../src/storage/files.mts';
+import { validateWebPage } from '../../src/artifacts/web-source.mts';
 declare const raw: unknown;
 const catalog = normalizeDocumentCatalog(raw);
 const selected: AcquiredSource = readCatalogPage(catalog, {

@@ -20,5 +20,5 @@ export function validateContract(c,source,code){
  return {schemaVersion:'a14-preparation-check@1',prepared:true,dispatchAuthorized:false,realAcceptance:'not-started',sourceSha256:digest(source),taskInputSha256:digest(Buffer.from(JSON.stringify(c.tasks))),tasks:10,priorUnknownRequests:2};
 }
 async function regular(p){const s=await lstat(p);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.size>2*1024*1024)fail();return readFile(p);}
-export async function checkInputs(){const c=JSON.parse(await regular(join(base,'acceptance-inputs.json')));const code={};for(const p of sourcePaths)code[p]=await regular(join(root,p));return validateContract(c,await regular(join(base,'acceptance-source.txt')),code);}
+export async function checkInputs(){const c=JSON.parse(await regular(join(base,'acceptance-inputs.json')));const code={};for(const p of sourcePaths)try{code[p]=await regular(join(root,p));}catch(e){if(e?.code==='ENOENT')fail();throw e;}return validateContract(c,await regular(join(base,'acceptance-source.txt')),code);}
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{if(process.argv.length!==2)fail();console.log(JSON.stringify(await checkInputs(),null,2));}catch(e){console.error(e.message);process.exitCode=1;}}

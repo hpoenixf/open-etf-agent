@@ -1,8 +1,8 @@
 import { join } from 'node:path';
-import { openSession } from './session.mjs';
-import { createSharedAdmission } from './admission.mjs';
-import { createChatGateway } from './gateway.mjs';
-import { run, submitRun } from './runtime.mjs';
+import { openSession } from './session/owner.mts';
+import { createSharedAdmission } from './admission/owner.mts';
+import { createChatGateway } from './providers/chat.mts';
+import { run, submitRun } from './composition/runtime.mts';
 
 const config = JSON.parse(process.argv[2]);
 const localEndpoint = new URL(config.endpoint);

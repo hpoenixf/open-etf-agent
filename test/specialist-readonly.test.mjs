@@ -6,9 +6,9 @@ import { createHash } from 'node:crypto';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { runSpecialistDemo, readSpecialistRun } from '../src/specialist-demo.mjs';
-import { openSession } from '../src/session.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { createToolHost } from '../src/tools.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { createToolHost } from '../src/tools/host.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/specialist-readonly-'));

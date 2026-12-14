@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openSpecialistProfiles, recoverSpecialistProfiles } from '../src/specialist-profiles.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import {
+  openSpecialistProfiles,
+  recoverSpecialistProfiles
+} from '../src/child/specialist-profiles.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 const method = structuredClone(CLAIM_COMPARISON_METHOD);
 async function fixture(t) {
   const root = await mkdtemp(join(process.env.V027_TEST_ROOT ?? tmpdir(), 'profiles-'));
@@ -137,7 +140,7 @@ test('separate process CAS has one winner; uncommitted temp ignored and torn com
   const f = await fixture(t),
     s = await openSpecialistProfiles({ ...f, create: true }),
     p = await s.createProfile(randomUUID(), input);
-  const moduleUrl = pathToFileURL(join(process.cwd(), 'src/specialist-profiles.mjs')).href;
+  const moduleUrl = pathToFileURL(join(process.cwd(), 'src/child/specialist-profiles.mts')).href;
   const script = `import {openSpecialistProfiles,recoverSpecialistProfiles} from ${JSON.stringify(moduleUrl)};const s=await openSpecialistProfiles(${JSON.stringify({ directory: f.directory, projectId: f.projectId })});process.send('ready');process.once('message',async()=>{try{await s.updateProfile(${JSON.stringify(p.profileId)},1,${JSON.stringify(input)});process.send('won');}catch(e){process.send('rejected');}process.disconnect();});`;
   const children = [0, 1].map(() =>
     spawn(process.execPath, ['--input-type=module', '--eval', script], {

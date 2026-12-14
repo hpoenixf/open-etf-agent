@@ -12,17 +12,17 @@ type Signals = {
   off(signal: 'SIGINT' | 'SIGTERM', listener: () => void): unknown;
 };
 type ResearchIO = { stdout?: Sink; stderr?: Sink; signals?: Signals };
-import { openResearchMaterials as openResearchMaterialsImpl } from '../research-materials.mjs';
+import { openResearchMaterials as openResearchMaterialsImpl } from './materials.mts';
 import {
   confirmScheduledTask,
   listScheduledTasks,
   inspectScheduledTask,
   cancelScheduledTask,
   runDueScheduledTasks
-} from '../scheduled-tasks.mjs';
+} from '../schedule/tasks.mts';
 import { open, constants } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
-import { safeDirectory } from '../storage-files.mjs';
+import { safeDirectory } from '../storage/files.mts';
 import {
   openProjectSpecialists,
   maintainResearchUnknownCapacity,
@@ -44,24 +44,24 @@ import {
   inspectResearchInteraction,
   inspectResearchChildren,
   cancelResearchChild
-} from '../research-project.mjs';
-import { importProjectSources, loadProjectSources } from '../project-sources.mjs';
-import { inspectResearchKnowledge } from '../research-project.mjs';
-import { queryImportedKnowledge } from '../local-knowledge.mjs';
+} from './project.mts';
+import { importProjectSources, loadProjectSources } from './sources.mts';
+import { inspectResearchKnowledge } from './project.mts';
+import { queryImportedKnowledge } from '../knowledge/imported.mts';
 import {
   queryCurrentKnowledge,
   rebuildCurrentKnowledge,
   readCurrentKnowledgePage
-} from '../current-knowledge.mjs';
-import { inspectResearchCapacity } from '../research-project.mjs';
-import { createActionConfirmations } from '../action-confirmation.mjs';
-import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory.mjs';
-import { startReader } from '../reader.mjs';
+} from '../knowledge/current.mts';
+import { inspectResearchCapacity } from './project.mts';
+import { createActionConfirmations } from '../actions/confirmation.mts';
+import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory/library.mts';
+import { startReader } from '../reader/server.mts';
 import {
   acquireProjectWebSources as acquireProjectWebSourcesImpl,
   inspectWebAcquisition
-} from '../web-acquisition.mjs';
-import { OWNER_LINKED_PDF_REVISION } from '../gui-owner-web.mjs';
+} from '../web/acquisition.mts';
+import { OWNER_LINKED_PDF_REVISION } from '../gui-host/owner-web.mts';
 // These JS adapters infer optional destructured settings as absent or null-only.
 const openResearchMaterials = openResearchMaterialsImpl as (input: {
   projectDir: string;
@@ -545,7 +545,7 @@ export async function runResearchCli(
       if (typeof o.store !== 'string' || typeof o.conversation !== 'string')
         fail('CLI_REQUIRED_OPTION');
       // Local action confirmations own the SQLite-backed reminder adapter.
-      const { reminderConfirmationAdapter } = await import('../reminder-confirmation.mjs');
+      const { reminderConfirmationAdapter } = await import('../actions/reminder-confirmation.mts');
       const actions = createActionConfirmations({
         directory: o.store,
         workspaceId: 'local-cli',
@@ -568,7 +568,7 @@ export async function runResearchCli(
     }
     if (command.startsWith('reminder ')) {
       if (typeof o.store !== 'string') fail('CLI_REQUIRED_OPTION');
-      const { actionReminder } = await import('../action-reminders.mjs');
+      const { actionReminder } = await import('../actions/reminders.mts');
       emit(
         await actionReminder({
           store: o.store,

@@ -28,7 +28,7 @@ async function start(
 ) {
   // Add a wait only to the offline fixture's model, not to application,
   // transaction, or HTTP code. The real CLI and runtime still claim the Run.
-  const guiModule = new URL('../src/gui-server.mjs', import.meta.url).href;
+  const guiModule = new URL('../src/gui-host/server.mts', import.meta.url).href;
   // Keep the public entry point; inject barriers only into its implementation,
   // not into the re-export shim or a database/HTTP transport.
   const guiImplementation = new URL('../src/gui-host/server.mts', import.meta.url).href;
@@ -363,7 +363,7 @@ for (const running of [false, true]) {
         };
         // Submit in a separate process so this active, durable turn has no
         // running GUI worker. It must still be cancellable by the real Web host.
-        const conversationModule = new URL('../src/conversation.mjs', import.meta.url).href;
+        const conversationModule = new URL('../src/conversation/service.mts', import.meta.url).href;
         const { stdout } = await exec(
           process.execPath,
           [

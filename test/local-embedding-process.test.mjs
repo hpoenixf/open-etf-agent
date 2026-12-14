@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLocalEmbeddingBackend } from '../src/local-embedding-process.mjs';
-import { encodeTypedInputs } from '../src/embedding-protocol.mjs';
+import { createLocalEmbeddingBackend } from '../src/embedding/local-embedding-process.mts';
+import { encodeTypedInputs } from '../src/embedding/embedding-protocol.mts';
 const identity = { model: 'synthetic', manifestSha256: 'a'.repeat(64) };
 const script = `let b='';process.stdin.on('data',c=>{b+=c;let n;while((n=b.indexOf('\\n'))>=0){let r=JSON.parse(b.slice(0,n));b=b.slice(n+1);process.stdout.write(JSON.stringify({id:r.id,manifestSha256:r.manifestSha256,result:r.operation==='tokenize'?{tokenIds:[1,2],truncated:false}:{vector:r.operation==='document'?[1,0]:[0,1],truncated:false,tokenIdsSha256:r.input.tokenIdsSha256}})+'\\n');}});`;
 const config = (extra) => ({
@@ -82,7 +82,7 @@ test('sparse command arguments rejected before process spawn', () => {
 test('JSON null, primitives and arrays reject without crashing the host', async () => {
   const { spawnSync } = await import('node:child_process');
   for (const value of ['null', 'true', '1', '"text"', '[]']) {
-    const childCode = `import {createLocalEmbeddingBackend} from './src/local-embedding-process.mjs'; const b=createLocalEmbeddingBackend(${JSON.stringify(config({ args: ['-e', `process.stdin.once('data',()=>console.log(${JSON.stringify(value)}))`] }))});try {await b.tokenize({text:'x'});process.exitCode=9;} catch(e){if(e.code!=='EMBEDDING_PROCESS_PROTOCOL')process.exitCode=8;}finally{b.close();}`;
+    const childCode = `import {createLocalEmbeddingBackend} from './src/embedding/local-embedding-process.mts'; const b=createLocalEmbeddingBackend(${JSON.stringify(config({ args: ['-e', `process.stdin.once('data',()=>console.log(${JSON.stringify(value)}))`] }))});try {await b.tokenize({text:'x'});process.exitCode=9;} catch(e){if(e.code!=='EMBEDDING_PROCESS_PROTOCOL')process.exitCode=8;}finally{b.close();}`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], {
       encoding: 'utf8',
       timeout: 3000

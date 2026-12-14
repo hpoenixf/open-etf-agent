@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { createFixtureGateway } from '../src/fixture-gateway.mjs';
-import { evaluateRuns } from '../src/evaluate.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { createFixtureGateway } from '../src/providers/fixture.mts';
+import { evaluateRuns } from '../src/evaluation/evaluate.mts';
 async function root() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/http-evaluate-'));

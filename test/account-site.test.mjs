@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { accountProjectBasename, startAccountSite } from '../src/account-site.mjs';
-import { sha256 } from '../src/source.mjs';
+import { accountProjectBasename, startAccountSite } from '../src/account/site.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 import { startPreparedAccountFixture } from './fixtures/account-site-fixture.mjs';
 
 const origin = 'https://agent.example.test',

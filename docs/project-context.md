@@ -34,7 +34,7 @@ The [Runtime compaction implementation](../src/runtime/compaction.mts) and
 [recovery checkpoint validator](../src/runtime/compaction-checkpoint.mts) are
 checked by strict TypeScript. Encoded pressure requires its matching measurement
 budget, and an applied or reused summary carries an acknowledged note reference
-and frontier. The legacy `src/compaction.mjs` import forwards to the same
+and frontier. The legacy `src/runtime/compaction.mts` import forwards to the same
 implementation; it does not introduce a second compactor or a checkpoint format
 change. This does not move the surrounding Runtime, Host context projection or
 Session storage to TypeScript.

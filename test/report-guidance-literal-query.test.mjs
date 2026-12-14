@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { REPORT_GUIDANCE_PROFILE, reportGuidanceFor } from '../src/report-guidance.mjs';
+import { REPORT_GUIDANCE_PROFILE, reportGuidanceFor } from '../src/artifacts/guidance.mts';
 
 test('historical v3 guidance stays byte-for-byte stable', () => {
   assert.equal(

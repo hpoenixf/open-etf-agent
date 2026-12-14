@@ -1,5 +1,5 @@
-import { openMemoryLibrary } from '../memory.mjs';
-import { createMemoryBindings } from '../memory-tools.mjs';
+import { openMemoryLibrary } from './library.mts';
+import { createMemoryBindings } from './tools.mts';
 
 import type { MemoryRevision } from './library.mts';
 import type { MemoryIdentity } from './projection.mts';

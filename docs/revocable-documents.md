@@ -19,7 +19,7 @@ node src/session-cli.mjs publication --session ./test-output/revocable-demo --pr
 node src/session-cli.mjs publication-revisions --session ./test-output/revocable-demo --profile document-revocation@1 --run RUN_ID
 node src/session-cli.mjs publication-event --session ./test-output/revocable-demo --profile document-revocation@1 --run RUN_ID
 # The Run UUID is not the directory basename. Obtain the actual absolute directory.
-RUN_DIRECTORY="$(node --input-type=module -e 'import {openSession} from "./src/session.mjs"; const s=await openSession({directory:process.argv[1],profile:"document-revocation@1",readOnly:true}); try { console.log(s.inspect(process.argv[2]).directory); } finally { s.close(); }' ./test-output/revocable-demo RUN_ID)"
+RUN_DIRECTORY="$(node --input-type=module -e 'import {openSession} from "./src/session/owner.mts"; const s=await openSession({directory:process.argv[1],profile:"document-revocation@1",readOnly:true}); try { console.log(s.inspect(process.argv[2]).directory); } finally { s.close(); }' ./test-output/revocable-demo RUN_ID)"
 node src/reader-cli.mjs --run "$RUN_DIRECTORY" --session ./test-output/revocable-demo --run-id RUN_ID --profile document-revocation@1
 ```
 

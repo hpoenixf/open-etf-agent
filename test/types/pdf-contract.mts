@@ -3,8 +3,8 @@ import {
   normalizePdfSnapshot,
   type PdfSnapshot,
   openPdfInput
-} from '../../src/pdf-input.mjs';
-import { validPdfCell, validPdfTables } from '../../src/pdf-table-evidence.mjs';
+} from '../../src/pdf/input.mts';
+import { validPdfCell, validPdfTables } from '../../src/pdf/table-evidence.mts';
 declare const raw: unknown;
 declare const store: Parameters<typeof openPdfInput>[0]['store'];
 const doc: PdfSnapshot = normalizePdfSnapshot(raw);

@@ -48,13 +48,13 @@ test('15.1 original specialist result and page bytes reach the next encoded Main
   assert.deepEqual(result.rootUsage, { model: 6, tool: 4 });
 });
 
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
 import {
   sourceCheckBinding,
   createSpecialistChildBinding,
   readSpecialistHandoff
-} from '../src/specialist-child.mjs';
+} from '../src/child/specialist.mts';
 const question = 'Original bounded synthetic question.',
   documents = ['atlas-a', 'atlas-b'];
 const call = (id, name, arguments_ = {}) => ({
@@ -399,7 +399,7 @@ test('15.18 Main issues no request while the sole Child request remains pending'
   }
 });
 
-import { createChatGateway } from '../src/gateway.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
 for (const stream of [false, true])
   test(`15.19 original ${stream ? 'incomplete stream remains unknown' : 'complete JSON failure retains the failed Child source handoff'}`, async () => {
     let childRequests = 0,

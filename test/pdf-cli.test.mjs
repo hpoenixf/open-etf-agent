@@ -5,8 +5,8 @@ import { readFile, writeFile, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { sha256 } from '../src/source.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
 const child = (args) =>
   spawnSync(process.execPath, args, {
     encoding: 'utf8',
@@ -43,7 +43,7 @@ test('11.3 PDF CLI exits then a fresh process verifies page report and original 
   const read = child([
     '--input-type=module',
     '--eval',
-    `import{readFile}from'node:fs/promises';import{openArtifactStore}from${JSON.stringify(pathToFileURL(resolve('src/artifacts.mjs')).href)};const d=process.argv[1],m=JSON.parse(await readFile(d+'/manifest.json','utf8'));const s=await openArtifactStore({directory:d,readOnly:true}),r=await s.readRevision(m.receipt.revisionId),pdf=await s.read(r.sources[0].pdf.originalArtifactId),report=await s.read(r.reportId);console.log(JSON.stringify({synthetic:m.synthetic,source:r.sources[0],pdfHash:pdf.sha256,pdfBase64:pdf.bytes.toString('base64'),reportHash:report.sha256,report:report.bytes.toString()}));`,
+    `import{readFile}from'node:fs/promises';import{openArtifactStore}from${JSON.stringify(pathToFileURL(resolve('src/artifacts/store.mts')).href)};const d=process.argv[1],m=JSON.parse(await readFile(d+'/manifest.json','utf8'));const s=await openArtifactStore({directory:d,readOnly:true}),r=await s.readRevision(m.receipt.revisionId),pdf=await s.read(r.sources[0].pdf.originalArtifactId),report=await s.read(r.reportId);console.log(JSON.stringify({synthetic:m.synthetic,source:r.sources[0],pdfHash:pdf.sha256,pdfBase64:pdf.bytes.toString('base64'),reportHash:report.sha256,report:report.bytes.toString()}));`,
     outcome.directory
   ]);
   assert.equal(read.status, 0, read.stderr);

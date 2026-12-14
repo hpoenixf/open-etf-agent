@@ -6,8 +6,8 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:tls';
 import { dailyTransaction } from '../src/gui-host/daily-postgres.mts';
 import { projectPostgres } from '../src/research-project/persistence.mts';
-import { inspectResearchProject } from '../src/research-project.mjs';
-import { inspectScheduledEmailDelivery } from '../src/scheduled-report-email.mjs';
+import { inspectResearchProject } from '../src/research-project/project.mts';
+import { inspectScheduledEmailDelivery } from '../src/schedule/report-email.mts';
 import { dailyHttpPostgres, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 
 const smtpPostgresCase = (name, scenario) => test(name, dailyHttpPostgres, scenario);

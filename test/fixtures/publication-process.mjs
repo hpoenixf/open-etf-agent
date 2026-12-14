@@ -1,7 +1,7 @@
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { run } from '../../src/runtime.mjs';
-import { openSession } from '../../src/session.mjs';
+import { run } from '../../src/composition/runtime.mts';
+import { openSession } from '../../src/session/owner.mts';
 const [directory, stop, runId, tick] = process.argv.slice(2);
 const leaseTick = Number(tick);
 if (!Number.isSafeInteger(leaseTick) || leaseTick < 1)

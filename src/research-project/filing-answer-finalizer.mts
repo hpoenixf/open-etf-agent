@@ -1,5 +1,5 @@
-import { filingPdfEvidence } from '../research-control-policy.mjs';
-import { markdownCitationRefs } from '../gui/markdown.mjs';
+import { filingPdfEvidence } from './control-policy.mts';
+import { markdownCitationRefs } from '../gui/markdown.mts';
 
 const citation = (ref: string) => '[[PDF:' + ref + ']]';
 

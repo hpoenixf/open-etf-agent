@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openArtifactStore } from '../src/artifacts.mjs';
+import { openArtifactStore } from '../src/artifacts/store.mts';
 import { runSpecialistDemo } from '../src/specialist-demo.mjs';
 import {
   prepareReportReview,
@@ -10,7 +10,7 @@ import {
   executeReportReview,
   readReportReview,
   cancelReportReview
-} from '../src/report-review.mjs';
+} from '../src/artifacts/review.mts';
 async function setup() {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/report-review-'));
@@ -145,7 +145,7 @@ test('unknown gateway settlement survives reread and does not replay', async () 
 });
 test('response quote uses UTF16 coordinates and must resolve evidence to this revision', async () => {
   const { request } = await setup();
-  const { validateReportReviewResponse } = await import('../src/report-review.mjs');
+  const { validateReportReviewResponse } = await import('../src/artifacts/review.mts');
   const source = request.packet.revision.sources[0];
   const quote = request.packet.report.text.slice(0, 10);
   const good = {
@@ -179,7 +179,7 @@ test('response quote uses UTF16 coordinates and must resolve evidence to this re
 });
 test('bounded input rejects instead of silently trimming', async () => {
   const { request } = await setup();
-  const { validateReportReviewRequest } = await import('../src/report-review.mjs');
+  const { validateReportReviewRequest } = await import('../src/artifacts/review.mts');
   request.packet.report.text = 'x'.repeat(49000);
   assert.throws(() => validateReportReviewRequest(request), /REVIEW_INPUT_TOO_LARGE/);
 });
@@ -208,7 +208,7 @@ test('protected artifact root cannot be read as an ordinary review source', asyn
 });
 test('ten semantic seeds fit artifact requests and preserve scripted findings without proving efficacy', async () => {
   const { readFile } = await import('node:fs/promises');
-  const { readCatalogPage } = await import('../src/source.mjs');
+  const { readCatalogPage } = await import('../src/artifacts/source.mts');
   const cases = JSON.parse(
     await readFile(new URL('../fixtures/report-review-cases.json', import.meta.url), 'utf8')
   ).cases;
@@ -282,9 +282,9 @@ test('same request ID refuses a different fully valid artifact revision', async 
 });
 test('real Gateway protocol and shared Admission owner execute with offline transport, never a private review budget', async () => {
   const { directory, request } = await setup();
-  const { openSession } = await import('../src/session.mjs');
-  const { createSharedAdmission } = await import('../src/admission.mjs');
-  const { createChatGateway } = await import('../src/gateway.mjs');
+  const { openSession } = await import('../src/session/owner.mts');
+  const { createSharedAdmission } = await import('../src/admission/owner.mts');
+  const { createChatGateway } = await import('../src/providers/chat.mts');
   const binding = {
     mode: 'live',
     provider: 'offline',
@@ -396,9 +396,10 @@ test('host-results@3 retains a complete report larger than legacy question bound
   assert.equal(failure.rootUsage.model, 0);
 });
 test('v026 Web original identity and static-text gaps survive review and cannot be stripped', async () => {
-  const { sha256, readCatalogPage } = await import('../src/source.mjs');
-  const { normalizeWebProvenance, webDocumentIdentity } = await import('../src/web-source.mjs');
-  const { validateReportReviewRequest } = await import('../src/report-review.mjs');
+  const { sha256, readCatalogPage } = await import('../src/artifacts/source.mts');
+  const { normalizeWebProvenance, webDocumentIdentity } =
+    await import('../src/artifacts/web-source.mts');
+  const { validateReportReviewRequest } = await import('../src/artifacts/review.mts');
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/review-web-'));
   const text = 'The annual fee is 0.20%.',

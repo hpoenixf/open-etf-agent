@@ -3,10 +3,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
-import { preparePublication, PUBLICATION_BINDING } from '../src/publication.mjs';
-import { readAdmissionReservation } from '../src/admission-reservation.mjs';
-import { cancelSessionRunAsync } from '../src/session-cancellation.mjs';
-import { admissionTransitionStatement } from '../src/admission-transition.mjs';
+import { preparePublication, PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
+import { readAdmissionReservation } from '../src/admission/reservation.mts';
+import { cancelSessionRunAsync } from '../src/session/cancellation.mts';
+import { admissionTransitionStatement } from '../src/admission/transition.mts';
 import {
   runPostgresDispatchProof,
   runPostgresScopeTransaction,
@@ -17,16 +17,16 @@ import {
 
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { cancelExistingPostgresSession, openSession } from '../src/session.mjs';
-import { createSharedAdmission } from '../src/admission.mjs';
+import { cancelExistingPostgresSession, openSession } from '../src/session/owner.mts';
+import { createSharedAdmission } from '../src/admission/owner.mts';
 import {
   postgresOwnerScope,
   postgresScopeLockKey,
   POSTGRES_SCOPE_LOCK
 } from '../src/postgres/owner-scope.mts';
-import { run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
-import { readProtectedSessionViewAsync } from '../src/session-protected-view.mjs';
+import { run, validateRuntimeCheckpoint } from '../src/composition/runtime.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../src/artifacts/source.mts';
+import { readProtectedSessionViewAsync } from '../src/session/protected-view.mts';
 import { gateway, initialize, options as protectedOptions } from './protected-runtime-fixture.mjs';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;

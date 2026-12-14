@@ -9,13 +9,13 @@ import {
   createConversation,
   inspectConversation,
   readConversationDisplayPage
-} from '../src/conversation.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { inspectResearchProject } from '../src/research-project.mjs';
-import { sha256 } from '../src/source.mjs';
+} from '../src/conversation/service.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { inspectResearchProject } from '../src/research-project/project.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
-const conversationModule = new URL('../src/conversation.mjs', import.meta.url).href;
+const conversationModule = new URL('../src/conversation/service.mts', import.meta.url).href;
 const conversationId = 'pg-index-owner';
 const path = '/api/conversations/' + conversationId;
 const endpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';

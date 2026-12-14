@@ -1,6 +1,6 @@
 import { startReader, type ProtectedStore } from './server.mts';
-import { openSession } from '../session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../source.mjs';
+import { openSession } from '../session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../artifacts/source.mts';
 type SessionOwner = Awaited<ReturnType<typeof openSession>>;
 // Only this checked Session opener can produce the protected v4 contract.
 // These are the method and profile checks performed by the Reader before

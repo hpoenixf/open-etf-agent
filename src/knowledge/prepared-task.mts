@@ -1,6 +1,6 @@
 import { inspectKnowledgeAcquisition } from './acquisition.mts';
-import { submitResearchTask } from '../research-project.mjs';
-import { sha256 } from '../source.mjs';
+import { submitResearchTask } from '../research-project/project.mts';
+import { sha256 } from '../artifacts/source.mts';
 type Task = Parameters<typeof submitResearchTask>[0];
 type PreparedTask = Omit<Partial<Task>, 'knowledgeVectorEvidence'> & {
   projectDir: string;

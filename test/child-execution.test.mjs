@@ -3,20 +3,20 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
-import { sha256 } from '../src/source.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import * as legacyChildModule from '../src/specialist-child.mjs';
-import * as executionModule from '../src/child-execution.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import * as legacyChildModule from '../src/child/specialist.mts';
+import * as executionModule from '../src/child/execution.mts';
 import {
   normalizeChildExecution,
   childExecutionBinding,
   createChildExecutionBinding,
   readChildExecutionHandoff,
   inspectChildExecutions
-} from '../src/child-execution.mjs';
+} from '../src/child/execution.mts';
 const question = 'Compare the selected synthetic observations.',
   documents = ['atlas-a', 'atlas-b'];
 const text =
@@ -1046,7 +1046,7 @@ test('30.3 a late Child answer cannot overwrite independent cancellation or beco
       if (e.runId !== rootId) childId = e.runId;
     },
     child: async () => {
-      const code = `import {openSession} from ${JSON.stringify(new URL('../src/session.mjs', import.meta.url).href)};const s=await openSession({directory:${JSON.stringify(sessionDirectory)}});s.cancelChild(${JSON.stringify(rootId)},${JSON.stringify(childId)});s.close();`;
+      const code = `import {openSession} from ${JSON.stringify(new URL('../src/session/owner.mts', import.meta.url).href)};const s=await openSession({directory:${JSON.stringify(sessionDirectory)}});s.cancelChild(${JSON.stringify(rootId)},${JSON.stringify(childId)});s.close();`;
       const other = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
         encoding: 'utf8',
         timeout: 10000

@@ -9,7 +9,7 @@ import {
   type ReportReviewFindings,
   type ReportReviewRecord,
   type ReportReviewRequest
-} from '../../src/report-review.mjs';
+} from '../../src/artifacts/review.mts';
 
 declare const raw: unknown;
 declare const directory: string;

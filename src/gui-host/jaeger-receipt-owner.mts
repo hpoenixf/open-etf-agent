@@ -1,11 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inspectResearchProject, readProjectJson } from '../research-project.mjs';
-import { projectPostgres } from '../project-persistence.mjs';
+import { inspectResearchProject, readProjectJson } from '../research-project/project.mts';
+import { projectPostgres } from '../research-project/persistence.mts';
 import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
 import { jaegerReceiptTables } from '../postgres/schema.mts';
-import { publishImmutable, safeDirectory } from '../storage-files.mjs';
+import { publishImmutable, safeDirectory } from '../storage/files.mts';
 import { createPostgresJaegerReceipts } from './jaeger-receipts-postgres.mts';
 import type { TraceSettlement } from './jaeger-receipt-contract.mts';
 

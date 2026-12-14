@@ -37,42 +37,42 @@ import {
   ownerCaptureBinding
 } from '../owner-memory/conversation-capture.mjs';
 import { visibleResearchOutput, partialResearchOutput } from './output-view.mts';
-import { ON_DEMAND_TOOL_MENU, planResearchToolMenu } from '../research-tool-menu.mjs';
+import { ON_DEMAND_TOOL_MENU, planResearchToolMenu } from '../tools/research-tool-menu.mts';
 import {
   RESEARCH_DELIVERY,
   RESEARCH_DELIVERY_BINDING,
   RESEARCH_DELIVERY_GUIDANCE,
   createResearchDeliveryTool
-} from '../research-delivery-parts.mjs';
+} from './delivery-parts.mts';
 import {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
   DAILY_TOOL_MAX,
   complexFiling
-} from '../research-control-policy.mjs';
-import { currentOwnerRequest } from '../conversation-owner-context.mjs';
+} from './control-policy.mts';
+import { currentOwnerRequest } from '../conversation/owner-context.mts';
 import {
   inputChartChoice,
   hasSuppliedChartData,
   LEGACY_INPUT_CHART_GUIDANCE,
   INPUT_CHART_PROMPT_REVISION
-} from '../financial-chart-input.mjs';
-import { selectedResearchSkillContext } from '../research-skill-context.mjs';
+} from '../finance/chart/input.mts';
+import { selectedResearchSkillContext } from './skill-context.mts';
 import {
   openFinancialAnalysisMethods,
   isFinancialSkill,
   isResearchSkillChoice,
   FINANCIAL_METHODS_REVISION
-} from '../financial-analysis-methods.mjs';
-import { researchNeedsTool, RESEARCH_NEEDS_RECEIPT } from '../research-needs.mjs';
+} from '../finance/financial-analysis-methods.mts';
+import { researchNeedsTool, RESEARCH_NEEDS_RECEIPT } from './needs.mts';
 import {
   CHART_COMPUTE_DATE_MODE,
   CHART_PDF_COMPUTE_CANONICAL,
   linkedChartComputeMode,
   chartComputeMode,
   openChartCompute as openChartComputeImpl
-} from '../financial-chart-compute.mjs';
-import { agentChartChoice, agentChartGuidance, openAgentChart } from '../financial-chart-agent.mjs';
+} from '../finance/chart/compute.mts';
+import { agentChartChoice, agentChartGuidance, openAgentChart } from '../finance/chart/agent.mts';
 import {
   OWNER_CHART_AUTO,
   OWNER_CHART_GUIDANCE,
@@ -81,31 +81,34 @@ import {
   windChartExtension,
   openOwnerChartSkill,
   openSuppliedChartTools
-} from '../financial-chart-owner.mjs';
+} from '../finance/chart/owner.mts';
 import {
   hasResearchEvidence,
   researchIntentTool,
   researchProfileFor,
   ANALYSIS_RESEARCH_REVISION,
   usesResearchNeeds
-} from '../research-intent.mjs';
-import { matchesFrozenPdfCell, pdfSnapshotBinding } from '../pdf-input.mjs';
-import { createDynamicKnowledgeTool, pageVectorIdentity } from '../knowledge-query-tool.mjs';
-import { createProjectLocalEmbedding } from '../local-knowledge-runtime.mjs';
-import { freezeVectorEvidence } from '../knowledge-vectors.mjs';
-import { openSpecialistProfiles, verifySpecialistSelection } from '../specialist-profiles.mjs';
+} from '../tools/research-intent.mts';
+import { matchesFrozenPdfCell, pdfSnapshotBinding } from '../pdf/input.mts';
+import { createDynamicKnowledgeTool, pageVectorIdentity } from '../knowledge/query-tool.mts';
+import { createProjectLocalEmbedding } from '../embedding/local-knowledge-runtime.mts';
+import { freezeVectorEvidence } from '../embedding/knowledge-vectors.mts';
+import {
+  openSpecialistProfiles,
+  verifySpecialistSelection
+} from '../child/specialist-profiles.mts';
 import {
   REPORT_GUIDANCE_PROFILE,
   LOCAL_QUERY_GUIDANCE_PROFILE,
   reportGuidanceFor
-} from '../report-guidance.mjs';
+} from '../artifacts/guidance.mts';
 import {
   normalizeChildExecution,
   childExecutionBinding,
   createChildExecutionBinding,
   createAsyncChildExecutionBindings,
   inspectChildExecutions
-} from '../child-execution.mjs';
+} from '../child/execution.mts';
 import {
   KNOWLEDGE_VERSION,
   LEGACY_KNOWLEDGE_VERSION,
@@ -118,20 +121,20 @@ import {
   createKnowledgeTool,
   KNOWLEDGE_CONTEXT_BYTES,
   KNOWLEDGE_TASK_GUIDANCE
-} from '../knowledge.mjs';
+} from '../knowledge/index.mts';
 import { readdir, mkdir } from 'node:fs/promises';
 import {
   INTERACTION_PROFILE,
   INTERACTION_BINDING,
   validateInteractionConfig
-} from '../human-interaction.mjs';
+} from '../human/interaction.mts';
 import { open, constants, rename, unlink, lstat } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
-import { sha256 } from '../source.mjs';
-import { loadProjectSources } from '../project-sources.mjs';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { loadProjectSources } from './sources.mts';
 import {
   OWNER_LINKED_PDF_REVISION,
   OWNER_LINKED_PDF_LOCAL_MISS,
@@ -143,9 +146,9 @@ import {
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_WEB_EXCERPTS_URL_MISS,
   OWNER_WEB_EXCERPTS_REDIRECT_MISS
-} from '../gui-owner-web.mjs';
-import { ORIGINAL_READ_OUTCOME } from '../original-read-outcome.mjs';
-import { readOriginalEvidence } from '../conversation-owner-read-sources.mjs';
+} from '../gui-host/owner-web.mts';
+import { ORIGINAL_READ_OUTCOME } from '../web/original-read-outcome.mts';
+import { readOriginalEvidence } from '../conversation/owner-read-sources.mts';
 import {
   cancelExistingPostgresSession,
   inspectExistingPostgresSession,
@@ -154,14 +157,15 @@ import {
   receiveExistingPostgresResponse,
   openNativePostgresSession,
   openSession
-} from '../session.mjs';
+} from '../session/owner.mts';
 import { withPostgresDispatchSessionTurn } from '../postgres/async-transaction.mts';
+import { newProjectPersistence, projectPostgres as projectPostgresImpl } from './persistence.mts';
 import {
-  newProjectPersistence,
-  projectPostgres as projectPostgresImpl
-} from '../project-persistence.mjs';
-import { submitRun, confirmScheduledRun, materializeScheduledRun } from '../runtime.mjs';
-import { workRun } from '../worker.mjs';
+  submitRun,
+  confirmScheduledRun,
+  materializeScheduledRun
+} from '../composition/runtime.mts';
+import { workRun } from '../runtime/worker.mts';
 import {
   CHAT_REQUEST_MAX_BYTES,
   createChatGateway as createChatGatewayImpl,
@@ -173,55 +177,55 @@ import {
   GO_GLM_EFFORT_PREVIEW,
   matchesGoGlmEffortRoute,
   offerReasoningEffort
-} from '../gateway.mjs';
+} from '../providers/chat.mts';
 import {
   createSharedAdmission,
   openPostgresAdmissionReader,
   openPostgresAdmissionWriter,
   readPostgresAdmissionGroup
-} from '../admission.mjs';
-import { terraRouteUnavailable as terraRouteUnavailableImpl } from '../terra-route-health.mjs';
+} from '../admission/owner.mts';
+import { terraRouteUnavailable as terraRouteUnavailableImpl } from '../providers/terra-route-health.mts';
 import {
   createGeminiFreeGateway as createGeminiFreeGatewayImpl,
   GEMINI_FREE_MODEL,
   GEMINI_FREE_MODEL_ALTERNATE
-} from '../gemini-free-gateway.mjs';
+} from '../providers/gemini-free.mts';
 import {
   createOpenAIResponsesGateway as createOpenAIResponsesGatewayImpl,
   matchesOpenAIResponsesRoute,
   OPENAI_RESPONSES_MODEL,
   OPENAI_OWNER_REQUEST_BYTES
-} from '../openai-responses-gateway.mjs';
-import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory.mjs';
-import { openDurableMemory as openDurableMemoryImpl } from '../durable-memory.mjs';
-import { isNativeMemoryTool } from '../memory-tools.mjs';
+} from '../providers/openai-responses.mts';
+import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory/library.mts';
+import { openDurableMemory as openDurableMemoryImpl } from '../memory/durable.mts';
+import { isNativeMemoryTool } from '../memory/tools.mts';
 import {
   freezeMemorySelection,
   memoryEntryIdentities,
   normalizeMemoryIds,
   openSelectedMemory,
   validateMemorySelection as validateSelectedMemory
-} from '../selected-memory.mjs';
-import { projectMemory } from '../memory-projection.mjs';
-import { createSpecialistChildBinding, sourceCheckBinding } from '../specialist-child.mjs';
-import { normalizeChildMethod } from '../child.mjs';
+} from '../memory/selected.mts';
+import { projectMemory } from '../memory/projection.mts';
+import { createSpecialistChildBinding, sourceCheckBinding } from '../child/specialist.mts';
+import { normalizeChildMethod } from '../child/runner.mts';
 import {
   RESPONSE_PROFILE,
   RESPONSE_COMPOSITION_BINDING,
   OWNER_CLARIFICATION,
   OWNER_CLARIFICATION_BINDING
-} from '../human-response.mjs';
+} from '../human/response.mts';
 import {
   SCHEDULE_PROFILE,
   SCHEDULE_COMPOSITION_BINDING,
   scheduleRunId,
   validateSchedule
-} from '../schedule.mjs';
-import { PUBLICATION_BINDING } from '../publication.mjs';
-import { createTaskTime as createTaskTimeImpl, taskTimeInput } from '../temporal.mjs';
-import { openArtifactStore as openArtifactStoreImpl } from '../artifacts.mjs';
-import { inspectTrustedPlugins } from '../plugins.mjs';
-import { loadProjectPlugins } from '../project-plugins.mjs';
+} from '../schedule/schedule.mts';
+import { PUBLICATION_BINDING } from '../artifacts/publication.mts';
+import { createTaskTime as createTaskTimeImpl, taskTimeInput } from '../runtime/temporal.mts';
+import { openArtifactStore as openArtifactStoreImpl } from '../artifacts/store.mts';
+import { inspectTrustedPlugins } from '../tools/plugins.mts';
+import { loadProjectPlugins } from './plugins.mts';
 // JS destructuring with defaults loses optional keys under allowJs. Keep
 // each imported port's concrete result and type the inputs this Project sends.
 const createTaskTime = createTaskTimeImpl as (
@@ -2429,7 +2433,7 @@ async function assemble(
         });
       }
       if (connectivity.wind) {
-        const { openOwnerWind: windFactory } = await import('../gui-owner-wind.mjs');
+        const { openOwnerWind: windFactory } = await import('../gui-host/owner-wind.mts');
         const openOwnerWind = windFactory as (input: {
           settings?: unknown;
           projectDir: string;

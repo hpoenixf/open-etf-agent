@@ -6,8 +6,8 @@ import { open, constants, lstat, realpath } from 'node:fs/promises';
 import { resolve, join, dirname, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { registerHooks, isBuiltin } from 'node:module';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
-import { sha256 } from '../source.mjs';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
+import { sha256 } from '../artifacts/source.mts';
 
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });

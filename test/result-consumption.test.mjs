@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createResultStore } from '../src/results.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { calculateChange } from '../src/calculation.mjs';
-import { sha256 } from '../src/source.mjs';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { calculateChange } from '../src/core/calculation.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const rows = () => [
   { id: 'baseline', value: 100, unit: 'amount', currency: 'USD', dataAsOf: '2026-10-01' },
   { id: 'unselected', value: 999, unit: 'amount', currency: 'USD', dataAsOf: '2026-10-01' },

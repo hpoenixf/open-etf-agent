@@ -8,7 +8,7 @@ import {
   verifyKnowledgeResult,
   KNOWLEDGE_VERSION,
   LEGACY_KNOWLEDGE_VERSION
-} from '../src/knowledge.mjs';
+} from '../src/knowledge/index.mts';
 const catalog = {
   schemaVersion: 'document-catalog@1',
   id: 'versions',
@@ -47,8 +47,8 @@ import {
   inspectResearchKnowledge,
   inspectResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { createHash } from 'node:crypto';
 const canonical = (v) =>
   JSON.stringify(v, (_, x) =>

@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acquireWebPage } from '../src/web-transport.mjs';
+import { acquireWebPage } from '../src/web/transport.mts';
 import {
   normalizeWebUrl,
   publicAddresses,
   webLimits,
   boundedRobotsText,
   normalizeRobotsOctets
-} from '../src/web-policy.mjs';
-import { extractWebText } from '../src/web-extraction.mjs';
+} from '../src/web/policy.mts';
+import { extractWebText } from '../src/web/extraction.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 const page = 'https://example.org/a',
   robot = 'https://example.org/robots.txt';

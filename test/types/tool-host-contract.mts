@@ -5,7 +5,7 @@ import {
   type ToolExtension,
   type ToolHostOptions,
   type ToolResult
-} from '../../src/tools.mjs';
+} from '../../src/tools/host.mts';
 import type { RuntimeToolCall } from '../../src/runtime/proposal.mts';
 
 declare const options: ToolHostOptions;

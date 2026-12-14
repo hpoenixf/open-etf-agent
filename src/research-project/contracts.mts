@@ -186,7 +186,7 @@ export type Controls = {
   ownerWebTransport?: object;
   ownerWindSettings?: unknown;
   ownerSearchSettings?: Parameters<
-    typeof import('../gui-owner-web.mjs').openOwnerWeb
+    typeof import('../gui-host/owner-web.mts').openOwnerWeb
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
   observeGuiRun?: (event: unknown) => unknown;

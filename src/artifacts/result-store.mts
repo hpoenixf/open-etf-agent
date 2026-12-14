@@ -2,10 +2,10 @@ import { open, constants, lstat, rename, unlink, readdir } from 'node:fs/promise
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
-import { validateSource, sha256 } from '../source.mjs';
-import { validateNote, noteRef } from '../working-note.mjs';
-import { validateCalculation } from '../calculation.mjs';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
+import { validateSource, sha256 } from './source.mts';
+import { validateNote, noteRef } from '../runtime/working-note.mts';
+import { validateCalculation } from '../core/calculation.mts';
 import {
   comparisonRows,
   derivedDescriptor,

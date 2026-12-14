@@ -9,7 +9,7 @@ import {
   postgresOwnerScope,
   postgresScopeLockKey
 } from '../src/postgres/owner-scope.mts';
-import { importProjectSources } from '../src/project-sources.mjs';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   createResearchProject,
   inspectResearchCapacity,
@@ -17,7 +17,7 @@ import {
   respondResearchTask,
   submitResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const realDatabase = {

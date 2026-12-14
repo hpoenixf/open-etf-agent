@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createResearchProject, readResearchReport } from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import { createResearchProject, readResearchReport } from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   confirmScheduledTask,
   listScheduledTasks,
   inspectScheduledTask,
   cancelScheduledTask,
   runDueScheduledTasks
-} from '../src/scheduled-tasks.mjs';
+} from '../src/schedule/tasks.mts';
 async function setup() {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/scheduled-host-'));

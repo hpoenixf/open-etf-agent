@@ -1,4 +1,4 @@
-import { OPENCODE_GO_CURRENT_ENDPOINT, PROVIDER_IDLE_CODE } from '../gateway.mjs';
+import { OPENCODE_GO_CURRENT_ENDPOINT, PROVIDER_IDLE_CODE } from './chat.mts';
 
 interface GoHealthOptions {
   fetchImpl?: typeof fetch;

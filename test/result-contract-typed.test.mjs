@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import * as publicApi from '../src/results.mjs';
+import * as publicApi from '../src/artifacts/result-store.mts';
 import * as typed from '../src/artifacts/result-contract.mts';
-import { readFixturePage } from '../src/tools.mjs';
+import { readFixturePage } from '../src/tools/host.mts';
 
 test('existing result descriptor and reference APIs are the typed implementation', () => {
   assert.deepEqual(Object.keys(publicApi), [

@@ -1,8 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { lstatSync, openSync, closeSync, readSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { localRows } from '../local-runtime-rows.mjs';
-import { ensureSafeDirectory } from '../storage-files.mjs';
+import { localRows } from '../runtime/local-rows.mts';
+import { ensureSafeDirectory } from '../storage/files.mts';
 import { safeExistingDirectory } from './directory.mts';
 import { prepareSessionRecovery } from './recovery.mts';
 import { fail } from './codec.mts';

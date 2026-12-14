@@ -1,14 +1,14 @@
-import { PUBLICATION_BINDING } from '../publication.mjs';
+import { PUBLICATION_BINDING } from '../artifacts/publication.mts';
 import { childExecutionBinding, scope, select } from './execution-profile.mts';
 import type { ScopeInput, SelectedScope } from './execution-profile.mts';
 import type { State, Call, ToolResult, ChildFact } from '../session/contracts.mts';
 import type { Bindings } from '../session/definition.mts';
 import type { HostSnapshot } from '../tools/host-contract.mts';
-import { validateRuntimeCheckpoint } from '../runtime.mjs';
-import { childMethodQuestion } from '../child.mjs';
-import { createToolHost } from '../tools.mjs';
-import { readChildSources } from '../child-results.mjs';
-import { sha256, documentCatalogBinding } from '../source.mjs';
+import { validateRuntimeCheckpoint } from '../composition/runtime.mts';
+import { childMethodQuestion } from './runner.mts';
+import { createToolHost } from '../tools/host.mts';
+import { readChildSources } from '../artifacts/child-results.mts';
+import { sha256, documentCatalogBinding } from '../artifacts/source.mts';
 
 type TerminalOutcome = {
   runId?: string;

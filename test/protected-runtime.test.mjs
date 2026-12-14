@@ -4,12 +4,12 @@ import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promise
 import { resolve, join } from 'node:path';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/source.mjs';
-import { run } from '../src/runtime.mjs';
-import { startReader } from '../src/reader.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { assertHostSnapshotVersion, validateProtectedHostSnapshot } from '../src/tools.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/artifacts/source.mts';
+import { run } from '../src/composition/runtime.mts';
+import { startReader } from '../src/reader/server.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { assertHostSnapshotVersion, validateProtectedHostSnapshot } from '../src/tools/host.mts';
 import { initialize, gateway, options, bindings } from './protected-runtime-fixture.mjs';
 async function fixture(t) {
   await mkdir('test-output', { recursive: true });

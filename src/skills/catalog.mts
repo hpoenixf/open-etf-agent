@@ -1,7 +1,7 @@
 import { readdir, lstat, realpath, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { resolve, join, relative, isAbsolute } from 'node:path';
-import { sha256, safeDirectory } from '../tools.mjs';
+import { sha256, safeDirectory } from '../tools/host.mts';
 
 interface CatalogOptions {
   root: string;

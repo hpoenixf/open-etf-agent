@@ -7,14 +7,14 @@ import {
   submitResearchTask,
   workResearchTask,
   inspectResearchRequests
-} from '../src/research-project.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+} from '../src/research-project/project.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import {
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER,
   GO_DEEPSEEK_MODEL,
   GO_MIMO_MODEL
-} from '../src/gateway.mjs';
+} from '../src/providers/chat.mts';
 
 const fakeKey = 'placeholder-not-a-real-key';
 const answer = () =>
@@ -151,7 +151,7 @@ test('disabled feature and exhausted model budget cannot send fallback', async (
 
 test('independent OpenAI route sends only after both Go denials, preserves tool continuation over a paused worker', async (t) => {
   const { OPENAI_RESPONSES_MODEL, OPENAI_RESPONSES_ENDPOINT } =
-    await import('../src/openai-responses-gateway.mjs');
+    await import('../src/providers/openai-responses.mts');
   const directory = await mkdtemp(resolve('test-output/failover-openai-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { config } = prepareGuiLiveConfig(
@@ -288,7 +288,7 @@ test('independent OpenAI route sends only after both Go denials, preserves tool 
 
 test('OpenAI requires explicit per-run consent, shares no Go key, and honors durable attempt cap', async (t) => {
   const { OPENAI_RESPONSES_MODEL, OPENAI_RESPONSES_ENDPOINT } =
-    await import('../src/openai-responses-gateway.mjs');
+    await import('../src/providers/openai-responses.mts');
   const directory = await mkdtemp(resolve('test-output/failover-openai-cap-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { config } = prepareGuiLiveConfig(
@@ -391,7 +391,7 @@ test('OpenAI requires explicit per-run consent, shares no Go key, and honors dur
 
 test('Responses continuation over the old 64 KiB cap preserves opaque reasoning and the next reservation', async (t) => {
   const { OPENAI_RESPONSES_MODEL, OPENAI_RESPONSES_ENDPOINT } =
-    await import('../src/openai-responses-gateway.mjs');
+    await import('../src/providers/openai-responses.mts');
   const directory = await mkdtemp(resolve('test-output/failover-openai-context-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const openAIKey = 'synthetic-context-alternate';
@@ -496,9 +496,9 @@ test('Responses continuation over the old 64 KiB cap preserves opaque reasoning 
 
 test('Terra clarification keeps the original native wire identity after a durable wait and reply', async (t) => {
   const { OPENAI_RESPONSES_MODEL, OPENAI_RESPONSES_ENDPOINT } =
-    await import('../src/openai-responses-gateway.mjs');
+    await import('../src/providers/openai-responses.mts');
   const { listResearchInteractions, respondResearchTask, readResearchOutput } =
-    await import('../src/research-project.mjs');
+    await import('../src/research-project/project.mts');
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/failover-clarification-'));
   t.after(() => rm(projectDir, { recursive: true, force: true }));

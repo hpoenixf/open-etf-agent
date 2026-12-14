@@ -7,10 +7,10 @@ import {
   submitResearchTask,
   workResearchTask,
   readProjectJson
-} from './research-project.mjs';
-import { importProjectSources } from './project-sources.mjs';
-import { RESEARCH_DELIVERY } from './research-delivery-parts.mjs';
-import { resumeResearchDelivery } from './research-recovery.mjs';
+} from './research-project/project.mts';
+import { importProjectSources } from './research-project/sources.mts';
+import { RESEARCH_DELIVERY } from './research-project/delivery-parts.mts';
+import { resumeResearchDelivery } from './research-project/recovery.mts';
 
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });

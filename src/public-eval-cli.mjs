@@ -4,10 +4,10 @@ import { constants, mkdtemp, open } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportLiveCampaign } from './live-evaluation-export.mjs';
-import { evaluateRuns } from './evaluate.mjs';
+import { evaluateRuns } from './evaluation/evaluate.mts';
 import { buildEvalObservation } from './eval-observation.mjs';
 import { compareEvaluationReplays, replayEvaluation } from './eval-replay.mjs';
-import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage-files.mjs';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage/files.mts';
 
 const ids = ['T1', 'T2', 'T3', 'T4'];
 const help = [

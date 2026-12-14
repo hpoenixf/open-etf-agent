@@ -1,7 +1,7 @@
-import { projectMemoryEffect } from '../../src/memory-effects.mjs';
-import { createMemoryBindings } from '../../src/memory-tools.mjs';
-import { projectMemory } from '../../src/memory-projection.mjs';
-import { searchPages } from '../../src/retrieval.mjs';
+import { projectMemoryEffect } from '../../src/memory/effects.mts';
+import { createMemoryBindings } from '../../src/memory/tools.mts';
+import { projectMemory } from '../../src/memory/projection.mts';
+import { searchPages } from '../../src/memory/retrieval.mts';
 declare const untrusted: unknown;
 const effect = projectMemoryEffect(untrusted);
 if (effect) {
@@ -23,10 +23,10 @@ void [projected, bindings];
 createMemoryBindings({ library, intents: [untrusted] });
 // @ts-expect-error retrieval must remain scoped
 searchPages({ query: 'cash', documents: [] });
-import { openMemoryLibrary } from '../../src/memory.mjs';
-import { openSelectedMemory } from '../../src/selected-memory.mjs';
-import { openMemoryConsumer } from '../../src/memory-consumer.mjs';
-import { openDurableMemory } from '../../src/durable-memory.mjs';
+import { openMemoryLibrary } from '../../src/memory/library.mts';
+import { openSelectedMemory } from '../../src/memory/selected.mts';
+import { openMemoryConsumer } from '../../src/memory/consumer.mts';
+import { openDurableMemory } from '../../src/memory/durable.mts';
 declare const selected: Awaited<ReturnType<typeof openSelectedMemory>>;
 declare const local: Awaited<ReturnType<typeof openMemoryLibrary>>;
 declare const durable: Awaited<ReturnType<typeof openDurableMemory>>;

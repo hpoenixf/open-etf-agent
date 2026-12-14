@@ -8,7 +8,7 @@ import {
   hasResearchEvidence,
   readResearchIntent,
   validResearchProfile
-} from '../research-intent.mjs';
+} from '../tools/research-intent.mts';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
   Diagnostic,

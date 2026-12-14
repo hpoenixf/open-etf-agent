@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { sha256 } from '../src/source.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 import {
   CLAIM_COMPARISON_METHOD,
   normalizeChildMethod,
@@ -12,12 +12,12 @@ import {
   SOURCE_CHECK_METHOD,
   SOURCE_CHECK_LIMITS,
   sourceCheckQuestion
-} from '../src/child.mjs';
+} from '../src/child/runner.mts';
 import {
   sourceCheckBinding,
   createSpecialistChildBinding,
   readSpecialistHandoff
-} from '../src/specialist-child.mjs';
+} from '../src/child/specialist.mts';
 const question = 'Compare conditions in the two selected synthetic sources.',
   documents = ['atlas-a', 'atlas-b'];
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });

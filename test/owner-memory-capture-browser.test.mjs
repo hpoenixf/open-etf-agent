@@ -3,13 +3,16 @@ import test from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { currentOwnerRequest } from '../src/conversation-owner-context.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { currentOwnerRequest } from '../src/conversation/owner-context.mts';
 import {
   openConversationMemoryGrant,
   OWNER_MEMORY_PROPOSAL_TOOL
 } from '../src/owner-memory/conversation-capture.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
 
 const explicit = '以后也按这习惯来：我更喜欢先看结论';
 const suggestion = '我的复盘习惯是周五做一张总结图';

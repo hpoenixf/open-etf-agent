@@ -1,5 +1,5 @@
-import { WEB_ORIGINAL_MAX_BYTES } from '../web-policy.mjs';
-import { validWebTextProfile, webTextPageLimit, validWebTextPage } from '../web-text-pages.mjs';
+import { WEB_ORIGINAL_MAX_BYTES } from '../web/policy.mts';
+import { validWebTextProfile, webTextPageLimit, validWebTextPage } from './web-text-pages.mts';
 import { createHash } from 'node:crypto';
 
 type Fields = Readonly<Record<string, unknown>>;

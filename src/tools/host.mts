@@ -1,23 +1,27 @@
-import { projectControlProofs } from '../context.mjs';
-import { ORIGINAL_READ_CORRECTION } from '../run-control.mjs';
-import { validateOwnerWebPageInput } from '../web-policy.mjs';
-import { webOriginalArtifactId, webOriginalBytes, webProvenanceSha256 } from '../web-source.mjs';
-import { prepareReportAssessment, assessmentHash } from '../report-assessment.mjs';
-import { verifyKnowledgeResult } from '../knowledge.mjs';
+import { projectControlProofs } from '../runtime/context.mts';
+import { ORIGINAL_READ_CORRECTION } from '../runtime/run-control.mts';
+import { validateOwnerWebPageInput } from '../web/policy.mts';
+import {
+  webOriginalArtifactId,
+  webOriginalBytes,
+  webProvenanceSha256
+} from '../artifacts/web-source.mts';
+import { prepareReportAssessment, assessmentHash } from '../artifacts/assessment.mts';
+import { verifyKnowledgeResult } from '../knowledge/index.mts';
 import {
   isNativeSpecialistProofOwner,
   specialistGroupRefusal,
   specialistHistoricalGroup
-} from '../specialist-child.mjs';
+} from '../child/specialist.mts';
 import {
   childExecutionGroupRefusal,
   childExecutionHistoricalGroup,
   childExecutionInputRefusal,
   isNativeSerialChildProofOwner
-} from '../child-execution.mjs';
-import { RESPONSE_TOOL, RESPONSE_PROFILE, validateResponseCall } from '../human-response.mjs';
-import { openPdfInput, normalizePdfSnapshot } from '../pdf-input.mjs';
-import { pdfCellLimits } from '../pdf-table-evidence.mjs';
+} from '../child/execution.mts';
+import { RESPONSE_TOOL, RESPONSE_PROFILE, validateResponseCall } from '../human/response.mts';
+import { openPdfInput, normalizePdfSnapshot } from '../pdf/input.mts';
+import { pdfCellLimits } from '../pdf/table-evidence.mts';
 import {
   openArtifactStore,
   encodeCsv,
@@ -25,16 +29,20 @@ import {
   validateArtifactProtection,
   validateProtectedSourcePayload,
   validateProtectedArtifactDescriptor
-} from '../artifacts.mjs';
-import { saveReport, renderReportContent, REPORT_TEXT_MAX_BYTES } from '../report.mjs';
-import { projectMemoryEffect } from '../memory-effects.mjs';
+} from '../artifacts/store.mts';
+import { saveReport, renderReportContent, REPORT_TEXT_MAX_BYTES } from '../artifacts/report.mts';
+import { projectMemoryEffect } from '../memory/effects.mts';
 import { readFile, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createResultStore, derivedDescriptor, reportReferenceIssue } from '../results.mjs';
-import { calculateChange } from '../calculation.mjs';
+import {
+  createResultStore,
+  derivedDescriptor,
+  reportReferenceIssue
+} from '../artifacts/result-store.mts';
+import { calculateChange } from '../core/calculation.mts';
 import { isDeepStrictEqual } from 'node:util';
-import { safeDirectory } from '../storage-files.mjs';
-export { safeDirectory, ensureSafeDirectory } from '../storage-files.mjs';
+import { safeDirectory } from '../storage/files.mts';
+export { safeDirectory, ensureSafeDirectory } from '../storage/files.mts';
 import {
   sha256,
   validateSource,
@@ -43,8 +51,8 @@ import {
   normalizeDocumentCatalog,
   catalogReadPageSchema,
   readCatalogPage
-} from '../source.mjs';
-export { sha256, validateSource, readFixturePage, READ_PAGE_SCHEMA } from '../source.mjs';
+} from '../artifacts/source.mts';
+export { sha256, validateSource, readFixturePage, READ_PAGE_SCHEMA } from '../artifacts/source.mts';
 import {
   assertHostSnapshotVersion,
   checkpointJsonStable,

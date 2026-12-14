@@ -5,7 +5,7 @@ import { resolve, join } from 'node:path';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 
 const leaseClocks = new Map();
 async function directory() {

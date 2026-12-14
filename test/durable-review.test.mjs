@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { run } from '../src/runtime.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { openSession } from '../src/session.mjs';
-import { sha256 } from '../src/source.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { openSession } from '../src/session/owner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/durable-review-'));

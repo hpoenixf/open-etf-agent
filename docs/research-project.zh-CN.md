@@ -174,7 +174,7 @@ Response 是不可信任务数据，不产生权限；不能代替提供方批�
 
 必须包含 `report`。可选能力为 `calculation`、`csv`、`memory`、`child`、`pdf`、`response`、`schedule`、`compaction`、`task-time`、`trusted-tools`。提供 `allowedTools` 时，只能选择已装配工具，并必须含 `save_report`。配置不能关闭原 Owner 校验。
 
-`child` 默认接入原 source-check 方法，仅覆盖一到两个选定文本文档。Host 可用 `childMethod` 指定版本化 `child-method@1` 描述；`src/child.mjs` 的 `CLAIM_COMPARISON_METHOD` 是有界对照示例。方法文本 hash、工具子集、输入/输出界限及执行额度均受校验；描述中只允许 `read_page`、`read_result`。Child 与 Main 共享根计账，只交派生结果，不能写 Memory、扩大资料权限、最终发布或生成任意后代。这不是模型自行创建角色的注册系统。
+`child` 默认接入原 source-check 方法，仅覆盖一到两个选定文本文档。Host 可用 `childMethod` 指定版本化 `child-method@1` 描述；`src/child/runner.mts` 的 `CLAIM_COMPARISON_METHOD` 是有界对照示例。方法文本 hash、工具子集、输入/输出界限及执行额度均受校验；描述中只允许 `read_page`、`read_result`。Child 与 Main 共享根计账，只交派生结果，不能写 Memory、扩大资料权限、最终发布或生成任意后代。这不是模型自行创建角色的注册系统。
 
 `trusted-tools` 的 `trustedPackages` 项要求 `modulePath`、`sha256` 和 `trustedCodeApproved:true`。入口文件做快照并绑定 hash 用于恢复；不支持 relative 或 bare imports。允许使用的 Node builtins 和 absolute dependency imports 属于显式可信代码，**不是 sandbox，也不是完整依赖闭包快照**；批准时需连同依赖代码审阅。不得加载资料中指定的不可信代码。现有可信 MCP reader 合同不代表支持任意 MCP 服务或工具。
 
@@ -186,7 +186,7 @@ Response 是不可信任务数据，不产生权限；不能代替提供方批�
 
 ## 可导入的应用 API
 
-构建后从 `./dist/src/research-project.mjs`、`./dist/src/project-sources.mjs` 导入；开发时可用对应 `src/` 文件：
+构建后从 `./dist/src/research-project/project.mts`、`./dist/src/research-project/sources.mts` 导入；开发时可用对应 `src/` 文件：
 
 - `validateResearchConfig`、`createResearchProject({directory,config})`、`inspectResearchProject({projectDir})`、`updateResearchProject({projectDir,config,expectedConfigSha256})`。
 - `importProjectSources({projectDir,files})`、`loadProjectSources({projectDir,manifestSha256})`。

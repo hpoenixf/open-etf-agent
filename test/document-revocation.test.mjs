@@ -4,17 +4,17 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 import {
   DOCUMENT_REVOCATION_PROFILE as profile,
   readFixturePage,
   sha256,
   bindProtectedSource,
   validateProtectedSourceBinding
-} from '../src/source.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { preparePublication } from '../src/publication.mjs';
-import { run } from '../src/runtime.mjs';
+} from '../src/artifacts/source.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { preparePublication } from '../src/artifacts/publication.mts';
+import { run } from '../src/composition/runtime.mts';
 const cp = (phase = 'ready', extra = {}) => ({
   schemaVersion: 'runtime-checkpoint@1',
   phase,

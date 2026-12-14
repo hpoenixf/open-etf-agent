@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openLiveLedger, createControlledFetch } from '../src/live-transport.mjs';
+import { openLiveLedger, createControlledFetch } from '../src/providers/live-transport.mts';
 const configuration = {
   endpoint: 'https://provider.example.invalid/v1/chat/completions',
   model: 'synthetic-model',

@@ -1,33 +1,33 @@
 import { appendFile, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { openSession } from '../../src/session.mjs';
-import { createSharedAdmission } from '../../src/admission.mjs';
-import { submitRun } from '../../src/runtime.mjs';
-import { workRun } from '../../src/worker.mjs';
-import { preparePdfSnapshot } from '../../src/pdf-input.mjs';
-import { PUBLICATION_BINDING } from '../../src/publication.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { createSharedAdmission } from '../../src/admission/owner.mts';
+import { submitRun } from '../../src/composition/runtime.mts';
+import { workRun } from '../../src/runtime/worker.mts';
+import { preparePdfSnapshot } from '../../src/pdf/input.mts';
+import { PUBLICATION_BINDING } from '../../src/artifacts/publication.mts';
 import {
   createKnowledgeIndex,
   createKnowledgeTool,
   knowledgeBinding,
   KNOWLEDGE_VERSION
-} from '../../src/knowledge.mjs';
-import { normalizeDocumentCatalog, sha256 } from '../../src/source.mjs';
-import { openAgentChart } from '../../src/financial-chart-agent.mjs';
+} from '../../src/knowledge/index.mts';
+import { normalizeDocumentCatalog, sha256 } from '../../src/artifacts/source.mts';
+import { openAgentChart } from '../../src/finance/chart/agent.mts';
 import {
   createResearchDeliveryTool,
   RESEARCH_DELIVERY_BINDING
-} from '../../src/research-delivery-parts.mjs';
-import { classifyResearchRecovery } from '../../src/research-recovery.mjs';
-import { readChatStream } from '../../src/stream.mjs';
+} from '../../src/research-project/delivery-parts.mts';
+import { classifyResearchRecovery } from '../../src/research-project/recovery.mts';
+import { readChatStream } from '../../src/providers/stream.mts';
 import {
   createChatGateway,
   GO_DEEPSEEK_MODEL,
   GO_MIMO_MODEL,
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
-} from '../../src/gateway.mjs';
+} from '../../src/providers/chat.mts';
 
 const [directory, action, scenario = 'normal', pause = '', clockMs] = process.argv.slice(2);
 // The SQLite process suite advances one shared fixture time between workers.

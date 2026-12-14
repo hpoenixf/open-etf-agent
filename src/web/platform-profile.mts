@@ -2,7 +2,7 @@ import https from 'node:https';
 import { isIP } from 'node:net';
 import ipaddr from 'ipaddr.js';
 import { createHash } from 'node:crypto';
-import { webFailure, publicAddresses } from '../web-policy.mjs';
+import { webFailure, publicAddresses } from './policy.mts';
 import type { Duplex } from 'node:stream';
 import type { PublicAddress } from './policy.mts';
 type SelectorAddress = { address: string; family: 'ipv4' | 'ipv6' };

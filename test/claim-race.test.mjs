@@ -4,8 +4,8 @@ import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const source = resolve(new URL('../src', import.meta.url).pathname);
-const { run } = await import(pathToFileURL(join(source, 'runtime.mjs')));
-const { openSession } = await import(pathToFileURL(join(source, 'session.mjs')));
+const { run } = await import(pathToFileURL(join(source, 'composition/runtime.mts')));
+const { openSession } = await import(pathToFileURL(join(source, 'session/owner.mts')));
 test('claim reads authoritative model reservation instead of stale inspected ready state', async () => {
   const base = resolve(import.meta.dirname, '../test-output');
   await mkdir(base, { recursive: true });

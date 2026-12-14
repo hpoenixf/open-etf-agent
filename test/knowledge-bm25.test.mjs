@@ -10,8 +10,8 @@ import {
   readResearchReport,
   updateResearchProject,
   inspectResearchProject
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   createKnowledgeIndex,
   queryKnowledge,
@@ -20,7 +20,7 @@ import {
   BM25_KNOWLEDGE_VERSION,
   BM25_HEALTH_KNOWLEDGE_VERSION,
   KNOWLEDGE_VERSION
-} from '../src/knowledge.mjs';
+} from '../src/knowledge/index.mts';
 
 const catalog = {
   schemaVersion: 'document-catalog@1',

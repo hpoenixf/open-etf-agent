@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { createScheduleManagementReader } from '../src/schedule-management-read.mjs';
+import { createScheduleManagementReader } from '../src/schedule/management-read.mts';
 
 const url = 'https://example.test/api/schedule-management';
 const call = (f, init, urlOverride) => f(new Request(urlOverride ?? url, init));

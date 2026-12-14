@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { sha256, readFixturePage, READ_PAGE_SCHEMA } from './source.mjs';
+import { sha256, readFixturePage, READ_PAGE_SCHEMA } from './artifacts/source.mts';
 const emptySchema = { type: 'object', properties: {}, additionalProperties: false };
 const exact = (args, keys) => {
   if (

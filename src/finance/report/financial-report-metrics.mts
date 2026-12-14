@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { sha256 } from '../../source.mjs';
+import { sha256 } from '../../artifacts/source.mts';
 import {
   digest,
   fail as failEvidence,

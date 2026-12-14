@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { dailyHttpWorkspace, dailyHttpCase } from './fixtures/daily-http-workspace.mjs';
 import { dailySlot } from '../src/gui-host/daily-watch.mts';
-import { createScheduledReportEmailHook } from '../src/scheduled-report-email.mjs';
+import { createScheduledReportEmailHook } from '../src/schedule/report-email.mts';
 
 const at = (s) => Date.parse('2026-11-' + s + '+08:00');
 const fixed = {
@@ -265,7 +265,7 @@ dailyHttpCase(
 
 async function reconcileLostWatchIndex(t, postgres = false) {
   const { createConversation, submitConversationMessage, workConversationMessage } =
-    await import('../src/conversation.mjs');
+    await import('../src/conversation/service.mts');
   let now = at('22T07:55:00'),
     model = 0;
   const setup = await workspace(t, postgres);
@@ -286,7 +286,7 @@ async function reconcileLostWatchIndex(t, postgres = false) {
   let watch = await setup.openNativeLedger(clock);
   t.after(() => watch?.close());
   const { dailyWatchConfigVersion, inspectResearchProject } =
-    await import('../src/research-project.mjs');
+    await import('../src/research-project/project.mts');
   const configVersion = dailyWatchConfigVersion(
     await inspectResearchProject({ projectDir: setup.projectDir })
   );

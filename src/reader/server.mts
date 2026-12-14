@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { openArtifactStore } from '../artifacts.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../source.mjs';
+import { openArtifactStore } from '../artifacts/store.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../artifacts/source.mts';
 import type { AddressInfo } from 'node:net';
 
 type DocumentScope = { authorityId: string; libraryId: string };

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { openSession } from '../src/session.mjs';
-import * as publication from '../src/publication.mjs';
+import { openSession } from '../src/session/owner.mts';
+import * as publication from '../src/artifacts/publication.mts';
 
 const cli = (...args) =>
   spawnSync(process.execPath, ['src/answer-feedback-cli.mjs', ...args], {

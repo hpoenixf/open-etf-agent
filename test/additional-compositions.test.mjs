@@ -3,16 +3,20 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openSession } from '../src/session.mjs';
-import { submitRun, confirmScheduledRun, materializeScheduledRun } from '../src/runtime.mjs';
-import { workRun } from '../src/worker.mjs';
-import { openMemoryLibrary } from '../src/memory.mjs';
-import { openMemoryConsumer } from '../src/memory-consumer.mjs';
-import { openDurableMemory } from '../src/durable-memory.mjs';
-import { prepareSkillMcpExtensions } from '../src/extensions.mjs';
-import { connectFixtureMcp } from '../src/mcp.mjs';
-import { SCHEDULE_PROFILE, SCHEDULE_COMPOSITION_BINDING } from '../src/schedule.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import {
+  submitRun,
+  confirmScheduledRun,
+  materializeScheduledRun
+} from '../src/composition/runtime.mts';
+import { workRun } from '../src/runtime/worker.mts';
+import { openMemoryLibrary } from '../src/memory/library.mts';
+import { openMemoryConsumer } from '../src/memory/consumer.mts';
+import { openDurableMemory } from '../src/memory/durable.mts';
+import { prepareSkillMcpExtensions } from '../src/mcp/extensions.mts';
+import { connectFixtureMcp } from '../src/mcp/session.mts';
+import { SCHEDULE_PROFILE, SCHEDULE_COMPOSITION_BINDING } from '../src/schedule/schedule.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const publication = { id: 'publication', version: 'publication@1' };
 const call = (id, name, args) => ({
   kind: 'calls',
@@ -321,8 +325,8 @@ async function schedulePdfOrPlugin(kind) {
       clock: () => clock,
       leaseMs: 5000
     });
-    const { preparePdfSnapshot } = await import('../src/pdf-input.mjs');
-    const { inspectTrustedPlugins } = await import('../src/plugins.mjs');
+    const { preparePdfSnapshot } = await import('../src/pdf/input.mts');
+    const { inspectTrustedPlugins } = await import('../src/tools/plugins.mts');
     const { readFile } = await import('node:fs/promises');
     const snapshot = kind === 'pdf' ? await preparePdfSnapshot() : null;
     const plugin = {
@@ -411,7 +415,7 @@ async function schedulePdfOrPlugin(kind) {
       maxLatenessMs: 60000
     };
     if (kind === 'pdf') {
-      const { createToolHost } = await import('../src/tools.mjs');
+      const { createToolHost } = await import('../src/tools/host.mts');
       await assert.rejects(
         createToolHost({
           directory: dir,
@@ -464,7 +468,7 @@ async function schedulePdfOrPlugin(kind) {
     assert.equal(activated, kind === 'pdf' ? 0 : 1);
     assert.equal(released, activated);
     if (kind === 'pdf') {
-      const { openArtifactStore } = await import('../src/artifacts.mjs');
+      const { openArtifactStore } = await import('../src/artifacts/store.mts');
       const source = done.run.snapshot.messages.find((m) => m.role === 'tool').result.value;
       const artifacts = await openArtifactStore({ directory: done.run.directory, readOnly: true });
       assert.deepEqual(

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { createConversation } from '../src/conversation.mjs';
-import { sha256 } from '../src/source.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { createConversation } from '../src/conversation/service.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 
 const conversationId = 'fixture-history';
 const path = '/api/conversations/' + conversationId;
