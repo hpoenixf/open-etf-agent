@@ -1,16 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  symlink,
-  writeFile
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -363,15 +354,21 @@ async function prepareRetainedProject(t) {
     { cwd: repository }
   );
   await exec('tar', ['-xf', archive, '-C', old]);
-  const readPackages = async (dir) =>
-    JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8')).packages;
-  const installed = await readPackages(repository);
-  for (const [path, entry] of Object.entries(await readPackages(old))) {
-    if (!path) continue;
-    assert.equal(installed[path]?.version, entry.version, path);
-    assert.equal(installed[path]?.integrity, entry.integrity, path);
-  }
-  await symlink(join(repository, 'node_modules'), join(old, 'node_modules'), 'dir');
+  // Rollback must run the old release with its own lockfile, not the candidate's dependencies.
+  await exec(
+    'npm',
+    [
+      'ci',
+      '--omit=dev',
+      '--ignore-scripts',
+      '--no-audit',
+      '--no-fund',
+      '--prefer-offline',
+      '--fetch-retries=1',
+      '--fetch-timeout=15000'
+    ],
+    { cwd: old, env: localEnvironment(), timeout: 120000 }
+  );
   const executable = join(old, 'src', 'research-cli.mjs');
   const env = localEnvironment();
   const project = join(root, 'retained-project');
