@@ -25,6 +25,9 @@ export interface AccountSiteOptions {
   auth: AccountAuth;
   port?: number;
   maxWorkspaces?: number;
+  // Trusted caller may replace lazy fixture creation with an exact, locked set
+  // of already-mounted Workspaces indexed by accountProjectBasename(subject).
+  preparedWorkspaces?: ReadonlyMap<string, Awaited<ReturnType<typeof createLocalGuiWorkspace>>>;
 }
 
 type AuthAction = 'sign-in' | 'sign-out';
@@ -230,7 +233,7 @@ const loginAssets = new Map<string, [string, string]>([
 ]);
 export async function startAccountSite(options: AccountSiteOptions) {
   const canonical = canonicalAccountOrigin(options?.origin);
-  const { projectRoot, auth, port = 0, maxWorkspaces = 6 } = options;
+  const { projectRoot, auth, port = 0, maxWorkspaces = 6, preparedWorkspaces } = options;
   if (
     !Number.isInteger(port) ||
     port < 0 ||
@@ -243,10 +246,27 @@ export async function startAccountSite(options: AccountSiteOptions) {
     typeof auth.getSession !== 'function'
   )
     throw err(400, 'ACCOUNT_SITE_CONFIG');
-  await ensureSafeDirectory(projectRoot);
+  if (preparedWorkspaces === undefined) await ensureSafeDirectory(projectRoot);
   const root = await safeDirectory(projectRoot),
     bySubject = new Map<string, PendingWorkspace>(),
     assets = new Map<string, [Buffer, string]>();
+  if (preparedWorkspaces !== undefined) {
+    if (preparedWorkspaces.size < 1 || preparedWorkspaces.size > maxWorkspaces)
+      throw err(400, 'ACCOUNT_SITE_CONFIG');
+    for (const [key, bound] of preparedWorkspaces) {
+      if (
+        !/^u-[a-f0-9]{64}$/.test(key) ||
+        typeof bound.handle !== 'function' ||
+        typeof bound.close !== 'function'
+      )
+        throw err(400, 'ACCOUNT_SITE_CONFIG');
+      bySubject.set(key, Promise.resolve(bound));
+    }
+  }
+  function accountAllowed(subject: string) {
+    const key = accountProjectBasename(subject);
+    return preparedWorkspaces === undefined || bySubject.has(key);
+  }
   for (const [route, [file, type]] of loginAssets)
     assets.set(route, [await readFile(new URL('../account-ui/' + file, import.meta.url)), type]);
   let closing: Promise<void> | undefined;
@@ -255,6 +275,7 @@ export async function startAccountSite(options: AccountSiteOptions) {
     const key = accountProjectBasename(subject);
     const existing = bySubject.get(key);
     if (existing) return existing;
+    if (preparedWorkspaces !== undefined) throw err(401, 'ACCOUNT_REQUIRED');
 
     if (bySubject.size >= maxWorkspaces) throw err(503, 'ACCOUNT_WORKSPACE_CAPACITY');
     // Select only the authenticated subject's deterministic directory. Do
@@ -316,7 +337,7 @@ export async function startAccountSite(options: AccountSiteOptions) {
             throw err(503, 'ACCOUNT_SESSION_UNAVAILABLE');
           }
           if (!fresh?.user?.id) throw err(503, 'ACCOUNT_SESSION_UNAVAILABLE');
-          accountProjectBasename(fresh.user.id);
+          if (!accountAllowed(fresh.user.id)) throw err(401, 'ACCOUNT_SIGN_IN_FAILED');
         }
         if (action === 'sign-out') {
           // Upstream can return success after logging a delete error. Confirm
@@ -346,6 +367,8 @@ export async function startAccountSite(options: AccountSiteOptions) {
       } catch {
         throw err(503, 'ACCOUNT_SESSION_UNAVAILABLE');
       }
+      if (preparedWorkspaces !== undefined && session?.user?.id && !accountAllowed(session.user.id))
+        session = null;
       if (url.pathname === '/api/account/status' && req.method === 'GET' && !url.search) {
         json(res, 200, { authenticated: !!session?.user?.id });
         return;

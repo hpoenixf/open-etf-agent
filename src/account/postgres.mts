@@ -27,6 +27,7 @@ const safeCodes = new Set([
   'ACCOUNT_PG_ROLE_REQUIRED',
   'ACCOUNT_PG_STORE_MISMATCH',
   'ACCOUNT_PG_STORE_ALREADY_EXISTS',
+  'ACCOUNT_PG_SUBJECTS_REQUIRED',
   'ACCOUNT_MIGRATION_REQUIRED',
   'ACCOUNT_EMAIL_EXISTS',
   'ACCOUNT_PROVISION_FAILED'
@@ -239,9 +240,33 @@ async function open(options: PostgresAccountDatabaseOptions, provision: boolean)
 }
 
 export async function openPostgresBetterAuth(
-  options: PostgresAccountDatabaseOptions
+  options: PostgresAccountDatabaseOptions,
+  expectedSubjects?: readonly string[]
 ): Promise<AccountAuth & { close(): Promise<void> }> {
   const { db, auth } = await open(options, false);
+  try {
+    if (expectedSubjects !== undefined) {
+      if (
+        !Array.isArray(expectedSubjects) ||
+        expectedSubjects.length < 1 ||
+        expectedSubjects.length > 16 ||
+        expectedSubjects.some((s) => typeof s !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(s)) ||
+        new Set(expectedSubjects).size !== expectedSubjects.length
+      )
+        fail('ACCOUNT_PG_SUBJECTS_REQUIRED');
+      const { rows } = await db.query<{ id: string }>(
+        `SELECT u.id FROM open_etf_account."user" u WHERE u.id = ANY($1::text[]) AND EXISTS (
+           SELECT 1 FROM open_etf_account.account a WHERE a."userId" = u.id
+             AND a."providerId" = 'credential' AND a.password IS NOT NULL
+         )`,
+        [expectedSubjects]
+      );
+      if (rows.length !== expectedSubjects.length) fail('ACCOUNT_PG_SUBJECTS_REQUIRED');
+    }
+  } catch (e) {
+    await db.end().catch(() => {});
+    knownOrUnavailable(e);
+  }
   return {
     handler: (request) => auth.handler(request),
     getSession: (headers) => auth.api.getSession({ headers }),

@@ -22,4 +22,18 @@ OPEN_ACCOUNT_TEST_PG_BIN=/absolute/path/to/postgres/bin \
 
 The new test initializes and destroys its own private cluster on a new loopback port, with unique SCRAM passwords and no Unix listener. It does not accept a pre-existing DB URL. Test with real owner, sign-in, and provision principals, no egress required. The old account regression continues to exercise the pre-existing fixture entrypoint until the product path is separately switched.
 
-Not yet qualified: wiring the PG adapter into the account launcher, pre-listener qualification of each user's PG-backed Workspace, preserving active identities/sessions/authorization when switching an existing site, and rollback over a real deployment. The preserved SQLite file is not disposable merely because the new adapter works.
+Not yet qualified: switching an existing site, transferring active identities/sessions/authorization, and rollback over a real deployment. The preserved SQLite file is not disposable merely because the new adapter works.
+
+## Explicit authenticated Workspace candidate
+
+The new launcher is separate from the old account server. It only serves the existing fixture/research Workspace profile; it injects no provider credentials, changes no scheduler, and is not an existing site's cutover. In an isolated validation environment, pre-provision the users and their individual PostgreSQL Workspaces using the existing operator paths. Keep each subject's original `accountProjectBasename(subject)` directory and persisted Project UUID. Do not point this launcher at a legacy or empty directory to convert it.
+
+Use a mode-0600 JSON configuration with exactly `origin`, `projectRoot`, `port`, `secretFile`, `databaseUrlFile`, `storeId`, and `owners`. Each entry in `owners` is an explicit operator pin with exactly `subject` and `projectId` from the pre-existing stores. A Project path is never a configurable owner override. Pins are not learned from browsers and do not create a second persistent registry. Trusted process configuration still supplies `OPEN_ETF_AGENT_RUNTIME_STORE=postgres` and `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL` for the independent Workspace runtime role. The auth and runtime roles must not be interchangeable.
+
+```sh
+node src/account/postgres-cli.mts serve --config /absolute/private/path
+```
+
+Before listening, it verifies the exact identity-store UUID, the already provisioned credential subjects, every selected Workspace's existing PostgreSQL registration, and matching immutable Project identifiers. There is no new-user signup or empty Project fallback; missing or mismatched binding stops startup. Mounted requests may only select the Project derived from the currently validated session subject. Removing a subject from the operator pin file and restarting excludes it even if an otherwise valid auth session still exists. Existing cookie/login/logout policies and the separate Guest path do not change.
+
+The real PostgreSQL test includes the actual launcher, a preserved synthetic report hash after restart, and cross-account/Guest-request rejection. Connection failures and invalid/missing pin configuration leave original stores unchanged. A deliberate live migration of identities, schedules or private content remains outside this candidate.

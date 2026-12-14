@@ -214,6 +214,8 @@ function submitWebTurn(binding: WebSubmission): Promise<SubmittedTurn> {
 type FixtureTurn = { role: string; result?: { value?: { sourceId?: string; text?: string } } };
 type WorkspaceOptions = {
   projectDir?: string;
+  // Trusted authenticated mount only. A missing Project must never initialize.
+  expectedExistingProjectId?: string;
   origin?: string;
   liveConfig?: unknown;
   env?: NodeJS.ProcessEnv;
@@ -415,17 +417,25 @@ async function guiProject(
   projectDir: string,
   expectedConfig: Config,
   live: unknown,
-  freeform: boolean
+  freeform: boolean,
+  expectedExistingProjectId?: string
 ) {
   let project;
   let created = false;
   try {
     project = await inspectResearchProject({ projectDir });
   } catch (e) {
-    if (errorCode(e) !== 'ENOENT') throw e;
+    if (expectedExistingProjectId !== undefined || errorCode(e) !== 'ENOENT') throw e;
     project = await createResearchProject({ directory: projectDir, config: expectedConfig });
     created = true;
   }
+  if (
+    expectedExistingProjectId !== undefined &&
+    (project.projectId !== expectedExistingProjectId ||
+      project.persistence !== 'postgres@1' ||
+      !isDeepStrictEqual(project.config, expectedConfig))
+  )
+    reject(409, 'GUI_EXISTING_PROJECT_BINDING');
   if (!isDeepStrictEqual(project.config, expectedConfig)) {
     const {
       ownerConnectivity: oldConnectivity,
@@ -496,6 +506,7 @@ async function openWorkspace(
 ) {
   const {
     projectDir: configuredProjectDir,
+    expectedExistingProjectId,
     origin: mountOrigin,
     liveConfig,
     env = process.env,
@@ -594,8 +605,16 @@ async function openWorkspace(
   // a listener/worker. Provider overrides cannot change the persistence binding
   // used by the Project, and a database failure must not select a local store.
   const postgresUrl = configuredProjectPostgresUrl();
+  if (expectedExistingProjectId !== undefined && (scope !== 'mount' || !postgresUrl))
+    reject(409, 'GUI_EXISTING_PROJECT_BINDING');
   if (postgresUrl) await verifyPostgresRuntime(postgresUrl, freeform ? dailyTables : []);
-  const demo = await guiProject(configuredProjectDir, expectedConfig, live, freeform);
+  const demo = await guiProject(
+    configuredProjectDir,
+    expectedConfig,
+    live,
+    freeform,
+    expectedExistingProjectId
+  );
   const projectDir = demo.projectDir;
   const assetsByPath = new Map(
     await Promise.all(

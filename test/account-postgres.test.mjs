@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import pg from 'pg';
 import { accountProjectBasename } from '../src/account/site.mts';
+import { exercisePostgresAccountProduct } from './fixtures/account-postgres-product.mjs';
 
 const origin = 'https://agent.example.test';
 const roles = {
@@ -265,6 +266,19 @@ test(
           '2'
         );
         assert.ok(!(await readdir(at)).some((name) => name.endsWith('.sqlite')));
+      }
+    );
+    await t.test(
+      'explicit PG Product maps each principal to the existing Project and cold-reads once',
+      async () => {
+        await exercisePostgresAccountProduct({
+          admin,
+          port,
+          at,
+          getRuntimeOptions: () => runtime,
+          users: fixtureUsers,
+          subjects
+        });
       }
     );
   }
