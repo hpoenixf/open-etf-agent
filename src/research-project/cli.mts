@@ -54,9 +54,7 @@ import {
   readCurrentKnowledgePage
 } from '../current-knowledge.mjs';
 import { inspectResearchCapacity } from '../research-project.mjs';
-import { actionReminder } from '../action-reminders.mjs';
 import { createActionConfirmations } from '../action-confirmation.mjs';
-import { reminderConfirmationAdapter } from '../reminder-confirmation.mjs';
 import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory.mjs';
 import { startReader } from '../reader.mjs';
 import {
@@ -546,6 +544,8 @@ export async function runResearchCli(
     if (command.startsWith('action ')) {
       if (typeof o.store !== 'string' || typeof o.conversation !== 'string')
         fail('CLI_REQUIRED_OPTION');
+      // Local action confirmations own the SQLite-backed reminder adapter.
+      const { reminderConfirmationAdapter } = await import('../reminder-confirmation.mjs');
       const actions = createActionConfirmations({
         directory: o.store,
         workspaceId: 'local-cli',
@@ -568,6 +568,7 @@ export async function runResearchCli(
     }
     if (command.startsWith('reminder ')) {
       if (typeof o.store !== 'string') fail('CLI_REQUIRED_OPTION');
+      const { actionReminder } = await import('../action-reminders.mjs');
       emit(
         await actionReminder({
           store: o.store,

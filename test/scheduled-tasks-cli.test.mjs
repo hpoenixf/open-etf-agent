@@ -118,7 +118,8 @@ test(
         timeout: 15_000,
         maxBuffer: 2 ** 20
       });
-    const cli = (args, extra) => run(['--import', preload, entry, ...args], extra);
+    const cli = (args, extra) =>
+      run(['--no-experimental-sqlite', '--import', preload, entry, ...args], extra);
     const parsed = async (args) => JSON.parse((await cli(args)).stdout);
     const prior = JSON.parse(
       (await run([seed, 'seed-local', join(directory, 'old')], localOnly)).stdout

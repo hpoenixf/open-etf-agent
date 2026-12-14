@@ -41,6 +41,38 @@ function local(store) {
   return { json, reject };
 }
 
+test('unrelated research CLI commands parse with the local reminder database disabled', async (t) => {
+  const root = await fixture(t);
+  const project = join(root, 'untouched-project');
+  const command = (...args) =>
+    spawnSync(process.execPath, ['--no-experimental-sqlite', 'src/research-cli.mjs', ...args], {
+      ...options,
+      env: {}
+    });
+
+  const help = command('--help');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /schedule run-due --project DIR --project-id UUID/);
+
+  const missing = command('schedule', 'run-due', '--project', project);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.equal(missing.stdout, '');
+  assert.equal(JSON.parse(missing.stderr).error, 'CLI_REQUIRED_OPTION');
+
+  const pinned = command(
+    'schedule',
+    'run-due',
+    '--project',
+    project,
+    '--project-id',
+    '123e4567-e89b-42d3-a456-426614174000'
+  );
+  assert.equal(pinned.status, 1, pinned.stderr);
+  assert.equal(pinned.stdout, '');
+  assert.equal(JSON.parse(pinned.stderr).error, 'PROJECT_POSTGRES_REQUIRED');
+  assert.deepEqual(await readdir(root), []);
+});
+
 test('A15 adds, lists, displays, defers and acknowledges across new CLI processes', async (t) => {
   const root = await fixture(t);
   const store = join(root, 'reminders');
