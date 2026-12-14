@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import pg from 'pg';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { projectPostgres } from '../src/research-project/persistence.mts';
-import { runResearchCli } from '../src/research-cli.mjs';
+import { runResearchCli } from '../src/research-project/cli.mts';
 import {
   inspectResearchCapacity,
   inspectResearchProject,

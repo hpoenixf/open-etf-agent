@@ -109,7 +109,7 @@ export async function connectFixtureMcp({
   timeoutMs = 2000
 }: FixtureOptions = {}) {
   if (!modes.includes(mode)) throw new Error('Invalid trusted MCP configuration');
-  const server = fileURLToPath(new URL('../fixture-server.mjs', import.meta.url));
+  const server = fileURLToPath(new URL('./fixture-server.mts', import.meta.url));
   const env = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((k) => [k, '']));
   env.NODE_OPTIONS = '--max-old-space-size=256';
   const transport = new StdioClientTransport({

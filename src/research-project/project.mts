@@ -2177,6 +2177,14 @@ async function assemble(
     }
     const adapters: Adapter[] = [PUBLICATION_BINDING],
       extensions = [];
+    if (definition.harness !== undefined) {
+      if (
+        definition.harness !== 'single-call@1' ||
+        definition.dailyBriefBudget !== DAILY_BRIEF_BUDGET
+      )
+        fail('PROJECT_HARNESS_UNSUPPORTED');
+      adapters.push({ id: 'execution-loop', version: definition.harness });
+    }
     if (definition.ownerMemoryCaptureBinding !== undefined) {
       const tool = bindOwnerCaptureTool(
         ownerMemoryCapture,
@@ -2688,6 +2696,7 @@ export async function submitResearchTask({
   runId,
   question,
   dailyBriefBudget,
+  harness,
   sourceManifestSha256,
   authorization,
   memoryMode,
@@ -2950,6 +2959,12 @@ export async function submitResearchTask({
     skillId,
     chartSkill
   });
+  // Composition is selected once for a new Run, never by a Worker override.
+  if (prior && harness !== undefined && prior.harness !== harness)
+    fail('PROJECT_TASK_ALREADY_DEFINED');
+  const selectedHarness = prior ? prior.harness : harness;
+  if (selectedHarness !== undefined && (selectedHarness !== 'single-call@1' || !dailyBudget))
+    fail('PROJECT_HARNESS_UNSUPPORTED');
   const dailyPrimary = authorization?.dailyOpenAIPrimary;
   if (
     dailyPrimary &&
@@ -2979,6 +2994,7 @@ export async function submitResearchTask({
   const definition: FrozenTask = {
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
+    ...(selectedHarness ? { harness: selectedHarness } : {}),
     ...(enableOwnerClarification === true ? { ownerClarification: OWNER_CLARIFICATION } : {}),
     ...(researchControl ? { researchControl } : {}),
     ...(geminiPublicSha256 === undefined ? {} : { geminiPublicSha256 }),
@@ -3093,6 +3109,7 @@ export async function submitResearchTask({
           runId,
           question,
           dailyBriefBudget,
+          harness,
           sourceManifestSha256,
           authorization,
           memoryMode,

@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promis
 import { join, resolve } from 'node:path';
 import { createResearchProject } from '../src/research-project/project.mts';
 import { importProjectSources } from '../src/research-project/sources.mts';
-import { runResearchCli, parseResearchArguments } from '../src/research-cli.mjs';
+import { runResearchCli, parseResearchArguments } from '../src/research-project/cli.mts';
 test('once CLI confirms, lists, inspects and cancels a real Project without credentials', async () => {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/scheduled-cli-'));

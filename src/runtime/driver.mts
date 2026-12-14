@@ -28,6 +28,8 @@ import {
   releaseUnboundClaim,
   type ModelClaimEffects
 } from './model-claim-effects.mts';
+import { bindClaimWorkEffects, type ClaimWorkEffects } from './claim-work-effects.mts';
+import { bindClaimHeartbeat, type ClaimHeartbeat } from './claim-heartbeat.mts';
 import {
   hasPrimaryResponsesBinding,
   validateOpenAIReasoning
@@ -77,6 +79,7 @@ import { activateTrustedPlugins, inspectTrustedPlugins } from '../tools/plugins.
 import { sha256 } from '../artifacts/source.mts';
 import { preparePublication } from '../artifacts/publication.mts';
 import { validateProposal } from './proposal.mts';
+import { runSingleCallLoop } from './single-call-loop.mts';
 import {
   assertSameRecoveredRun,
   createModelReservationAuthority,
@@ -212,6 +215,9 @@ async function drive(
   const omitDebit = (active: boolean, proposed: string, effective = proposed) =>
     active && researchPolicy!.omitsToolDebit(true, proposed, effective);
   validateWorker(prepared, submitting);
+  const executionLoop = durable?.bindings.adapters.find((item) => item.id === 'execution-loop');
+  if (executionLoop && (executionLoop.version !== 'single-call@1' || !dailyBudget))
+    throw failure('EXECUTION_LOOP_UNSUPPORTED');
   // Ephemeral runs never enter these durable-only callbacks. Require the
   // validated Session here rather than weakening the ordinary run contract.
   function session() {
@@ -290,6 +296,8 @@ async function drive(
     let stored: Saved | undefined,
       claim: Claim | undefined,
       modelClaim: ModelClaimEffects | undefined,
+      claimWork: ClaimWorkEffects | undefined,
+      claimHeartbeat: ClaimHeartbeat | undefined,
       directory: string,
       runId: string,
       boundChild = false,
@@ -672,14 +680,18 @@ async function drive(
     if (claim) {
       try {
         modelClaim = bindModelClaimEffects(claim, claimMode);
+        claimWork = bindClaimWorkEffects(
+          claim,
+          claimMode,
+          meteredControl && (allowedTools?.some((name) => omitDebit(true, name)) ?? true)
+        );
+        claimHeartbeat = bindClaimHeartbeat(claim, claimMode);
         if (
           asyncCheckpoint &&
-          (typeof claim.readAsync !== 'function' ||
-            typeof claim.renewAsync !== 'function' ||
-            (protectedMode &&
-              (typeof claim.bindProtectedSourceAsync !== 'function' ||
-                typeof claim.queryProtectedPagesAsync !== 'function' ||
-                typeof claim.registerProtectedOutputAsync !== 'function')) ||
+          ((protectedMode &&
+            (typeof claim.bindProtectedSourceAsync !== 'function' ||
+              typeof claim.queryProtectedPagesAsync !== 'function' ||
+              typeof claim.registerProtectedOutputAsync !== 'function')) ||
             (ordinaryResponse &&
               (typeof claim.askResponseAsync !== 'function' ||
                 typeof claim.adoptResponseAsync !== 'function' ||
@@ -688,7 +700,7 @@ async function drive(
                 typeof session().store.cancelAsync !== 'function')))
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
-        const current = asyncCheckpoint ? await claim.readAsync() : claim.read();
+        const current = await claimWork.read();
         boundToOriginal(current);
         if (current.runId !== runId) throw failure('RUN_BINDINGS_MISMATCH');
         state = structuredClone(current.snapshot);
@@ -732,6 +744,10 @@ async function drive(
     function activeModelClaim() {
       if (!modelClaim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
       return modelClaim;
+    }
+    function activeClaimWork() {
+      if (!claimWork) throw failure('SESSION_CONTRACT_UNSUPPORTED');
+      return claimWork;
     }
     function activeClaim() {
       if (!claim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
@@ -840,8 +856,7 @@ async function drive(
       () => controller.abort(ownDeadline),
       Math.max(1, deadlineAt - Date.now())
     );
-    let heartbeat: ReturnType<typeof setInterval> | undefined,
-      pendingRenewal: Promise<unknown> | undefined;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
     const reportRenewalFailure = (error: unknown) => {
       controller.abort(
         failure(
@@ -851,26 +866,9 @@ async function drive(
         )
       );
     };
-    if (claim)
+    if (claimHeartbeat)
       heartbeat = setInterval(
-        () => {
-          if (asyncCheckpoint) {
-            // Never queue another lease writer while the previous one waits.
-            if (!pendingRenewal && !controller.signal.aborted)
-              pendingRenewal = claim
-                .renewAsync()
-                .catch(reportRenewalFailure)
-                .finally(() => {
-                  pendingRenewal = undefined;
-                });
-          } else {
-            try {
-              claim.renew();
-            } catch (error) {
-              reportRenewalFailure(error);
-            }
-          }
-        },
+        () => claimHeartbeat.tick(controller.signal, reportRenewalFailure),
         Math.max(10, Math.floor(session().store.leaseMs / 3))
       );
     let host!: Host,
@@ -990,8 +988,7 @@ async function drive(
           );
         // Recheck the original fence after asynchronous observation/control.
         // An independently cancelled Child must not dispatch after this await.
-        if (asyncCheckpoint) await claim.readAsync();
-        else claim.read();
+        await activeClaimWork().read();
         return reservedView;
       }
     }
@@ -1144,7 +1141,7 @@ async function drive(
           );
         // Initializing the Host needs the current fenced grant; it is not a
         // reason for a native-checkpoint worker to acquire a synchronous lock.
-        const hostClaim = claim && (asyncCheckpoint ? await claim.readAsync() : claim.read());
+        const hostClaim = claimWork && (await claimWork.read());
         host = await effect(
           (hostInitialization = createToolHost({
             directory,
@@ -1179,7 +1176,7 @@ async function drive(
             runIdentity: hostClaim ? { runId, grantId: hostClaim.definition.grantId } : undefined,
             canOfferReferenceCorrection: claim
               ? async () => {
-                  const s = (asyncCheckpoint ? await claim.readAsync() : claim.read()).snapshot;
+                  const s = (await activeClaimWork().read()).snapshot;
                   return (
                     s.phase === 'proposal-sealed' &&
                     s.cursor === 0 &&
@@ -1245,75 +1242,9 @@ async function drive(
           await checkpoint('result-committed');
           inFlight = null;
         }
-        while (true) {
-          if (state.failureCode) throw failure(state.failureCode);
-          if (state.phase === 'awaiting-response') {
-            const adopted = asyncCheckpoint
-              ? await activeClaim().adoptResponseAsync(state)
-              : activeClaim().adoptResponse(state);
-            if (!adopted) {
-              awaitingResponse = true;
-              break;
-            }
-            state = structuredClone(adopted.snapshot);
-            if (session().onCheckpoint)
-              await bounded(
-                Promise.resolve().then(() =>
-                  session().onCheckpoint!({
-                    phase: state.phase,
-                    runId,
-                    directory,
-                    cursor: state.cursor,
-                    callId: currentCalls()[state.cursor].id,
-                    fence: activeClaim().fence
-                  })
-                ),
-                controller.signal
-              );
-          }
-          controller.signal.throwIfAborted();
-          if (Date.now() >= deadlineAt) throw failure('TIMEOUT');
-          if (
-            state.phase === 'result-consumed' &&
-            state.messages.at(-1)?.result?.deliveryAssessment
-          ) {
-            const result = state.messages.at(-1)!.result!,
-              call = state.proposal?.calls?.[0];
-            const candidate = await host.answerCandidate(call, result);
-            const decision = decideRunControl(
-              {
-                kind: 'tool-result',
-                succeeded: false,
-                dispatched: false,
-                answerProved: Boolean(candidate)
-              },
-              {
-                singleCall: state.proposal?.calls?.length === 1,
-                hooks: !!hooks,
-                partial: state.partialEffects.length > 0,
-                unknown: gatewayUnsettled || state.unknownEffects.length > 0
-              }
-            );
-            if (decision.action !== 'publish-answer') throw failure(decision.reason);
-            state.answer = candidate!.text;
-            await publishAnswer(candidate!.assessment);
-            const finalDecision = decideRunControl(
-              {
-                kind: 'sealed-final',
-                reportPresent: !!host.receipt,
-                publicationCommitted: Boolean(state.publication)
-              },
-              {
-                requireReport,
-                reportDelivery,
-                unknown: gatewayUnsettled || state.unknownEffects.length > 0
-              }
-            );
-            if (finalDecision.action === 'stop') throw failure(finalDecision.reason);
-            state.status = 'completed';
-            state.code = null;
-            break;
-          }
+        // The loops share fenced operations, not progression decisions. No operation
+        // can allocate another Run, grant, reservation ledger or publication owner.
+        const requestProposal = async () => {
           if (['ready', 'working-input'].includes(state.phase)) {
             if (state.rounds >= budget.maxRounds) throw failure('ROUND_LIMIT');
             const controlled = researchControl === RESEARCH_CONTROL;
@@ -2203,7 +2134,7 @@ async function drive(
                   reason: 'off-menu-model-call',
                   callCount: proposal.calls.length
                 });
-                continue;
+                return false;
               }
             }
             if (proposal.openAIReasoning !== undefined) {
@@ -2256,7 +2187,7 @@ async function drive(
               await record('filing_chart_composition_offered', {
                 remainingRounds: budget.maxRounds - state.rounds
               });
-              continue;
+              return false;
             }
 
             if (proposal.kind === 'calls') {
@@ -2336,6 +2267,9 @@ async function drive(
               durationMs: performance.now() - start
             });
           }
+          return true;
+        };
+        const publishFinal = async () => {
           if (!state.proposal) throw failure('INVALID_RUNTIME_CHECKPOINT');
           if (state.proposal.kind === 'final') {
             if (
@@ -2379,109 +2313,9 @@ async function drive(
             if (finalDecision.action === 'stop') throw failure(finalDecision.reason);
             state.status = 'completed';
             state.code = null;
-            break;
-          }
-          if (
-            claim &&
-            state.phase === 'proposal-sealed' &&
-            state.cursor === 0 &&
-            !hooks &&
-            !state.partialEffects.length &&
-            !state.unknownEffects.length &&
-            state.gatewayOutcome === 'settled'
-          ) {
-            const refused = host.rejectProposalGroupAsync
-              ? await host.rejectProposalGroupAsync(currentCalls())
-              : host.rejectProposalGroup(currentCalls());
-            if (refused) {
-              const decision = decideRunControl(
-                { kind: 'group-refusal', proved: true },
-                { corrections: state.corrections ?? 0 }
-              );
-              const next = {
-                ...structuredClone(state),
-                phase: 'result-consumed',
-                cursor: currentCalls().length,
-                result: null,
-                inFlight: null,
-                host: host.snapshot(),
-                corrections: 1,
-                failureCode: decision.action === 'stop' ? decision.reason : null
-              };
-              for (const result of refused) {
-                next.usedIds.push(result.callId);
-                next.messages.push({ role: 'tool', callId: result.callId, result });
-              }
-              const rejection = asyncCheckpoint
-                ? await claim.rejectProposalGroupAsync(next)
-                : claim.rejectProposalGroup(next);
-              state = structuredClone(rejection.snapshot);
-              if (session().onCheckpoint)
-                await bounded(
-                  Promise.resolve().then(() =>
-                    session().onCheckpoint!({
-                      phase: 'result-consumed',
-                      runId,
-                      directory,
-                      cursor: state.cursor,
-                      fence: claim.fence,
-                      groupRejected: true
-                    })
-                  ),
-                  controller.signal
-                );
-              for (const result of refused)
-                await record('tool_result', {
-                  callId: result.callId,
-                  name: currentCalls().find((c) => c.id === result.callId)!.name,
-                  status: 'rejected',
-                  dispatched: false,
-                  durationMs: 0
-                });
-              if (decision.action !== 'stop')
-                await record('validation_correction_offered', {
-                  callId: refused.find((r) => r.validation.ownerCallId === r.callId)!.callId,
-                  code: 'SPECIALIST_SINGLE_CALL_REQUIRED',
-                  remainingRounds: budget.maxRounds - state.rounds
-                });
-              continue;
-            }
-          }
-          if (state.phase === 'result-consumed') state.phase = 'proposal-sealed';
-          if (state.cursor >= currentCalls().length) {
-            state.proposal = null;
-            state.cursor = 0;
-            state.result = null;
-            await checkpoint('ready');
-            continue;
-          }
-          const call = currentCalls()[state.cursor];
-          if (call.name === 'ask_response' && state.phase !== 'result-committed') {
-            if (!ordinaryResponse || !host.definitions.some((t) => t.name === 'ask_response'))
-              throw failure('ORDINARY_PROFILE_REQUIRED');
-            const asked = asyncCheckpoint
-              ? await activeClaim().askResponseAsync(state)
-              : activeClaim().askResponse(state);
-            state = structuredClone(asked.snapshot);
-            if (session().onCheckpoint)
-              await bounded(
-                Promise.resolve().then(() =>
-                  session().onCheckpoint!({
-                    phase: state.phase,
-                    runId,
-                    directory,
-                    cursor: state.cursor,
-                    callId: call.id,
-                    fence: activeClaim().fence
-                  })
-                ),
-                controller.signal
-              );
-            if (asyncCheckpoint) await activeClaim().readAsync();
-            else activeClaim().read();
-            awaitingResponse = true;
-            break;
-          }
+          } else throw failure('INVALID_RUNTIME_CHECKPOINT');
+        };
+        const consumeCall = async (call: import('./contracts.mts').Call) => {
           if (state.phase !== 'result-committed') {
             await record('tool_proposal', { callId: call.id, name: call.name });
             controller.signal.throwIfAborted();
@@ -2533,17 +2367,11 @@ async function drive(
                           host: host.snapshot(),
                           inFlight: dispatch
                         };
-                      if (free) {
-                        if (
-                          asyncCheckpoint &&
-                          typeof activeClaim().dispatchUnmeteredToolAsync === 'function'
-                        )
-                          await activeClaim().dispatchUnmeteredToolAsync(pending);
-                        else activeClaim().dispatchUnmeteredTool(pending);
-                      } else if (claim) {
-                        if (asyncCheckpoint && typeof claim.reserveAsync === 'function')
-                          await claim.reserveAsync('tool', pending);
-                        else claim.reserve('tool', pending);
+                      if (claim || free) {
+                        await activeClaimWork().persistToolDispatch(
+                          pending,
+                          free ? 'unmetered' : 'metered'
+                        );
                       } else rootBudget.claim('tool');
                       state.toolsDispatched += debit;
                       inFlight = dispatch;
@@ -2662,8 +2490,202 @@ async function drive(
               remainingRounds: budget.maxRounds - state.rounds
             });
           if (state.failureCode) throw failure(state.failureCode);
-          // The next loop consumes the original result-consumed checkpoint and
-          // publishes it exactly once, including after a cold worker restart.
+        };
+
+        if (executionLoop) {
+          await runSingleCallLoop({
+            state: () => state,
+            maxRounds: budget.maxRounds,
+            check: () => {
+              controller.signal.throwIfAborted();
+              if (Date.now() >= deadlineAt) throw failure('TIMEOUT');
+            },
+            requestProposal,
+            publishFinal,
+            consumeCall,
+            ready: async () => {
+              state.proposal = null;
+              state.cursor = 0;
+              state.result = null;
+              await checkpoint('ready');
+            }
+          });
+        } else {
+          while (true) {
+            if (state.failureCode) throw failure(state.failureCode);
+            if (state.phase === 'awaiting-response') {
+              const adopted = asyncCheckpoint
+                ? await activeClaim().adoptResponseAsync(state)
+                : activeClaim().adoptResponse(state);
+              if (!adopted) {
+                awaitingResponse = true;
+                break;
+              }
+              state = structuredClone(adopted.snapshot);
+              if (session().onCheckpoint)
+                await bounded(
+                  Promise.resolve().then(() =>
+                    session().onCheckpoint!({
+                      phase: state.phase,
+                      runId,
+                      directory,
+                      cursor: state.cursor,
+                      callId: currentCalls()[state.cursor].id,
+                      fence: activeClaim().fence
+                    })
+                  ),
+                  controller.signal
+                );
+            }
+            controller.signal.throwIfAborted();
+            if (Date.now() >= deadlineAt) throw failure('TIMEOUT');
+            if (
+              state.phase === 'result-consumed' &&
+              state.messages.at(-1)?.result?.deliveryAssessment
+            ) {
+              const result = state.messages.at(-1)!.result!,
+                call = state.proposal?.calls?.[0];
+              const candidate = await host.answerCandidate(call, result);
+              const decision = decideRunControl(
+                {
+                  kind: 'tool-result',
+                  succeeded: false,
+                  dispatched: false,
+                  answerProved: Boolean(candidate)
+                },
+                {
+                  singleCall: state.proposal?.calls?.length === 1,
+                  hooks: !!hooks,
+                  partial: state.partialEffects.length > 0,
+                  unknown: gatewayUnsettled || state.unknownEffects.length > 0
+                }
+              );
+              if (decision.action !== 'publish-answer') throw failure(decision.reason);
+              state.answer = candidate!.text;
+              await publishAnswer(candidate!.assessment);
+              const finalDecision = decideRunControl(
+                {
+                  kind: 'sealed-final',
+                  reportPresent: !!host.receipt,
+                  publicationCommitted: Boolean(state.publication)
+                },
+                {
+                  requireReport,
+                  reportDelivery,
+                  unknown: gatewayUnsettled || state.unknownEffects.length > 0
+                }
+              );
+              if (finalDecision.action === 'stop') throw failure(finalDecision.reason);
+              state.status = 'completed';
+              state.code = null;
+              break;
+            }
+            if (!(await requestProposal())) continue;
+            if (!state.proposal) throw failure('INVALID_RUNTIME_CHECKPOINT');
+            if (state.proposal.kind === 'final') {
+              await publishFinal();
+              break;
+            }
+            if (
+              claim &&
+              state.phase === 'proposal-sealed' &&
+              state.cursor === 0 &&
+              !hooks &&
+              !state.partialEffects.length &&
+              !state.unknownEffects.length &&
+              state.gatewayOutcome === 'settled'
+            ) {
+              const refused = host.rejectProposalGroupAsync
+                ? await host.rejectProposalGroupAsync(currentCalls())
+                : host.rejectProposalGroup(currentCalls());
+              if (refused) {
+                const decision = decideRunControl(
+                  { kind: 'group-refusal', proved: true },
+                  { corrections: state.corrections ?? 0 }
+                );
+                const next = {
+                  ...structuredClone(state),
+                  phase: 'result-consumed',
+                  cursor: currentCalls().length,
+                  result: null,
+                  inFlight: null,
+                  host: host.snapshot(),
+                  corrections: 1,
+                  failureCode: decision.action === 'stop' ? decision.reason : null
+                };
+                for (const result of refused) {
+                  next.usedIds.push(result.callId);
+                  next.messages.push({ role: 'tool', callId: result.callId, result });
+                }
+                const rejection = await activeClaimWork().rejectToolGroup(next);
+                state = structuredClone(rejection.snapshot);
+                if (session().onCheckpoint)
+                  await bounded(
+                    Promise.resolve().then(() =>
+                      session().onCheckpoint!({
+                        phase: 'result-consumed',
+                        runId,
+                        directory,
+                        cursor: state.cursor,
+                        fence: claim.fence,
+                        groupRejected: true
+                      })
+                    ),
+                    controller.signal
+                  );
+                for (const result of refused)
+                  await record('tool_result', {
+                    callId: result.callId,
+                    name: currentCalls().find((c) => c.id === result.callId)!.name,
+                    status: 'rejected',
+                    dispatched: false,
+                    durationMs: 0
+                  });
+                if (decision.action !== 'stop')
+                  await record('validation_correction_offered', {
+                    callId: refused.find((r) => r.validation.ownerCallId === r.callId)!.callId,
+                    code: 'SPECIALIST_SINGLE_CALL_REQUIRED',
+                    remainingRounds: budget.maxRounds - state.rounds
+                  });
+                continue;
+              }
+            }
+            if (state.phase === 'result-consumed') state.phase = 'proposal-sealed';
+            if (state.cursor >= currentCalls().length) {
+              state.proposal = null;
+              state.cursor = 0;
+              state.result = null;
+              await checkpoint('ready');
+              continue;
+            }
+            const call = currentCalls()[state.cursor];
+            if (call.name === 'ask_response' && state.phase !== 'result-committed') {
+              if (!ordinaryResponse || !host.definitions.some((t) => t.name === 'ask_response'))
+                throw failure('ORDINARY_PROFILE_REQUIRED');
+              const asked = asyncCheckpoint
+                ? await activeClaim().askResponseAsync(state)
+                : activeClaim().askResponse(state);
+              state = structuredClone(asked.snapshot);
+              if (session().onCheckpoint)
+                await bounded(
+                  Promise.resolve().then(() =>
+                    session().onCheckpoint!({
+                      phase: state.phase,
+                      runId,
+                      directory,
+                      cursor: state.cursor,
+                      callId: call.id,
+                      fence: activeClaim().fence
+                    })
+                  ),
+                  controller.signal
+                );
+              await activeClaimWork().read();
+              awaitingResponse = true;
+              break;
+            }
+            await consumeCall(call);
+          }
         }
       } catch (error) {
         let code = controlErrorCode(error);
@@ -2790,6 +2812,7 @@ async function drive(
         // Drain the last renewal before taking the terminal write.
         // Keep cancellation observable while the database transaction completes.
         clearInterval(heartbeat);
+        const pendingRenewal = claimHeartbeat?.pending();
         if (pendingRenewal) await pendingRenewal;
       }
       // Keep external cancellation observable through asynchronous cleanup/release.

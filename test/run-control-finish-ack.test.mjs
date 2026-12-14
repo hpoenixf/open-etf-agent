@@ -173,6 +173,12 @@ for (const mode of ['committed', 'ack-lost-after-commit', 'ack-unknown-active', 
           async reserveAsync(...args) {
             return claim.reserve(...args);
           },
+          // This fixture declares a native claim but the gateway is final-only.
+          // Expose the required tool-group capability and fail if it is invoked.
+          rejectProposalGroup: forbidden,
+          async rejectProposalGroupAsync() {
+            assert.fail('final-only gateway attempted to reject a tool group');
+          },
           async publishAsync(prepared) {
             counts.publish++;
             return claim.publish(prepared);

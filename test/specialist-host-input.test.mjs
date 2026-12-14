@@ -12,7 +12,7 @@ import {
 import { importProjectSources } from '../src/research-project/sources.mts';
 import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import { REPORT_GUIDANCE_PROFILE } from '../src/artifacts/guidance.mts';
-import { parseResearchArguments } from '../src/research-cli.mjs';
+import { parseResearchArguments } from '../src/research-project/cli.mts';
 const call = (id, name, args) => ({
   kind: 'calls',
   calls: [{ id, name, arguments: args }],

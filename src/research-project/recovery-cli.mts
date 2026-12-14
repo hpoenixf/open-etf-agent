@@ -8,7 +8,7 @@ import {
   cancelResearchTask,
   readProjectJson
 } from './project.mts';
-import { runResearchCli, researchError } from '../research-cli.mjs';
+import { runResearchCli, researchError } from './cli.mts';
 import {
   inspectResearchRecovery,
   resumeResearchDelivery,

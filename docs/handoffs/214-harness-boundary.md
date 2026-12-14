@@ -1,14 +1,57 @@
-# #214: Harness boundary guard and replacement blocker
+# #214: Swapping the execution loop on admitted daily briefs
+
+## Scope and cutover
+
+[Project](../../src/research-project/project.mts) now accepts an explicit
+`harness: 'single-call@1'` on a new daily brief (`dailyBriefBudget: true`).
+Omission keeps the native loop on new work. The choice is frozen on the
+Task and in the original Session's `execution-loop` adapter binding; Work
+cannot override it. Changing an existing native Task to B is refused. To
+roll back, omit the option on **new** submissions and keep B installed until
+its admitted Runs have drained. Unknowns retain their existing owner and
+reservation. Do not migrate in-flight checkpoints, release unknowns or
+resubmit a Task to switch loops.
+
+[Single-call](../../src/runtime/single-call-loop.mts) owns a separate
+model → one tool → next turn / final state machine. It checks the deadline,
+cancellation and round cap, consumes an already committed result on restart
+and refuses a batch before the first tool. It does not invoke the native
+loop. Both use the same [driver operations](../../src/runtime/driver.mts)
+for proposals, fenced tool effects and publication. The version identifies
+the progression rules; both use the existing Session checkpoint codec.
+No switch to B in ordinary chat, the scheduler or the hosted product is implied.
+
+[The regression](../../test/postgres-runtime-daily-harness-swap.test.mjs)
+uses the same Project, question, tool menu, HTML, time, permissions and
+budget. A completes, B pauses at a committed tool result, A is selected for
+new work, and B resumes its own Run. Each completed Run uses two synthetic
+model calls, one tool and one original publication. Reopening A and B
+checks the original bytes, citation and receipts without a new request.
+Negative controls cover a mismatched binding, an unsupported task, a batch,
+cancellation after proposal sealing and an unknown model response with no
+replay. No mail or paid model is involved. This is a bounded execution
+replacement, not a production parity or delivery test.
+
+```bash
+node --test test/postgres-runtime-daily-harness-swap.test.mjs
+```
+
+Without the disposable PostgreSQL fixture this exercises the offline Project
+store. The [PostgreSQL gate](../../scripts/acceptance/v118-postgres.sh) picks
+up the same test with the restricted runtime role and checks that no local
+database files are created.
+
+## Earlier boundary audit
 
 Audited against [`46eacb0dc9d795e10b41691355f4f394f6490acd`](https://github.com/hpoenixf/open-etf-agent/tree/46eacb0dc9d795e10b41691355f4f394f6490acd).
 This slice adds checks, not an execution engine, adapter registry, persisted
 profile, deployable service, or change to runtime behavior.
 
-## Actual wiring
+## Original wiring
 
 - [Research Project](../../src/research-project/project.mts) assembles the
   native Runtime input, creates the frozen task and dispatches directly through
-  [Runtime composition](../../src/runtime.mjs) and
+  [Runtime composition](../../src/composition/runtime.mts) and
   [Worker](../../src/runtime/worker.mts). Schedule confirmation/materialization
   is tied to the original Session contract, not a second engine.
 - The pure Agent [fixture and JSONL commands](../../src/agent/command.mts)
@@ -18,7 +61,7 @@ profile, deployable service, or change to runtime behavior.
   result handling. It is not a second Harness. Neither a model gateway,
   evidence transport, policy implementation nor a separate Worker process is a
   distinct engine.
-- This source tree has no second implementation with equivalent Project,
+- That revision had no second implementation with equivalent Project,
   Session/Admission, tool grant, checkpoint, cancellation and original
   publication contracts. A wrapper that just forwards the four methods to the
   same driver would add ceremony without proving independent replacement, so
@@ -76,7 +119,7 @@ A → B → A rehearsal driven through this same Project contract, including
 cancellation, original report readback, and unknowns that do not replay or
 redeliver. Existing [policy](214-metered-policy-composition.md) and
 [cross-client](214-daily-cross-client-proof.md) evidence is useful but not
-execution-engine parity. The Harness item and #214 remain open.
+execution-engine parity. That baseline lacked the second loop exercised above.
 
 ```bash
 node --test --test-concurrency=1 test/runtime-composition-boundary.test.mjs \

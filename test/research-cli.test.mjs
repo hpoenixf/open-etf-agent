@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { runResearchCli, parseResearchArguments, researchError } from '../src/research-cli.mjs';
+import {
+  runResearchCli,
+  parseResearchArguments,
+  researchError
+} from '../src/research-project/cli.mts';
 const config = {
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'fixture', protocol: 'fixture@1', model: 'fixture' },
