@@ -3,7 +3,7 @@ import { lstatSync, realpathSync, openSync, closeSync, readSync, type Stats } fr
 import { join } from 'node:path';
 import { localRows } from '../local-runtime-rows.mjs';
 import { ensureSafeDirectory } from '../storage-files.mjs';
-import { resolveStorageDirectory } from '../storage-path.mts';
+import { resolveStorageDirectory } from '../storage/path.mts';
 import { prepareSessionRecovery } from './recovery.mts';
 import { fail } from './codec.mts';
 

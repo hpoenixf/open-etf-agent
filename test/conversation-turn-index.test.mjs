@@ -10,7 +10,7 @@ import {
   inspectConversation,
   readConversationDisplayPage
 } from '../src/conversation.mjs';
-import { publishIndexedTurn, readTurnIndex } from '../src/conversation-turn-index.mts';
+import { publishIndexedTurn, readTurnIndex } from '../src/conversation/turn-index.mts';
 import { sha256 } from '../src/source.mjs';
 
 const endpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';

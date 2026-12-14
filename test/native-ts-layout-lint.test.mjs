@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { ESLint } from 'eslint';
 
@@ -20,4 +21,12 @@ test('native .mts lint parses real type syntax and catches control-flow defects'
     'no-constant-condition',
     'no-debugger'
   ]);
+});
+
+test('native TypeScript implementations live in owner directories, not at the source root', async () => {
+  const entries = await readdir(new URL('../src/', import.meta.url));
+  assert.deepEqual(
+    entries.filter((name) => name.endsWith('.mts')),
+    []
+  );
 });

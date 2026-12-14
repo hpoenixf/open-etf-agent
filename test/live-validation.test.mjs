@@ -111,7 +111,7 @@ test('5.9 injected Git identity with real frozen v01 bytes executes actual Runti
     assert.equal(result.baselineCommit, local);
     for (const path of [
       'src/live-options.mjs',
-      'src/live-config.mts',
+      'src/providers/live-config.mts',
       'src/providers/live-options.mts',
       'src/providers/live-transport.mts',
       'src/providers/live-validation.mts',

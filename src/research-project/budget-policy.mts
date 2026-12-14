@@ -2,7 +2,7 @@ export {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
   DAILY_TOOL_MAX
-} from './runtime/product-contract.mts';
+} from '../runtime/product-contract.mts';
 // Project the existing run frames to the fields used by acquisition accounting.
 type ToolCall = { id: string; name: string };
 type ToolReceipt = { callId?: string; dispatched?: boolean; effective?: { name?: string } };

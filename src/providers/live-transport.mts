@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { ensureSafeDirectory, safeDirectory } from '../storage-files.mjs';
 import type { FileHandle } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
-import type { loadLiveConfig } from '../live-config.mts';
+import type { loadLiveConfig } from './live-config.mts';
 
 export type LiveConfig = Awaited<ReturnType<typeof loadLiveConfig>>;
 type ModelConfig = Pick<LiveConfig, 'apiKey' | 'endpoint' | 'model'>;

@@ -134,28 +134,81 @@ async function verifyGuard(first, second) {
   await first.save(inputs[1 - winner]);
   assert.equal((await second.list()).length, 2);
 }
+
+async function verifySnapshot(first, second) {
+  // Capture the v1.2.2 fingerprint through both real writers. A dynamically
+  // recomputed expectation would miss accidental changes to the wire format.
+  const a = 'w' + 'a'.repeat(24),
+    b = 'w' + 'b'.repeat(24);
+  const morning = { question: '早报：折溢价？', enabled: true, localTime: '08:30' };
+  const evening = { question: 'Example B', enabled: false, localTime: '18:15' };
+  await first.save({ ...evening, requestId: b });
+  await second.save({ ...morning, question: 'Original', requestId: a });
+  await first.save(morning, a);
+  const expected = {
+    schedules: [
+      {
+        id: a,
+        question: morning.question,
+        localTime: morning.localTime,
+        enabled: true,
+        revision: 2
+      },
+      {
+        id: b,
+        question: evening.question,
+        localTime: evening.localTime,
+        enabled: false,
+        revision: 1
+      }
+    ],
+    scheduleSetHash: 'c054ca1bef2eaff738e6fbd497ebfca70354303f5da74cdbe9da814c73235be2'
+  };
+  assert.deepEqual(await second.scheduleSnapshot(), expected);
+  await second.save({ ...morning, emailEnabled: true }, a);
+  assert.deepEqual(await first.scheduleSnapshot(), expected);
+  // An edit back to the original text must not revive a stale selection.
+  await second.save({ ...morning, question: 'Changed' }, a);
+  await second.save(morning, a);
+  await assert.rejects(
+    async () =>
+      first.save(
+        { ...morning, requestId: 'w' + 'c'.repeat(24) },
+        undefined,
+        {},
+        { expectedHash: expected.scheduleSetHash }
+      ),
+    { code: 'HOME_SCHEDULE_RECOMMENDATION_STALE' }
+  );
+  assert.equal((await first.list()).length, 2);
+}
+
 for (const kind of ['sqlite', 'postgres']) {
   const isPg = kind === 'postgres';
-  test(
-    kind + ': racing Home actions check schedule revisions inside the daily writer lock',
-    {
-      skip: isPg && !url && 'use scripts/acceptance/home-recommendations-postgres.sh',
-      timeout: 15000
-    },
-    async (t) => {
-      await mkdir('test-output', { recursive: true });
-      const project = await mkdtemp(resolve('test-output/home-watch-'));
-      const db = { workspace: randomUUID(), connectionString: url };
-      const open = (fresh) =>
-        isPg ? openPostgresDailyWatch(project, db, fresh) : openGuiDailyWatch(project);
-      const handles = [];
-      t.after(async () => {
-        for (const handle of handles) handle.close();
-        await rm(project, { recursive: true, force: true });
-      });
-      handles.push(await open(true));
-      handles.push(await open(false));
-      await verifyGuard(...handles);
-    }
-  );
+  for (const [name, verify] of [
+    ['racing Home actions check schedule revisions inside the daily writer lock', verifyGuard],
+    ['Daily Watch preserves the @2 projection and rejects stale revisions', verifySnapshot]
+  ])
+    test(
+      kind + ': ' + name,
+      {
+        skip: isPg && !url && 'use scripts/acceptance/home-recommendations-postgres.sh',
+        timeout: 15000
+      },
+      async (t) => {
+        await mkdir('test-output', { recursive: true });
+        const project = await mkdtemp(resolve('test-output/home-watch-'));
+        const db = { workspace: randomUUID(), connectionString: url };
+        const open = (fresh) =>
+          isPg ? openPostgresDailyWatch(project, db, fresh) : openGuiDailyWatch(project);
+        const handles = [];
+        t.after(async () => {
+          for (const handle of handles) handle.close();
+          await rm(project, { recursive: true, force: true });
+        });
+        handles.push(await open(true));
+        handles.push(await open(false));
+        await verify(...handles);
+      }
+    );
 }

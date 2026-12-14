@@ -1,14 +1,18 @@
 import { createHash } from 'node:crypto';
-import type { WatchRow } from '../gui-host/daily-watch.mts';
 
-export type WatchDefinition = Pick<
-  WatchRow,
-  'id' | 'question' | 'local_time' | 'enabled' | 'question_revision'
->;
+// Both daily ledgers supply this projection. Delivery and occurrence state
+// must not affect whether a previously selected set of watches is current.
+export type WatchDefinition = {
+  id: string;
+  question: string;
+  local_time: string;
+  enabled: number;
+  question_revision: number;
+};
 export type WatchGuard = { expectedHash: string | null };
-// Hash the exact same definitions from which the trusted host makes short
-// summaries. Occurrences, mail delivery and other volatile state are excluded.
-export function snapshot(rows: WatchDefinition[]) {
+
+// Existing recommendation batches depend on the @2 tag, key order and ID sort.
+export function watchSnapshot(rows: readonly WatchDefinition[]) {
   const schedules = rows
     .map((row) => ({
       id: row.id,
@@ -23,4 +27,4 @@ export function snapshot(rows: WatchDefinition[]) {
     .digest('hex');
   return { schedules, scheduleSetHash };
 }
-export type Snapshot = ReturnType<typeof snapshot>;
+export type WatchSnapshot = ReturnType<typeof watchSnapshot>;

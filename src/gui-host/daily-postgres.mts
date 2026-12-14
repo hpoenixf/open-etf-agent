@@ -1,6 +1,6 @@
 // A project-level ledger shared by Web, Worker and combined. A scheduler's
 // advisory lease is NOT evidence of an occurrence or of mail delivery.
-import { snapshot, type WatchGuard, type WatchDefinition } from '../home-recommendations/watch.mts';
+import { watchSnapshot, type WatchGuard, type WatchDefinition } from '../schedule/daily-watch.mts';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -106,7 +106,7 @@ export async function openPostgresDailyWatch(
     });
   }
   const definitions = async (tx: Tx) =>
-    snapshot(
+    watchSnapshot(
       (
         await tx.query<WatchDefinition>(
           'SELECT id,question,local_time,enabled,question_revision FROM daily_watch'

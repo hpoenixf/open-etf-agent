@@ -3788,7 +3788,7 @@ async function openSessionOwner(
           row.parent_run_id !== null ||
           (definition.config.researchControl !== RESEARCH_CONTROL &&
             definition.config.dailyBriefBudget !== DAILY_BRIEF_BUDGET) ||
-          !requirePolicy('../research-budget-policy.mts').omitsToolDebit(
+          !requirePolicy('../research-project/budget-policy.mts').omitsToolDebit(
             true,
             call?.name,
             effect?.name

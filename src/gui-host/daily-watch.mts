@@ -1,4 +1,4 @@
-import { snapshot, type WatchGuard, type WatchDefinition } from '../home-recommendations/watch.mts';
+import { watchSnapshot, type WatchGuard, type WatchDefinition } from '../schedule/daily-watch.mts';
 import { openDailyDigestSchedule } from './daily-digest.mts';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
@@ -41,16 +41,11 @@ type WatchInput = {
   emailEnabled?: boolean;
   digestEnabled?: boolean;
 };
-export type WatchRow = {
-  id: string;
-  question: string;
-  local_time: string;
-  enabled: number;
+export type WatchRow = WatchDefinition & {
   email_enabled: number;
   email_version: string | null;
   digest_version: string | null;
   config_version: string | null;
-  question_revision: number;
   after_ms: number;
   email_confirmed_at_ms: number | null;
 };
@@ -264,7 +259,7 @@ export async function openGuiDailyWatch(
     "SELECT * FROM occurrence WHERE status IN ('claimed','submitted') ORDER BY day"
   );
   const scheduleSnapshot = () =>
-    snapshot(
+    watchSnapshot(
       db
         .prepare('SELECT id,question,local_time,enabled,question_revision FROM watch')
         .all() as WatchDefinition[]

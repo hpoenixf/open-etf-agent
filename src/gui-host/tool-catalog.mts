@@ -1,5 +1,5 @@
-import { OWNER_CHART_SKILL } from './financial-chart-owner.mjs';
-import { isResearchSkillChoice } from './financial-analysis-methods.mjs';
+import { OWNER_CHART_SKILL } from '../finance/chart/owner.mts';
+import { isResearchSkillChoice } from '../finance/financial-analysis-methods.mts';
 
 const skillRows = [
   { id: 'market-hotspot-analysis', label: '热点解读' },
