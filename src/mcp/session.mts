@@ -159,6 +159,11 @@ export async function connectTrustedMcp(options: TrustedOptions) {
   let activeCall: string | null = null;
   let protocolRequestId: RequestId | null = null;
   let fatal = false;
+  let stale = false;
+  function requireCurrentCatalog() {
+    if (stale) throw new Error('MCP tool catalog changed');
+    if (closed || fatal) throw new Error('MCP connection closed');
+  }
   let initializeRequestId: RequestId | undefined;
   let protocolVersion: unknown;
   const originalStart = transport.start.bind(transport);
@@ -176,6 +181,14 @@ export async function connectTrustedMcp(options: TrustedOptions) {
     return originalSend(message);
   };
   transport.onmessage = (message) => {
+    // Invalidate synchronously, before the SDK queues notification callbacks. A fresh
+    // host connection must rediscover tools; never relist or replay an uncertain call.
+    if (
+      !('id' in message) &&
+      'method' in message &&
+      message.method === 'notifications/tools/list_changed'
+    )
+      stale = true;
     if ('id' in message && message.id === initializeRequestId)
       protocolVersion = 'result' in message ? message.result?.protocolVersion : undefined;
   };
@@ -208,11 +221,16 @@ export async function connectTrustedMcp(options: TrustedOptions) {
   const abort = () => {
     void close().catch(() => {});
   };
+  client.onclose = () => {
+    closed = true;
+    signal?.removeEventListener('abort', abort);
+  };
   signal?.addEventListener('abort', abort, { once: true });
   try {
     await client.connect(transport, { timeout: timeoutMs, signal });
     if (fatal || protocolVersion !== '2025-11-25' || client.getServerVersion()?.name !== serverName)
       throw new Error('MCP protocol parse failure or unsupported version');
+    requireCurrentCatalog();
     const list: { tools: Tool[] } = { tools: [] };
     const seen = new Set<string>();
     const cursors = new Set<string>();
@@ -223,7 +241,7 @@ export async function connectTrustedMcp(options: TrustedOptions) {
         timeout: timeoutMs,
         signal
       });
-      if (fatal) throw new Error('MCP protocol parse failure');
+      requireCurrentCatalog();
       if (result.tools.length + list.tools.length > 32) throw new Error('MCP catalog size limit');
       for (const tool of result.tools) {
         if (seen.has(tool.name)) throw new Error('Duplicate MCP tool name');
@@ -245,15 +263,20 @@ export async function connectTrustedMcp(options: TrustedOptions) {
       throw new Error('Unsupported MCP input schema');
     return {
       pid: getPid(),
-      tools,
-      validateArguments: contract.validateArguments,
+      get tools() {
+        return stale || closed || fatal ? [] : tools;
+      },
+      validateArguments(args: unknown) {
+        requireCurrentCatalog();
+        contract.validateArguments(args);
+      },
       discoveredCount: list.tools.length,
       protocolEra: 'legacy' as const,
       protocolVersion,
       async call(name: 'read_page', args: PageArguments, options: PageCall) {
         const modelCallId = options?.modelCallId,
           callSignal = options?.signal;
-        if (closed || fatal) throw new Error('MCP connection closed');
+        requireCurrentCatalog();
         if (name !== 'read_page') throw new Error('Tool not allowlisted');
         contract.validateArguments(args);
         if (typeof modelCallId !== 'string' || !modelCallId || activeCall)
@@ -265,8 +288,8 @@ export async function connectTrustedMcp(options: TrustedOptions) {
             signal: callSignal,
             timeout: timeoutMs
           });
+          requireCurrentCatalog();
           if (
-            fatal ||
             result.isError ||
             !Array.isArray(result.content) ||
             result.content.some((c) => c.type !== 'text' || typeof c.text !== 'string') ||
