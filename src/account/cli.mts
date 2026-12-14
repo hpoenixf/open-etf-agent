@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
-import { readProjectJson } from '../research-project.mjs';
-import { accountProjectBasename, startAccountSite } from './site.mts';
-import { openBetterAuth, prepareAccountDatabase, provisionOfflineAccount } from './better-auth.mts';
+import { fail, privateRead } from './auth-engine.mts';
+import { accountProjectBasename } from './site.mts';
+import { preparePostgresAccountDatabase, provisionPostgresOfflineAccount } from './postgres.mts';
+import { readPostgresAccountSiteConfig, startPostgresAccountSite } from './postgres-workspace.mts';
 
 function hasStrings<K extends string>(
   value: unknown,
@@ -14,78 +15,72 @@ function hasStrings<K extends string>(
     keys.every((key) => Object.hasOwn(value, key) && typeof Reflect.get(value, key) === 'string')
   );
 }
-let app: Awaited<ReturnType<typeof startAccountSite>> | undefined;
-let auth: Awaited<ReturnType<typeof openBetterAuth>> | undefined;
+
+async function privateConfig(path: string) {
+  try {
+    return JSON.parse(await privateRead(path, 8192)) as unknown;
+  } catch {
+    fail('ACCOUNT_PG_CLI_CONFIG');
+  }
+}
+
+const [action, flag, path, ...extra] = process.argv.slice(2);
+let app: Awaited<ReturnType<typeof startPostgresAccountSite>> | undefined;
 let stop: (() => void) | undefined;
 try {
-  const [action, flag, path, ...extra] = process.argv.slice(2);
   if (
     !['serve', 'migrate', 'provision'].includes(action) ||
     flag !== '--config' ||
     !path ||
     extra.length
   )
-    throw new Error('ACCOUNT_CLI_USAGE');
-  const config: unknown = await readProjectJson(resolve(path), 8192);
-  const common = ['origin', 'secretFile', 'stateDir'] as const;
-  const keys =
-    action === 'serve'
-      ? [...common, 'projectRoot', 'port']
-      : action === 'provision'
-        ? [...common, 'name', 'email', 'passwordFile']
-        : [...common];
-  if (!hasStrings(config, common) || Object.keys(config).sort().join() !== keys.sort().join())
-    throw new Error('ACCOUNT_CLI_CONFIG');
-  if (action === 'migrate') {
-    await prepareAccountDatabase(config);
-    process.stdout.write('Account database prepared.\n');
-  } else if (action === 'provision') {
-    if (!hasStrings(config, ['name', 'email', 'passwordFile']))
-      throw new Error('ACCOUNT_CLI_CONFIG');
-    const { subject } = await provisionOfflineAccount(config);
+    fail('ACCOUNT_PG_CLI_USAGE');
+  const configPath = resolve(path);
+  if (action === 'serve') {
+    app = await startPostgresAccountSite(await readPostgresAccountSiteConfig(configPath));
     process.stdout.write(
-      JSON.stringify({ projectBasename: accountProjectBasename(subject) }) + '\n'
+      JSON.stringify({
+        origin: app.origin,
+        loopbackPort: app.port,
+        mode: 'postgres-fixture-accounts'
+      }) + '\n'
     );
-  } else {
-    if (
-      !hasStrings(config, ['projectRoot']) ||
-      !('port' in config) ||
-      typeof config.port !== 'number' ||
-      ![config.projectRoot, config.stateDir].every(
-        (p) => typeof p === 'string' && p !== '/' && resolve(p) === p
-      ) ||
-      config.stateDir === config.projectRoot ||
-      config.stateDir.startsWith(config.projectRoot + '/') ||
-      config.projectRoot.startsWith(config.stateDir + '/')
-    )
-      throw new Error('ACCOUNT_CLI_CONFIG');
-    auth = await openBetterAuth(config);
-    app = await startAccountSite({
-      origin: config.origin,
-      projectRoot: config.projectRoot,
-      port: config.port,
-      auth
-    });
-    process.stdout.write(
-      JSON.stringify({ origin: app.origin, loopbackPort: app.port, mode: 'fixture-accounts' }) +
-        '\n'
-    );
-    await new Promise<void>((resolve) => {
-      stop = resolve;
+    await new Promise<void>((res) => {
+      stop = res;
       process.once('SIGTERM', stop);
       process.once('SIGINT', stop);
     });
+  } else {
+    const config = await privateConfig(configPath);
+    const common = ['origin', 'secretFile', 'databaseUrlFile', 'storeId'] as const;
+    const enrollment = ['name', 'email', 'passwordFile'] as const;
+    const expected = action === 'provision' ? [...common, ...enrollment] : [...common];
+    if (
+      !hasStrings(config, common) ||
+      Object.keys(config).sort().join(',') !== expected.sort().join(',')
+    )
+      fail('ACCOUNT_PG_CLI_CONFIG');
+    if (action === 'migrate') {
+      // Explicit new empty schema preparation only. The server never calls this.
+      await preparePostgresAccountDatabase(config);
+      process.stdout.write('Account database prepared.\n');
+    } else {
+      if (!hasStrings(config, enrollment)) fail('ACCOUNT_PG_CLI_CONFIG');
+      const { subject } = await provisionPostgresOfflineAccount(config);
+      process.stdout.write(
+        JSON.stringify({ subject, projectBasename: accountProjectBasename(subject) }) + '\n'
+      );
+    }
   }
-} catch (e) {
-  const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
-  const message = e instanceof Error ? e.message : '';
-  const safe =
-    typeof code === 'string' && /^ACCOUNT_[A-Z_]{3,64}$/.test(code)
+} catch (error) {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  const publicCode =
+    typeof code === 'string' && /^(?:ACCOUNT|GUI|POSTGRES|PROJECT)_[A-Z_]{3,64}$/.test(code)
       ? code
-      : ['ACCOUNT_CLI_USAGE', 'ACCOUNT_CLI_CONFIG'].includes(message)
-        ? message
-        : 'ACCOUNT_OPERATION_FAILED';
-  process.stderr.write(safe + '\n');
+      : error instanceof Error && error.message === 'GUI_EXISTING_PROJECT_BINDING'
+        ? error.message
+        : 'ACCOUNT_PG_SITE_UNAVAILABLE';
+  process.stderr.write(publicCode + '\n');
   process.exitCode = 1;
 } finally {
   if (stop) {
@@ -94,7 +89,8 @@ try {
   }
   try {
     await app?.close();
-  } finally {
-    auth?.close();
+  } catch {
+    process.stderr.write('ACCOUNT_PG_SITE_CLOSE_FAILED\n');
+    process.exitCode = 1;
   }
 }

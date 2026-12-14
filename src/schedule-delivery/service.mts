@@ -28,6 +28,7 @@ type Preparation =
 type Generation = { status: 'generated'; report: Report } | Unresolved;
 type Cancellation = { status: 'cancelled' | 'terminal' | 'unknown' };
 export type DeliveryGenerator = {
+  verifyWorkspace?(workspaceId: string): MaybePromise<void>;
   prepare?(item: NativeItem): MaybePromise<Preparation>;
   inspectPreparation?(item: NativeItem): MaybePromise<Preparation | null>;
   generate?(
@@ -192,6 +193,7 @@ export function createScheduledDelivery({
     },
     async prepare({ taskId, limit = 16 }: PrepareOptions = {}) {
       if (typeof generator?.prepare !== 'function') return [];
+      await generator.verifyWorkspace?.(workspaceId);
       const results = [];
       if (typeof generator.inspectPreparation === 'function')
         for (const pending of (await store.unsettledPreparations(workspaceId)).slice(0, limit)) {
@@ -293,6 +295,7 @@ export function createScheduledDelivery({
     async tick({ limit = 16, leaseMs = 300_000, signal }: TickOptions = {}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 64) fail('SCHEDULE_DELIVERY_LIMIT');
       if (typeof generator?.generate !== 'function') fail('SCHEDULE_DELIVERY_GENERATOR_REQUIRED');
+      if (!signal?.aborted) await generator.verifyWorkspace?.(workspaceId);
       const preparations = signal?.aborted ? [] : await service.prepare({ limit });
       const cancellations = await service.reconcileNativeCancellations();
       const unknown = await store.recover(workspaceId, { leaseMs }),

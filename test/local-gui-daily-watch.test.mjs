@@ -1,9 +1,6 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { dailySlot, openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
+import { dailyHttpWorkspace, dailyHttpCase } from './fixtures/daily-http-workspace.mjs';
+import { dailySlot } from '../src/gui-host/daily-watch.mts';
 import { createScheduledReportEmailHook } from '../src/scheduled-report-email.mjs';
 
 const at = (s) => Date.parse('2026-11-' + s + '+08:00');
@@ -21,34 +18,11 @@ const result = (text) =>
   Response.json({
     choices: [{ message: { role: 'assistant', content: text }, finish_reason: 'stop' }]
   });
-async function workspace(t) {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/daily-watch-'));
-  const servers = [];
-  t.after(async () => {
-    await Promise.all(servers.map((s) => s.close()));
-    await rm(projectDir, { recursive: true, force: true });
-  });
-  return {
-    projectDir,
-    async launch(options = {}) {
-      const server = await startLocalGui({ projectDir, liveConfig: fixed, env, ...options });
-      servers.push(server);
-      const get = (path, init) => fetch(server.origin + path, init);
-      const post = (path, body) =>
-        get(path, {
-          method: 'POST',
-          headers: { origin: server.origin, 'content-type': 'application/json' },
-          body: JSON.stringify(body)
-        });
-      const daily = () => get('/api/daily-watch').then((r) => r.json());
-      return { ...server, get, post, daily };
-    }
-  };
-}
+const workspace = (t, postgres = false) =>
+  dailyHttpWorkspace(t, { liveConfig: fixed, env, postgres, prefix: 'daily-watch' });
 const collection = '/api/daily-watch';
 
-test('three due watches are independently observed once; busy manual work preserves all slots; paused and edited schedules stay authoritative', async (t) => {
+async function editsAndBusyWork(t, postgres = false) {
   let now = at('22T07:55:00'),
     modelCalls = 0,
     entered,
@@ -60,7 +34,7 @@ test('three due watches are independently observed once; busy manual work preser
     release = r;
   });
   t.after(() => release());
-  const setup = await workspace(t);
+  const setup = await workspace(t, postgres);
   const launch = () =>
     setup.launch({
       dailyClock: () => now,
@@ -170,39 +144,51 @@ test('three due watches are independently observed once; busy manual work preser
   await cold.sweepDaily();
   assert.equal(modelCalls, 4);
   assert.deepEqual(await cold.daily(), visible);
-});
+}
+const busy =
+  'three due watches are independently observed once; busy manual work preserves all slots; paused and edited schedules stay authoritative';
+dailyHttpCase(busy, editsAndBusyWork);
 
-test('daily receipt holds a crash ambiguity; Shanghai calendar does not catch up old days or late settings', async (t) => {
+async function heldSlot(t, postgres = false) {
   let now = at('22T08:01:00');
-  const setup = await workspace(t);
-  const db = await openGuiDailyWatch(setup.projectDir, { now: () => now });
-  const watch = db.save({ question: 'late explicit', localTime: '08:00', enabled: true });
-  assert.equal(db.claim(), null);
+  const setup = await workspace(t, postgres);
+  const clock = () => now;
+  await setup.launch({ dailyClock: clock, env: { ...env, ETF_GUI_DAILY_AUTORUN: '0' } });
+  const reopen = () => setup.openNativeLedger(clock);
+  let db = await reopen();
+  t.after(() => db?.close());
+  const watch = await db.save({ question: 'late explicit', localTime: '08:00', enabled: true });
+  assert.equal(await db.claim(), null);
   now = at('23T08:00:00');
   assert.equal(dailySlot(now, '08:00').date, '2026-11-23');
-  const held = db.claim();
+  const held = await db.claim();
   assert.equal(held.watchId, watch.id);
   db.close();
-  const cold = await openGuiDailyWatch(setup.projectDir, { now: () => now });
+  db = null;
+  const cold = await reopen();
   try {
-    assert.equal(cold.claim(), null);
-    assert.equal(cold.list()[0].history[0].status, 'unknown');
+    assert.equal(await cold.claim(), null);
+    assert.equal((await cold.list())[0].history[0].status, 'unknown');
     now = at('25T08:00:00');
-    assert.equal(cold.claim().date, '2026-11-25');
+    assert.equal((await cold.claim()).date, '2026-11-25');
     assert.deepEqual(
-      cold.list()[0].history.map((x) => x.date),
+      (await cold.list())[0].history.map((x) => x.date),
       ['2026-11-25', '2026-11-23']
     );
   } finally {
     cold.close();
   }
-});
+}
+dailyHttpCase(
+  'daily receipt holds a crash ambiguity; Shanghai calendar does not catch up old days or late settings',
+  heldSlot
+);
 
-test('email failure from verified original Publication leaves completed research untouched and never resends', async (t) => {
+async function ambiguousEmail(t, postgres = false) {
   let now = at('22T07:55:00'),
     model = 0,
     transmissions = 0;
-  const setup = await workspace(t);
+  const setup = await workspace(t, postgres);
   const destination = {
     address: 'daily@example.invalid',
     verified: true,
@@ -271,14 +257,18 @@ test('email failure from verified original Publication leaves completed research
   const readback = await cold.daily();
   assert.deepEqual(readback.items, first.items);
   assert.deepEqual([model, transmissions], [1, 1]);
-});
+}
+dailyHttpCase(
+  'email failure from verified original Publication leaves completed research untouched and never resends',
+  ambiguousEmail
+);
 
-test('cold sweep observes a Run committed between daily claim and index write, but never resubmits it', async (t) => {
+async function reconcileLostWatchIndex(t, postgres = false) {
   const { createConversation, submitConversationMessage, workConversationMessage } =
     await import('../src/conversation.mjs');
   let now = at('22T07:55:00'),
     model = 0;
-  const setup = await workspace(t);
+  const setup = await workspace(t, postgres);
   const fetchImpl = async () => {
     model++;
     return result('verified prior occurrence');
@@ -292,12 +282,16 @@ test('cold sweep observes a Run committed between daily claim and index write, b
     })
     .then((r) => r.json());
   await g.close();
-  const watch = await openGuiDailyWatch(setup.projectDir, { now: () => now });
-  const { inspectResearchProject } = await import('../src/research-project.mjs');
-  const configVersion = (await inspectResearchProject({ projectDir: setup.projectDir }))
-    .configSha256;
+  const clock = () => now;
+  let watch = await setup.openNativeLedger(clock);
+  t.after(() => watch?.close());
+  const { dailyWatchConfigVersion, inspectResearchProject } =
+    await import('../src/research-project.mjs');
+  const configVersion = dailyWatchConfigVersion(
+    await inspectResearchProject({ projectDir: setup.projectDir })
+  );
   now = at('22T08:00:00');
-  const held = watch.claim(configVersion);
+  const held = await watch.claim(configVersion);
   const { conversationId, messageId, question } = held;
   await createConversation({ projectDir: setup.projectDir, conversationId });
   const original = await submitConversationMessage({
@@ -315,19 +309,24 @@ test('cold sweep observes a Run committed between daily claim and index write, b
     fetchImpl,
     apiKey: 'mock-key'
   });
-  assert.equal(watch.list()[0].history[0].runId, null);
+  assert.equal((await watch.list())[0].history[0].runId, null);
   watch.close();
+  watch = null;
   const cold = await setup.launch({ dailyClock: () => now, fetchImpl });
   await cold.sweepDaily();
   const current = (await cold.daily()).items.find((x) => x.id === saved.id).history[0];
   assert.equal(current.runId, original.runId);
   assert.equal(current.status, 'completed');
   assert.equal(model, 1);
-});
+}
+dailyHttpCase(
+  'cold sweep observes a Run committed between daily claim and index write, but never resubmits it',
+  reconcileLostWatchIndex
+);
 
-test('pause/edit without configured mail preserves prior explicit preference', async (t) => {
+async function rememberedConsent(t, postgres = false) {
   let now = at('22T07:55:00');
-  const setup = await workspace(t);
+  const setup = await workspace(t, postgres);
   const g = await setup.launch({
     dailyClock: () => now,
     onDailyCompleted: async () => ({ status: 'accepted' })
@@ -350,4 +349,6 @@ test('pause/edit without configured mail preserves prior explicit preference', a
   });
   assert.equal(edit.status, 200);
   assert.equal((await edit.json()).emailEnabled, true);
-});
+}
+const preference = 'pause/edit without configured mail preserves prior explicit preference';
+dailyHttpCase(preference, rememberedConsent);

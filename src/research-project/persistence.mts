@@ -1,6 +1,6 @@
 import type { ProjectRecord } from './contracts.mts';
+import { runtimeStoreSelection, type RuntimeSettings } from '../postgres/runtime-selection.mts';
 
-type RuntimeSettings = Readonly<Record<string, string | undefined>>;
 type PersistenceRecord = Pick<ProjectRecord, 'schemaVersion' | 'projectId' | 'persistence'>;
 const PG_PROFILE = 'postgres@1';
 
@@ -11,7 +11,7 @@ function fail(code: string): never {
 // A connection string is process configuration. Only the profile and the
 // project's existing UUID belong in the immutable Project record.
 function configuredProfile(env: RuntimeSettings): typeof PG_PROFILE | undefined {
-  const store = env.OPEN_ETF_AGENT_RUNTIME_STORE;
+  const { store } = runtimeStoreSelection(env);
   if (store === undefined) return undefined;
   if (store !== 'postgres') fail('PROJECT_PERSISTENCE_CONFIG_INVALID');
   return PG_PROFILE;
@@ -19,16 +19,34 @@ function configuredProfile(env: RuntimeSettings): typeof PG_PROFILE | undefined 
 
 export function newProjectPersistence(env: RuntimeSettings = process.env) {
   const profile = configuredProfile(env);
-  if (!profile && env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL !== undefined) {
+  if (!profile && runtimeStoreSelection(env).databaseUrl !== undefined) {
     fail('PROJECT_PERSISTENCE_CONFIG_INVALID');
   }
   return profile;
 }
 
+function requiredRuntimeUrl(env: RuntimeSettings) {
+  const { databaseUrl: connectionString } = runtimeStoreSelection(env);
+  if (!connectionString) fail('PROJECT_POSTGRES_URL_REQUIRED');
+  let protocol;
+  try {
+    protocol = new URL(connectionString).protocol;
+  } catch {}
+  if (protocol !== 'postgres:' && protocol !== 'postgresql:') {
+    fail('PROJECT_POSTGRES_URL_INVALID');
+  }
+  return connectionString;
+}
+
+// Trusted process configuration, deliberately separate from GUI provider settings.
+export function configuredProjectPostgresUrl(env: RuntimeSettings = process.env) {
+  return newProjectPersistence(env) ? requiredRuntimeUrl(env) : undefined;
+}
+
 export function projectPostgres(record: PersistenceRecord, env: RuntimeSettings = process.env) {
   const required = configuredProfile(env);
   if (record.persistence === undefined) {
-    if (required || env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL !== undefined) {
+    if (required || runtimeStoreSelection(env).databaseUrl !== undefined) {
       fail('PROJECT_POSTGRES_FRESH_WORKSPACE_REQUIRED');
     }
     return undefined;
@@ -41,14 +59,5 @@ export function projectPostgres(record: PersistenceRecord, env: RuntimeSettings 
   ) {
     fail('PROJECT_PERSISTENCE_BINDING_INVALID');
   }
-  const connectionString = env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL;
-  if (!connectionString) fail('PROJECT_POSTGRES_URL_REQUIRED');
-  let protocol;
-  try {
-    protocol = new URL(connectionString).protocol;
-  } catch {}
-  if (protocol !== 'postgres:' && protocol !== 'postgresql:') {
-    fail('PROJECT_POSTGRES_URL_INVALID');
-  }
-  return { connectionString, workspace: record.projectId };
+  return { connectionString: requiredRuntimeUrl(env), workspace: record.projectId };
 }

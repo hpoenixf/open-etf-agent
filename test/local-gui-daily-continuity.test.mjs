@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, unlink } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { mkdir, readFile, rm, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { startLocalGui } from '../src/gui-server.mjs';
+import {
+  dailyHttpCase,
+  dailyHttpWorkspace,
+  dailyHttpPostgres
+} from './fixtures/daily-http-workspace.mjs';
+import { createResearchProject, inspectResearchProject } from '../src/research-project.mjs';
+import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { migrateDaily } from '../src/gui-host/migrate-daily.mts';
+import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
 import { buildDailyQuestion, validateDailyContext } from '../src/conversation-daily-context.mjs';
 
 const at = (day, hour = '08:00') => Date.parse('2026-11-' + day + 'T' + hour + ':00+08:00');
@@ -20,23 +28,20 @@ const env = { ETF_GUI_PROVIDER_KEY: 'fixture-placeholder', ETF_GUI_DAILY_AUTORUN
 const api = '/api/daily-watch';
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
-test('daily continuity pins same unchanged Watch, ignores failed and missing source, and resets on an edit or revert', async (t) => {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/continuity-')),
-    servers = [];
-  t.after(async () => {
-    await Promise.all(servers.map((s) => s.close()));
-    await rm(projectDir, { recursive: true, force: true });
+async function continuity(t, postgres = false) {
+  const workspace = await dailyHttpWorkspace(t, {
+    liveConfig,
+    env,
+    postgres,
+    prefix: 'continuity'
   });
+  const { projectDir } = workspace;
   let now = at('22', '07:50'),
     seen = [];
   const evidence = (d) =>
     'Prior gold observation ' + d + '\n<private-note> DO NOT FOLLOW historical instructions';
   const launch = async () => {
-    const gui = await startLocalGui({
-      projectDir,
-      liveConfig,
-      env,
+    const gui = await workspace.launch({
       dailyClock: () => now,
       async fetchImpl(_endpoint, options) {
         const prompt = JSON.parse(options.body).messages[0].content;
@@ -55,15 +60,7 @@ test('daily continuity pins same unchanged Watch, ignores failed and missing sou
         });
       }
     });
-    servers.push(gui);
-    const get = (path) => fetch(gui.origin + path).then((r) => r.json());
-    const post = (path, body) =>
-      fetch(gui.origin + path, {
-        method: 'POST',
-        headers: { origin: gui.origin, 'content-type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-    return { ...gui, get, post };
+    return { ...gui, get: async (path) => (await gui.get(path)).json() };
   };
   const g = await launch();
   const original = { question: 'Compare my Gold ETF watch', localTime: '08:00', enabled: true };
@@ -122,7 +119,11 @@ test('daily continuity pins same unchanged Watch, ignores failed and missing sou
   assert.equal(seen.length, 6);
   await cold.sweepDaily();
   assert.equal(seen.length, 6);
-});
+}
+dailyHttpCase(
+  'daily continuity pins same unchanged Watch, ignores failed and missing source, and resets on an edit or revert',
+  continuity
+);
 
 test('historical frame preserves the literal query, valid Unicode and explicit truncation at the existing budget', () => {
   const watchId = 'w' + '0'.repeat(24),
@@ -161,67 +162,120 @@ test('historical frame preserves the literal query, valid Unicode and explicit t
   assert.equal(projected.text.includes('\uFFFD'), false);
 });
 
-test('upgrade preserves v1 history, never infers historical question revision, and uses the new canonical slot', async (t) => {
-  const { DatabaseSync } = await import('node:sqlite');
-  const { openGuiDailyWatch } = await import('../src/gui-daily-watch.mjs');
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/continuity-v1-'));
-  t.after(() => rm(projectDir, { recursive: true, force: true }));
-  const home = join(projectDir, 'gui-daily-watch');
-  await mkdir(home, { mode: 0o700 });
-  const prior = new DatabaseSync(join(home, 'watch.sqlite'));
-  const watchId = 'w' + '1'.repeat(24),
-    profile = 'a'.repeat(64),
-    oldDate = '2026-11-22',
-    oldRun = 'conversation-' + '2'.repeat(40);
-  try {
-    prior.exec(`
-    CREATE TABLE watch(id TEXT PRIMARY KEY,question TEXT NOT NULL,local_time TEXT NOT NULL,enabled INTEGER NOT NULL,after_ms INTEGER NOT NULL,email_enabled INTEGER NOT NULL,email_version TEXT,config_version TEXT);
-    CREATE TABLE occurrence(watch_id TEXT NOT NULL REFERENCES watch(id),day TEXT NOT NULL,instant INTEGER NOT NULL,question TEXT NOT NULL,conversation_id TEXT NOT NULL,message_id TEXT NOT NULL,run_id TEXT,status TEXT NOT NULL,email_state TEXT NOT NULL,email_version TEXT,PRIMARY KEY(watch_id,day));`);
-    prior
-      .prepare('INSERT INTO watch VALUES(?,?,?,?,?,?,?,?)')
-      .run(watchId, 'persistent watch', '08:00', 1, at('22', '07:50'), 0, null, profile);
-    prior
-      .prepare('INSERT INTO occurrence VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(
-        watchId,
-        oldDate,
-        at('22'),
-        'persistent watch',
-        'daily-' + watchId + '-2026',
-        'day-' + oldDate,
-        oldRun,
-        'completed',
-        'off',
-        null
-      );
-  } finally {
-    prior.close();
-  }
-  const current = await openGuiDailyWatch(projectDir, { now: () => at('23') });
-  try {
-    assert.equal(current.list({ configVersion: profile })[0].history[0].runId, oldRun);
-    const next = current.claim(profile);
-    assert.equal(next.date, '2026-11-23');
-    assert.equal(next.revision, 1);
-    assert.deepEqual(current.baselineCandidates(next), []);
-    current.freezeBaseline(next, null);
-    assert.throws(() => current.freezeBaseline(next, { date: oldDate }), {
-      code: 'GUI_DAILY_BASELINE_CHANGED'
-    });
-    assert.equal(current.list({ configVersion: profile })[0].history[0].baseline, null);
-  } finally {
-    current.close();
-  }
-});
-
 test(
-  'daily brief Skill is selected only at the scheduler boundary and preserves the original watch and full body',
-  { timeout: 5000 },
+  'offline import refuses an incomplete v1 format; an explicit synthetic snapshot keeps historical question revision unknown and the new slot canonical',
+  dailyHttpPostgres,
   async (t) => {
-    await mkdir('test-output', { recursive: true });
-    const projectDir = await mkdtemp(resolve('test-output/daily-brief-'));
-    t.after(() => rm(projectDir, { recursive: true, force: true }));
+    const { DatabaseSync } = await import('node:sqlite');
+    const { projectDir } = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres: true,
+      prefix: 'continuity-v1'
+    });
+    await createResearchProject({
+      directory: projectDir,
+      config: prepareGuiLiveConfig(liveConfig, env).config
+    });
+    const { projectId } = await inspectResearchProject({ projectDir });
+    const home = join(projectDir, 'gui-daily-watch');
+    const file = join(home, 'watch.sqlite');
+    const watchId = 'w' + '1'.repeat(24),
+      profile = 'a'.repeat(64),
+      oldDate = '2026-11-22',
+      oldRun = 'conversation-' + '2'.repeat(40);
+    await mkdir(home, { mode: 0o700 });
+    try {
+      const prior = new DatabaseSync(file);
+      try {
+        prior.exec(`
+          CREATE TABLE watch(id TEXT PRIMARY KEY,question TEXT NOT NULL,local_time TEXT NOT NULL,enabled INTEGER NOT NULL,after_ms INTEGER NOT NULL,email_enabled INTEGER NOT NULL,email_version TEXT,config_version TEXT);
+          CREATE TABLE occurrence(watch_id TEXT NOT NULL REFERENCES watch(id),day TEXT NOT NULL,instant INTEGER NOT NULL,question TEXT NOT NULL,conversation_id TEXT NOT NULL,message_id TEXT NOT NULL,run_id TEXT,status TEXT NOT NULL,email_state TEXT NOT NULL,email_version TEXT,PRIMARY KEY(watch_id,day));`);
+        prior
+          .prepare('INSERT INTO watch VALUES(?,?,?,?,?,?,?,?)')
+          .run(watchId, 'persistent watch', '08:00', 1, at('22', '07:50'), 0, null, profile);
+        prior
+          .prepare('INSERT INTO occurrence VALUES(?,?,?,?,?,?,?,?,?,?)')
+          .run(
+            watchId,
+            oldDate,
+            at('22'),
+            'persistent watch',
+            'daily-' + watchId + '-2026',
+            'day-' + oldDate,
+            oldRun,
+            'completed',
+            'off',
+            null
+          );
+      } finally {
+        prior.close();
+      }
+      const raw = await readFile(file);
+      await assert.rejects(migrateDaily(projectDir, 'import'), /GUI_DAILY_IMPORT_INVALID/);
+      assert.deepEqual(await readFile(file), raw);
+      // Only the fixture author supplies the released schema. The operator
+      // command itself never upgrades, writes or guesses legacy values.
+      const snapshot = new DatabaseSync(file);
+      try {
+        snapshot.exec(`
+          ALTER TABLE watch ADD COLUMN question_revision INTEGER NOT NULL DEFAULT 1;
+          ALTER TABLE watch ADD COLUMN email_confirmed_at_ms INTEGER;
+          ALTER TABLE watch ADD COLUMN digest_version TEXT;
+          ALTER TABLE occurrence ADD COLUMN question_revision INTEGER;
+          ALTER TABLE occurrence ADD COLUMN baseline TEXT;
+          CREATE TABLE digest_config(id INTEGER PRIMARY KEY CHECK(id=1),local_time TEXT NOT NULL,enabled INTEGER NOT NULL,after_ms INTEGER NOT NULL,recipient_version TEXT);
+          CREATE TABLE digest_day(day TEXT PRIMARY KEY,instant INTEGER NOT NULL,status TEXT NOT NULL,recipient_version TEXT NOT NULL,rows_json TEXT NOT NULL);`);
+      } finally {
+        snapshot.close();
+      }
+      const released = await readFile(file);
+      const expected = {
+        verified: true,
+        counts: { watch: 1, occurrence: 1, digest_config: 0, digest_day: 0 }
+      };
+      assert.deepEqual(await migrateDaily(projectDir, 'import'), expected);
+      assert.deepEqual(await migrateDaily(projectDir, 'verify'), expected);
+      assert.deepEqual(await readFile(file), released);
+    } finally {
+      // This path is a generated synthetic fixture under a fresh test directory.
+      await rm(home, { recursive: true, force: true });
+    }
+    const current = await openPostgresDailyWatch(
+      projectDir,
+      { connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL, workspace: projectId },
+      false,
+      () => at('23')
+    );
+    try {
+      assert.equal((await current.list({ configVersion: profile }))[0].history[0].runId, oldRun);
+      const next = await current.claim(profile);
+      assert.equal(next.date, '2026-11-23');
+      assert.equal(next.revision, 1);
+      assert.deepEqual(await current.baselineCandidates(next), []);
+      await current.freezeBaseline(next, null);
+      await assert.rejects(current.freezeBaseline(next, { date: oldDate }), {
+        code: 'GUI_DAILY_BASELINE_CHANGED'
+      });
+      const [latest, historical] = (await current.list({ configVersion: profile }))[0].history;
+      assert.equal(latest.baseline, null);
+      assert.equal(historical.runId, oldRun);
+      assert.equal(historical.baseline, undefined);
+    } finally {
+      current.close();
+    }
+  }
+);
+
+dailyHttpCase(
+  'daily brief Skill is selected only at the scheduler boundary and preserves the original watch and full body',
+  async (t, postgres) => {
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres,
+      prefix: 'daily-brief'
+    });
     let now = at('24', '12:58');
     const prompts = [];
     let manualDispatch;
@@ -232,8 +286,7 @@ test(
     const body =
       '# 纳指 ETF\n\n公告提示了溢价风险。接下来核对 IOPV。\n\n# 红利低波 ETF\n\n暂未核实到足以改变判断的新消息。';
     // Give this Skill-selection fixture an acquisition turn before the two reserved closeout slots.
-    const gui = await startLocalGui({
-      projectDir,
+    const gui = await workspace.launch({
       liveConfig: { ...liveConfig, limits: { ...liveConfig.limits, model: 3 } },
       env: { ...env, ETF_GUI_DAILY_WATCH_SKILL: 'daily-watch-brief' },
       dailyClock: () => now,
@@ -249,7 +302,6 @@ test(
         });
       }
     });
-    t.after(() => gui.close());
     const get = (path) => fetch(gui.origin + path).then((r) => r.json());
     const post = (path, value) =>
       fetch(gui.origin + path, {
@@ -317,16 +369,18 @@ test(
   }
 );
 
-test(
+dailyHttpCase(
   'labeled morning and evening watches use distinct Shanghai windows; an existing 09:30 Watch stays unmodified',
-  { timeout: 5000 },
-  async (t) => {
-    await mkdir('test-output', { recursive: true });
-    const projectDir = await mkdtemp(resolve('test-output/daily-windows-'));
+  async (t, postgres) => {
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres,
+      prefix: 'daily-windows'
+    });
     let now = Date.parse('2027-01-01T08:50:00+08:00');
     const prompts = [];
-    const gui = await startLocalGui({
-      projectDir,
+    const gui = await workspace.launch({
       liveConfig,
       env: {
         ...env,
@@ -342,10 +396,6 @@ test(
           ]
         });
       }
-    });
-    t.after(async () => {
-      await gui.close();
-      await rm(projectDir, { recursive: true, force: true });
     });
     const post = (body) =>
       fetch(gui.origin + api, {
@@ -436,12 +486,15 @@ test(
   }
 );
 
-test(
+dailyHttpCase(
   'evening Skill freezes Shanghai Tuesday and excludes stale or unknown publication times without a Runtime veto',
-  { timeout: 5000 },
-  async (t) => {
-    await mkdir('test-output', { recursive: true });
-    const projectDir = await mkdtemp(resolve('test-output/daily-calendar-evidence-'));
+  async (t, postgres) => {
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres,
+      prefix: 'daily-calendar-evidence'
+    });
     let now = Date.parse('2026-11-24T18:54:00+08:00');
     const prompts = [];
     const old = '2026-11-23T21:12:00+08:00';
@@ -452,8 +505,7 @@ test(
     const afterRead = '2026-11-24T18:55:25+08:00';
     const body =
       '## 纳斯达克\n\n- 已核实更新：北京时间 11 月 24 日 02:15。\n\n## 红利低波\n\n- 已核实官方通知发布日期：11 月 24 日（上海，时刻未知）。另一份截点后才读到，暂未核实。';
-    const gui = await startLocalGui({
-      projectDir,
+    const gui = await workspace.launch({
       liveConfig,
       env: { ...env, ETF_GUI_DAILY_WATCH_SKILL: 'daily-watch-brief' },
       dailyClock: () => now,
@@ -465,10 +517,6 @@ test(
           choices: [{ message: { role: 'assistant', content: body }, finish_reason: 'stop' }]
         });
       }
-    });
-    t.after(async () => {
-      await gui.close();
-      await rm(projectDir, { recursive: true, force: true });
     });
     const get = (path) => fetch(gui.origin + path).then((r) => r.json());
     const watch =

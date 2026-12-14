@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { accountProjectBasename, startAccountSite } from '../src/account-site.mjs';
 import { sha256 } from '../src/source.mjs';
+import { startPreparedAccountFixture } from './fixtures/account-site-fixture.mjs';
 
 const origin = 'https://agent.example.test',
   host = new URL(origin).host;
@@ -136,7 +138,12 @@ async function createSyntheticReport(app, cookie) {
 test('auth is a mandatory backend boundary; only intended public paths are exposed', async (t) => {
   const auth = fixtureAuth(),
     root = await workspace(t),
-    app = await startAccountSite({ projectRoot: root, origin, auth });
+    app = await startPreparedAccountFixture({
+      projectRoot: root,
+      origin,
+      auth,
+      subjects: ['fixture-0', 'fixture-1']
+    });
   t.after(() => app.close());
   assert.equal((await send(app, '/')).status, 303);
   assert.equal((await send(app, '/account/login')).status, 200);
@@ -182,10 +189,42 @@ test('auth is a mandatory backend boundary; only intended public paths are expos
   auth.setUnavailable(true);
   assert.equal((await send(app, '/api/workspace')).status, 503);
 });
+test('an account listener never starts without a fixed set of prepared Workspaces', async () => {
+  const auth = fixtureAuth();
+  await assert.rejects(startAccountSite({ origin, auth }), { code: 'ACCOUNT_SITE_CONFIG' });
+  await assert.rejects(startAccountSite({ origin, auth, preparedWorkspaces: new Map() }), {
+    code: 'ACCOUNT_SITE_CONFIG'
+  });
+  // Mutating the caller's map after listener creation cannot add a subject.
+  const binding = {
+    handle: async (_req, res) => {
+      res.end('original-workspace');
+    },
+    close: async () => {}
+  };
+  const initial = new Map([[accountProjectBasename('fixture-0'), binding]]);
+  const app = await startAccountSite({ origin, auth, preparedWorkspaces: initial });
+  try {
+    initial.clear();
+    initial.set(accountProjectBasename('fixture-1'), binding);
+    const one = await signIn(app, creds[0]);
+    assert.equal((await send(app, '/api/workspace', { cookie: one })).text, 'original-workspace');
+    const other = await mutation(app, '/api/auth/sign-in/email', creds[1]);
+    assert.equal(other.status, 401);
+    assert.equal(other.headers['set-cookie'], undefined);
+  } finally {
+    await app.close();
+  }
+});
 test('two accounts have distinct durable Projects and old cookies cannot replay after logout', async (t) => {
   const root = await workspace(t),
     auth = fixtureAuth(),
-    app = await startAccountSite({ projectRoot: root, origin, auth });
+    app = await startPreparedAccountFixture({
+      projectRoot: root,
+      origin,
+      auth,
+      subjects: ['fixture-0', 'fixture-1']
+    });
   t.after(() => app.close());
   const a = await signIn(app, creds[0]),
     b = await signIn(app, creds[1]);
@@ -237,7 +276,12 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
   assert.equal((await send(app, '/api/workspace', { cookie: b })).status, 200);
   const again = await signIn(app, creds[0]);
   await app.close();
-  const reopen = await startAccountSite({ projectRoot: root, origin, auth });
+  const reopen = await startPreparedAccountFixture({
+    projectRoot: root,
+    origin,
+    auth,
+    subjects: ['fixture-0', 'fixture-1']
+  });
   t.after(() => reopen.close());
   assert.equal(
     sha256((await send(reopen, report.reportPath, { cookie: again })).text),
@@ -250,66 +294,56 @@ test('operator cookie policy fails closed and unsafe subject cannot become a fil
     getSession: async () => ({ user: { id: '../escape' } }),
     handler: async () => new Response('', { headers: { 'set-cookie': 'sid=weak; SameSite=Lax' } })
   };
-  const app = await startAccountSite({ origin, projectRoot: root, auth });
+  const app = await startPreparedAccountFixture({
+    projectRoot: root,
+    origin,
+    auth,
+    subjects: ['present']
+  });
   t.after(() => app.close());
   assert.equal((await mutation(app, '/api/auth/sign-in/email', creds[0])).status, 503);
   assert.equal((await send(app, '/api/workspace')).status, 503);
   assert.throws(() => accountProjectBasename('../escape'), { code: 'ACCOUNT_SUBJECT_UNAVAILABLE' });
   await assert.rejects(
-    startAccountSite({ origin: 'https://unsafe.example.test/path', projectRoot: root, auth }),
+    startAccountSite({
+      origin: 'https://unsafe.example.test/path',
+      auth,
+      preparedWorkspaces: new Map()
+    }),
     { code: 'ACCOUNT_ORIGIN_CONFIG' }
   );
 });
-test(
-  'real Better Auth database revokes prior cookies and survives process restart',
-  { skip: process.env.OPEN_ACCOUNT_REAL_TEST !== '1' },
-  async (t) => {
-    const { openBetterAuth, prepareAccountDatabase, provisionOfflineAccount } =
-      await import('../src/account-better-auth.mjs');
-    const root = await workspace(t),
-      stateDir = join(root, 'auth'),
-      secretFile = join(root, 'secret');
-    await writeFile(secretFile, randomBytes(32).toString('base64url'), { mode: 0o600 });
-    const db = { origin, secretFile, stateDir };
-    await prepareAccountDatabase(db);
-    for (const [i, c] of creds.entries()) {
-      const passwordFile = join(root, 'password-' + i);
-      await writeFile(passwordFile, c.password, { mode: 0o600 });
-      const r = await provisionOfflineAccount({
-        ...db,
-        ...c,
-        passwordFile,
-        name: 'Local fixture ' + i
-      });
-      assert.match(accountProjectBasename(r.subject), /^u-[a-f0-9]{64}$/);
-    }
-    let auth = await openBetterAuth(db);
-    const projectRoot = join(root, 'projects');
-    let app = await startAccountSite({ origin, projectRoot, auth });
-    t.after(async () => {
-      await app.close();
-      auth?.close();
+test('canonical account commands reject SQLite configuration without creating a listener or state', async (t) => {
+  const root = await workspace(t);
+  const config = join(root, 'config.json');
+  const common = { origin, secretFile: join(root, 'secret'), stateDir: join(root, 'legacy') };
+  const actionConfigs = [
+    [
+      'serve',
+      { ...common, projectRoot: join(root, 'projects'), port: 0 },
+      'ACCOUNT_PG_SITE_CONFIG'
+    ],
+    ['migrate', common, 'ACCOUNT_PG_CLI_CONFIG'],
+    [
+      'provision',
+      { ...common, name: 'One', email: 'one@example.test', passwordFile: join(root, 'password') },
+      'ACCOUNT_PG_CLI_CONFIG'
+    ]
+  ];
+  for (const [action, data, expected] of actionConfigs) {
+    await writeFile(config, JSON.stringify(data), { mode: 0o600 });
+    const r = spawnSync(process.execPath, ['src/account-cli.mjs', action, '--config', config], {
+      env: { PATH: process.env.PATH, HOME: root, TMPDIR: root, LANG: 'C.UTF-8' },
+      encoding: 'utf8',
+      timeout: 8000
     });
-    const a = await signIn(app, creds[0]),
-      b = await signIn(app, creds[1]);
-    const report = await createSyntheticReport(app, a);
-    assert.equal((await send(app, report.reportPath, { cookie: b })).status, 404);
-    const out = await mutation(app, '/api/auth/sign-out', {}, a);
-    assert.equal(out.status, 200, out.text);
-    assert.equal((await send(app, report.reportPath, { cookie: a })).status, 401);
-    const again = await signIn(app, creds[0]);
-    await app.close();
-    auth.close();
-    auth = null;
-    auth = await openBetterAuth(db);
-    app = await startAccountSite({ origin, projectRoot, auth });
-    assert.equal(
-      sha256((await send(app, report.reportPath, { cookie: again })).text),
-      report.sha256
-    );
-    assert.equal((await send(app, report.reportPath, { cookie: a })).status, 401);
+    assert.equal(r.error, undefined);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr.trim(), expected);
+    assert.deepEqual(await readdir(root), ['config.json']);
   }
-);
+});
 test('logout does not claim revocation if a previously issued cookie still resolves', async (t) => {
   const root = await workspace(t);
   const auth = {
@@ -317,7 +351,12 @@ test('logout does not claim revocation if a previously issued cookie still resol
     handler: async () =>
       new Response(null, { headers: { 'set-cookie': cookieName + '=; Max-Age=0' + attrs } })
   };
-  const app = await startAccountSite({ origin, projectRoot: root, auth });
+  const app = await startPreparedAccountFixture({
+    projectRoot: root,
+    origin,
+    auth,
+    subjects: ['present']
+  });
   t.after(() => app.close());
   const r = await mutation(app, '/api/auth/sign-out', {}, cookieName + '=stale');
   assert.equal(r.status, 503);

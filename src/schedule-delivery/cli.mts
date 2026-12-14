@@ -32,7 +32,9 @@ Common options:
   --database-env NAME (default: SCHEDULE_DELIVERY_DATABASE_URL)
   --driver PATH   Optional explicit installed node-postgres entry, otherwise import 'pg'
   --host PATH     Trusted local module exporting openScheduledDeliveryHost(context)
-  --project DIR --manifest SHA      Native project binding when no host generator is supplied
+  --project DIR --project-id UUID --manifest SHA
+                                    Trusted existing PostgreSQL Project binding
+                                    when no host generator is supplied
   --expected-config SHA             Optional frozen native config binding
 
 The host supplies verified recipient resolution, mail transport, native controls
@@ -50,6 +52,7 @@ const common = [
   'driver',
   'host',
   'project',
+  'project-id',
   'manifest',
   'expected-config'
 ];
@@ -208,11 +211,13 @@ export async function runScheduledDeliveryCli(
     }
     let generator = host.generator;
     const selectedHost = host;
-    const { project, manifest } = options;
-    if (!generator && project && manifest)
+    const { project, 'project-id': projectId, manifest } = options;
+    if ([project, projectId, manifest].some(Boolean) && (!project || !projectId || !manifest))
+      fail('SCHEDULE_DELIVERY_PROJECT_BINDING_REQUIRED');
+    if (!generator && project && projectId && manifest)
       generator = createNativeScheduledGenerator({
+        project: { workspaceId, projectDir: resolve(project), projectId },
         resolveProject: async () => ({
-          projectDir: resolve(project),
           sourceManifestSha256: manifest,
           expectedConfigSha256: options['expected-config'],
           authorization: selectedHost.authorization

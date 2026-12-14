@@ -1,8 +1,8 @@
 import type { TraceTransport } from './jaeger-transport.mts';
-import type { TraceSettlement } from './jaeger-receipts.mts';
 import { createHmac } from 'node:crypto';
 import { join } from 'node:path';
-import { jaegerReceipts, receiptRetentionMs } from './jaeger-receipts.mts';
+import { receiptRetentionMs, type TraceSettlement } from './jaeger-receipt-contract.mts';
+import { createJaegerReceiptOwner } from './jaeger-receipt-owner.mts';
 import { jaegerTransport } from './jaeger-transport.mts';
 import { ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
 
@@ -115,6 +115,7 @@ export function prepareOwnerLangfuse(
     return null;
   const serviceName = environment ? 'open-etf-agent-' + environment : 'open-etf-agent';
   if (jaeger) {
+    if (env.ETF_JAEGER_RECEIPT_STORE !== 'postgres') return null;
     if (
       [env.ETF_LANGFUSE_REGION, env.ETF_LANGFUSE_PUBLIC_KEY, env.ETF_LANGFUSE_SECRET_KEY].some(
         (v) => v !== undefined
@@ -150,7 +151,7 @@ export function prepareOwnerLangfuse(
         body
       });
   } else return null;
-  const receipts = jaeger ? jaegerReceipts(now) : null;
+  const receipts = jaeger ? createJaegerReceiptOwner({ salt, environment }, now) : null;
   const id = (kind: string, ...parts: (string | number)[]) =>
     createHmac('sha256', salt)
       .update(

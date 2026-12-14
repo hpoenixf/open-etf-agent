@@ -1,0 +1,62 @@
+# Local synthetic tryout only. This file does not load a model key or an existing DB.
+name: open-etf-tryout
+services:
+  postgres:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: open_etf_tryout
+      # Public, throwaway credentials for this isolated Compose project only.
+      POSTGRES_PASSWORD: local-tryout-admin-only
+      TRYOUT_RUNTIME_PASSWORD: local-tryout-runtime-only
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/compose/init-postgres.sh:/docker-entrypoint-initdb.d/00-tryout.sh:ro
+      - ./scripts/deploy/postgres-runtime.sql:/opt/tryout/postgres-runtime.sql:ro
+    networks: [database]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$TRYOUT_RUNTIME_PASSWORD" psql -X -w -h 127.0.0.1
+          -U open_etf_tryout_runtime -d open_etf_tryout -Atqc
+          'SELECT version FROM open_etf_runtime.schema_version' | grep -qx 1
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  workspace:
+    build:
+      context: .
+      dockerfile: scripts/compose/Dockerfile
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      OPEN_ETF_AGENT_RUNTIME_STORE: postgres
+      OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: postgresql://open_etf_tryout_runtime:local-tryout-runtime-only@postgres:5432/open_etf_tryout
+    ports:
+      - '127.0.0.1:19876:19877'
+    networks: [database, browser]
+    volumes:
+      - workspace-data:/app/state
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:19876/api/workspace').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)
+      interval: 2s
+      timeout: 5s
+      retries: 30
+networks:
+  # No DB port is published, and this network has no external routing.
+  database:
+    internal: true
+  browser: {}
+volumes:
+  postgres-data: {}
+  workspace-data: {}

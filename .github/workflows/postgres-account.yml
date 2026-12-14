@@ -1,0 +1,67 @@
+name: PostgreSQL account qualification
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/postgres-account.yml'
+      - 'src/account*/**'
+      - 'src/account-*.mjs'
+      - 'src/gui-host/**'
+      - 'src/postgres/**'
+      - 'src/research-project/**'
+      - 'scripts/deploy/postgres-runtime.sql'
+      - 'scripts/install-account-deps.mjs'
+      - 'tooling/account-auth-runtime/**'
+      - 'test/*account*.test.mjs'
+      - 'test/fixtures/account-*.mjs'
+      - 'test/guest-site.test.mjs'
+      - 'package-lock.json'
+  pull_request:
+    paths:
+      - '.github/workflows/postgres-account.yml'
+      - 'src/account*/**'
+      - 'src/account-*.mjs'
+      - 'src/gui-host/**'
+      - 'src/postgres/**'
+      - 'src/research-project/**'
+      - 'scripts/deploy/postgres-runtime.sql'
+      - 'scripts/install-account-deps.mjs'
+      - 'tooling/account-auth-runtime/**'
+      - 'test/*account*.test.mjs'
+      - 'test/fixtures/account-*.mjs'
+      - 'test/guest-site.test.mjs'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  account:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.11.1'
+          package-manager-cache: false
+      - name: Install the application and locked Better Auth sidecar
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/install-account-deps.mjs
+      - name: Qualify canonical account commands on disposable PostgreSQL
+        env:
+          # The runner-supplied binaries are used; do not start the runner service.
+          OPEN_ACCOUNT_TEST_PG_BIN: /usr/lib/postgresql/18/bin
+        run: |
+          test -x "$OPEN_ACCOUNT_TEST_PG_BIN/initdb"
+          test -x "$OPEN_ACCOUNT_TEST_PG_BIN/pg_ctl"
+          umask 077
+          fixture_tmp="$(mktemp -d "$RUNNER_TEMP/account-pg.XXXXXXXX")"
+          trap 'rmdir -- "$fixture_tmp"' EXIT
+          TMPDIR="$fixture_tmp" node --test --test-concurrency=1 \
+            test/account-postgres.test.mjs test/account-site.test.mjs test/guest-site.test.mjs

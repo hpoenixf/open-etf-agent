@@ -11,6 +11,7 @@ Enable the following in the **server environment** only:
 ETF_LANGFUSE_ENABLED=1
 ETF_LANGFUSE_PROFILE=jaeger
 ETF_JAEGER_OTLP_PORT=4318
+ETF_JAEGER_RECEIPT_STORE=postgres
 # Set ETF_LANGFUSE_TRACE_SALT to a new independent, secret trace- value.
 ```
 
@@ -41,19 +42,11 @@ receipts are not replayed or backfilled. Export is best-effort; it does not
 affect the answer or rerun research. A transport acceptance receipt is not
 proof of storage; confirm by reading the same trace back from Jaeger.
 
-## Local export receipts
+## PostgreSQL export receipts
 
-Jaeger export receipts are separate from Jaeger storage. The owner workspace
-retains its local pseudonymous receipts for seven days from each attempted
-export. It cleans them on startup and hourly while enabled. Unknown outcomes
-are retained for the same window and never retried. Because the eligibility
-check uses the frozen runtime admission time and a monotonic persistent
-watermark, an old run cannot be replayed after those receipts are purged or
-during a wall-clock rollback. An existing receipt directory with a missing
-database disables export; do not restore an independent old receipt database
-or reset its watermark. Cleanup affects only this profile's receipt database,
-not History, evaluation, answers, or older Cloud exports. Configure trace
-storage and any server-log retention independently on the Jaeger host.
+Jaeger requires an explicitly selected and [separately provisioned PostgreSQL receipt owner](jaeger-postgres-receipts.md). Without the flag, qualified binding, clock, or matching identity, export stays off and the Workspace still works. The former SQLite exporter was removed. An old `jaeger-export` directory is never opened, modified, migrated, or used as permission to resend; even an empty directory holds the PG switch.
+
+The ledger retains pseudonymous receipts for seven days, including unknown outcomes that cannot be retried. Admission time and the monotonic watermark prevent replay after purge or a clock rollback. Cleanup is limited to that PG receipt scope. It never touches History, evaluation, answers, or cloud Langfuse's immutable file receipts.
 
 See the official [Jaeger APIs](https://www.jaegertracing.io/docs/2.23/architecture/apis/)
 and [Badger backend](https://www.jaegertracing.io/docs/2.23/storage/badger/)

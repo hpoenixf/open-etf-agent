@@ -207,7 +207,12 @@ test('the launch flag refuses a missing key and creates no project', async (t) =
     promisify(execFile)(
       process.execPath,
       ['src/gui-cli.mjs', '--project', project, '--live-config', configFile],
-      { env: {} }
+      {
+        env: {
+          OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+          OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: 'postgresql://127.0.0.1:9/never-contacted'
+        }
+      }
     ),
     (error) =>
       error.code === 1 &&

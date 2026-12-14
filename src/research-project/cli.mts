@@ -54,9 +54,7 @@ import {
   readCurrentKnowledgePage
 } from '../current-knowledge.mjs';
 import { inspectResearchCapacity } from '../research-project.mjs';
-import { actionReminder } from '../action-reminders.mjs';
 import { createActionConfirmations } from '../action-confirmation.mjs';
-import { reminderConfirmationAdapter } from '../reminder-confirmation.mjs';
 import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory.mjs';
 import { startReader } from '../reader.mjs';
 import {
@@ -120,7 +118,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
       [--approve-provider --approve-data --approve-cost]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
-  schedule run-due --project DIR [--limit NUMBER (1..32)]
+  schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
   run work --project DIR --run ID [--embedding-runtime JSON_FILE]
   run inspect|cancel --project DIR --run ID
   child list --project DIR --run ID
@@ -224,7 +222,7 @@ const specifications = {
   'schedule list': ['project'],
   'schedule inspect': ['project', 'run'],
   'schedule cancel': ['project', 'run'],
-  'schedule run-due': ['project', 'limit?'],
+  'schedule run-due': ['project', 'project-id', 'limit?'],
   'capacity inspect': ['project', 'run'],
   'capacity maintain': ['project', 'run'],
   'capacity release-unknown': [
@@ -546,6 +544,8 @@ export async function runResearchCli(
     if (command.startsWith('action ')) {
       if (typeof o.store !== 'string' || typeof o.conversation !== 'string')
         fail('CLI_REQUIRED_OPTION');
+      // Local action confirmations own the SQLite-backed reminder adapter.
+      const { reminderConfirmationAdapter } = await import('../reminder-confirmation.mjs');
       const actions = createActionConfirmations({
         directory: o.store,
         workspaceId: 'local-cli',
@@ -568,6 +568,7 @@ export async function runResearchCli(
     }
     if (command.startsWith('reminder ')) {
       if (typeof o.store !== 'string') fail('CLI_REQUIRED_OPTION');
+      const { actionReminder } = await import('../action-reminders.mjs');
       emit(
         await actionReminder({
           store: o.store,
@@ -646,6 +647,7 @@ export async function runResearchCli(
         emit(
           await runDueScheduledTasks({
             projectDir,
+            expectedPostgresProjectId: o['project-id'],
             gateway: undefined,
             limit: o.limit === undefined ? 16 : integer(o.limit, 1, 32),
             hostSignal: host.signal,

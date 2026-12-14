@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { execFileSync } from 'node:child_process';
 import { startLocalGui } from '../src/gui-server.mjs';
 import {
   createConversation,
@@ -171,14 +171,13 @@ test('large histories use a recoverable keyset index, old links and the same bou
     assert.equal(bounded.examined.enumeratedEntries, 0);
     assert.ok(bounded.examined.windowKeys <= 51);
   }
-  const database = new DatabaseSync(join(scope.directory, indexFile), { readOnly: true });
-  const plan = database
-    .prepare(
-      'EXPLAIN QUERY PLAN SELECT name,written FROM turns WHERE (written,name)<(?,?) ORDER BY written DESC,name DESC LIMIT 51'
-    )
-    .all(1n, 'fixture.json');
-  assert.match(JSON.stringify(plan), /SEARCH turns USING COVERING INDEX turn_order/);
-  database.close();
+  assert.equal(
+    (await readdir(scope.directory)).some((name) => name.startsWith(indexFile)),
+    false
+  );
+  await assert.rejects(readTurnIndex({ ...scope, projectId: 'different-project' }, { limit: 1 }), {
+    code: 'CONVERSATION_INDEX_SCOPE'
+  });
   const first = await runOwnerTurn(
     app,
     'normal-original',
@@ -216,11 +215,57 @@ test('large histories use a recoverable keyset index, old links and the same bou
     publishIndexedTurn(scope, 'simultaneous-b.json', () => seed('simultaneous-b', 4))
   ]);
   const afterOverlap = await readTurnIndex(scope, { limit: 50, through: 'simultaneous-b.json' });
-  assert.equal(afterOverlap.examined.enumeratedEntries, 0);
+  assert.equal(afterOverlap.examined.enumeratedEntries, count + 5);
   assert.ok(afterOverlap.newestFirst.some((row) => row.name === 'simultaneous-a.json'));
   assert.equal(afterOverlap.newestFirst[0].name, 'simultaneous-b.json');
 
   assert.equal((await readTurnIndex(scope, { limit: 50 })).examined.enumeratedEntries, 0);
+  assert.equal(
+    (await readdir(scope.directory)).some((name) => name.startsWith(indexFile)),
+    false
+  );
+
+  // A cold process has no cache, cannot import SQLite from the display module,
+  // and does not read or overwrite an obsolete local sidecar.
+  const oldSidecar = join(scope.directory, indexFile);
+  const sentinel = 'obsolete-derived-cache-not-a-database';
+  await writeFile(oldSidecar, sentinel, { flag: 'wx' });
+  const module = new URL('../src/conversation/turn-index.mts', import.meta.url).href;
+  const coldProcess = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { registerHooks } from 'node:module';
+      registerHooks({ resolve(name, context, next) {
+        if (name === 'node:sqlite' || name === 'sqlite') throw Error('display index imported SQLite');
+        return next(name, context);
+      } });
+      const { readTurnIndex } = await import(${JSON.stringify(module)});
+      const scope = JSON.parse(process.argv[1]), through = process.argv[2];
+      const read = () => readTurnIndex(scope, { limit: 50, through });
+      const first = await read(), second = await read();
+      console.log(JSON.stringify({
+        first: first.newestFirst[0].name, cold: first.examined, warm: second.examined
+      }));
+    `,
+        JSON.stringify(scope),
+        'simultaneous-b.json'
+      ],
+      { encoding: 'utf8', timeout: 10000 }
+    )
+  );
+  assert.equal(coldProcess.first, 'simultaneous-b.json');
+  assert.equal(coldProcess.cold.enumeratedEntries, count + 5);
+  assert.equal(coldProcess.warm.enumeratedEntries, 0);
+  assert.ok(coldProcess.cold.windowKeys <= 51);
+  assert.equal(coldProcess.cold.windowKeys, coldProcess.warm.windowKeys);
+  assert.equal(await readFile(oldSidecar, 'utf8'), sentinel);
+  assert.deepEqual(
+    (await readdir(scope.directory)).filter((name) => name.startsWith(indexFile)),
+    [indexFile]
+  );
 });
 
 test(

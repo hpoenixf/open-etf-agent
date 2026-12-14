@@ -2,16 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 
-test('Daily Watch keeps settled web results when the last read is rejected before dispatch, then publishes exact durable body', async (t) => {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/daily-web-refusal-'));
-  const instances = [];
-  t.after(async () => {
-    for (const instance of instances) await instance.close();
-    await rm(projectDir, { recursive: true, force: true });
-  });
+async function dailyUrlRefusal(t, postgres = false) {
   let now = Date.parse('2026-11-24T14:55:00+08:00'),
     modelCalls = 0,
     searchCalls = 0;
@@ -31,7 +24,6 @@ test('Daily Watch keeps settled web results when the last read is rejected befor
   });
   const original = 'Both public sources were read. A third source was unavailable.';
   const app = {
-    projectDir,
     dailyClock: () => now,
     liveConfig: {
       gateway: {
@@ -128,11 +120,13 @@ test('Daily Watch keeps settled web results when the last read is rejected befor
       return modelResponse({ content: original }, 'stop');
     }
   };
-  async function launch() {
-    const g = await startLocalGui(app);
-    instances.push(g);
-    return g;
-  }
+  const workspace = await dailyHttpWorkspace(t, {
+    liveConfig: app.liveConfig,
+    env: app.env,
+    postgres,
+    prefix: 'daily-web-refusal'
+  });
+  const launch = () => workspace.launch(app);
   const gui = await launch();
   const posted = await fetch(gui.origin + '/api/daily-watch', {
     method: 'POST',
@@ -162,7 +156,11 @@ test('Daily Watch keeps settled web results when the last read is rejected befor
   assert.equal((await body.json()).body.text, original);
   assert.deepEqual([modelCalls, searchCalls], [3, 1]);
   assert.deepEqual(pageCalls, urls);
-});
+}
+dailyHttpCase(
+  'Daily Watch keeps settled web results when the last read is rejected before dispatch, then publishes exact durable body',
+  dailyUrlRefusal
+);
 
 test('Run Control does not soften dispatched, partial, unknown or hook-mediated outcomes', async () => {
   const { decideRunControl } = await import('../src/run-control.mjs');

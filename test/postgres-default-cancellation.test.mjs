@@ -115,7 +115,10 @@ test(
     const ordinary = { projectDir: cold.projectDir, runId: 'ordinary' };
     await submitResearchTask({ ...cold.request, runId: ordinary.runId });
     const { request, projectDir, project } = await projectFixture(t, true);
-    const generator = createNativeScheduledGenerator({ resolveProject: async () => request });
+    const generator = createNativeScheduledGenerator({
+      project: { workspaceId: project.projectId, projectId: project.projectId, projectDir },
+      resolveProject: async () => request
+    });
     const pending = nativeItem(project.projectId, 'pending', Date.now() + 60000);
     const due = nativeItem(project.projectId, 'materialized', Date.now() + 3000);
     for (const item of [pending, due])
@@ -323,7 +326,10 @@ test(
     selectStore(t, 'postgres');
     const { request, projectDir, project } = await projectFixture(t, true);
     const item = nativeItem(project.projectId, 'lease', Date.now() + 2300);
-    const generator = createNativeScheduledGenerator({ resolveProject: async () => request });
+    const generator = createNativeScheduledGenerator({
+      project: { workspaceId: project.projectId, projectId: project.projectId, projectDir },
+      resolveProject: async () => request
+    });
     assert.equal((await generator.prepare(item)).status, 'prepared');
     let clock = Date.now();
     const options = sessionOptions(projectDir, project.projectId, item.runId, {
@@ -425,7 +431,10 @@ test(
     selectStore(t, 'postgres');
     const { request, projectDir, project } = await projectFixture(t, true);
     const item = nativeItem(project.projectId, 'mixed-writer', Date.now() + 60000);
-    const generator = createNativeScheduledGenerator({ resolveProject: async () => request });
+    const generator = createNativeScheduledGenerator({
+      project: { workspaceId: project.projectId, projectId: project.projectId, projectDir },
+      resolveProject: async () => request
+    });
     assert.equal((await generator.prepare(item)).status, 'prepared');
     const options = sessionOptions(projectDir, project.projectId, item.runId, {
       profile: SCHEDULE_PROFILE

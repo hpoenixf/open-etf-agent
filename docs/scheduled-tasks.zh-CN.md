@@ -12,9 +12,13 @@ node src/research-cli.mjs schedule confirm --project PROJECT --run report-once \
   --confirm-once --approve-provider --approve-data --approve-cost
 node src/research-cli.mjs schedule list --project PROJECT
 node src/research-cli.mjs schedule inspect --project PROJECT --run report-once
-node src/research-cli.mjs schedule run-due --project PROJECT --limit 16
+node src/research-cli.mjs schedule run-due --project PROJECT --project-id PROJECT_UUID --limit 16
 node src/research-cli.mjs schedule cancel --project PROJECT --run report-once
 ```
+
+执行前先通过 `project inspect --project PROJECT` 从可信本机记录确认原 Project UUID。
+`run-due` 要求 `OPEN_ETF_AGENT_RUNTIME_STORE=postgres` 和 `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL`；
+Project 身份、库连接或原存储绑定不匹配时，在领取前退出，不会回退到 SQLite。
 
 确认、查询和取消不请求模型。真实执行沿用已确认的 provider/data/cost 授权、配置中的环境变量和原 Admission。CLI 不执行 fixture 项目；fixture 只用于程序化测试。
 

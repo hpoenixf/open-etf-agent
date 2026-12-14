@@ -5,12 +5,18 @@ umask 077
 # This qualification owns its database and accepts no external connection string.
 cd "$(git rev-parse --show-toplevel)"
 mode=${1:-qualify}
-if (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mode" != --async-http-gate && "$mode" != --async-running-http-gate && "$mode" != --async-owner-http-gate && "$mode" != --async-openai-http-gate ]]; then
-  echo 'Usage: v118-postgres.sh [--restore-project | --async-http-gate | --async-running-http-gate | --async-owner-http-gate | --async-openai-http-gate]' >&2
+if [[ "$mode" == --workspace-artifact ]]; then
+  [[ $# == 2 ]] || { echo 'Supply the extracted Workspace artifact directory' >&2; exit 2; }
+  workspace_artifact=$(realpath "$2")
+elif (( $# > 1 )) || [[ "$mode" != qualify && "$mode" != --restore-project && "$mode" != --async-http-gate && "$mode" != --async-running-http-gate && "$mode" != --async-owner-http-gate && "$mode" != --async-openai-http-gate ]]; then
+  echo 'Usage: v118-postgres.sh [--workspace-artifact DIR | --restore-project | --async-http-gate | --async-running-http-gate | --async-owner-http-gate | --async-openai-http-gate]' >&2
   exit 2
 fi
 schema=scripts/deploy/postgres-runtime.sql
-test_files=(test/postgres-default-cancellation.test.mjs test/v118-driver-commit-ack.test.mjs test/v118-role-immutability.test.mjs test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs)
+if [[ "$mode" == --workspace-artifact ]]; then
+  schema="$workspace_artifact/dist/scripts/deploy/postgres-runtime.sql"
+fi
+test_files=(test/postgres-default-cancellation.test.mjs test/v118-driver-commit-ack.test.mjs test/v118-role-immutability.test.mjs test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs test/local-gui-daily-watch.test.mjs test/local-gui-daily-digest.test.mjs test/local-gui-daily-continuity.test.mjs test/daily-brief-web-recovery.test.mjs test/daily-brief-budget.test.mjs test/daily-web-url-refusal.test.mjs test/exa-http-discovery.test.mjs test/local-gui-linked-pdf.test.mjs test/owner-recent-context-http.test.mjs test/scheduled-smtp-daily.test.mjs test/research-intent-persistence.test.mjs)
 required=("$schema" "${test_files[@]}")
 if [[ "$mode" == --restore-project ]]; then
   required=("$schema" scripts/acceptance/v118-project-restore.sh scripts/acceptance/v118-project-restore.mjs)
@@ -73,13 +79,50 @@ REVOKE ALL ON DATABASE :"fixture_db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"fixture_db" TO :"app_role";
 SQL
 admin_psql -d "$database" -v runtime_role="$role" -f - < "$schema"
+run_workspace_quickstart() {
+  local status=0
+  env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" \
+    node scripts/ci/workspace-postgres-smoke.mjs "$@" >"$fixture_dir/workspace-quickstart.log" 2>&1 || status=$?
+  if ((status)); then
+    echo 'Workspace PostgreSQL quickstart did not verify an original report after a cold restart' >&2
+    return "$status"
+  fi
+  awk '/^\{"artifact":(true|false),"backend":"postgres@1","originalReportReadBack":true,"providerCalls":0\}$/ { print; seen++ } END { exit !(seen == 1) }' \
+    "$fixture_dir/workspace-quickstart.log"
+}
+if [[ "$mode" == --workspace-artifact ]]; then
+  run_workspace_quickstart "$workspace_artifact"
+  exit
+fi
 if [[ "$mode" == --restore-project ]]; then
   # The restore drill reuses only this freshly provisioned container and role.
   source scripts/acceptance/v118-project-restore.sh
   restore_project_checkpoint
   exit
 fi
+# The explicit PG ingress must succeed with the addon and refuse to create a
+# Project before it is installed. Run this against the actual isolated database.
+check_workspace_startup() {
+  local status=0
+  env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" OPEN_ETF_TEST_POSTGRES_URL="$url" \
+    node --test-reporter=tap test/fixtures/workspace-postgres-startup.mjs "$1" \
+    >"$fixture_dir/workspace-startup.tap" 2>&1 || status=$?
+  awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^not ok [0-9]+ - /' \
+    "$fixture_dir/workspace-startup.tap"
+  if ((status)); then
+    echo "Workspace and Worker PostgreSQL startup check failed: $1" >&2
+    return "$status"
+  fi
+  awk '
+    /^# tests [0-9]+$/ { tests=$3 }
+    /^# pass [0-9]+$/ { passed=$3 }
+    END { exit !(tests == 1 && passed == 1) }
+  ' "$fixture_dir/workspace-startup.tap"
+}
+if [[ "$mode" == qualify ]]; then check_workspace_startup missing-daily-schema; fi
 admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-watch.sql
+if [[ "$mode" == qualify ]]; then check_workspace_startup ready; fi
+if [[ "$mode" == qualify ]]; then run_workspace_quickstart; fi
 if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$mode" == --async-owner-http-gate || "$mode" == --async-openai-http-gate ]]; then
   # This narrow gate owns the same isolated database. The baseline suite must
   # not turn green on its behalf when this specific test is unregistered.

@@ -1,61 +1,119 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { resolve } from 'node:path';
 import { createLocalGuiWorkspace } from '../src/gui-server.mjs';
 import { createRecommendationWorker } from '../src/home-recommendations/engine.mts';
-import { openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
+import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
+import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { createResearchProject } from '../src/research-project.mjs';
+import { inspectConversationMessage, readConversationBody } from '../src/conversation.mjs';
+import { createPgRecommendationStore } from '../src/home-recommendations/postgres.mts';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 
+const connectionString = process.env.OPEN_ETF_HOME_TEST_PG_URL;
+if (connectionString) {
+  const url = new URL(connectionString);
+  // Same dedicated fixture scope as the native Home acceptance harness.
+  assert.equal(url.protocol, 'postgresql:');
+  assert.equal(url.hostname, '127.0.0.1');
+  assert.match(url.pathname, /^\/home_rec_[0-9a-f]{12}$/);
+  assert.equal(url.username, 'home_fixture_' + url.pathname.slice(-12));
+  assert.equal(url.search, '');
+}
+const answer = '候选验证：合成普通回答';
+const digest = (text) => createHash('sha256').update(text).digest('hex');
+
 test(
-  'real candidate owner Home: cached pages, native task/chat receipts, and no worker or network',
-  { skip: !process.env.GUI_HOME_PLAYWRIGHT },
+  'real PostgreSQL owner Home: cached pages, bound Watch and chat receipts, and no scheduler',
+  {
+    skip:
+      (!connectionString || !process.env.GUI_HOME_PLAYWRIGHT || !process.env.GUI_HOME_CHROMIUM) &&
+      'requires the disposable Home PG fixture and local Playwright + Chromium',
+    timeout: 50000
+  },
   async (t) => {
     await mkdir('test-output', { recursive: true });
     const projectDir = await mkdtemp(resolve('test-output/owner-home-receipt-'));
-    const scope = { role: 'owner', workspaceId: 'fixture-project', ownerId: 'fixture-owner' };
+    const env = { ETF_GUI_PROVIDER_KEY: 'synthetic-no-network' };
+    const liveConfig = {
+      gateway: {
+        provider: 'opencode-go-owner',
+        endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+        model: 'synthetic-home',
+        apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+      },
+      limits: { model: 2 }
+    };
+    const keys = {
+      OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+      OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: connectionString
+    };
+    const previous = Object.fromEntries(Object.keys(keys).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, keys);
+    t.after(async () => {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+    t.after(() => rm(projectDir, { recursive: true, force: true }));
+    const project = await createResearchProject({
+      directory: projectDir,
+      config: prepareGuiLiveConfig(liveConfig, env).config
+    });
+    assert.equal(project.persistence, 'postgres@1');
+    const database = { connectionString, workspace: project.projectId };
+    const scope = { workspaceId: project.projectId, ownerId: randomUUID() };
+    const guest = { workspaceId: project.projectId, ownerId: randomUUID(), role: 'guest' };
     const cookie = 'owner=fixture-home';
-    const canUse = (c) => c === cookie;
-    const resolveSession = async (req) => (canUse(req.headers.get('cookie')) ? scope : null);
+    const guestCookie = 'owner=fixture-guest';
+    const canUse = (c) => [cookie, guestCookie].includes(c);
+    const resolveSession = async (req, projectId) => {
+      assert.equal(projectId, project.projectId);
+      if (req.headers.get('cookie') === cookie) return { ...scope, role: 'owner' };
+      return req.headers.get('cookie') === guestCookie ? guest : null;
+    };
     const now = () => new Date('2026-12-12T02:00:00Z');
     const queries = [];
-    const batches = [];
     const calls = [];
-    const consumed = [];
-    let nonce = null;
-    const verifyScope = (s) =>
-      assert.deepEqual(s, { workspaceId: scope.workspaceId, ownerId: scope.ownerId });
-    const store = {
-      async claim(s, slot, token) {
-        verifyScope(s);
-        if (nonce) return false;
-        nonce = [slot, token];
-        return true;
-      },
-      async publish(s, slot, token, batch) {
-        verifyScope(s);
-        assert.deepEqual([slot, token], nonce);
-        batches.push(batch);
-        return true;
-      },
+    const pool = new pg.Pool({ connectionString, max: 2 });
+    t.after(() => pool.end());
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT rolsuper,rolcreaterole,rolcreatedb,rolbypassrls FROM pg_roles WHERE rolname=current_user'
+        )
+      ).rows,
+      [{ rolsuper: false, rolcreaterole: false, rolcreatedb: false, rolbypassrls: false }]
+    );
+    const store = createPgRecommendationStore(pool);
+    const verifyScope = (s) => assert.deepEqual(s, scope);
+    const savedPayload = async (db = pool) =>
+      (
+        await db.query(
+          "SELECT ((batches->0) - 'consumed')::text AS body FROM home_recommendation_feeds WHERE workspace_id=$1 AND owner_id=$2",
+          [scope.workspaceId, scope.ownerId]
+        )
+      ).rows[0]?.body;
+    // Fault-inject the formerly stored stale proof at the read edge only. The
+    // actual PG Watch writer must reject before inserting; the published batch
+    // stays byte-for-byte unchanged and its ordinary read can be retried.
+    let verifyStale = false;
+    const hostStore = {
+      ...store,
       async read(s) {
-        verifyScope(s);
-        return structuredClone(batches);
-      },
-      async consume(s, bid, id) {
-        verifyScope(s);
-        const batch = batches.find((b) => b.batchId === bid);
-        if (!batch?.items.some((c) => c.id === id)) return false;
-        if (!batch.consumed.includes(id)) {
-          batch.consumed.push(id);
-          consumed.push(id);
-        }
-        return true;
+        const batches = await store.read(s);
+        return verifyStale
+          ? batches.map((batch) => ({ ...batch, scheduleSetHash: 'b'.repeat(64) }))
+          : batches;
       }
     };
+    const watch = await openPostgresDailyWatch(projectDir, database, true, () => +now());
     let gui,
-      watch,
       browser,
       transportCount = 0,
       emailCount = 0;
@@ -74,27 +132,19 @@ test(
     const origin = 'http://127.0.0.1:' + server.address().port;
     t.after(async () => {
       await browser?.close();
-      watch?.close();
+      watch.close();
       await gui?.close();
       await new Promise((r) => server.close(r));
-      await rm(projectDir, { recursive: true, force: true });
     });
     gui = await createLocalGuiWorkspace({
       origin,
       projectDir,
       processRole: 'web',
+      expectedExistingProjectId: project.projectId,
       dailyClock: () => +now(),
-      env: { ETF_GUI_PROVIDER_KEY: 'synthetic-no-network' },
-      liveConfig: {
-        gateway: {
-          provider: 'opencode-go-owner',
-          endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
-          model: 'synthetic-home',
-          apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
-        },
-        limits: { model: 2 }
-      },
-      homeRecommendations: { store, resolveSession },
+      env,
+      liveConfig,
+      homeRecommendations: { store: hostStore, resolveSession },
       onDailyCompleted() {
         emailCount++;
         throw Error('no email should run');
@@ -108,21 +158,20 @@ test(
               finish_reason: 'stop',
               message: {
                 role: 'assistant',
-                content: '候选验证：合成普通回答'
+                content: answer
               }
             }
           ]
         });
       }
     });
-    watch = await openGuiDailyWatch(projectDir, { now: () => +now() });
     const worker = createRecommendationWorker({
       store,
       now,
       authorized: async (s) => (verifyScope(s), true),
       readContext: async (s) => {
         verifyScope(s);
-        const snapshot = watch.scheduleSnapshot();
+        const snapshot = await watch.scheduleSnapshot();
         return {
           memories: ['合成摘要'],
           preferences: [],
@@ -151,7 +200,20 @@ test(
       'published'
     );
     assert.equal(queries.length, 2);
-    assert.equal(batches[0].items.length, 15);
+    const [published] = await store.read(scope);
+    assert.equal(published.items.length, 15);
+    const originalBytes = await savedPayload();
+    assert.ok(originalBytes);
+    assert.equal(
+      (
+        await fetch(origin + '/api/home-recommendations', {
+          headers: { cookie: guestCookie }
+        })
+      ).status,
+      404
+    );
+    assert.equal(await savedPayload(), originalBytes);
+    calls.length = 0;
     const { chromium } = await import(process.env.GUI_HOME_PLAYWRIGHT);
     browser = await chromium.launch({
       executablePath: process.env.GUI_HOME_CHROMIUM,
@@ -176,7 +238,7 @@ test(
     for (let i = 0; i < 5; i++) await page.locator('#home-feed-next').click();
     assert.match(await cards.first().innerText(), /候选 0/);
     assert.deepEqual(calls, ['/api/home-recommendations']);
-    const batchId = batches[0].batchId;
+    const batchId = published.batchId;
     const denied = await page.evaluate(async (bid) => {
       const r = await fetch('/api/home-recommendations/consume', {
         method: 'POST',
@@ -190,7 +252,7 @@ test(
       return [r.status, (await r.json()).error];
     }, batchId);
     assert.deepEqual(denied, [409, 'HOME_ACTION_UNCONFIRMED']);
-    assert.deepEqual(consumed, []);
+    assert.deepEqual((await store.read(scope))[0].consumed, []);
     const scheduleCard = cards.filter({ hasText: '候选 0' });
     const openSchedule = async () => {
       await scheduleCard.click();
@@ -198,28 +260,68 @@ test(
     };
     await openSchedule();
     await page.locator('#schedule-cancel').click();
-    assert.equal(watch.list().length, 0);
-    assert.equal(consumed.length, 0);
+    assert.deepEqual(await watch.list(), []);
+    assert.deepEqual((await store.read(scope))[0].consumed, []);
     await openSchedule();
     await page.locator('#daily-time').fill('22:31');
-    const original = batches[0].scheduleSetHash;
-    batches[0].scheduleSetHash = 'b'.repeat(64);
+    const forgedWrite = await page.evaluate(
+      async ({ batchId, requestId }) => {
+        const post = async (question, homeRecommendation) => {
+          const r = await fetch('/api/daily-watch', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              requestId,
+              question,
+              localTime: '22:31',
+              enabled: true,
+              homeRecommendation
+            })
+          });
+          return [r.status, (await r.json()).error];
+        };
+        return [
+          await post('合成问题 0', { batchId, id: 'c1', scheduleSetHash: 'c'.repeat(64) }),
+          await post('Forged prompt', { batchId, id: 'c1' })
+        ];
+      },
+      {
+        batchId,
+        requestId:
+          'w' +
+          digest(JSON.stringify(['home-watch@1', project.projectId, batchId, 'c1'])).slice(0, 24)
+      }
+    );
+    assert.deepEqual(forgedWrite, [
+      [400, 'HOME_SCHEDULE_RECOMMENDATION_INVALID'],
+      [409, 'HOME_SCHEDULE_RECOMMENDATION_STALE']
+    ]);
+    verifyStale = true;
+    const rejected = page.waitForResponse(
+      (r) => r.url().endsWith('/api/daily-watch') && r.request().method() === 'POST'
+    );
     await page.locator('#daily-save').click();
+    const stale = await rejected;
+    assert.equal(stale.status(), 409);
+    assert.equal((await stale.json()).error, 'HOME_SCHEDULE_RECOMMENDATION_STALE');
     await page.locator('#schedule-status').filter({ hasText: '未创建重复任务' }).waitFor();
-    assert.equal(watch.list().length, 0);
-    assert.equal(consumed.length, 0);
-    batches[0].scheduleSetHash = original;
+    assert.deepEqual(await watch.list(), []);
+    assert.deepEqual((await store.read(scope))[0].consumed, []);
+    verifyStale = false;
+    assert.equal(await savedPayload(), originalBytes);
     const saved = page.waitForResponse((r) =>
       r.url().endsWith('/api/home-recommendations/consume')
     );
     await page.locator('#daily-save').click();
-    assert.equal((await saved).status(), 200);
-    const row = watch.list()[0];
+    const savedWatch = await saved;
+    assert.equal(savedWatch.status(), 200);
+    const [row] = await watch.list();
+    assert.equal(savedWatch.request().postDataJSON().receipt.watchId, row.id);
     assert.deepEqual(
       [row.question, row.localTime, row.emailEnabled, row.history],
       ['合成问题 0', '22:31', false, []]
     );
-    assert.deepEqual(consumed, ['c1']);
+    assert.deepEqual((await store.read(scope))[0].consumed, ['c1']);
     assert.equal(transportCount, 0);
     const chatSaved = page.waitForResponse((r) =>
       r.url().endsWith('/api/home-recommendations/consume')
@@ -228,9 +330,42 @@ test(
       .filter({ hasText: '候选 1', has: page.getByText('发起对话') })
       .first()
       .click();
-    assert.equal((await chatSaved).status(), 200);
-    await page.getByText('候选验证：合成普通回答', { exact: true }).waitFor();
-    assert.deepEqual(consumed, ['c1', 'c2']);
+    const savedChat = await chatSaved;
+    assert.equal(savedChat.status(), 200);
+    const receipt = savedChat.request().postDataJSON().receipt;
+    assert.equal(receipt.kind, 'chat');
+    const { runId, ...message } = receipt;
+    delete message.kind;
+    const original = { ...message, projectDir };
+    await page.getByText(answer, { exact: true }).waitFor();
+    const [before, turn] = await Promise.all([
+      readConversationBody(original),
+      inspectConversationMessage(original)
+    ]);
+    assert.equal(turn.runId, runId);
+    assert.equal(turn.status, 'completed');
+    assert.deepEqual(before.body, { text: answer, sha256: digest(answer), revision: 1 });
+    const cold = new pg.Client({ connectionString });
+    await cold.connect();
+    const coldWatch = await openPostgresDailyWatch(projectDir, database, false, () => +now());
+    try {
+      assert.deepEqual(await coldWatch.list(), [row]);
+      assert.deepEqual((await createPgRecommendationStore(cold).read(scope))[0].consumed, [
+        'c1',
+        'c2'
+      ]);
+      assert.equal(await savedPayload(cold), originalBytes);
+      assert.deepEqual(await readConversationBody(original), before);
+    } finally {
+      coldWatch.close();
+      await cold.end();
+    }
+    assert.deepEqual(
+      (await readdir(projectDir, { recursive: true })).filter((file) =>
+        /\.(?:sqlite3?|db)(?:-wal|-shm)?$/.test(file)
+      ),
+      []
+    );
     assert.equal(queries.length, 2);
     assert.equal(emailCount, 0);
     assert.equal(transportCount, 1); // Injected fixture only.

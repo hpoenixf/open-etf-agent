@@ -14,7 +14,7 @@ import {
 } from '../src/research-project.mjs';
 import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
 import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
-import { openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
+import { seedLegacyDailyImport } from './fixtures/legacy-daily-import-source.mjs';
 import { dailyScope, openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
 import { migrateDaily } from '../src/gui-host/migrate-daily.mts';
 import { acquirePostgresScheduledWorker } from '../src/postgres/scheduled-worker.mts';
@@ -121,6 +121,43 @@ test(
 );
 
 test(
+  'PG Daily Watch and Digest open, claim and cold-read without the SQLite module',
+  limits,
+  async (t) => {
+    const { projectDir, web, counters, sidecar } = await fixture(t);
+    const { projectId } = await inspectResearchProject({ projectDir });
+    const cli = async (mode) =>
+      JSON.parse(
+        (
+          await exec(
+            process.execPath,
+            [
+              '--no-experimental-sqlite',
+              'test/fixtures/daily-postgres-no-sqlite.mjs',
+              mode,
+              projectDir,
+              projectId
+            ],
+            { timeout: 15_000 }
+          )
+        ).stdout
+      );
+    const { pid, ...before } = await cli('seed');
+    const { pid: coldPid, ...cold } = await cli('cold');
+    assert.notEqual(coldPid, pid);
+    assert.deepEqual(cold, before);
+    const page = await read(await web());
+    assert.deepEqual(
+      page.items.map((item) => item.history),
+      cold.history.map((item) => item.history)
+    );
+    assert.deepEqual(page.digest.history, cold.digest.history);
+    assert.deepEqual(counters, { models: 0, mail: 0 });
+    await assert.rejects(lstat(sidecar), { code: 'ENOENT' });
+  }
+);
+
+test(
   'PG import verifies four legacy tables, preserves identity and holds ambiguous sends across restart',
   limits,
   async (t) => {
@@ -128,31 +165,11 @@ test(
     const project = await inspectResearchProject({ projectDir });
     const configVersion = dailyWatchConfigVersion(project);
     const db = { connectionString, workspace: project.projectId };
-    let now = start;
-    const old = await openGuiDailyWatch(projectDir, { now: () => now });
-    const emailVersion = 'injected-owner-mail@1',
-      digestVersion = 'synthetic-digest';
-    const saved = old.save({ ...question, emailEnabled: true }, undefined, {
-      configVersion,
-      emailVersion,
-      fullWatchEmail: true
-    });
-    const second = old.save(
-      { ...question, question: 'Digest fixture', digestEnabled: true },
-      undefined,
-      { configVersion, digestVersion }
+    const now = at;
+    const { watchIds, day, emailVersion, digestVersion, expected } = await seedLegacyDailyImport(
+      projectDir,
+      { question: question.question, configVersion, start, due: at }
     );
-    old.digest.save({ enabled: true, localTime: '09:00' }, digestVersion);
-    now = at;
-    const claimed = old.claim(configVersion);
-    old.freezeBaseline(claimed, null);
-    old.settlement(claimed, 'completed', 'synthetic-original');
-    const interrupted = old.claim(configVersion);
-    assert.equal(interrupted.watchId, second.id);
-    const frozen = old.digest.claim(digestVersion, configVersion, true);
-    assert.equal(frozen.rows.length, 1);
-    const expected = old.list({ emailVersion, configVersion, digestVersion });
-    old.close();
     const bytes = await readFile(join(sidecar, 'watch.sqlite'));
     await assert.rejects(web(), /GUI_DAILY_MIGRATION_REQUIRED/);
     await assert.rejects(worker(), /GUI_DAILY_MIGRATION_REQUIRED/);
@@ -185,8 +202,8 @@ test(
     assert.deepEqual(await ledger.list({ emailVersion, configVersion, digestVersion }), expected);
     assert.equal(await ledger.claim(configVersion), null);
     assert.equal(await ledger.digest.claim(digestVersion, configVersion, true), null);
-    assert.equal(await ledger.digest.confirmed(claimed.date, digestVersion), false);
-    assert.equal(await ledger.emailConfirmed(saved.id, claimed.date, emailVersion), false);
+    assert.equal(await ledger.digest.confirmed(day, digestVersion), false);
+    assert.equal(await ledger.emailConfirmed(watchIds[0], day, emailVersion), false);
     const first = await worker();
     await first.sweepDaily();
     await first.close();
@@ -196,7 +213,7 @@ test(
     const page = await read(await web());
     assert.deepEqual(
       page.items.map((x) => x.id),
-      [saved.id, second.id]
+      watchIds
     );
     assert.equal(page.items[0].history[0].emailStatus, 'unknown');
     assert.equal(page.items[1].history[0].status, 'unknown');
@@ -212,9 +229,11 @@ test(
   async (t) => {
     const { projectDir, web, sidecar } = await fixture(t);
     await assert.rejects(web(), /GUI_DAILY_BINDING_REQUIRED/);
-    const old = await openGuiDailyWatch(projectDir, { now: () => start });
-    old.save(question);
-    old.close();
+    await seedLegacyDailyImport(projectDir, {
+      question: question.question,
+      configVersion: null,
+      start
+    });
     const file = join(sidecar, 'watch.sqlite');
     const bad = new DatabaseSync(file);
     bad.exec('UPDATE watch SET enabled=99');

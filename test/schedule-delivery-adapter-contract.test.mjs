@@ -38,6 +38,11 @@ test('HTTP adapter reads owner scope before handing the draft to the service', a
 test('native adapter does not approve or re-date an unavailable Project binding', async () => {
   const probes = [];
   const generator = createNativeScheduledGenerator({
+    project: {
+      workspaceId: 'owner-fixture',
+      projectDir: '/synthetic-project-not-read',
+      projectId: '00000000-0000-4000-8000-000000000000'
+    },
     resolveProject(selection) {
       probes.push(selection);
       return null;

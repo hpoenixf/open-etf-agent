@@ -21,7 +21,7 @@ export const validPostgresScopeName = (value: unknown): value is string =>
 // and lock key so a cold process reopens existing data without migration.
 export const postgresOwnerScope = (
   binding: PostgresOwner,
-  kind: PostgresOwnerKind | 'conversation-turn-order' | 'daily-watch'
+  kind: PostgresOwnerKind | 'conversation-turn-order' | 'daily-watch' | 'jaeger-receipts'
 ) =>
   createHash('sha256')
     .update(JSON.stringify([binding.workspace, kind, binding.namespace]))

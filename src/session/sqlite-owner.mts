@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
-import { lstatSync, realpathSync, openSync, closeSync, readSync, type Stats } from 'node:fs';
+import { lstatSync, openSync, closeSync, readSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 import { localRows } from '../local-runtime-rows.mjs';
 import { ensureSafeDirectory } from '../storage-files.mjs';
-import { resolveStorageDirectory } from '../storage/path.mts';
+import { safeExistingDirectory } from './directory.mts';
 import { prepareSessionRecovery } from './recovery.mts';
 import { fail } from './codec.mts';
 
@@ -20,13 +20,6 @@ interface LocalOptions {
 
 export const APP_ID = 0x4f455446;
 
-export function safeExistingDirectory(directory: string) {
-  const path = resolveStorageDirectory(directory);
-  const stat = lstatSync(path);
-  if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(path) !== path)
-    fail('UNSAFE_SESSION_DIRECTORY');
-  return path;
-}
 function safeFile(path: string, required: true): Stats;
 function safeFile(path: string, required?: boolean): Stats | null;
 function safeFile(path: string, required = false): Stats | null {

@@ -1148,9 +1148,16 @@ async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
   }
   return record;
 }
-export async function inspectResearchProject({ projectDir }: ProjectRef) {
+export async function inspectResearchProject({
+  projectDir,
+  expectedPostgresProjectId
+}: ProjectRef & { expectedPostgresProjectId?: string }) {
   const project = await readProjectRecord(projectDir);
   const postgres = projectPostgres(project);
+  if (expectedPostgresProjectId !== undefined) {
+    if (!postgres) fail('PROJECT_POSTGRES_FRESH_WORKSPACE_REQUIRED');
+    if (project.projectId !== expectedPostgresProjectId) fail('PROJECT_POSTGRES_BINDING_MISMATCH');
+  }
   if (postgres)
     await requireCapacityRegistration(
       projectDir,
@@ -2687,6 +2694,7 @@ export async function submitResearchTask({
   specialistSelection,
   reportDelivery,
   expectedConfigSha256,
+  expectedPostgresProjectId,
   knowledgeVectorEvidence,
   chartSkill,
   researchDepth,
@@ -2722,7 +2730,7 @@ export async function submitResearchTask({
     fail('PROJECT_REPORT_DELIVERY');
   if (reportDelivery !== undefined && schedule)
     fail('PROJECT_REPORT_DELIVERY_SCHEDULE_UNSUPPORTED');
-  const project = await inspectResearchProject({ projectDir }),
+  const project = await inspectResearchProject({ projectDir, expectedPostgresProjectId }),
     explicitMemoryMode = [TEMPORARY_MEMORY_MODE, SELECTED_MEMORY_MODE].includes(memoryMode!);
   if (
     !explicitMemoryMode &&

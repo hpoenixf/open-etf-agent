@@ -1,4 +1,4 @@
-name: Clean no-key Quickstart
+name: Clean Agent and Workspace Quickstart
 
 on:
   workflow_call:
@@ -6,6 +6,9 @@ on:
     paths:
       - .github/workflows/quickstart.yml
       - scripts/ci/quickstart-smoke.mjs
+      - scripts/ci/workspace-postgres-smoke.mjs
+      - scripts/acceptance/v118-postgres.sh
+      - scripts/deploy/postgres-runtime.sql
       - scripts/deploy/build-open-release.sh
       - scripts/build.mjs
       - package*.json
@@ -40,7 +43,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
-      - name: Time a fresh install, build and original README demo
+      - name: Time a fresh install, build and standalone Agent
         shell: bash
         run: |
           set -euo pipefail
@@ -65,6 +68,7 @@ jobs:
           mkdir "$scratch/extracted"
           tar xzf "$scratch/out/open-etf-agent.tar.gz" -C "$scratch/extracted"
           node scripts/ci/quickstart-smoke.mjs "$scratch/extracted"
+          bash scripts/acceptance/v118-postgres.sh --workspace-artifact "$scratch/extracted"
           for entry in src/public-eval-cli.mjs src/eval-replay.mjs src/eval-observation.mjs src/live-evaluation-export.mjs fixtures/report-review-cases.json; do
             test -f "dist/$entry"
             test ! -e "$scratch/extracted/dist/$entry"

@@ -14,6 +14,7 @@ import { extractWebPdfLinks } from '../src/web-extraction.mjs';
 import { inspectResearchTask } from '../src/research-project.mjs';
 import { startLocalGui } from '../src/gui-server.mjs';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
+import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 
 const url = 'https://www.cnindex.com.cn/zh_information/notices_news/';
 const pdfUrl =
@@ -279,88 +280,92 @@ test('PDF link authority requires a successfully consumed earlier proposal and n
   assert.equal(requests, 0);
 });
 
-test('linked PDF opt-in is frozen on interactive admission, never inherited by Daily Watch', async (t) => {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/linked-pdf-daily-scope-'));
-  let gui,
-    now = Date.parse('2026-11-25T07:55:00+08:00');
-  t.after(async () => {
-    await gui?.close();
-    await rm(projectDir, { recursive: true, force: true });
-  });
-  const seen = [];
-  const options = {
-    projectDir,
-    dailyClock: () => now,
-    liveConfig: {
-      gateway: {
-        provider: 'opencode-go-owner',
-        endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
-        model: 'synthetic',
-        apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+dailyHttpCase(
+  'linked PDF opt-in is frozen on interactive admission, never inherited by Daily Watch',
+  async (t, postgres) => {
+    let now = Date.parse('2026-11-25T07:55:00+08:00');
+    const network = mockWebNetwork(t, { passthroughLoopback: true });
+    const seen = [];
+    const options = {
+      dailyClock: () => now,
+      liveConfig: {
+        gateway: {
+          provider: 'opencode-go-owner',
+          endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+          model: 'synthetic',
+          apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+        },
+        limits: { model: 2 },
+        connectivity: { web: true, linkedPdf: true }
       },
-      limits: { model: 2 },
-      connectivity: { web: true, linkedPdf: true }
-    },
-    env: { ETF_GUI_PROVIDER_KEY: 'synthetic-placeholder', ETF_GUI_DAILY_AUTORUN: '1' },
-    async fetchImpl(_url, { body }) {
-      const request = JSON.parse(body);
-      seen.push(request.tools.map((item) => item.function.name));
-      return Response.json({
-        choices: [
-          { message: { role: 'assistant', content: '合成工作完成' }, finish_reason: 'stop' }
-        ]
-      });
-    }
-  };
-  gui = await startLocalGui(options);
-  const get = (path) => fetch(gui.origin + path).then((r) => r.json());
-  const post = (path, body) =>
-    fetch(gui.origin + path, {
-      method: 'POST',
-      headers: { origin: gui.origin, 'content-type': 'application/json' },
-      body: JSON.stringify(body)
+      env: { ETF_GUI_PROVIDER_KEY: 'synthetic-placeholder', ETF_GUI_DAILY_AUTORUN: '1' },
+      async fetchImpl(_url, { body }) {
+        const request = JSON.parse(body);
+        seen.push(request.tools.map((item) => item.function.name));
+        return Response.json({
+          choices: [
+            { message: { role: 'assistant', content: '合成工作完成' }, finish_reason: 'stop' }
+          ]
+        });
+      }
+    };
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig: options.liveConfig,
+      env: options.env,
+      postgres,
+      prefix: 'linked-pdf-daily-scope'
     });
-  const watch = await post('/api/daily-watch', {
-    question: 'Daily synthetic question',
-    localTime: '08:00',
-    enabled: true
-  }).then((r) => r.json());
-  now = Date.parse('2026-11-25T08:00:00+08:00');
-  await gui.sweepDaily();
-  const member = (await get('/api/daily-watch')).items.find((item) => item.id === watch.id)
-    .history[0];
-  assert.equal(member.status, 'completed');
-  assert.deepEqual(seen, [['public_web_read', 'public_web_continue']]);
-  assert.equal(
-    (await inspectResearchTask({ projectDir, runId: member.runId })).definition
-      .ownerLinkedPdfRevision,
-    undefined
-  );
-  const { id } = await post('/api/conversations', {}).then((r) => r.json());
-  const path = '/api/conversations/' + id;
-  const input = { messageId: 'manual', question: 'Interactive synthetic question' };
-  const turn = await post(path + '/messages', input).then((r) => r.json());
-  for (let i = 0; i < 100; i++) {
-    const message = (await get(path)).messages[0];
-    if (message?.status === 'completed' && !message?.working) break;
-    await delay(20);
+    const { projectDir } = workspace;
+    let gui = await workspace.launch(options);
+    const get = (path) => fetch(gui.origin + path).then((r) => r.json());
+    const post = (path, body) =>
+      fetch(gui.origin + path, {
+        method: 'POST',
+        headers: { origin: gui.origin, 'content-type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    const watch = await post('/api/daily-watch', {
+      question: 'Daily synthetic question',
+      localTime: '08:00',
+      enabled: true
+    }).then((r) => r.json());
+    now = Date.parse('2026-11-25T08:00:00+08:00');
+    await gui.sweepDaily();
+    const member = (await get('/api/daily-watch')).items.find((item) => item.id === watch.id)
+      .history[0];
+    assert.equal(member.status, 'completed');
+    assert.deepEqual(seen, [['public_web_read', 'public_web_continue']]);
+    assert.equal(
+      (await inspectResearchTask({ projectDir, runId: member.runId })).definition
+        .ownerLinkedPdfRevision,
+      undefined
+    );
+    const { id } = await post('/api/conversations', {}).then((r) => r.json());
+    const path = '/api/conversations/' + id;
+    const input = { messageId: 'manual', question: 'Interactive synthetic question' };
+    const turn = await post(path + '/messages', input).then((r) => r.json());
+    for (let i = 0; i < 100; i++) {
+      const message = (await get(path)).messages[0];
+      if (message?.status === 'completed' && !message?.working) break;
+      await delay(20);
+    }
+    assert.equal(
+      (await inspectResearchTask({ projectDir, runId: turn.runId })).definition
+        .ownerLinkedPdfRevision,
+      OWNER_LINKED_PDF_REVISION
+    );
+    assert.ok(seen[1].includes('public_web_linked_pdf_page'));
+    await gui.close();
+    gui = await workspace.launch(options);
+    assert.equal((await post(path + '/messages', input).then((r) => r.json())).runId, turn.runId);
+    const dailySources = await get(
+      '/api/conversations/' + member.conversationId + '/messages/' + member.messageId + '/sources'
+    );
+    assert.equal(dailySources.availability, 'none');
+    assert.equal(seen.length, 2);
+    assert.deepEqual(network.calls, []);
   }
-  assert.equal(
-    (await inspectResearchTask({ projectDir, runId: turn.runId })).definition
-      .ownerLinkedPdfRevision,
-    OWNER_LINKED_PDF_REVISION
-  );
-  assert.ok(seen[1].includes('public_web_linked_pdf_page'));
-  await gui.close();
-  gui = await startLocalGui(options);
-  assert.equal((await post(path + '/messages', input).then((r) => r.json())).runId, turn.runId);
-  const dailySources = await get(
-    '/api/conversations/' + member.conversationId + '/messages/' + member.messageId + '/sources'
-  );
-  assert.equal(dailySources.availability, 'none');
-  assert.equal(seen.length, 2);
-});
+);
 
 test('settled ordinary PDF refusal preserves HTML answer, is not auto-replayed, and has no PDF evidence', async (t) => {
   await mkdir('test-output', { recursive: true });
@@ -456,89 +461,94 @@ test('settled ordinary PDF refusal preserves HTML answer, is not auto-replayed, 
   assert.equal(network.calls.filter((value) => value.url === pdfUrl).length, 1);
 });
 
-test('changing only interactive linked PDF must not pause an existing Daily Watch', async (t) => {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/linked-pdf-existing-watch-'));
-  let gui,
-    now = Date.parse('2026-11-26T08:00:00+08:00'),
-    runs = 0;
-  t.after(async () => {
-    await gui?.close();
-    await rm(projectDir, { recursive: true, force: true });
-  });
-  const options = {
-    projectDir,
-    dailyClock: () => now,
-    env: { ETF_GUI_PROVIDER_KEY: 'synthetic-only', ETF_GUI_DAILY_AUTORUN: '1' },
-    async fetchImpl(_url, { body }) {
-      runs++;
-      assert.ok(
-        !JSON.parse(body).tools.some((x) => x.function.name === 'public_web_linked_pdf_page')
-      );
-      return Response.json({
-        choices: [
-          {
-            message: { role: 'assistant', content: 'Synthetic daily answer' },
-            finish_reason: 'stop'
-          }
-        ]
-      });
-    }
-  };
-  const open = async (connectivity) => {
-    await gui?.close();
-    gui = await startLocalGui({
-      ...options,
-      liveConfig: {
-        gateway: {
-          provider: 'opencode-go-owner',
-          endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
-          model: 'synthetic',
-          apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
-        },
-        limits: { model: 2 },
-        connectivity
+dailyHttpCase(
+  'changing only interactive linked PDF must not pause an existing Daily Watch',
+  async (t, postgres) => {
+    let gui,
+      now = Date.parse('2026-11-26T08:00:00+08:00'),
+      runs = 0;
+    const network = mockWebNetwork(t, { passthroughLoopback: true });
+    const liveConfig = {
+      gateway: {
+        provider: 'opencode-go-owner',
+        endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+        model: 'synthetic',
+        apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+      },
+      limits: { model: 2 }
+    };
+    const options = {
+      dailyClock: () => now,
+      env: { ETF_GUI_PROVIDER_KEY: 'synthetic-only', ETF_GUI_DAILY_AUTORUN: '1' },
+      async fetchImpl(_url, { body }) {
+        runs++;
+        assert.ok(
+          !JSON.parse(body).tools.some((x) => x.function.name === 'public_web_linked_pdf_page')
+        );
+        return Response.json({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'Synthetic daily answer' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
       }
+    };
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env: options.env,
+      postgres,
+      prefix: 'linked-pdf-existing-watch'
     });
-  };
-  await open({ web: true });
-  const put = () =>
-    fetch(gui.origin + '/api/daily-watch', {
-      method: 'POST',
-      headers: { origin: gui.origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ question: 'Daily synthetic watch', localTime: '09:30', enabled: true })
-    });
-  const response = await put();
-  assert.equal(response.status, 201);
-  const id = (await response.json()).id;
-  const watch = async () =>
-    (await fetch(gui.origin + '/api/daily-watch').then((r) => r.json())).items.find(
-      (item) => item.id === id
+    const open = async (connectivity) => {
+      await gui?.close();
+      gui = await workspace.launch({ ...options, liveConfig: { ...liveConfig, connectivity } });
+    };
+    await open({ web: true });
+    const put = () =>
+      fetch(gui.origin + '/api/daily-watch', {
+        method: 'POST',
+        headers: { origin: gui.origin, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          question: 'Daily synthetic watch',
+          localTime: '09:30',
+          enabled: true
+        })
+      });
+    const response = await put();
+    assert.equal(response.status, 201);
+    const id = (await response.json()).id;
+    const watch = async () =>
+      (await fetch(gui.origin + '/api/daily-watch').then((r) => r.json())).items.find(
+        (item) => item.id === id
+      );
+    await open({ web: true, linkedPdf: true });
+    assert.equal(
+      (await watch()).requiresReview,
+      false,
+      'interactive PDF does not change the scheduled tool profile'
     );
-  await open({ web: true, linkedPdf: true });
-  assert.equal(
-    (await watch()).requiresReview,
-    false,
-    'interactive PDF does not change the scheduled tool profile'
-  );
-  now = Date.parse('2026-11-26T09:30:00+08:00');
-  await gui.sweepDaily();
-  assert.equal((await watch()).history[0]?.status, 'completed');
-  assert.equal(runs, 1);
-  await open({ web: true });
-  await gui.sweepDaily();
-  assert.equal((await watch()).requiresReview, false);
-  assert.equal(runs, 1);
-  await open(undefined);
-  assert.equal(
-    (await watch()).requiresReview,
-    true,
-    'changing the actual scheduled tool profile still requires review'
-  );
-  now = Date.parse('2026-11-27T09:30:00+08:00');
-  await gui.sweepDaily();
-  assert.equal(runs, 1);
-});
+    now = Date.parse('2026-11-26T09:30:00+08:00');
+    await gui.sweepDaily();
+    assert.equal((await watch()).history[0]?.status, 'completed');
+    assert.equal(runs, 1);
+    await open({ web: true });
+    await gui.sweepDaily();
+    assert.equal((await watch()).requiresReview, false);
+    assert.equal(runs, 1);
+    await open(undefined);
+    assert.equal(
+      (await watch()).requiresReview,
+      true,
+      'changing the actual scheduled tool profile still requires review'
+    );
+    now = Date.parse('2026-11-27T09:30:00+08:00');
+    await gui.sweepDaily();
+    assert.equal(runs, 1);
+    assert.deepEqual(network.calls, []);
+  }
+);
 
 test('cold receipt verification accepts an exact pre-upgrade inventory but not an edited source', async (t) => {
   await mkdir('test-output', { recursive: true });

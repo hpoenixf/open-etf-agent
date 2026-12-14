@@ -19,7 +19,7 @@
 | Choose a path | First command | What you'll see |
 | --- | --- | --- |
 | **[Agent CLI](#quickstart)** | `npm run agent` | Compare documents and inspect the report, evidence, and execution trace. No model key needed. |
-| **[Try the research workspace](#try-workspace)** | `npm run workspace` | Open a browser and try conversations, progress, reports, and sources. No model key needed. |
+| **[Try the research workspace](#try-workspace)** | `npm run workspace` or local Compose | Open a browser and try conversations, progress, reports, and sources. Requires PostgreSQL, not a model key. |
 
 Just need a calculation? Run [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.en.md), or the [holdings ledger](docs/portfolio-ledger.md) without starting the workspace.
 
@@ -116,7 +116,8 @@ Use `npm run agent -- --list` to see the general-purpose cases. For example, `np
 <a id="try-workspace"></a>
 ## Try the research workspace
 
-After installing the dependencies above, run:
+After installing the dependencies above, [prepare an isolated PostgreSQL database and runtime login](docs/local-gui.md#start).
+The standalone Agent CLI does not need a database.
 
 ```sh
 npm run workspace
@@ -124,7 +125,15 @@ npm run workspace
 
 Open the local address printed by the command and ask about one of the bundled synthetic sources. Follow the research progress, open the report, and follow an evidence link back to the source. The offline workspace does not call a live model, send email, or open a public listener. To research real material, [configure a local model provider and optional tools](docs/local-gui-live.md). This is not a shared hosted demo and does not load private hosted data.
 
-The existing `npm run demo` and `npm run gui` commands still work.
+**No local PostgreSQL yet?** In a source checkout, with Docker Engine 28+ and Compose v2 supporting `--wait`, start a disposable copy:
+
+```sh
+docker compose up --build --wait
+```
+
+Open [http://127.0.0.1:19876](http://127.0.0.1:19876). Compose starts its own PostgreSQL with no published database port; it does not use your existing database, model keys, or email. Run `docker compose down` to stop and keep the trial data, or `docker compose down --volumes` to remove the trial data.
+
+`npm run gui` is an alias with the same PostgreSQL requirement. `npm run demo` remains a source-checkout command.
 
 <a id="versions"></a>
 <a id="latest-three-modules"></a>
@@ -132,9 +141,9 @@ The existing `npm run demo` and `npm run gui` commands still work.
 
 **Three recent GitHub releases**
 
+- **[v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3) · Daily Watch ownership and TypeScript layout.** Schedule owns the Daily Watch definition and fingerprint; TypeScript implementations move into their owning modules. The Agent CLI and Workspace commands stay the same. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
 - **[v1.2.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.2) · Run progress and MCP recovery.** The Workspace and conversation CLI can reopen the original Run after a disconnect. An MCP reconnect refreshes only the affected connection and does not replay uncertain calls. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
 - **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · Strict TypeScript checks and dependency maintenance.** Restores unused declaration checks in the typed implementations and updates the shared cross-spawn dependency. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
-- **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · Workspace evidence and recovery.** Opt in to local text-PDF research with source-page links and to recent-conversation references or homepage recommendations. PostgreSQL Daily Watch and Digest recovery avoids replaying accepted or unknown deliveries. This release does not upgrade hosted environments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -142,6 +151,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · Workspace evidence and recovery.** Opt in to local text-PDF research with source-page links and to recent-conversation references or homepage recommendations. PostgreSQL Daily Watch and Digest recovery avoids replaying accepted or unknown deliveries. This release does not upgrade hosted environments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · Strict TypeScript and native async PostgreSQL.** Typed production paths replace the synchronous PostgreSQL bridge on supported core paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
 

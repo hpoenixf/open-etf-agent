@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { startLocalGui, startLocalScheduledWorker } from '../gui-server.mjs';
 import { readProjectJson } from '../research-project.mjs';
+import { configuredProjectPostgresUrl } from '../project-persistence.mjs';
 
 type Host =
   Awaited<ReturnType<typeof startLocalGui>> | Awaited<ReturnType<typeof startLocalScheduledWorker>>;
@@ -27,11 +28,24 @@ try {
   const port = options.get('--port');
   const settings = options.get('--live-config');
   if (!project || (port !== undefined && !/^\d+$/.test(port))) throw new Error('INVALID_OPTIONS');
-  const liveConfig = settings ? await readProjectJson(settings, 16384) : undefined;
   const role = options.get('--role') ?? 'combined';
   if (role !== 'combined' && role !== 'web' && role !== 'scheduled-worker')
     throw new Error('INVALID_OPTIONS');
   if (role === 'scheduled-worker' && options.has('--port')) throw new Error('INVALID_OPTIONS');
+  if (!configuredProjectPostgresUrl())
+    throw Object.assign(new Error('WORKSPACE_POSTGRES_REQUIRED'), {
+      code: 'WORKSPACE_POSTGRES_REQUIRED'
+    });
+  if (
+    settings &&
+    process.env.ETF_LANGFUSE_ENABLED === '1' &&
+    process.env.ETF_LANGFUSE_PROFILE === 'jaeger' &&
+    process.env.ETF_JAEGER_RECEIPT_STORE !== 'postgres'
+  )
+    throw Object.assign(new Error('WORKSPACE_JAEGER_POSTGRES_REQUIRED'), {
+      code: 'WORKSPACE_JAEGER_POSTGRES_REQUIRED'
+    });
+  const liveConfig = settings ? await readProjectJson(settings, 16384) : undefined;
   const projectDir = resolve(project);
   gui =
     role === 'scheduled-worker'
@@ -80,7 +94,10 @@ try {
   process.stderr.write(
     'GUI_START_FAILED: ' +
       (code ??
-        'Usage: npm run gui -- --project DIR [--port N] [--live-config FILE] [--role combined|web|scheduled-worker]') +
+        'Usage: npm run workspace -- --project DIR [--port N] [--live-config FILE] [--role combined|web|scheduled-worker]') +
+      (code === 'WORKSPACE_POSTGRES_REQUIRED'
+        ? ' (set OPEN_ETF_AGENT_RUNTIME_STORE=postgres and OPEN_ETF_AGENT_RUNTIME_DATABASE_URL)'
+        : '') +
       '\n'
   );
   process.exitCode = 1;

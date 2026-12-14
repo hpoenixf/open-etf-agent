@@ -9,7 +9,6 @@ import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
 import {
   createResearchProject,
   inspectResearchRequests,
-  inspectResearchProject,
   inspectResearchTask
 } from '../src/research-project.mjs';
 import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
@@ -24,8 +23,7 @@ import {
   referenceLabel
 } from '../src/recent-context/dispatch.mts';
 import { calendarDays } from '../src/recent-context/daily.mts';
-import { openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
-import { dailyWatchConfigVersion } from '../src/research-project.mjs';
+import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 
 const env = {
   ETF_GUI_PROVIDER_KEY: 'synthetic-primary-not-a-key',
@@ -510,75 +508,107 @@ test('optional owner-history faults fail closed at a controlled preparation dead
   }
 });
 
-test('an actual scheduled brief does not bind, read or send owner conversation history', async (t) => {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/owner-reference-daily-'));
-  t.after(() => rm(projectDir, { recursive: true, force: true }));
-  const touches = [];
-  const option = createOwnerRecentContext({
-    authorizeRequest: async () => {
-      touches.push('bind');
-      return null;
-    },
-    current: () => {
-      touches.push('current');
-      return true;
-    },
-    host: {
-      authorize: async () => {
-        touches.push('authorize');
+dailyHttpCase(
+  'an actual scheduled brief does not bind, read or send owner conversation history',
+  async (t, postgres) => {
+    const touches = [];
+    const option = createOwnerRecentContext({
+      authorizeRequest: async () => {
+        touches.push('bind');
         return null;
       },
-      originals: async () => {
-        touches.push('read');
-        return [];
+      current: () => {
+        touches.push('current');
+        return true;
       },
-      store: {
-        read: async () => {
-          touches.push('recap');
+      host: {
+        authorize: async () => {
+          touches.push('authorize');
+          return null;
+        },
+        originals: async () => {
+          touches.push('read');
           return [];
+        },
+        store: {
+          read: async () => {
+            touches.push('recap');
+            return [];
+          }
         }
       }
-    }
-  });
-  let now = Date.parse('2030-01-03T00:59:00Z');
-  const dailyClock = () => now;
-  const wire = [];
-  const workspace = await createLocalGuiWorkspace({
-    projectDir,
-    liveConfig: { gateway: launchConfig.gateway, limits: launchConfig.limits },
-    env: { ...env, ETF_GUI_DAILY_AUTORUN: '1' },
-    processRole: 'scheduled-worker',
-    ownerRecentContext: option,
-    dailyClock,
-    fetchImpl: async (_url, request) => {
-      wire.push(request.body);
-      return Response.json({
-        choices: [
-          {
-            index: 0,
-            message: { role: 'assistant', content: 'Synthetic morning answer' },
-            finish_reason: 'stop'
-          }
-        ],
-        usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 }
+    });
+    let now = Date.parse('2030-01-03T00:59:00Z');
+    const dailyClock = () => now;
+    const wire = [];
+    const liveConfig = { gateway: launchConfig.gateway, limits: launchConfig.limits };
+    const settings = { ...env, ETF_GUI_DAILY_AUTORUN: '1' };
+    const fixture = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env: settings,
+      postgres,
+      prefix: 'owner-reference-daily'
+    });
+    const startWeb = () => fixture.launch({ processRole: 'web', dailyClock });
+    const web = await startWeb();
+    const posted = await web.post('/api/daily-watch', {
+      question: '合成早报',
+      localTime: '09:00',
+      enabled: true,
+      emailEnabled: false
+    });
+    assert.equal(posted.status, 201);
+    const createWorker = () =>
+      createLocalGuiWorkspace({
+        projectDir: fixture.projectDir,
+        liveConfig,
+        env: settings,
+        processRole: 'scheduled-worker',
+        ownerRecentContext: option,
+        dailyClock,
+        fetchImpl: async (_url, request) => {
+          wire.push(request.body);
+          return Response.json({
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: 'Synthetic morning answer' },
+                finish_reason: 'stop'
+              }
+            ],
+            usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 }
+          });
+        }
       });
+    await web.close();
+    now += 60_000;
+    const worker = await createWorker();
+    try {
+      await worker.sweepDaily();
+    } finally {
+      await worker.close();
     }
-  });
-  t.after(() => workspace.close());
-  const store = await openGuiDailyWatch(projectDir, { now: dailyClock });
-  t.after(() => store.close());
-  await store.save(
-    { question: '合成早报', localTime: '09:00', enabled: true, emailEnabled: false },
-    undefined,
-    { configVersion: dailyWatchConfigVersion(await inspectResearchProject({ projectDir })) }
-  );
-  now += 60_000;
-  await workspace.sweepDaily();
-  assert.ok(
-    wire.some((body) => body.includes('合成早报')),
-    'the fixture must actually exercise the scheduler'
-  );
-  assert.ok(wire.every((body) => !body.includes(referenceLabel)));
-  assert.deepEqual(touches, []);
-});
+    const coldWorker = await createWorker();
+    try {
+      await coldWorker.sweepDaily();
+    } finally {
+      await coldWorker.close();
+    }
+    const coldWeb = await startWeb();
+    const [occurrence] = (await coldWeb.daily()).items[0].history;
+    assert.equal(occurrence.status, 'completed');
+    const saved = await coldWeb.get(
+      '/api/conversations/' +
+        occurrence.conversationId +
+        '/messages/' +
+        occurrence.messageId +
+        '/body'
+    );
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).body.text, 'Synthetic morning answer');
+    assert.equal(wire.length, 1, 'the fixture must actually exercise the scheduler once');
+    assert.ok(wire[0].includes('合成早报'));
+    assert.ok(wire.every((body) => !body.includes(referenceLabel)));
+    assert.deepEqual(touches, []);
+  }
+);

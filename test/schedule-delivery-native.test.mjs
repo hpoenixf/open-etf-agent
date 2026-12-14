@@ -9,29 +9,38 @@ import {
 } from '../src/research-project.mjs';
 import { importProjectSources } from '../src/project-sources.mjs';
 import { createNativeScheduledGenerator } from '../src/schedule-delivery/native.mjs';
-import {
-  databaseReady,
-  fixture,
-  create,
-  confirm,
-  definition
-} from './fixtures/schedule-delivery-harness.mjs';
+import { databaseReady, fixture, create, confirm } from './fixtures/schedule-delivery-harness.mjs';
+// The queue suites use randomized schemas; the Project uses the independently
+// provisioned restricted runtime connection from the PostgreSQL harness.
+const postgresReady = Boolean(databaseReady && process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL);
+function usePG(t) {
+  const existing = process.env.OPEN_ETF_AGENT_RUNTIME_STORE;
+  process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+  t.after(() => {
+    if (existing === undefined) delete process.env.OPEN_ETF_AGENT_RUNTIME_STORE;
+    else process.env.OPEN_ETF_AGENT_RUNTIME_STORE = existing;
+  });
+}
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test(
   'confirmed schedule generates through original Research Project and worker, then sends the exact persisted report',
-  { skip: !databaseReady },
+  { skip: !postgresReady },
   async (t) => {
+    usePG(t);
     const f = await fixture(t, { realClock: true }),
       projectDir = join(f.directory, 'native-project');
+    const endpoint = 'https://native-repeat.invalid/v1/chat/completions';
     const project = await createResearchProject({
       directory: projectDir,
       config: {
         schemaVersion: 'research-project@1',
         gateway: {
-          mode: 'fixture',
+          mode: 'live',
           provider: 'synthetic',
-          protocol: 'fixture@1',
+          endpoint,
+          apiKeyEnv: 'UNIT_TEST_SCHEDULED_DELIVERY_KEY',
+          protocol: 'chat-completions',
           model: 'synthetic'
         },
         capabilities: ['report', 'schedule']
@@ -44,52 +53,70 @@ test(
     );
     const source = await importProjectSources({ projectDir, files: [file] });
     let calls = 0;
-    const gateway = {
-      mode: 'fixture',
-      async next({ messages }) {
-        calls++;
-        const results = messages.filter((m) => m.role === 'tool').map((m) => m.result.value);
-        const read = results.find((r) => r.sourceId);
-        if (!read)
-          return {
-            kind: 'calls',
-            calls: [
-              {
-                id: 'read-source',
-                name: 'read_page',
-                arguments: { documentId: source.catalog.documents[0].id, page: 1 }
-              }
-            ],
-            usage: null
-          };
-        if (!results.some((r) => r.path === 'report.md'))
-          return {
-            kind: 'calls',
-            calls: [
-              {
-                id: 'save-report',
-                name: 'save_report',
-                arguments: {
-                  text: '# Synthetic full report\n\nThe example fund holds 12 units.\n\nThis is a synthetic acceptance report.',
-                  sourceIds: [read.sourceId]
+    const tool = (id, name, args) =>
+      Response.json({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  id,
+                  type: 'function',
+                  function: {
+                    name,
+                    arguments: JSON.stringify(args)
+                  }
                 }
-              }
-            ],
-            usage: null
-          };
-        return { kind: 'final', text: 'The complete report is saved.', usage: null };
+              ]
+            },
+            finish_reason: 'tool_calls'
+          }
+        ]
+      });
+    const controls = {
+      apiKey: 'synthetic-only',
+      async fetchImpl(url, request) {
+        assert.equal(String(url), endpoint);
+        assert.equal(request.method, 'POST');
+        const { messages, model } = JSON.parse(request.body);
+        assert.equal(model, 'synthetic');
+        calls++;
+        const results = messages
+          .filter((m) => m.role === 'tool')
+          .map((m) => JSON.parse(m.content).value);
+        const evidence = results.find((result) => result.sourceId);
+        if (!evidence)
+          return tool('read-source', 'read_page', {
+            documentId: source.catalog.documents[0].id,
+            page: 1
+          });
+        if (!results.some((result) => result.path === 'report.md'))
+          return tool('save-report', 'save_report', {
+            text: '# Synthetic full report\n\nThe example fund holds 12 units.\n\nThis is a synthetic acceptance report.',
+            sourceIds: [evidence.sourceId]
+          });
+        return Response.json({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'The complete report is saved.' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
       }
     };
     const native = createNativeScheduledGenerator({
+      project: { workspaceId: f.workspaceId, projectDir, projectId: project.projectId },
       resolveProject: async () => ({
-        projectDir,
         sourceManifestSha256: source.manifestSha256,
-        expectedConfigSha256: project.configSha256
+        expectedConfigSha256: project.configSha256,
+        authorization: { providerApproved: true, dataApproved: true, costApproved: true }
       }),
-      resolveControls: async () => ({ gateway })
+      resolveControls: async () => controls
     });
     const s = f.service({ generator: native });
-    const due = Date.now() + 800;
+    const due = Date.now() + 2000;
     await create(s, 'native', {
       timing: { kind: 'once', at: new Date(due).toISOString() },
       maxLatenessMs: 10_000,
@@ -118,7 +145,7 @@ test(
     await f.service({ generator: native }).tick();
     assert.equal(calls, 3);
     assert.equal(f.mail.length, 1);
-    const repeatDue = Date.now() + 400;
+    const repeatDue = Date.now() + 1000;
     await create(s, 'repeat', {
       timing: { kind: 'interval', everyMinutes: 1, firstAt: new Date(repeatDue).toISOString() },
       maxLatenessMs: 10_000
@@ -151,11 +178,15 @@ test(
 
 test(
   'native host control resolution observes cancellation before the original worker is dispatched',
-  { skip: !databaseReady },
+  { skip: !postgresReady },
   async (t) => {
+    usePG(t);
+    // Freeze just the wall clock: the real Project must confirm before its
+    // deadline, even when PostgreSQL takes more than the chosen test interval.
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     const f = await fixture(t, { realClock: true }),
       projectDir = join(f.directory, 'cancel-native-project');
-    await createResearchProject({
+    const project = await createResearchProject({
       directory: projectDir,
       config: {
         schemaVersion: 'research-project@1',
@@ -172,15 +203,19 @@ test(
     await writeFile(file, 'SYNTHETIC cancellation input.');
     const source = await importProjectSources({ projectDir, files: [file] });
     let s,
+      controlsEntered = 0,
       calls = 0;
     const native = createNativeScheduledGenerator({
-      resolveProject: async () => ({ projectDir, sourceManifestSha256: source.manifestSha256 }),
+      project: { workspaceId: f.workspaceId, projectDir, projectId: project.projectId },
+      resolveProject: async () => ({ sourceManifestSha256: source.manifestSha256 }),
       resolveControls: async () => {
-        await confirm(s, 'cancel-running', {
+        controlsEntered++;
+        const cancelled = await confirm(s, 'cancel-running', {
           operation: 'cancel',
           taskId: 'native-cancel',
           expectedRevision: 1
         });
+        assert.equal(cancelled.result.state, 'executed');
         return {
           gateway: {
             mode: 'fixture',
@@ -194,28 +229,37 @@ test(
     });
     s = f.service({ generator: native });
     const due = Date.now() + 400;
-    await create(s, 'native-cancel', {
+    const created = await create(s, 'native-cancel', {
       timing: { kind: 'once', at: new Date(due).toISOString() },
       maxLatenessMs: 10_000,
       emailEnabled: true
     });
-    await delay(Math.max(0, due - Date.now() + 5));
+    assert.equal(created.result.state, 'executed');
+    const [prepared] = (await s.history('native-cancel')).occurrences;
+    assert.equal(prepared.preparation.status, 'prepared', prepared.preparation.code);
+    assert.equal(prepared.due, due);
+    t.mock.timers.setTime(due + 5);
     await s.tick();
     const [occurrence] = (await s.history('native-cancel')).occurrences;
+    assert.equal(controlsEntered, 1);
+    assert.equal(occurrence.runId, prepared.runId);
     assert.equal(calls, 0);
     assert.equal(f.mail.length, 0);
     assert.equal(occurrence.cancelRequested, true);
     assert.equal(occurrence.generationCode, 'CANCELLED_BEFORE_GENERATION');
+    const original = await inspectResearchScheduledTask({ projectDir, runId: occurrence.runId });
+    assert.equal(original.schedule.state, 'cancelled');
   }
 );
 
 test(
   'lost native preparation acknowledgement resolves by readback; cancellation retries after reopening',
-  { skip: !databaseReady },
+  { skip: !postgresReady },
   async (t) => {
+    usePG(t);
     const f = await fixture(t, { realClock: true }),
       projectDir = join(f.directory, 'native-preparation');
-    await createResearchProject({
+    const project = await createResearchProject({
       directory: projectDir,
       config: {
         schemaVersion: 'research-project@1',
@@ -232,7 +276,8 @@ test(
     await writeFile(file, 'SYNTHETIC native preparation recovery.');
     const source = await importProjectSources({ projectDir, files: [file] });
     const native = createNativeScheduledGenerator({
-      resolveProject: async () => ({ projectDir, sourceManifestSha256: source.manifestSha256 })
+      project: { workspaceId: f.workspaceId, projectDir, projectId: project.projectId },
+      resolveProject: async () => ({ sourceManifestSha256: source.manifestSha256 })
     });
     let preparations = 0,
       cancellations = 0;

@@ -76,7 +76,17 @@ export SCHEDULE_DELIVERY_DATABASE_URL="postgresql://$V127_QUEUE_ROLE@127.0.0.1:$
 export V127_COMPOSITION_ROOT="$V127_DATA"
 export V127_COMPOSITION_CLUSTER="$V127_DATA/cluster"
 export V127_PG_BIN
-unset V127_BOOTSTRAP_URL V127_BOOTSTRAP_DATABASE_URL
 "$V127_NODE" --version
 "$V127_PG_BIN/postgres" --version
-"$V127_NODE" --test --test-reporter=tap --test-concurrency=1 test/schedule-delivery-project-postgres.test.mjs
+# Only the fixture that creates and drops its own randomized queue schemas
+# receives the isolated bootstrap URL. The process recovery scenario below
+# and the Project API always use the restricted runtime roles.
+SCHEDULE_DELIVERY_TEST_DATABASE_URL="$V127_BOOTSTRAP_DATABASE_URL" \
+SCHEDULE_DELIVERY_TEST_DRIVER="$V127_REPO/node_modules/pg/lib/index.js" \
+OPEN_ETF_TEST_POSTGRES_URL="$OPEN_ETF_AGENT_RUNTIME_DATABASE_URL" \
+  "$V127_NODE" --test --test-reporter=tap --test-concurrency=1 \
+    test/schedule-delivery-native.test.mjs test/schedule-delivery-adapter-contract.test.mjs \
+    test/postgres-default-cancellation.test.mjs test/postgres-runtime-project-control.test.mjs
+unset V127_BOOTSTRAP_URL V127_BOOTSTRAP_DATABASE_URL
+"$V127_NODE" --test --test-reporter=tap --test-concurrency=1 \
+  test/schedule-delivery-project-postgres.test.mjs test/scheduled-tasks-cli.test.mjs

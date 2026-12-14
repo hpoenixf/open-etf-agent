@@ -105,7 +105,9 @@ async function makeFixture(t, names) {
       limits: { timeoutMs: 120_000 }
     })
   );
-  await execute(['project', 'init', '--config', config]);
+  const { projectId } = await execute(['project', 'init', '--config', config]);
+  assert.match(projectId, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  const runDue = ['schedule', 'run-due', '--project-id', projectId];
   const input = join(directory, 'source.md'),
     list = join(directory, 'files.json'),
     question = join(directory, 'question.txt');
@@ -143,6 +145,7 @@ async function makeFixture(t, names) {
   return {
     projectDir,
     execute,
+    runDue,
     schedule,
     wake() {
       clock = due + 1;
@@ -201,7 +204,7 @@ test(
         }
         return query.call(this, sql, ...args);
       });
-      const work = f.execute(['schedule', 'run-due']).then(
+      const work = f.execute(f.runDue).then(
         (result) => ({ result }),
         (error) => ({ error })
       );
@@ -223,7 +226,7 @@ test(
         assert.equal(early, undefined, 'Worker settled before the locked write');
       }
       // The losing wake and a read use the same event loop while original commit is waiting.
-      assert.deepEqual(await f.execute(['schedule', 'run-due']), {
+      assert.deepEqual(await f.execute(f.runDue), {
         attempted: 0,
         items: [],
         interrupted: false
@@ -263,7 +266,7 @@ test(
         [3, 'completed']
       ]
     );
-    assert.deepEqual(await f.cold(['schedule', 'run-due']), {
+    assert.deepEqual(await f.cold(f.runDue), {
       attempted: 0,
       items: [],
       interrupted: false
@@ -313,7 +316,7 @@ test(
     } finally {
       reopened.close();
     }
-    const result = await f.execute(['schedule', 'run-due'], host);
+    const result = await f.execute(f.runDue, host);
     assert.equal(result.interrupted, true);
     assert.equal(result.attempted, 1);
     assert.deepEqual(result.items, [
@@ -335,7 +338,7 @@ test(
       ]),
       [[1, 'unknown', false]]
     );
-    assert.deepEqual(await f.cold(['schedule', 'run-due']), {
+    assert.deepEqual(await f.cold(f.runDue), {
       attempted: 0,
       items: [],
       interrupted: false
@@ -404,7 +407,7 @@ test(
       return query.call(this, sql, ...args);
     });
     f.wake();
-    assert.equal((await f.execute(['schedule', 'run-due'])).attempted, 1);
+    assert.equal((await f.execute(f.runDue)).attempted, 1);
     const task = { projectDir: f.projectDir, runId: 'target' };
     const original = await inspectResearchScheduledTask(task);
     assert.equal(original.run.status, 'failed');
@@ -424,7 +427,7 @@ test(
       ['completed', 'completed', 'completed']
     );
     assert.deepEqual(await f.cold(['run', 'report', '--run', 'target']), output);
-    assert.deepEqual(await f.cold(['schedule', 'run-due']), {
+    assert.deepEqual(await f.cold(f.runDue), {
       attempted: 0,
       items: [],
       interrupted: false
@@ -464,7 +467,7 @@ test(
       return query.call(this, sql, ...args);
     });
     f.wake();
-    await assert.rejects(f.execute(['schedule', 'run-due']), /POSTGRES_ACK_UNKNOWN/);
+    await assert.rejects(f.execute(f.runDue), /POSTGRES_ACK_UNKNOWN/);
     const task = { projectDir: f.projectDir, runId: 'target' };
     const original = await inspectResearchScheduledTask(task);
     assert.equal(losses, 1);
@@ -473,7 +476,7 @@ test(
     assert.equal(original.run.fence, 0);
     assert.equal(original.run.snapshot.phase, 'ready');
     assert.deepEqual(original.run.rootUsage, { model: 0, tool: 0 });
-    assert.deepEqual(await f.cold(['schedule', 'run-due']), {
+    assert.deepEqual(await f.cold(f.runDue), {
       attempted: 0,
       items: [],
       interrupted: false

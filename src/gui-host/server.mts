@@ -98,7 +98,7 @@ import {
   prepareFullWatchEmail
 } from '../scheduled-report-email.mjs';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
-import { openGuiDailyWatch, DAILY_TIME_ZONE, dailySlot } from '../gui-daily-watch.mjs';
+import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
 import { createSkillCatalog } from '../skills.mjs';
 import { offerReasoningEffort } from '../gateway.mjs';
 import { readConversationProgress } from '../conversation/progress.mts';
@@ -107,7 +107,9 @@ import { createGoHealth } from '../go-health.mjs';
 import { prepareGuiLiveConfig } from '../gui-live-config.mjs';
 import { prepareOwnerLangfuse } from '../gui-langfuse.mjs';
 import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
-import { projectPostgres } from '../project-persistence.mjs';
+import { configuredProjectPostgresUrl, projectPostgres } from '../project-persistence.mjs';
+import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
+import { dailyTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
 type Config = ReturnType<typeof validateResearchConfig>;
@@ -212,6 +214,8 @@ function submitWebTurn(binding: WebSubmission): Promise<SubmittedTurn> {
 type FixtureTurn = { role: string; result?: { value?: { sourceId?: string; text?: string } } };
 type WorkspaceOptions = {
   projectDir?: string;
+  // Trusted authenticated mount only. A missing Project must never initialize.
+  expectedExistingProjectId?: string;
   origin?: string;
   liveConfig?: unknown;
   env?: NodeJS.ProcessEnv;
@@ -413,17 +417,25 @@ async function guiProject(
   projectDir: string,
   expectedConfig: Config,
   live: unknown,
-  freeform: boolean
+  freeform: boolean,
+  expectedExistingProjectId?: string
 ) {
   let project;
   let created = false;
   try {
     project = await inspectResearchProject({ projectDir });
   } catch (e) {
-    if (errorCode(e) !== 'ENOENT') throw e;
+    if (expectedExistingProjectId !== undefined || errorCode(e) !== 'ENOENT') throw e;
     project = await createResearchProject({ directory: projectDir, config: expectedConfig });
     created = true;
   }
+  if (
+    expectedExistingProjectId !== undefined &&
+    (project.projectId !== expectedExistingProjectId ||
+      project.persistence !== 'postgres@1' ||
+      !isDeepStrictEqual(project.config, expectedConfig))
+  )
+    reject(409, 'GUI_EXISTING_PROJECT_BINDING');
   if (!isDeepStrictEqual(project.config, expectedConfig)) {
     const {
       ownerConnectivity: oldConnectivity,
@@ -494,6 +506,7 @@ async function openWorkspace(
 ) {
   const {
     projectDir: configuredProjectDir,
+    expectedExistingProjectId,
     origin: mountOrigin,
     liveConfig,
     env = process.env,
@@ -588,7 +601,20 @@ async function openWorkspace(
   const ownerWindSettings = connectivity.wind
     ? (await import('../gui-owner-wind.mjs')).prepareOwnerWind(true, env)
     : undefined;
-  const demo = await guiProject(configuredProjectDir, expectedConfig, live, freeform);
+  // Qualify the explicitly selected store before creating the Project or opening
+  // a listener/worker. Provider overrides cannot change the persistence binding
+  // used by the Project, and a database failure must not select a local store.
+  const postgresUrl = configuredProjectPostgresUrl();
+  if (expectedExistingProjectId !== undefined && (scope !== 'mount' || !postgresUrl))
+    reject(409, 'GUI_EXISTING_PROJECT_BINDING');
+  if (postgresUrl) await verifyPostgresRuntime(postgresUrl, freeform ? dailyTables : []);
+  const demo = await guiProject(
+    configuredProjectDir,
+    expectedConfig,
+    live,
+    freeform,
+    expectedExistingProjectId
+  );
   const projectDir = demo.projectDir;
   const assetsByPath = new Map(
     await Promise.all(
@@ -599,11 +625,15 @@ async function openWorkspace(
     )
   );
   const hostSignal = new AbortController();
-  const dailyProject = freeform ? await inspectResearchProject({ projectDir }) : null;
+  // An unconfigured programmatic Research host can still serve ordinary
+  // conversations; only a verified PostgreSQL Project owns Daily state.
+  const dailyProject =
+    freeform && postgresUrl ? await inspectResearchProject({ projectDir }) : null;
+  const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
   const dailyConfigVersion = dailyProject ? dailyWatchConfigVersion(dailyProject) : null;
   const labeledDailyBriefOnly = env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE === 'labeled';
   const dailyBriefSkill =
-    freeform &&
+    dailyDatabase &&
     env.ETF_GUI_DAILY_AUTORUN === '1' &&
     env.ETF_GUI_DAILY_WATCH_SKILL === 'daily-watch-brief'
       ? await (
@@ -613,7 +643,6 @@ async function openWorkspace(
           })
         ).read('daily-watch-brief')
       : undefined;
-  const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
   if (
     isolatedDailyOpenAITrial !== undefined &&
     (isolatedDailyOpenAITrial !== true ||
@@ -644,11 +673,9 @@ async function openWorkspace(
       telemetry)
   )
     reject(400, 'DAILY_OPENAI_TRIAL_HOST_INVALID');
-  const daily = !freeform
-    ? null
-    : dailyDatabase
-      ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
-      : await openGuiDailyWatch(projectDir, { now: dailyClock });
+  const daily = dailyDatabase
+    ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
+    : null;
   const home =
     homeRecommendations && daily && live
       ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
@@ -1244,11 +1271,9 @@ async function openWorkspace(
           ownerId: demo.projectId,
           ...slot,
           signal: hostSignal.signal,
-          // Legacy synchronous hooks must not treat a pending Promise as consent.
-          confirmed: () =>
-            !dailyDatabase &&
-            !hostSignal.signal.aborted &&
-            daily.digest.confirmed(slot.date, digestVersion) === true,
+          // A synchronous hook cannot confirm native ledger consent.
+          // Adapters must await confirmCurrent before a send.
+          confirmed: () => false,
           confirmCurrent: async () =>
             (await daily.digest.confirmed(slot.date, digestVersion)) &&
             (await holdsDailyFence()) &&
@@ -1653,7 +1678,8 @@ async function openWorkspace(
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
               ...(acceptsPdf ? ['pdf-attachment'] : []),
-              ...(freeform ? ['daily-watch', 'deep-research', 'research-intent'] : []),
+              ...(daily ? ['daily-watch'] : []),
+              ...(freeform ? ['deep-research', 'research-intent'] : []),
               ...(chartAvailable ? ['financial-chart-skill'] : []),
               ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])
             ],

@@ -5,10 +5,7 @@ import {
   type ServerResponse
 } from 'node:http';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { createLocalGuiWorkspace } from '../gui-server.mjs';
-import { ensureSafeDirectory, safeDirectory } from '../storage-files.mjs';
 
 export interface AccountSession {
   user: { id: string };
@@ -19,17 +16,24 @@ export interface AccountAuth {
   getSession(headers: Headers): Promise<AccountSession | null>;
 }
 
+export interface AccountWorkspace {
+  handle(req: IncomingMessage, res: ServerResponse): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export const MAX_ACCOUNT_WORKSPACES = 16;
+
 export interface AccountSiteOptions {
   origin: string;
-  projectRoot: string;
   auth: AccountAuth;
   port?: number;
-  maxWorkspaces?: number;
+  // Trusted composition supplies already-mounted Workspaces indexed by the
+  // account subject hash. HTTP never creates, migrates, or chooses a store.
+  preparedWorkspaces: ReadonlyMap<string, AccountWorkspace>;
 }
 
 type AuthAction = 'sign-in' | 'sign-out';
 type ReplyOptions = { method?: string; headers?: OutgoingHttpHeaders };
-type PendingWorkspace = ReturnType<typeof createLocalGuiWorkspace>;
 
 function hasHttpError(value: unknown): value is { status: number; code: string } {
   return (
@@ -230,46 +234,41 @@ const loginAssets = new Map<string, [string, string]>([
 ]);
 export async function startAccountSite(options: AccountSiteOptions) {
   const canonical = canonicalAccountOrigin(options?.origin);
-  const { projectRoot, auth, port = 0, maxWorkspaces = 6 } = options;
+  const { auth, port = 0, preparedWorkspaces } = options;
   if (
     !Number.isInteger(port) ||
     port < 0 ||
     port > 65535 ||
-    !Number.isInteger(maxWorkspaces) ||
-    maxWorkspaces < 1 ||
-    maxWorkspaces > 16 ||
     !auth ||
     typeof auth.handler !== 'function' ||
-    typeof auth.getSession !== 'function'
+    typeof auth.getSession !== 'function' ||
+    !preparedWorkspaces ||
+    !Number.isInteger(preparedWorkspaces.size) ||
+    preparedWorkspaces.size < 1 ||
+    preparedWorkspaces.size > MAX_ACCOUNT_WORKSPACES ||
+    typeof preparedWorkspaces[Symbol.iterator] !== 'function'
   )
     throw err(400, 'ACCOUNT_SITE_CONFIG');
-  await ensureSafeDirectory(projectRoot);
-  const root = await safeDirectory(projectRoot),
-    bySubject = new Map<string, PendingWorkspace>(),
-    assets = new Map<string, [Buffer, string]>();
+  // Snapshot the trusted composition so later caller mutation cannot change
+  // the set of subjects allowed to use this listener.
+  const bySubject = new Map<string, AccountWorkspace>();
+  for (const [key, bound] of preparedWorkspaces) {
+    if (
+      typeof key !== 'string' ||
+      !/^u-[a-f0-9]{64}$/.test(key) ||
+      typeof bound?.handle !== 'function' ||
+      typeof bound?.close !== 'function' ||
+      bySubject.has(key) ||
+      bySubject.size >= MAX_ACCOUNT_WORKSPACES
+    )
+      throw err(400, 'ACCOUNT_SITE_CONFIG');
+    bySubject.set(key, bound);
+  }
+  if (bySubject.size !== preparedWorkspaces.size) throw err(400, 'ACCOUNT_SITE_CONFIG');
+  const assets = new Map<string, [Buffer, string]>();
   for (const [route, [file, type]] of loginAssets)
     assets.set(route, [await readFile(new URL('../account-ui/' + file, import.meta.url)), type]);
   let closing: Promise<void> | undefined;
-  async function workspace(subject: string) {
-    if (closing) throw err(503, 'ACCOUNT_SITE_CLOSING');
-    const key = accountProjectBasename(subject);
-    const existing = bySubject.get(key);
-    if (existing) return existing;
-
-    if (bySubject.size >= maxWorkspaces) throw err(503, 'ACCOUNT_WORKSPACE_CAPACITY');
-    // Select only the authenticated subject's deterministic directory. Do
-    // not propagate deployment provider credentials or a live task config.
-    const path = join(root, key);
-    const pending = ensureSafeDirectory(path).then((projectDir: string) => {
-      const options = { projectDir, origin: canonical.origin, env: Object.freeze({}) };
-      return createLocalGuiWorkspace(options);
-    });
-    bySubject.set(key, pending);
-    pending.catch(() => {
-      if (bySubject.get(key) === pending) bySubject.delete(key);
-    });
-    return pending;
-  }
   async function handle(req: IncomingMessage, res: ServerResponse) {
     try {
       if (closing) throw err(503, 'ACCOUNT_SITE_CLOSING');
@@ -316,7 +315,8 @@ export async function startAccountSite(options: AccountSiteOptions) {
             throw err(503, 'ACCOUNT_SESSION_UNAVAILABLE');
           }
           if (!fresh?.user?.id) throw err(503, 'ACCOUNT_SESSION_UNAVAILABLE');
-          accountProjectBasename(fresh.user.id);
+          if (!bySubject.has(accountProjectBasename(fresh.user.id)))
+            throw err(401, 'ACCOUNT_SIGN_IN_FAILED');
         }
         if (action === 'sign-out') {
           // Upstream can return success after logging a delete error. Confirm
@@ -346,11 +346,14 @@ export async function startAccountSite(options: AccountSiteOptions) {
       } catch {
         throw err(503, 'ACCOUNT_SESSION_UNAVAILABLE');
       }
+      const selected = session?.user?.id
+        ? bySubject.get(accountProjectBasename(session.user.id))
+        : undefined;
       if (url.pathname === '/api/account/status' && req.method === 'GET' && !url.search) {
-        json(res, 200, { authenticated: !!session?.user?.id });
+        json(res, 200, { authenticated: !!selected });
         return;
       }
-      if (!session?.user?.id) {
+      if (!selected) {
         if (req.method !== 'POST' && url.pathname === '/' && !url.search) {
           res.writeHead(303, { ...cleanHeaders, location: '/account/login' });
           res.end();
@@ -358,7 +361,7 @@ export async function startAccountSite(options: AccountSiteOptions) {
         }
         throw err(401, 'ACCOUNT_REQUIRED');
       }
-      const selected = await workspace(session.user.id);
+      if (closing) throw err(503, 'ACCOUNT_SITE_CLOSING');
       return await selected.handle(req, res);
     } catch (e) {
       if (!res.headersSent && !res.destroyed) {
@@ -396,11 +399,8 @@ export async function startAccountSite(options: AccountSiteOptions) {
         );
         closing = Promise.all([
           stopped,
-          ...[...bySubject.values()].map((p) =>
-            p.then(
-              (w) => w.close(),
-              () => {}
-            )
+          ...[...bySubject.values()].map((workspace) =>
+            Promise.resolve().then(() => workspace.close())
           )
         ]).then(() => undefined);
       }

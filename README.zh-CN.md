@@ -17,7 +17,7 @@
 | 先选一条 | 第一步 | 你会看到什么 |
 | --- | --- | --- |
 | **[Agent CLI](#quickstart)** | `npm run agent` | 无需模型密钥，跑文档比较，查看报告、证据和执行轨迹。 |
-| **[试用投研工作台](#try-workspace)** | `npm run workspace` | 无需模型密钥，打开浏览器体验对话、研究进度、报告和来源。 |
+| **[试用投研工作台](#try-workspace)** | `npm run workspace` 或本地 Compose | 需要 PostgreSQL，不需要模型密钥。用浏览器体验对话、研究进度、报告和来源。 |
 
 只想做一次计算？直接用 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)或[持仓账本](docs/portfolio-ledger.md)，不用先开工作台。
 
@@ -114,7 +114,7 @@ npm run agent -- --case document-compare
 <a id="try-workspace"></a>
 ## 试用投研工作台
 
-完成上面的安装后，运行：
+完成上面的安装后，先[准备独立 PostgreSQL 库和低权限账号](docs/local-gui.md#start)，再运行：
 
 ```sh
 npm run workspace
@@ -122,7 +122,15 @@ npm run workspace
 
 打开终端打印的本机地址，选一份自带的合成资料提问。你可以查看研究进度、打开报告，再从证据回到原文。离线试用不会调用真实模型、发邮件或开放公网。想研究真实资料，下一步是[配置本机真实模型与可选工具](docs/local-gui-live.md)；这不是共享的线上试用站，也不会载入托管环境的个人数据。
 
-`npm run demo` 和 `npm run gui` 是旧教程仍可使用的命令。
+**本机没有 PostgreSQL？** 在源码目录里，用 Docker Engine 28 及以上版本和支持 `--wait` 的 Compose v2 启动一份独立试用环境：
+
+```sh
+docker compose up --build --wait
+```
+
+打开 [http://127.0.0.1:19876](http://127.0.0.1:19876)。Compose 自带 PostgreSQL，不对外开放数据库端口，也不读取已有数据库、模型密钥或邮件设置。用 `docker compose down` 停止并保留试用数据；确认不再需要时，用 `docker compose down --volumes` 一并删除这套试用数据。
+
+`npm run gui` 是同一入口的旧名称，也需要 PostgreSQL；源码目录中的 `npm run demo` 不变。
 
 <a id="versions"></a>
 <a id="最近三个模块"></a>
@@ -130,9 +138,9 @@ npm run workspace
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3) · 日报任务归属与 TypeScript 目录治理。** Schedule 管理日报任务的定义和指纹，TypeScript 实现按职责归位。Agent CLI 和投研工作台的启动命令不变。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
 - **[v1.2.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.2) · 运行进度恢复与 MCP 重连。** 工作台和会话 CLI 断线后可读回原任务；MCP 重连只刷新受影响的连接，不重发结果未知的调用。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
 - **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · 补强 TypeScript 检查与依赖维护。** 恢复 TypeScript 实现的未使用声明检查，并升级共用的 cross-spawn 依赖。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
-- **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 上述发布指 GitHub 的开源 CLI/API；托管预发和正式环境单独升级。
 
@@ -140,6 +148,8 @@ npm run workspace
 
 <details>
 <summary>历史版本</summary>
+
+**[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
 **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · 严格 TypeScript 与原生异步 PostgreSQL。** 生产实现迁移到严格 TypeScript，支持范围内的核心持久化不再走同步 PostgreSQL 桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
 

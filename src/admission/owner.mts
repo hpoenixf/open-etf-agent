@@ -5,7 +5,7 @@ import {
   withAdmissionDispatchOwner,
   withPostgresAdmissionSettlementOwner
 } from '../session.mjs';
-import { DatabaseSync } from 'node:sqlite';
+import { requireDeclaredPostgresBinding } from '../postgres/runtime-selection.mts';
 import { readAdmissionReservation } from './reservation.mts';
 import { admissionTransitionStatement } from './transition.mts';
 import { localRows } from '../local-runtime-rows.mjs';
@@ -234,6 +234,7 @@ async function openAdmissionOwner(
     fail('INVALID_ADMISSION_CONFIG');
   async function openLocal() {
     if (!directory) fail('INVALID_ADMISSION_CONFIG');
+    const { DatabaseSync } = await import('node:sqlite');
     const root = await (readOnly || existingOnly
       ? safeDirectory(directory)
       : ensureSafeDirectory(directory));
@@ -358,6 +359,7 @@ async function openAdmissionOwner(
       });
     }
   } else {
+    requireDeclaredPostgresBinding(postgres);
     ({ db, transaction } = await openLocal());
   }
 
