@@ -86,12 +86,12 @@ revision。草稿不会启动任务。确认只能引用已保存的卡片，不
 
 ### 时间和管理操作
 
-| 设置 | `timing` 示例 | 语义 |
-| --- | --- | --- |
-| X 分钟/小时后 | `{"kind":"relative","amount":10,"unit":"minute"}` | 预览时冻结实际时刻；重试不重新计时 |
-| 一次性绝对时间 | `{"kind":"once","at":"2027-01-10T09:00:00+08:00"}` | 必须带偏移量并且仍在未来 |
-| 固定间隔 | `{"kind":"interval","everyMinutes":60}` | 从预览时刻加一周期开始；可用带偏移量的 `firstAt` 指定首期 |
-| 每日 | `{"kind":"daily","localTime":"20:00"}` | 支持 `Asia/Shanghai`、`UTC`；其他每日时区明确拒绝 |
+| 设置           | `timing` 示例                                      | 语义                                                      |
+| -------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| X 分钟/小时后  | `{"kind":"relative","amount":10,"unit":"minute"}`  | 预览时冻结实际时刻；重试不重新计时                        |
+| 一次性绝对时间 | `{"kind":"once","at":"2027-01-10T09:00:00+08:00"}` | 必须带偏移量并且仍在未来                                  |
+| 固定间隔       | `{"kind":"interval","everyMinutes":60}`            | 从预览时刻加一周期开始；可用带偏移量的 `firstAt` 指定首期 |
+| 每日           | `{"kind":"daily","localTime":"20:00"}`             | 支持 `Asia/Shanghai`、`UTC`；其他每日时区明确拒绝         |
 
 固定间隔表示经过的分钟数；不会伪装成跨夏令时的每日墙上时钟。本候选没有
 cron 表达式或其他每日时区的 DST 规则。
@@ -130,26 +130,32 @@ revision 填写；两个并发修改卡片只有一个可以采用原 revision�
 import {createNativeScheduledGenerator} from './src/schedule-delivery/native.mjs';
 
 const generator = createNativeScheduledGenerator({
+  project: { workspaceId: ownerWorkspaceId, projectId: existingProjectId, projectDir: ownerProjectDir },
   resolveProject: async ({workspaceId, taskId, occurrenceId, question, schedule}) => {
     // 从宿主自己的已授权记录解析；同一 occurrence 重启后必须保持同一绑定。
-    return resolveStoredProjectBinding({workspaceId, taskId, occurrenceId, question, schedule});
+    return resolveStoredOccurrenceEvidence({workspaceId, taskId, occurrenceId, question, schedule});
   },
   resolveControls: async selector => resolveExistingWorkerControls(selector)
 });
 ```
 
-`resolveProject` 返回 `projectDir`、`sourceManifestSha256`，以及原生项目要求的
-`expectedConfigSha256`、`authorization`。这些来自宿主已确认的项目配置，不能
+`project` 固定宿主已授权的队列空间、目录和已有 Project UUID；`resolveProject`
+只返回当期 `sourceManifestSha256`、可选的 `expectedConfigSha256` 和
+`authorization`，不得重新选择 Project。这些来自宿主已确认的项目配置，不能
 从模型正文或浏览器的 confirm 请求中读取。每期证据的选择和更新属于原有数据
 流程；本候选不重新实现新闻检索或 PDF 下载。原生预确认冻结当期证据绑定，
 宿主须保证动态数据的选取时机符合报告需要。
 
-CLI 可以直接传 `--project DIR --manifest SHA --expected-config SHA`，或者通过
+CLI 可直接传 `--project DIR --project-id UUID --manifest SHA --expected-config SHA`，或者通过
 `--host /absolute/private/host.mjs` 加载可信本地模块。模块导出
 `openScheduledDeliveryHost({workspaceId, options, env})`，返回 `generator`、
 `resolveDestination`、`mailTransport`，以及需要的 `authorization/resolveControls`。
-只给 project 参数时，CLI 自动构建上述原生 generator；live 项目的原有审批和
-凭据要求仍由原项目校验。
+固定参数会自动构建上述原生 generator。其启动/领取前必须确认已有 Project UUID、
+PostgreSQL runtime 绑定及库可用性；需显式配置 `OPEN_ETF_AGENT_RUNTIME_STORE=postgres`
+和 `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL`。不新建 Project，不从旧目录回退 SQLite。
+队列和 Project 可使用不同权限的连接，但都只能使用 PostgreSQL。自定义宿主仍须使用
+已授权的 Project 解析；如果调用原生 Worker，应使用上述适配器，不能另启一个执行
+循环。live 项目的原有审批和凭据要求不变。
 
 ```sh
 node src/schedule-delivery/cli.mjs tick ... --host /absolute/private/host.mjs --limit 16
@@ -185,20 +191,20 @@ export function openScheduledDeliveryHost({workspaceId, env}) {
 本轮验收只使用假传输，并未配置真实 SMTP。队列和已有 transport 使用同一个
 64 位十六进制幂等 key。SMTP 自身是否支持供应商去重不会被当成保证。
 
-| 记录 | 意义 |
-| --- | --- |
-| occurrence `scheduled` | 等待冻结计划中的时刻；native preparation 单独可查 |
-| occurrence `generated` | 完整正文、原生 revision 和 SHA 已核验并保存 |
-| occurrence `generation_unknown` | 模型/生成结果缺少可核实收据；不会自动再执行 |
-| occurrence `generation_failed` | 已确认的拒绝，或到点仍没有可证明的原生预确认 |
-| delivery `off` | 该任务没有开启邮件 |
-| delivery `pending` | 尚待生成完成或传输配置就绪 |
-| delivery `dispatching` | 本次外部调用 intent 已持久化，结果尚未收回 |
-| delivery `relay_accepted` | 邮件中继已接受，`delivered: false` |
-| delivery `delivery_unknown` | 连接/进程中断等导致结果未知，禁止自动重发 |
-| delivery `failed` | 明确未派发或已验证的投递失败；`dispatched` 区分两者 |
-| delivery `delivered` | 有匹配原 occurrence、attempt、report SHA、幂等 key 的可信投递回执 |
-| delivery `cancelled/blocked` | 被取消或因生成结果未确定而阻止派发 |
+| 记录                            | 意义                                                              |
+| ------------------------------- | ----------------------------------------------------------------- |
+| occurrence `scheduled`          | 等待冻结计划中的时刻；native preparation 单独可查                 |
+| occurrence `generated`          | 完整正文、原生 revision 和 SHA 已核验并保存                       |
+| occurrence `generation_unknown` | 模型/生成结果缺少可核实收据；不会自动再执行                       |
+| occurrence `generation_failed`  | 已确认的拒绝，或到点仍没有可证明的原生预确认                      |
+| delivery `off`                  | 该任务没有开启邮件                                                |
+| delivery `pending`              | 尚待生成完成或传输配置就绪                                        |
+| delivery `dispatching`          | 本次外部调用 intent 已持久化，结果尚未收回                        |
+| delivery `relay_accepted`       | 邮件中继已接受，`delivered: false`                                |
+| delivery `delivery_unknown`     | 连接/进程中断等导致结果未知，禁止自动重发                         |
+| delivery `failed`               | 明确未派发或已验证的投递失败；`dispatched` 区分两者               |
+| delivery `delivered`            | 有匹配原 occurrence、attempt、report SHA、幂等 key 的可信投递回执 |
+| delivery `cancelled/blocked`    | 被取消或因生成结果未确定而阻止派发                                |
 
 邮件正文与已保存的报告采用相同 UTF-8 字节和 SHA。中继接受不能改写为“用户
 收到”。没有投递回执的 SMTP 流程可以一直停在 `relay_accepted`。
@@ -217,16 +223,16 @@ export function openScheduledDeliveryHost({workspaceId, env}) {
 不自带登录，也不从请求正文读取 workspace。宿主应返回已认证 owner session，
 并把 service 固定到该 workspace、conversation 和私有 journal 目录。
 
-| 方法和路径 | 用途 |
-| --- | --- |
-| `POST /api/scheduled-delivery/draft` | `{id,intent,ttlMs?}`，显示确认卡 |
-| `POST /api/scheduled-delivery/decision` | `{id,revision,choice:"confirm"或"cancel"}` |
-| `GET /api/scheduled-delivery/drafts/:id` | 刷新后的卡片、决定及原回执 |
-| `GET /api/scheduled-delivery/tasks` | 当前统一任务列表 |
-| `GET /api/scheduled-delivery/tasks/:id` | 当前 revision 和 nextDue |
-| `GET /api/scheduled-delivery/tasks/:id/history` | 旧 revision、全部执行和邮件状态 |
-| `GET /api/scheduled-delivery/occurrences/:id` | 当期完整报告与可追溯 SHA |
-| `GET /api/scheduled-delivery/audit` | 当前 workspace 的有界审计页 |
+| 方法和路径                                      | 用途                                       |
+| ----------------------------------------------- | ------------------------------------------ |
+| `POST /api/scheduled-delivery/draft`            | `{id,intent,ttlMs?}`，显示确认卡           |
+| `POST /api/scheduled-delivery/decision`         | `{id,revision,choice:"confirm"或"cancel"}` |
+| `GET /api/scheduled-delivery/drafts/:id`        | 刷新后的卡片、决定及原回执                 |
+| `GET /api/scheduled-delivery/tasks`             | 当前统一任务列表                           |
+| `GET /api/scheduled-delivery/tasks/:id`         | 当前 revision 和 nextDue                   |
+| `GET /api/scheduled-delivery/tasks/:id/history` | 旧 revision、全部执行和邮件状态            |
+| `GET /api/scheduled-delivery/occurrences/:id`   | 当期完整报告与可追溯 SHA                   |
+| `GET /api/scheduled-delivery/audit`             | 当前 workspace 的有界审计页                |
 
 写请求要求可信 origin、JSON 和有界请求体。guest、其他 workspace 或不匹配的
 宿主 service 返回 404；存储不可用返回错误，不用空列表冒充任务消失。

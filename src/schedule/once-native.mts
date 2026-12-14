@@ -9,6 +9,7 @@ type Project = Readonly<{
   sourceManifestSha256: string;
   authorization?: Submission['authorization'];
   expectedConfigSha256?: string;
+  expectedPostgresProjectId?: string;
 }>;
 type Resolution = Project | null | undefined;
 type Config = Readonly<{
@@ -50,6 +51,7 @@ export function createNativeOnceSchedulePort({ resolveProject }: Config) {
       sourceManifestSha256: config.sourceManifestSha256,
       authorization: config.authorization,
       expectedConfigSha256: config.expectedConfigSha256,
+      expectedPostgresProjectId: config.expectedPostgresProjectId,
       runId,
       confirmOnce,
       question,

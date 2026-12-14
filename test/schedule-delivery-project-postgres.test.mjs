@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Pool } from 'pg';
 import { createScheduledDeliveryHandler } from '../src/schedule-delivery/http.mjs';
@@ -144,6 +144,67 @@ test(
     assert.equal((await lines('provider.jsonl')).length, 0);
     await delay(Math.max(0, due - Date.now() + 10));
     await writeFile(clock, String(due + 10));
+    // Exercise the actual fixed-project CLI without the fixture's host
+    // resolver. Its rejected attempts must leave the ready queue untouched.
+    const rejectFixed = async (
+      code,
+      { project = seeded.projectDir, uuid = seeded.projectId, settings } = {}
+    ) => {
+      await assert.rejects(
+        exec(
+          process.execPath,
+          [
+            entry,
+            'tick',
+            ...args.slice(0, -2),
+            '--project',
+            project,
+            ...(uuid ? ['--project-id', uuid] : []),
+            '--manifest',
+            seeded.sourceManifestSha256
+          ],
+          { env: { ...env, ...settings }, timeout: 12000 }
+        ),
+        (error) => error.code === 1 && JSON.parse(error.stderr).error === code && !error.stdout
+      );
+    };
+    const missing = join(artifacts, 'must-not-be-created');
+    await rejectFixed('SCHEDULE_DELIVERY_PROJECT_BINDING_REQUIRED', { uuid: null });
+    await rejectFixed('SCHEDULE_DELIVERY_PROJECT_UNAVAILABLE', { project: missing });
+    assert.equal((await readdir(artifacts)).includes('must-not-be-created'), false);
+    await rejectFixed('SCHEDULE_DELIVERY_PROJECT_BINDING_MISMATCH', {
+      uuid: '00000000-0000-4000-8000-000000000000'
+    });
+    await rejectFixed('SCHEDULE_DELIVERY_PROJECT_POSTGRES_REQUIRED', {
+      settings: {
+        OPEN_ETF_AGENT_RUNTIME_STORE: undefined,
+        OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: undefined
+      }
+    });
+    const old = JSON.parse(
+      (
+        await exec(process.execPath, [host, 'seed-local', join(artifacts, 'old')], {
+          env: {
+            ...env,
+            OPEN_ETF_AGENT_RUNTIME_STORE: undefined,
+            OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: undefined
+          },
+          timeout: 12000
+        })
+      ).stdout
+    );
+    const oldBefore = (await readdir(old.projectDir, { recursive: true })).sort();
+    await rejectFixed('SCHEDULE_DELIVERY_PROJECT_POSTGRES_REQUIRED', {
+      project: old.projectDir,
+      uuid: old.projectId
+    });
+    assert.deepEqual((await readdir(old.projectDir, { recursive: true })).sort(), oldBefore);
+    await rejectFixed('SCHEDULE_DELIVERY_PROJECT_POSTGRES_UNAVAILABLE', {
+      settings: { OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: 'postgresql://fixture@127.0.0.1:1/no-db' }
+    });
+    assert.deepEqual((await cli('history', ['--task', 'native-postgres'])).occurrences, [before]);
+    assert.deepEqual(await lines('provider.jsonl'), []);
+    assert.deepEqual(await lines('mail.jsonl'), []);
     const child = spawn(process.execPath, [entry, 'tick', ...args], {
       env: { ...env, V127_PROJECT_INTERRUPT: 'after-native-report' },
       stdio: ['ignore', 'pipe', 'pipe']
@@ -248,6 +309,7 @@ test(
       sqliteFiles: 0,
       restrictedRoles: 2,
       guestDeniedBeforeStorage: true,
+      rejectedFixedProjectBindingsBeforeClaim: 6,
       workerWakeOwner:
         'scheduled-delivery tick delegates original native occurrence/Worker; no parallel original scheduler loop installed',
       liveModelCalls: 0,

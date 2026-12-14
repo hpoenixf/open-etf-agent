@@ -133,6 +133,7 @@ export type SubmitTask = TaskRef &
   Omit<UserSelection, 'dailyBriefBudget'> & {
     dailyBriefBudget?: boolean;
     expectedConfigSha256?: string;
+    expectedPostgresProjectId?: string;
     enableOwnerClarification?: boolean;
     ownerMemoryCapture?: unknown;
     specialistSelection?: unknown;

@@ -209,7 +209,14 @@ test(
     };
     const due = Date.now() + 60000;
     const item = { ...schedule, due, ...occurrenceIdentity(schedule, due) };
-    const generator = createNativeScheduledGenerator({ resolveProject: async () => f.request });
+    const generator = createNativeScheduledGenerator({
+      project: {
+        workspaceId: f.project.projectId,
+        projectId: f.project.projectId,
+        projectDir: f.request.projectDir
+      },
+      resolveProject: async () => f.request
+    });
     assert.equal((await generator.prepare(item)).status, 'prepared');
     forbidBridge(t);
     const task = { projectDir: f.request.projectDir, runId: item.runId };

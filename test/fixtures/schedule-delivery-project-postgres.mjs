@@ -27,11 +27,17 @@ function toolCall(id, name, args) {
 async function binding(directory) {
   return JSON.parse(await readFile(join(directory, 'binding.json'), 'utf8'));
 }
-export async function openScheduledDeliveryHost({ env }) {
+export async function openScheduledDeliveryHost({ workspaceId, env }) {
   const directory = env.V127_PROJECT_FIXTURE;
   if (!directory || !env.V127_PROJECT_CLOCK) throw new Error('Isolated project fixture required');
   const append = (name, value) => appendFile(join(directory, name), JSON.stringify(value) + '\n');
+  const fixtureProject = await binding(directory);
   const native = createNativeScheduledGenerator({
+    project: {
+      workspaceId,
+      projectDir: fixtureProject.projectDir,
+      projectId: fixtureProject.projectId
+    },
     async resolveProject({ workspaceId, taskId, question }) {
       if (
         workspaceId !== 'synthetic-composed-owner' ||
@@ -39,8 +45,10 @@ export async function openScheduledDeliveryHost({ env }) {
         question !== 'Read the synthetic disclosure and preserve its report.'
       )
         throw new Error('Unexpected synthetic scheduled task');
+      const { sourceManifestSha256, expectedConfigSha256 } = await binding(directory);
       return {
-        ...(await binding(directory)),
+        sourceManifestSha256,
+        expectedConfigSha256,
         authorization: { providerApproved: true, dataApproved: true, costApproved: true }
       };
     },
@@ -110,7 +118,7 @@ export async function openScheduledDeliveryHost({ env }) {
 async function main() {
   const [command, directory, runId] = process.argv.slice(2);
   if (!directory) throw new Error('Fixture directory required');
-  if (command === 'seed') {
+  if (command === 'seed' || command === 'seed-local') {
     await mkdir(directory, { recursive: true });
     const projectDir = join(directory, 'native-project');
     const project = await createResearchProject({
@@ -128,7 +136,8 @@ async function main() {
         capabilities: ['report', 'schedule']
       }
     });
-    if (project.persistence !== 'postgres@1') throw new Error('PostgreSQL Project required');
+    if ((project.persistence === 'postgres@1') !== (command === 'seed'))
+      throw new Error('Expected fixture Project persistence');
     const file = join(directory, 'synthetic-disclosure.md');
     await writeFile(
       file,
@@ -137,6 +146,7 @@ async function main() {
     const source = await importProjectSources({ projectDir, files: [file] });
     const saved = {
       projectDir,
+      projectId: project.projectId,
       sourceManifestSha256: source.manifestSha256,
       expectedConfigSha256: project.configSha256,
       documentId: source.catalog.documents[0].id
@@ -145,7 +155,6 @@ async function main() {
     process.stdout.write(
       JSON.stringify({
         pid: process.pid,
-        projectId: project.projectId,
         persistence: project.persistence,
         ...saved
       }) + '\n'
