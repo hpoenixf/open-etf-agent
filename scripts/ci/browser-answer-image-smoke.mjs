@@ -56,6 +56,7 @@ async function readDownload(directory) {
 
 async function exercise(browser, root, label, packaged = false) {
   const sources = join(root, packaged ? 'dist/src' : 'src');
+  const browserAssets = join(root, 'dist', 'browser');
   const downloads = join(scratch, label, 'downloads');
   await mkdir(downloads, { recursive: true });
   const { startLocalGui } = await import(pathToFileURL(join(sources, 'gui-host/server.mts')));
@@ -67,7 +68,7 @@ async function exercise(browser, root, label, packaged = false) {
   try {
     const typedUrls = {};
     for (const name of authoringAssets) {
-      const fileBytes = await readFile(join(sources, 'gui', name + '.mjs'));
+      const fileBytes = await readFile(join(browserAssets, name + '.mjs'));
       const asset = await fetch(gui.origin + '/' + name + '.mjs');
       assert.equal(asset.status, 200);
       assert.equal(asset.headers.get('content-type'), 'text/javascript; charset=utf-8');
@@ -201,7 +202,7 @@ async function exercise(browser, root, label, packaged = false) {
     assert.equal(probe.tableTag, 'col');
     assert.equal(probe.safeLink, 'noopener noreferrer');
     assert.equal(probe.oversizePre, true);
-    const serverMarkdown = await import(pathToFileURL(join(sources, 'gui/markdown.mjs')));
+    const serverMarkdown = await import(pathToFileURL(join(browserAssets, 'markdown.mjs')));
     assert.deepEqual([...serverMarkdown.markdownCitationRefs(markdown)], probe.refs);
     const markdownDomSha = createHash('sha256').update(probe.html).digest('hex');
 

@@ -1,19 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as compatible from '../src/runtime/run-control.mts';
+import * as productRuntime from '../src/composition/runtime.mts';
 import * as typed from '../src/runtime/run-control.mts';
 import { createCancelledCheckpointEncoder } from '../src/session/checkpoint-profile.mts';
 
-test('existing Run Control import exposes the typed implementation and no new public names', () => {
-  assert.deepEqual(Object.keys(compatible), [
-    'ORIGINAL_READ_CORRECTION',
+test('Run Control keeps its typed policy and reservation projection internal', () => {
+  assert.equal(typed.ORIGINAL_READ_CORRECTION, 'builtin-original-read-validation@1');
+  for (const name of [
     'controlErrorCode',
     'decideRunControl',
     'matchesOriginalReadCorrection',
+    'projectReservationCancellation',
     'validateControlObservations'
+  ]) {
+    assert.equal(typeof typed[name], 'function', name);
+    assert.equal(Object.hasOwn(productRuntime, name), false, name);
+  }
+  assert.equal(Object.hasOwn(productRuntime, 'ORIGINAL_READ_CORRECTION'), false);
+  assert.deepEqual(Object.keys(productRuntime), [
+    'cancelRuntimeCheckpoint',
+    'confirmScheduledRun',
+    'materializeScheduledRun',
+    'projectModelReservation',
+    'run',
+    'submitRun',
+    'validateGatewayOutcomeCheckpoint',
+    'validateRuntimeCheckpoint'
   ]);
-  for (const key of Object.keys(compatible)) assert.equal(compatible[key], typed[key]);
-  assert.equal(typed.ORIGINAL_READ_CORRECTION, 'builtin-original-read-validation@1');
 });
 
 test('unsettled effects and more than one repair do not turn a tool refusal into a retry', () => {

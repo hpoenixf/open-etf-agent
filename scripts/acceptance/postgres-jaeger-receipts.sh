@@ -3,6 +3,9 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")/../.."
 
+# The real Workspace fixture serves generated browser modules from dist/browser.
+node scripts/browser-assets.mjs --write
+
 # Provision only this disposable database. Ignore application/database variables
 # inherited from the shell and never accept an existing database URL.
 mkdir -p test-output
