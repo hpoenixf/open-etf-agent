@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createToolHost, readFixturePage } from '../src/tools.mjs';
-import { createHookChain } from '../src/hooks.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
-import { run } from '../src/runtime.mjs';
-import { runReadOnlyChild } from '../src/child.mjs';
+import { createToolHost, readFixturePage } from '../src/tools/host.mts';
+import { createHookChain } from '../src/tools/hooks.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
+import { run } from '../src/composition/runtime.mts';
+import { runReadOnlyChild } from '../src/child/runner.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/cooperation-'));

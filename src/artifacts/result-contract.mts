@@ -1,5 +1,5 @@
-import { webProvenanceSha256 } from '../web-source.mjs';
-import { sha256 } from '../source.mjs';
+import { webProvenanceSha256 } from './web-source.mts';
+import { sha256 } from './source.mts';
 
 type ResultPrefix = 'result' | 'derived' | 'note' | 'calculation';
 export type ResultRef<Prefix extends ResultPrefix = ResultPrefix> = `${Prefix}:sha256:${string}`;

@@ -1,7 +1,7 @@
 // Synthetic Gateway only. IPC contains safe identities, never reply text.
 import { join } from 'node:path';
-import { run } from '../../src/runtime.mjs';
-import { openSession } from '../../src/session.mjs';
+import { run } from '../../src/composition/runtime.mts';
+import { openSession } from '../../src/session/owner.mts';
 const [directory, runId, stop] = process.argv.slice(2);
 const store = await openSession({ directory, profile: 'ordinary-response@1', leaseMs: 1000 });
 const bindings = {

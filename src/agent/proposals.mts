@@ -52,7 +52,7 @@ export async function runStdioTask({
   const abortRead = () => input.destroy();
   try {
     if (withMcp) {
-      const { prepareSkillMcp } = await import('../extensions.mjs');
+      const { prepareSkillMcp } = await import('../mcp/extensions.mts');
       extension = await prepareSkillMcp({ signal });
     }
     const result = await run({

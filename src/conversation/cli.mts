@@ -12,8 +12,8 @@ import {
   listConversationQuestions,
   resumeConversationMessage,
   revokeConversationExecution
-} from '../conversation.mjs';
-import { readProjectJson, inspectResearchTask } from '../research-project.mjs';
+} from './service.mts';
+import { readProjectJson, inspectResearchTask } from '../research-project/project.mts';
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 try {

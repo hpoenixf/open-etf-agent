@@ -62,11 +62,11 @@ import {
   normalizeChildMethod,
   childMethodQuestion,
   runMethodChild
-} from '../child.mjs';
-import { readChildSources } from '../child-results.mjs';
-import { validateRuntimeCheckpoint } from '../runtime.mjs';
-import { createToolHost } from '../tools.mjs';
-import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../source.mjs';
+} from './runner.mts';
+import { readChildSources } from '../artifacts/child-results.mts';
+import { validateRuntimeCheckpoint } from '../composition/runtime.mts';
+import { createToolHost } from '../tools/host.mts';
+import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../artifacts/source.mts';
 const TASK = 'source-check-v1';
 const groupOwners = new WeakMap<
     object,

@@ -18,27 +18,27 @@ import {
   confirmSuggestedConversationMemory
 } from '../owner-memory/conversation-capture.mjs';
 import { ownerToolCatalog } from './tool-catalog.mts';
-import { isResearchSkillChoice } from '../financial-analysis-methods.mjs';
+import { isResearchSkillChoice } from '../finance/financial-analysis-methods.mts';
 import {
   INPUT_CHART_SKILL,
   INPUT_CHART_AUTO,
   hasSuppliedChartData
-} from '../financial-chart-input.mjs';
-import { dailyBriefLabel } from '../conversation-daily-context.mjs';
+} from '../finance/chart/input.mts';
+import { dailyBriefLabel } from '../conversation/daily-context.mts';
 import {
   CHART_COMPUTE_DATE_MODE,
   CHART_PDF_COMPUTE_CANONICAL,
   linkedChartComputeMode,
   chartComputeAvailable
-} from '../financial-chart-compute.mjs';
-import { AGENT_CHART_SKILL, agentChartChoice } from '../financial-chart-agent.mjs';
-import { OWNER_CHART_SKILL, OWNER_CHART_AUTO } from '../financial-chart-owner.mjs';
+} from '../finance/chart/compute.mts';
+import { AGENT_CHART_SKILL, agentChartChoice } from '../finance/chart/agent.mts';
+import { OWNER_CHART_SKILL, OWNER_CHART_AUTO } from '../finance/chart/owner.mts';
 import {
   readResearchIntent,
   isAutoResearchProfile,
   isDeepResearchProfile,
   readDeepResearchProgress
-} from '../research-intent.mjs';
+} from '../tools/research-intent.mts';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { Dirent } from 'node:fs';
 import { createServer } from 'node:http';
@@ -65,7 +65,7 @@ import {
   cancelConversationMessage,
   readConversationBody,
   readConversationSources
-} from '../conversation.mjs';
+} from '../conversation/service.mts';
 import {
   createResearchProject,
   dailyWatchConfigVersion,
@@ -76,39 +76,39 @@ import {
   supportsOwnerFreeform,
   updateResearchProject,
   validateResearchConfig
-} from '../research-project.mjs';
+} from '../research-project/project.mts';
 import {
   importProjectSources,
   importUploadedPdf,
   PROJECT_SOURCE_LIMITS
-} from '../project-sources.mjs';
-import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage-files.mjs';
+} from '../research-project/sources.mts';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage/files.mts';
 import {
   OWNER_LINKED_PDF_REVISION,
   OWNER_LINKED_PDF_LOCAL_MISS,
   OWNER_LINKED_PDF_INDEXED_CELLS,
   prepareOwnerSearch
-} from '../gui-owner-web.mjs';
-import { prepareOwnerDailyDigest } from '../gui-daily-digest-delivery.mjs';
-import { prepareScheduledSmtp } from '../scheduled-smtp.mjs';
+} from './owner-web.mts';
+import { prepareOwnerDailyDigest } from './daily-digest-delivery.mts';
+import { prepareScheduledSmtp } from '../schedule/smtp.mts';
 import {
   createScheduledReportEmailHook,
   deliverDailyBriefCopy,
   type DailyBriefCopyPolicy,
   inspectScheduledEmailDelivery,
   prepareFullWatchEmail
-} from '../scheduled-report-email.mjs';
+} from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
-import { createSkillCatalog } from '../skills.mjs';
-import { offerReasoningEffort } from '../gateway.mjs';
+import { createSkillCatalog } from '../skills/catalog.mts';
+import { offerReasoningEffort } from '../providers/chat.mts';
 import { readConversationProgress } from '../conversation/progress.mts';
-import { readGuiResearchProgress, readGuiReasoningEffort } from '../gui-progress.mjs';
-import { createGoHealth } from '../go-health.mjs';
-import { prepareGuiLiveConfig } from '../gui-live-config.mjs';
-import { prepareOwnerLangfuse } from '../gui-langfuse.mjs';
+import { readGuiResearchProgress, readGuiReasoningEffort } from './progress.mts';
+import { createGoHealth } from '../providers/go-health.mts';
+import { prepareGuiLiveConfig } from './live-config.mts';
+import { prepareOwnerLangfuse } from './langfuse.mts';
 import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
-import { configuredProjectPostgresUrl, projectPostgres } from '../project-persistence.mjs';
+import { configuredProjectPostgresUrl, projectPostgres } from '../research-project/persistence.mts';
 import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
 import { dailyTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
@@ -600,7 +600,7 @@ async function openWorkspace(
       .map((provider) => [provider, prepareOwnerSearch(provider, env)])
   );
   const ownerWindSettings = connectivity.wind
-    ? (await import('../gui-owner-wind.mjs')).prepareOwnerWind(true, env)
+    ? (await import('./owner-wind.mts')).prepareOwnerWind(true, env)
     : undefined;
   // Qualify the explicitly selected store before creating the Project or opening
   // a listener/worker. Provider overrides cannot change the persistence binding

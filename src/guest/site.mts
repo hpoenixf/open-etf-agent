@@ -11,9 +11,9 @@ import {
   createChatGateway,
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
-} from '../gateway.mjs';
-import { run } from '../runtime.mjs';
-import { safeDirectory } from '../storage-files.mjs';
+} from '../providers/chat.mts';
+import { run } from '../composition/runtime.mts';
+import { safeDirectory } from '../storage/files.mts';
 
 type SiteOptions = {
   origin?: string;

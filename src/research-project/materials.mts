@@ -1,8 +1,8 @@
 import { open, constants, mkdir, lstat, readdir, unlink } from 'node:fs/promises';
 import { join, resolve, dirname, basename } from 'node:path';
-import { safeDirectory, publishImmutable } from '../storage-files.mjs';
-import { importProjectSources, loadProjectSources } from '../project-sources.mjs';
-import { sha256 } from '../source.mjs';
+import { safeDirectory, publishImmutable } from '../storage/files.mts';
+import { importProjectSources, loadProjectSources } from './sources.mts';
+import { sha256 } from '../artifacts/source.mts';
 
 type MaterialVersion = { version: number; manifestSha256: string; contentKey: string };
 type Material = {

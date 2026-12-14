@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { loadLiveConfig } from '../src/live-config.mjs';
+import { loadLiveConfig } from '../src/providers/live-config.mts';
 const fakeKey = 'synthetic-key-not-a-real-credential';
 const baseUrl = 'https://provider.example.invalid/v1',
   model = 'synthetic-model';

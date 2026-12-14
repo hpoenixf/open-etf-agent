@@ -7,10 +7,10 @@ import {
   createLocalGuiWorkspace,
   startLocalGui,
   startLocalScheduledWorker
-} from '../src/gui-server.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
-import { loadProjectSources } from '../src/project-sources.mjs';
-import { inspectResearchCapacity } from '../src/research-project.mjs';
+} from '../src/gui-host/server.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
+import { loadProjectSources } from '../src/research-project/sources.mts';
+import { inspectResearchCapacity } from '../src/research-project/project.mts';
 import { createHash } from 'node:crypto';
 
 const liveConfig = {

@@ -1,7 +1,7 @@
 // Independent read-only Session + loopback Reader; no model or writer capability.
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/source.mjs';
-import { startReader } from '../src/reader.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/artifacts/source.mts';
+import { startReader } from '../src/reader/server.mts';
 const [sessionDirectory, directory, runId] = process.argv.slice(2),
   store = await openSession({ directory: sessionDirectory, profile, readOnly: true });
 const server = await startReader({ directory, protectedContext: { store, runId } });

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sha256, readCatalogPage } from '../src/source.mjs';
+import { sha256, readCatalogPage } from '../src/artifacts/source.mts';
 import {
   createKnowledgeIndex,
   queryKnowledge,
   createKnowledgeTool,
   verifyKnowledgeResult
-} from '../src/knowledge.mjs';
+} from '../src/knowledge/index.mts';
 const catalog = {
   schemaVersion: 'document-catalog@1',
   id: 'vectors',

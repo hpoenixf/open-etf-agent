@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { compactWorkingView } from '../src/compaction.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
-import { sha256 } from '../src/source.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { compactWorkingView } from '../src/runtime/compaction.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/summary-lower-bound-'));

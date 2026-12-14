@@ -6,7 +6,7 @@ import {
   cancelSessionRootSync,
   cancelSessionRunAsync,
   cancelSessionRunSync
-} from '../src/session-cancellation.mjs';
+} from '../src/session/cancellation.mts';
 import {
   runPostgresScopeTransaction,
   runPostgresDispatchProof,

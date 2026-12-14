@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createSharedAdmission } from '../src/admission.mjs';
+import { createSharedAdmission } from '../src/admission/owner.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 

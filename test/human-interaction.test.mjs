@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { run } from '../src/runtime.mjs';
-import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../src/human-interaction.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run } from '../src/composition/runtime.mts';
+import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../src/human/interaction.mts';
 const bindings = {
   gateway: {
     mode: 'fixture',

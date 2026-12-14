@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { extractPdfTables, validPdfCell, validPdfTables } from '../src/pdf-table-evidence.mjs';
-import { prepareLinkedWebPdfSnapshot } from '../src/pdf-input.mjs';
+import { extractPdfTables, validPdfCell, validPdfTables } from '../src/pdf/table-evidence.mts';
+import { prepareLinkedWebPdfSnapshot } from '../src/pdf/input.mts';
 
 const labels = [
   'Three months ended 30 September 2026',
@@ -145,8 +145,8 @@ test(
     const { mkdir, mkdtemp, rm } = await import('node:fs/promises');
     const { resolve } = await import('node:path');
     const { setTimeout: delay } = await import('node:timers/promises');
-    const { startLocalGui } = await import('../src/gui-server.mjs');
-    const { chartComputeAvailable } = await import('../src/financial-chart-compute.mjs');
+    const { startLocalGui } = await import('../src/gui-host/server.mts');
+    const { chartComputeAvailable } = await import('../src/finance/chart/compute.mts');
     const { mockWebNetwork } = await import('./fixtures/web-network.mjs');
     if (!chartComputeAvailable()) return t.skip('Controlled formula worker is unavailable');
     const file = await readFile(originalPath);

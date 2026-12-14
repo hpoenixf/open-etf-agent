@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectOrderedAnswerCharts } from '../src/ordered-answer-charts.mjs';
+import { projectOrderedAnswerCharts } from '../src/finance/chart/ordered-answer.mts';
 const A = { title: 'Retained chart A', integrity: 'a'.repeat(64) };
 const B = { title: 'Retained chart B', integrity: 'b'.repeat(64) };
 
@@ -42,7 +42,7 @@ test('an unknown, ambiguous or repeated chart cannot become an inline claim', ()
 });
 
 test('screen and PNG share authored block order; legacy and incompletely stored text safely fall back', async () => {
-  const { composeOrderedAnswer } = await import('../src/ordered-answer-charts.mjs');
+  const { composeOrderedAnswer } = await import('../src/finance/chart/ordered-answer.mts');
   const { answerImageBlocks } = await import('../dist/browser/answer-image.mjs');
   const txt = (textContent) => ({ nodeType: 3, textContent });
   const p = (t) => ({ tagName: 'P', nodeType: 1, childNodes: [txt(t)] });
@@ -86,7 +86,7 @@ test('screen and PNG share authored block order; legacy and incompletely stored 
 });
 
 test('legacy render metadata resolves only real, unambiguous receipts of this turn', async () => {
-  const { resolveOrderedChartParts } = await import('../src/ordered-answer-charts.mjs');
+  const { resolveOrderedChartParts } = await import('../src/finance/chart/ordered-answer.mts');
   const ref = (letter) => 'chart-evidence:sha256:' + letter.repeat(64);
   const withRefs = (view, ...keys) => ({
     ...view,

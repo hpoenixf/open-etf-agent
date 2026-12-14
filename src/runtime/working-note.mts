@@ -1,4 +1,4 @@
-import { sha256 } from '../source.mjs';
+import { sha256 } from '../artifacts/source.mts';
 // Keep historical RegExp coercion without telling typed callers that the
 // wire established an actual string. New Runtime notes use string hashes.
 type SourceDependency = Readonly<

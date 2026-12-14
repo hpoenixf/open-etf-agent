@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { inspectResearchTask } from '../src/research-project.mjs';
-import { readOwnerChartViews } from '../src/financial-chart-owner.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { inspectResearchTask } from '../src/research-project/project.mts';
+import { readOwnerChartViews } from '../src/finance/chart/owner.mts';
 
 test('selected chart Skill calls native Wind then compiles original same-Run tool data; cold read never calls provider', async (t) => {
   const projectDir = await mkdtemp(resolve('.chart-test-'));

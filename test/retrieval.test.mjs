@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { searchPages } from '../src/retrieval.mjs';
+import { searchPages } from '../src/memory/retrieval.mts';
 const documents = JSON.parse(
   await readFile(new URL('../fixtures/documents.json', import.meta.url), 'utf8')
 ).documents;

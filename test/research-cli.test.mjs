@@ -107,7 +107,7 @@ test('A36 research CLI --task-time JSON preserves calendar opt-in in the project
     taskTime
   ]);
   assert.equal(result.code, 0, result.err);
-  const { inspectResearchTask } = await import('../src/research-project.mjs');
+  const { inspectResearchTask } = await import('../src/research-project/project.mts');
   const saved = await inspectResearchTask({ projectDir: f.project, runId: 'calendar' });
   assert.equal(saved.definition.taskTime.tradingCalendar.sessionDate, '2026-03-09');
   assert.equal(saved.definition.taskTime.tradingCalendar.source.revision, 'cli-r1');
@@ -273,8 +273,8 @@ test('actual process entry exposes help and safe error exit code', () => {
   assert.equal(invalid.stderr.includes(' at '), false);
 });
 test('original fixture API prepares artifact; cold CLI report and Reader use persisted bytes without model execution', async (t) => {
-  const { workResearchTask } = await import('../src/research-project.mjs');
-  const { loadProjectSources } = await import('../src/project-sources.mjs');
+  const { workResearchTask } = await import('../src/research-project/project.mts');
+  const { loadProjectSources } = await import('../src/research-project/sources.mts');
   const { spawn } = await import('node:child_process');
   const f = await setup(t),
     doc = (await loadProjectSources({ projectDir: f.project, manifestSha256: f.manifest })).catalog
@@ -383,7 +383,7 @@ test('original fixture API prepares artifact; cold CLI report and Reader use per
   assert.equal(calls, 3);
 });
 test('CLI exposes original pending response identity and submits explicit reply', async (t) => {
-  const { workResearchTask } = await import('../src/research-project.mjs');
+  const { workResearchTask } = await import('../src/research-project/project.mts');
   const f = await fixture(t);
   await writeFile(
     f.configPath,
@@ -437,7 +437,7 @@ test('CLI exposes original pending response identity and submits explicit reply'
   assert.ok(inspected.json.response.questionId);
   const original = (
     await (
-      await import('../src/research-project.mjs')
+      await import('../src/research-project/project.mts')
     ).inspectResearchTask({ projectDir: f.project, runId: 'response-test' })
   ).run;
   assert.equal(inspected.json.response.deadlineAt, original.definition.deadlineAt);
@@ -460,7 +460,7 @@ test('CLI exposes original pending response identity and submits explicit reply'
   assert.equal(answered.code, 0, answered.err);
 });
 test('project update preserves identity and old task config; stale expected hash fails', async (t) => {
-  const { inspectResearchTask } = await import('../src/research-project.mjs');
+  const { inspectResearchTask } = await import('../src/research-project/project.mts');
   const f = await setup(t),
     before = (await cli(['project', 'inspect', '--project', f.project])).json;
   assert.equal(
@@ -552,7 +552,7 @@ test('CLI --skill pins the explicit method without a depth switch or model dispa
   assert.equal(selected.code, 0, selected.err);
   assert.equal(selected.json.skillId, 'long-horizon-analysis');
   assert.equal(selected.json.run.rootUsage.model, 0);
-  const { inspectResearchTask } = await import('../src/research-project.mjs');
+  const { inspectResearchTask } = await import('../src/research-project/project.mts');
   const state = await inspectResearchTask({ projectDir: f.project, runId: 'skill-case' });
   assert.equal(state.definition.researchDepth, undefined);
   assert.equal(state.run.definition.config.allowedTools.includes('read_research_skill'), false);

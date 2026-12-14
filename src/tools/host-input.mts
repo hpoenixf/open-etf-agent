@@ -1,4 +1,4 @@
-import { REPORT_TEXT_MAX_BYTES } from '../report.mjs';
+import { REPORT_TEXT_MAX_BYTES } from '../artifacts/report.mts';
 
 const safeInteger = (value: unknown): value is number => Number.isSafeInteger(value);
 export const object = (value: unknown): value is Record<string, unknown> =>

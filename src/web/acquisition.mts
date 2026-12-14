@@ -1,14 +1,14 @@
 import { mkdir, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inspectResearchProject, readProjectJson } from '../research-project.mjs';
-import { loadProjectSources, persistWebAcquisition } from '../project-sources.mjs';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
+import { inspectResearchProject, readProjectJson } from '../research-project/project.mts';
+import { loadProjectSources, persistWebAcquisition } from '../research-project/sources.mts';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import {
   acquireWebPage,
   prepareWebNetworkProfile,
   originalDirectGetTimeoutProof
-} from '../web-transport.mjs';
-import { normalizeWebUrl, webAcquisitionDeadline, WEB_LIMITS } from '../web-policy.mjs';
+} from './transport.mts';
+import { normalizeWebUrl, webAcquisitionDeadline, WEB_LIMITS } from './policy.mts';
 import {
   normalizeWebAcquisitionPlan,
   validateWebAcquisitionTerminal,
@@ -16,7 +16,7 @@ import {
   acquisitionHash,
   ACQUISITION_LIMITS,
   ACQUISITION_PLATFORM_LIMITS
-} from '../web-acquisition-records.mjs';
+} from './acquisition-records.mts';
 
 import type { WebTerminal, WebPlan, LocalTimeoutClose } from './acquisition-records.mts';
 import type { PageObservation } from './transport.mts';

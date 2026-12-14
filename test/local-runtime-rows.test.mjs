@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { localRows } from '../src/local-runtime-rows.mjs';
+import { localRows } from '../src/runtime/local-rows.mts';
 
 test('local SQLite distinguishes a missing row from NULL and preserves numbered bindings', (t) => {
   const db = localRows(new DatabaseSync(':memory:'));

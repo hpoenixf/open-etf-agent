@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeTypedInputs } from '../src/embedding-protocol.mjs';
+import { encodeTypedInputs } from '../src/embedding/embedding-protocol.mts';
 const inputs = [
   { kind: 'document', id: 'doc:p1', text: 'same' },
   { kind: 'query', id: 'query:1', text: 'same' }

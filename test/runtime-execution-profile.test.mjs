@@ -6,14 +6,14 @@ import {
   RESPONSE_BINDING,
   RESPONSE_COMPOSITION_BINDING,
   OWNER_CLARIFICATION_BINDING
-} from '../src/human-response.mjs';
-import { INTERACTION_BINDING, INTERACTION_PROFILE } from '../src/human-interaction.mjs';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
+} from '../src/human/response.mts';
+import { INTERACTION_BINDING, INTERACTION_PROFILE } from '../src/human/interaction.mts';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
 import {
   DAILY_BRIEF_BUDGET,
   DAILY_TOOL_MAX,
   RESEARCH_CONTROL
-} from '../src/research-control-policy.mjs';
+} from '../src/research-project/control-policy.mts';
 
 const durable = (schemaVersion, adapters = []) => ({
   store: { schemaVersion },

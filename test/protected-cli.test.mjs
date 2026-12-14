@@ -4,8 +4,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile, sha256 } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE as profile, sha256 } from '../src/artifacts/source.mts';
 const entry = resolve('src/session-cli.mjs'),
   readerEntry = resolve('src/reader-cli.mjs');
 function cli(...args) {

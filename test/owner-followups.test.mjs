@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { submitConversationMessage } from '../src/conversation.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { buildOwnerFollowupQuestion } from '../src/conversation-owner-context.mjs';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { submitConversationMessage } from '../src/conversation/service.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { buildOwnerFollowupQuestion } from '../src/conversation/owner-context.mts';
 
 test('wire context stays bounded, UTF-8 intact, chronological, with current request exact', () => {
   const turns = Array.from({ length: 4 }, (_, i) => ({

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createChatGateway, projectProviderProtocolDiagnostic } from '../src/gateway.mjs';
-import { readChatStream } from '../src/stream.mjs';
-import { run } from '../src/runtime.mjs';
+import { createChatGateway, projectProviderProtocolDiagnostic } from '../src/providers/chat.mts';
+import { readChatStream } from '../src/providers/stream.mts';
+import { run } from '../src/composition/runtime.mts';
 const frame = (parts, finish_reason = null) => ({
   choices: [{ index: 0, delta: { tool_calls: parts }, finish_reason }]
 });

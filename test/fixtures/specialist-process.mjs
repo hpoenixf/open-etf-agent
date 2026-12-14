@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import { runSpecialistDemo, readSpecialistRun } from '../../src/specialist-demo.mjs';
 const [directory, mode, runId] = process.argv.slice(2);
 if (['kill-before-parent-commit', 'resume-before-parent-commit'].includes(mode)) {
-  const { run } = await import('../../src/runtime.mjs');
-  const { openSession } = await import('../../src/session.mjs');
+  const { run } = await import('../../src/composition/runtime.mts');
+  const { openSession } = await import('../../src/session/owner.mts');
   const { createSpecialistChildBinding, sourceCheckBinding } =
-    await import('../../src/specialist-child.mjs');
+    await import('../../src/child/specialist.mts');
   const store = await openSession({ directory });
   let token;
   const question = 'Synthetic reconcile original child.',

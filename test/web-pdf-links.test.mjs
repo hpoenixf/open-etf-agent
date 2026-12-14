@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractWebPdfLinks, extractWebText, verifyWebPdfLink } from '../src/web-extraction.mjs';
+import { extractWebPdfLinks, extractWebText, verifyWebPdfLink } from '../src/web/extraction.mts';
 
 const finalUrl = 'https://issuer.example/reports/overview';
 const html = 'text/html; charset=utf-8';

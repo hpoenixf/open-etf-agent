@@ -3,7 +3,7 @@ import { closeSync, lstatSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { ensureSafeDirectory, safeDirectory } from '../storage-files.mjs';
+import { ensureSafeDirectory, safeDirectory } from '../storage/files.mts';
 
 import type { SQLOutputValue } from 'node:sqlite';
 

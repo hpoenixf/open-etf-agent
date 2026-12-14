@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import workers from 'node:worker_threads';
 import pg from 'pg';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import {
   createResearchProject,
   submitResearchTask,
@@ -18,11 +18,11 @@ import {
   inspectResearchInteraction,
   inspectResearchChildren,
   cancelResearchChild
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { createNativeScheduledGenerator } from '../src/schedule-delivery/native.mjs';
 import { occurrenceIdentity } from '../src/schedule-delivery/model.mjs';
-import { openNativePostgresSession } from '../src/session.mjs';
+import { openNativePostgresSession } from '../src/session/owner.mts';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,

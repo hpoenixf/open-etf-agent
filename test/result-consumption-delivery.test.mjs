@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createToolHost } from '../src/tools.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
-import { run } from '../src/runtime.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { openSession } from '../src/session.mjs';
-import { sha256 } from '../src/source.mjs';
+import { createToolHost } from '../src/tools/host.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { run } from '../src/composition/runtime.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { openSession } from '../src/session/owner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/result-delivery-'));
@@ -428,7 +428,7 @@ test('RC malformed optional references stay locally unavailable and allow indepe
   }
 });
 test('RC recovered no-op Hook receipts bind original calls and effective IDs before value reuse', async () => {
-  const { createHookChain } = await import('../src/hooks.mjs');
+  const { createHookChain } = await import('../src/tools/hooks.mts');
   const d = await directory();
   const extensions = [extension(100)];
   const hooks = createHookChain();
@@ -511,7 +511,7 @@ test('RC equal unavailable observations cannot substitute distinct original requ
   );
 });
 test('RC Hook alias mode and request digest cannot be stripped by changing the effective binding name', async () => {
-  const { createHookChain } = await import('../src/hooks.mjs');
+  const { createHookChain } = await import('../src/tools/hooks.mts');
   const opaque = {
     name: 'opaque',
     description: 'Synthetic non-numeric observation',
@@ -759,7 +759,7 @@ test('RC Host v1 resume is explicitly refused before effects while original arti
   }
 });
 test('RC v2 Hook reconciliation binds the stored effective call without rerunning hooks or execution', async () => {
-  const { createHookChain } = await import('../src/hooks.mjs');
+  const { createHookChain } = await import('../src/tools/hooks.mts');
   let executions = 0,
     before = 0,
     reconciliations = 0;

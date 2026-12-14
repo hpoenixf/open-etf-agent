@@ -8,14 +8,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import test from 'node:test';
 import pg from 'pg';
-import { createSharedAdmission, openPostgresAdmissionReader } from '../src/admission.mjs';
+import { createSharedAdmission, openPostgresAdmissionReader } from '../src/admission/owner.mts';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,
   postgresScopeLockKey
 } from '../src/postgres/owner-scope.mts';
-import { run, submitRun } from '../src/runtime.mjs';
-import { inspectExistingPostgresSession, openSession } from '../src/session.mjs';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { inspectExistingPostgresSession, openSession } from '../src/session/owner.mts';
 
 const pgUrl = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const settings = { skip: !pgUrl && 'requires a disposable PostgreSQL role', timeout: 28000 };
@@ -105,8 +105,8 @@ async function fixture(t) {
       return args(session, 'target', owner.wrap(gateway, { session, runId: 'target' }));
     },
     async cold() {
-      const text = `import { inspectExistingPostgresSession } from './src/session.mjs';
-        import { openPostgresAdmissionReader } from './src/admission.mjs';
+      const text = `import { inspectExistingPostgresSession } from './src/session/owner.mts';
+        import { openPostgresAdmissionReader } from './src/admission/owner.mts';
         Atomics.wait = () => { process.exit(91) };
         const [sessionDir, admissionDir, workspace] = process.argv.slice(1);
         const binding = (namespace) => ({ workspace, namespace, connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL });

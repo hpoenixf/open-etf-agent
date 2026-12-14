@@ -1,10 +1,10 @@
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { run } from '../../src/runtime.mjs';
-import { openDurableMemory } from '../../src/durable-memory.mjs';
+import { run } from '../../src/composition/runtime.mts';
+import { openDurableMemory } from '../../src/memory/durable.mts';
 import { createDurableChildBinding } from '../../src/durable-child.mjs';
-import { sha256 } from '../../src/source.mjs';
-import { openSession } from '../../src/session.mjs';
+import { sha256 } from '../../src/artifacts/source.mts';
+import { openSession } from '../../src/session/owner.mts';
 const [directory, mode, stop, rawRunId, rawClock, rawStall] = process.argv.slice(2);
 const runId = rawRunId || undefined;
 const leaseClock = rawClock ? Number(rawClock) : undefined,

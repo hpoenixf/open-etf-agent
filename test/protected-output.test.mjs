@@ -5,12 +5,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, readdir, writeFile, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile, readFixturePage, sha256 } from '../src/source.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { openArtifactStore, validateProtectedOutputProof } from '../src/artifacts.mjs';
-import { saveReport } from '../src/report.mjs';
-import { preparePublication } from '../src/publication.mjs';
+import { openSession } from '../src/session/owner.mts';
+import {
+  DOCUMENT_REVOCATION_PROFILE as profile,
+  readFixturePage,
+  sha256
+} from '../src/artifacts/source.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { openArtifactStore, validateProtectedOutputProof } from '../src/artifacts/store.mts';
+import { saveReport } from '../src/artifacts/report.mts';
+import { preparePublication } from '../src/artifacts/publication.mts';
 const question = 'Synthetic protected saved Report effect.';
 const cp = (phase = 'ready', extra = {}) => ({
   schemaVersion: 'runtime-checkpoint@1',

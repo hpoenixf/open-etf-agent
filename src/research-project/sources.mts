@@ -1,21 +1,25 @@
-import { validWebTextPage } from '../web-text-pages.mjs';
+import { validWebTextPage } from '../artifacts/web-text-pages.mts';
 import { open, constants, realpath, mkdir, lstat } from 'node:fs/promises';
 import { resolve, join, dirname, basename, extname } from 'node:path';
-import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../source.mjs';
-import { publishImmutable } from '../storage-files.mjs';
+import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../artifacts/source.mts';
+import { publishImmutable } from '../storage/files.mts';
 import {
   preparePdfSnapshot,
   prepareUploadedPdfSnapshot,
   normalizePdfSnapshot,
   pdfSnapshotBinding
-} from '../pdf-input.mjs';
-import { normalizeWebProvenance, webDocumentIdentity, webOriginalBytes } from '../web-source.mjs';
+} from '../pdf/input.mts';
+import {
+  normalizeWebProvenance,
+  webDocumentIdentity,
+  webOriginalBytes
+} from '../artifacts/web-source.mts';
 import {
   normalizeWebAcquisitionPlan,
   validateWebTransportRecord,
   acquisitionHash,
   ACQUISITION_LIMITS
-} from '../web-acquisition-records.mjs';
+} from '../web/acquisition-records.mts';
 
 type SourceFile = {
   kind: 'text' | 'pdf';

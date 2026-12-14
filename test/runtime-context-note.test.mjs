@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as publicContext from '../src/context.mjs';
+import * as publicContext from '../src/runtime/context.mts';
 import * as strictContext from '../src/runtime/context.mts';
-import * as publicNote from '../src/working-note.mjs';
+import * as publicNote from '../src/runtime/working-note.mts';
 import * as strictNote from '../src/runtime/working-note.mts';
 
 test('legacy context and note imports resolve to the production TypeScript functions', () => {

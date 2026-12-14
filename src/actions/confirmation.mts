@@ -38,7 +38,7 @@ const fileCode = (e: unknown) => (e as { code?: string } | null)?.code;
 import { constants, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { responseCanonical, responseHash, responseId } from '../human/response.mts';
-import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage-files.mjs';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage/files.mts';
 
 const MAX_BYTES = 64 * 1024;
 function fail(code: string): never {

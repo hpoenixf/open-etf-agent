@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { prepareOwnerLangfuse } from '../src/gui-langfuse.mjs';
+import { prepareOwnerLangfuse } from '../src/gui-host/langfuse.mts';
 
 const localEnv = {
   ETF_LANGFUSE_ENABLED: '1',

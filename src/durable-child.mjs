@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { runReadOnlyChild } from './child.mjs';
-import { readChildSources } from './child-results.mjs';
-import { validateRuntimeCheckpoint } from './runtime.mjs';
-import { createToolHost } from './tools.mjs';
-import { sha256, documentCatalogBinding } from './source.mjs';
+import { runReadOnlyChild } from './child/runner.mts';
+import { readChildSources } from './artifacts/child-results.mts';
+import { validateRuntimeCheckpoint } from './composition/runtime.mts';
+import { createToolHost } from './tools/host.mts';
+import { sha256, documentCatalogBinding } from './artifacts/source.mts';
 
 // This adapter only reconciles a settled one-level child. It cannot retry unknown child work.
 export function createDurableChildBinding({

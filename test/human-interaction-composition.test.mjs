@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { submitRun } from '../src/runtime.mjs';
-import { workRun } from '../src/worker.mjs';
-import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../src/human-interaction.mjs';
-import { openMemoryLibrary } from '../src/memory.mjs';
-import { openMemoryConsumer } from '../src/memory-consumer.mjs';
-import { preparePdfSnapshot } from '../src/pdf-input.mjs';
-import { inspectTrustedPlugins } from '../src/plugins.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { submitRun } from '../src/composition/runtime.mts';
+import { workRun } from '../src/runtime/worker.mts';
+import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../src/human/interaction.mts';
+import { openMemoryLibrary } from '../src/memory/library.mts';
+import { openMemoryConsumer } from '../src/memory/consumer.mts';
+import { preparePdfSnapshot } from '../src/pdf/input.mts';
+import { inspectTrustedPlugins } from '../src/tools/plugins.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const call = (id, name, args) => ({
   kind: 'calls',
   calls: [{ id, name, arguments: args }],

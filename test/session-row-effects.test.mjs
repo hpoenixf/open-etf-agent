@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runSessionEffectsAsync, runSessionEffectsSync } from '../src/session-row-effects.mjs';
+import { runSessionEffectsAsync, runSessionEffectsSync } from '../src/session/row-effects.mts';
 
 test('Session sync effects preserve statement order, bindings and SQLite scan iterators', () => {
   const first = { value: 'first' };

@@ -2,7 +2,7 @@ import type { ScenarioReport } from './scenarios.mts';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage-files.mjs';
+import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage/files.mts';
 
 const escape = (value: unknown) =>
   String(value ?? '').replace(

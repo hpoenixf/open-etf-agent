@@ -43,10 +43,10 @@ const fileCode = (error: unknown) =>
 
 import { open, constants, readdir, mkdir, lstat } from 'node:fs/promises';
 import { join, dirname, basename, resolve } from 'node:path';
-import { safeDirectory, publishImmutable } from '../storage-files.mjs';
-import { sha256 } from '../source.mjs';
-import { normalizeChildMethod } from '../child.mjs';
-import { normalizeChildExecution } from '../child-execution.mjs';
+import { safeDirectory, publishImmutable } from '../storage/files.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { normalizeChildMethod } from './runner.mts';
+import { normalizeChildExecution } from './execution.mts';
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }

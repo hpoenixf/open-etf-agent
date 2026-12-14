@@ -7,13 +7,13 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import {
   inspectResearchCapacity,
   readResearchOutput,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const source = await readFile(new URL('../src/gui/etf-fees.md', import.meta.url));

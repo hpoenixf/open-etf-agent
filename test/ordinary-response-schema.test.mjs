@@ -5,9 +5,9 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { openSession } from '../src/session.mjs';
-import { run } from '../src/runtime.mjs';
-import { responseHash } from '../src/human-response.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run } from '../src/composition/runtime.mts';
+import { responseHash } from '../src/human/response.mts';
 const base = resolve('test-output');
 async function fresh() {
   await mkdir(base, { recursive: true });

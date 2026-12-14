@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { resolve, join } from 'node:path';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { ensureSafeDirectory, publishImmutable } from '../src/storage-files.mjs';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { ensureSafeDirectory, publishImmutable } from '../src/storage/files.mts';
 const link = fs.link,
   mkdir = fs.mkdir;
 const wrap = (error, mode) =>

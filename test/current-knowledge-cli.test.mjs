@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createResearchProject } from '../src/research-project.mjs';
-import { queryCurrentKnowledge, rebuildCurrentKnowledge } from '../src/current-knowledge.mjs';
+import { createResearchProject } from '../src/research-project/project.mts';
+import { queryCurrentKnowledge, rebuildCurrentKnowledge } from '../src/knowledge/current.mts';
 import { multiPagePdf } from './fixtures/native-table-pdf.mjs';
-import { sha256 } from '../src/source.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
 
 const projectConfig = {
   schemaVersion: 'research-project@1',

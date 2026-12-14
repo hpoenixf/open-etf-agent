@@ -6,7 +6,7 @@ import {
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { validateSource } from '../tools.mjs';
+import { validateSource } from '../tools/host.mts';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { RequestId, Tool } from '@modelcontextprotocol/sdk/types.js';
 

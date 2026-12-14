@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
-import { run } from '../src/runtime.mjs';
-import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../src/human-interaction.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run } from '../src/composition/runtime.mts';
+import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../src/human/interaction.mts';
 for (const variant of ['receipt-text', 'question-hash', 'ordinal', 'paired-result'])
   test('cold reader refuses interaction history tampering: ' + variant, async () => {
     await mkdir('test-output', { recursive: true });

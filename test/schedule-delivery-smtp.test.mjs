@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareScheduledSmtp } from '../src/scheduled-smtp.mjs';
+import { prepareScheduledSmtp } from '../src/schedule/smtp.mts';
 import { createScheduledDeliverySmtpAdapter } from '../src/schedule-delivery/smtp.mjs';
 import { databaseReady, fixture, create } from './fixtures/schedule-delivery-harness.mjs';
 

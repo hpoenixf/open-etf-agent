@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { openSession } from '../../src/session.mjs';
-import { run } from '../../src/runtime.mjs';
-import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../../src/human-interaction.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { run } from '../../src/composition/runtime.mts';
+import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../../src/human/interaction.mts';
 const [directory, runId, stopPhase] = process.argv.slice(2);
 let models = 0;
 const store = await openSession({ directory, profile: INTERACTION_PROFILE });

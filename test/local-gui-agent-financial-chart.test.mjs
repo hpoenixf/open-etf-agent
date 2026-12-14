@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { openAgentChart, readAgentChartViews } from '../src/financial-chart-agent.mjs';
-import { GO_DEEPSEEK_MODEL, GO_MIMO_MODEL } from '../src/gateway.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { openAgentChart, readAgentChartViews } from '../src/finance/chart/agent.mts';
+import { GO_DEEPSEEK_MODEL, GO_MIMO_MODEL } from '../src/providers/chat.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
 const url = 'https://example.com/results';
@@ -474,7 +474,7 @@ for (const provider of ['deepseek', 'glm'])
         wire.push(request);
         if (glm && wire.length === 11) {
           const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL } =
-            await import('../src/openai-responses-gateway.mjs');
+            await import('../src/providers/openai-responses.mts');
           assert.equal(_url.href, OPENAI_RESPONSES_ENDPOINT);
           assert.equal(request.model, OPENAI_RESPONSES_MODEL);
           assert.equal(request.tools?.length ?? 0, 0);

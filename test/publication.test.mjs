@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
-import * as publication from '../src/publication.mjs';
+import { openSession } from '../src/session/owner.mts';
+import * as publication from '../src/artifacts/publication.mts';
 
 const binding = { id: 'publication', version: 'publication@1' };
 const checkpoint = (phase = 'ready', extra = {}) => ({

@@ -58,7 +58,7 @@ async function exercise(browser, root, label, packaged = false) {
   const sources = join(root, packaged ? 'dist/src' : 'src');
   const downloads = join(scratch, label, 'downloads');
   await mkdir(downloads, { recursive: true });
-  const { startLocalGui } = await import(pathToFileURL(join(sources, 'gui-server.mjs')));
+  const { startLocalGui } = await import(pathToFileURL(join(sources, 'gui-host/server.mts')));
   const gui = await startLocalGui({
     projectDir: join(scratch, label, 'workspace'),
     env: { PATH: process.env.PATH, HOME: join(scratch, label), LANG: 'C' }

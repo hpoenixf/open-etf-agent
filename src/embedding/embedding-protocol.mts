@@ -1,4 +1,4 @@
-import { sha256 } from '../source.mjs';
+import { sha256 } from '../artifacts/source.mts';
 
 export type EmbeddingInput = Readonly<{ kind: 'document' | 'query'; id: string; text: string }>;
 export type TokenizeRequest = EmbeddingInput &

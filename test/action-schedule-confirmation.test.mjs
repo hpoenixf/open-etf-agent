@@ -3,9 +3,9 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
-import { openOnceScheduleActions } from '../src/action-schedule-confirmation.mjs';
-import { previewScheduleDraft } from '../src/schedule-draft.mjs';
-import { createOnceScheduleConfirmer } from '../src/schedule-draft-confirm.mjs';
+import { openOnceScheduleActions } from '../src/actions/schedule-confirmation.mts';
+import { previewScheduleDraft } from '../src/schedule/draft.mts';
+import { createOnceScheduleConfirmer } from '../src/schedule/draft-confirm.mts';
 
 test('confirmation freezes the relative preview, requires an owner and calls the native port only once', async (t) => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'once-action-')));

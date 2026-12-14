@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inspectConversationMessage } from '../src/conversation.mjs';
-import { loadProjectSources } from '../src/project-sources.mjs';
-import { inspectResearchTask, readResearchPublication } from '../src/research-project.mjs';
-import { acquireProjectWebSources } from '../src/web-acquisition.mjs';
+import { inspectConversationMessage } from '../src/conversation/service.mts';
+import { loadProjectSources } from '../src/research-project/sources.mts';
+import { inspectResearchTask, readResearchPublication } from '../src/research-project/project.mts';
+import { acquireProjectWebSources } from '../src/web/acquisition.mts';
 import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 

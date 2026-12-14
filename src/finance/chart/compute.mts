@@ -2,7 +2,7 @@ import { accessSync, constants } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { validPdfCellText } from '../../pdf-table-evidence.mjs';
+import { validPdfCellText } from '../../pdf/table-evidence.mts';
 export const CHART_COMPUTE_MODE = 'financial-chart-agent-compute@1';
 export const CHART_COMPUTE_DATE_MODE = 'financial-chart-agent-compute@2';
 export const CHART_PDF_COMPUTE_MODE = 'financial-chart-agent-compute@3';

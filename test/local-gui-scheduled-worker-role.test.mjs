@@ -3,12 +3,12 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { dailyHttpPostgres, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
-import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
+import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import {
   createScheduledReportEmailHook,
   inspectScheduledEmailDelivery,
   DAILY_BRIEF_COPY_OUTBOX
-} from '../src/scheduled-report-email.mjs';
+} from '../src/schedule/report-email.mts';
 
 const liveConfig = {
   gateway: {

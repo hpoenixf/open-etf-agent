@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { projectFundStatement } from '../owner-portfolio-snapshot.mjs';
+import { projectFundStatement } from './statement.mts';
 import {
   projectPortfolioLookThrough,
   type FundHolding,

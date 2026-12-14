@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as compatible from '../src/run-control.mjs';
+import * as compatible from '../src/runtime/run-control.mts';
 import * as typed from '../src/runtime/run-control.mts';
 import { createCancelledCheckpointEncoder } from '../src/session/checkpoint-profile.mts';
 

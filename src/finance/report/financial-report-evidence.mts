@@ -2,17 +2,17 @@ import { constants } from 'node:fs';
 import { open, readdir, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { sha256, normalizeDocumentCatalog } from '../../source.mjs';
-import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../../storage-files.mjs';
-import { openResearchMaterials } from '../../research-materials.mjs';
-import { loadProjectSources } from '../../project-sources.mjs';
-import { queryCurrentKnowledge, readCurrentKnowledgePage } from '../../current-knowledge.mjs';
-import { prepareLinkedWebPdfSnapshot } from '../../pdf-input.mjs';
-import { acquireApprovedWebPdf } from '../../web-transport.mjs';
-import { ownerDocumentUrl } from '../../web-policy.mjs';
-import { originalReadValue } from '../../original-read-outcome.mjs';
-import { LINKED_PDF_LIMITS } from '../../pdf-parse-limits.mjs';
-import { createKnowledgeIndex, queryKnowledge } from '../../knowledge.mjs';
+import { sha256, normalizeDocumentCatalog } from '../../artifacts/source.mts';
+import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../../storage/files.mts';
+import { openResearchMaterials } from '../../research-project/materials.mts';
+import { loadProjectSources } from '../../research-project/sources.mts';
+import { queryCurrentKnowledge, readCurrentKnowledgePage } from '../../knowledge/current.mts';
+import { prepareLinkedWebPdfSnapshot } from '../../pdf/input.mts';
+import { acquireApprovedWebPdf } from '../../web/transport.mts';
+import { ownerDocumentUrl } from '../../web/policy.mts';
+import { originalReadValue } from '../../web/original-read-outcome.mts';
+import { LINKED_PDF_LIMITS } from '../../pdf/parse-limits.mts';
+import { createKnowledgeIndex, queryKnowledge } from '../../knowledge/index.mts';
 
 type RecordValue = Record<string, unknown>;
 type Period = {

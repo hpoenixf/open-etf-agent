@@ -5,8 +5,8 @@ globalThis.fetch = () => {
 };
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
 
 const bindings = {
   gateway: {
@@ -214,7 +214,7 @@ test('larger configurable bound never extends an explicitly persisted deadline o
   }
 });
 
-import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
+import { DOCUMENT_REVOCATION_PROFILE } from '../src/artifacts/source.mts';
 import {
   initialize,
   gateway as protectedGateway,

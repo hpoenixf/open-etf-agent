@@ -1,9 +1,12 @@
 // Synthetic process kill point: durable registration before any paired checkpoint.
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile, readFixturePage } from '../src/source.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { saveReport } from '../src/report.mjs';
+import { openSession } from '../src/session/owner.mts';
+import {
+  DOCUMENT_REVOCATION_PROFILE as profile,
+  readFixturePage
+} from '../src/artifacts/source.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { saveReport } from '../src/artifacts/report.mts';
 const [directory, runId] = process.argv.slice(2),
   store = await openSession({ directory, profile, clock: () => 100 }),
   claim = store.claim(runId, 'registered-child'),

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createTaskTime, validateTaskTime, taskTimeMessage } from '../src/temporal.mjs';
-import { run, submitRun, validateRuntimeCheckpoint } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
+import { createTaskTime, validateTaskTime, taskTimeMessage } from '../src/runtime/temporal.mts';
+import { run, submitRun, validateRuntimeCheckpoint } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
 const at = (anchorInstant, timeZone) => createTaskTime({ anchorInstant, timeZone });
 const bindings = {
   gateway: {
@@ -41,7 +41,7 @@ test('12.1 explicit zone determines task date; DST uses calendar days, not elaps
   assert.equal(at('2026-12-31T23:00:00.000Z', 'UTC').tomorrow, '2027-01-01');
 });
 test('A36 explicit venue rows resolve last completed session with coverage and provenance', async () => {
-  const { resolveTradingCalendar } = await import('../src/temporal.mjs');
+  const { resolveTradingCalendar } = await import('../src/runtime/temporal.mts');
   const calendar = {
     schemaVersion: 'venue-calendar-input@1',
     venue: 'SYNTH-X',
@@ -334,7 +334,7 @@ test('12.2 altered adopted temporal input is rejected even with a matching worki
   try {
     const saved = await submitRun(options);
     const state = structuredClone(saved.snapshot);
-    const { sha256 } = await import('../src/source.mjs');
+    const { sha256 } = await import('../src/artifacts/source.mts');
     const messages = [
       { role: 'user', content: 'today' },
       taskTimeMessage(

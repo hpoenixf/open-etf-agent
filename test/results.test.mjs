@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createResultStore } from '../src/results.mjs';
-import { readFixturePage } from '../src/tools.mjs';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { readFixturePage } from '../src/tools/host.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/results-'));

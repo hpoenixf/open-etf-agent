@@ -1,7 +1,7 @@
 // Read-only fixed-denominator delivery check. This is neither model execution
 // nor a semantic, real-provider, projection, or overall release qualification.
 import {createHash} from 'node:crypto';
-import {inspectResearchTask} from '../../src/research-project.mjs';
+import {inspectResearchTask} from '../../src/research-project/project.mts';
 import {inspectResearchDelivery} from './research-delivery.mjs';
 const canonical=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
 const hash=v=>createHash('sha256').update(canonical(v)).digest('hex');

@@ -5,7 +5,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 // This process only serves the source fixture. Don't initialize the full Host
 // (including tools, persistence and report machinery) just to re-export it.
-import { readFixturePage, READ_PAGE_SCHEMA } from '../source.mjs';
+import { readFixturePage, READ_PAGE_SCHEMA } from '../artifacts/source.mts';
 const mode = process.argv[2] || 'normal';
 const inputSchema = structuredClone(READ_PAGE_SCHEMA);
 if (inputSchema.type !== 'object') throw new Error('Unsupported MCP input schema');

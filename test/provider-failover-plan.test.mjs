@@ -5,7 +5,7 @@ import {
   prepareModelFailoverPlan,
   bindSettledProviderFailure,
   selectNextProviderRoute
-} from '../src/provider-failover-plan.mjs';
+} from '../src/providers/failover-plan.mts';
 
 const qualificationFor = (route) => ({
   routeId: route.routeId,

@@ -83,7 +83,7 @@ test('3.5 observe returns metadata without question or tool arguments', async ()
 test('3.5 observe strips nested provider content and invalid typed metadata', async () => {
   const directoryPath = await directory();
   const { writeFile } = await import('node:fs/promises');
-  const { readTimeline } = await import('../src/observe.mjs');
+  const { readTimeline } = await import('../src/runtime/observe.mts');
   await writeFile(
     join(directoryPath, 'run.jsonl'),
     JSON.stringify({

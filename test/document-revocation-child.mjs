@@ -1,6 +1,6 @@
 // Dedicated provider-free fresh-process Session revocation; not a model worker.
-import { openSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../src/artifacts/source.mts';
 const [directory, documentId] = process.argv.slice(2);
 const store = await openSession({
   directory,

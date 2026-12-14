@@ -1,14 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { run, submitRun } from './runtime.mjs';
-import { workRun } from './worker.mjs';
-import { openSession } from './session.mjs';
-import { openDurableMemory } from './durable-memory.mjs';
+import { run, submitRun } from './composition/runtime.mts';
+import { workRun } from './runtime/worker.mts';
+import { openSession } from './session/owner.mts';
+import { openDurableMemory } from './memory/durable.mts';
 import { createDurableChildBinding } from './durable-child.mjs';
 import { createExamplePlugins } from './example-plugins.mjs';
-import { sha256, DOCUMENT_REVOCATION_PROFILE } from './source.mjs';
-import { RESPONSE_PROFILE, RESPONSE_BINDING } from './human-response.mjs';
-import { PUBLICATION_BINDING } from './publication.mjs';
+import { sha256, DOCUMENT_REVOCATION_PROFILE } from './artifacts/source.mts';
+import { RESPONSE_PROFILE, RESPONSE_BINDING } from './human/response.mts';
+import { PUBLICATION_BINDING } from './artifacts/publication.mts';
 
 export const durableCases = [
   'revocable-rag',

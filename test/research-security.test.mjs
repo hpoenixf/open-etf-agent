@@ -7,8 +7,8 @@ import {
   submitResearchTask,
   workResearchTask,
   inspectResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 async function files(dir) {
   const found = [];
   for (const e of await readdir(dir, { withFileTypes: true })) {

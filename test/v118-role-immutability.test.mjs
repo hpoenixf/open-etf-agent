@@ -4,10 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
-import { run } from '../src/runtime.mjs';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
+import { run } from '../src/composition/runtime.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 

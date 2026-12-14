@@ -31,35 +31,35 @@ import {
 import {
   hasPrimaryResponsesBinding,
   validateOpenAIReasoning
-} from '../openai-responses-gateway.mjs';
+} from '../providers/openai-responses.mts';
 import { RESEARCH_CONTROL } from './product-contract.mts';
-import { projectResearchToolMenu } from '../research-tool-menu.mjs';
-import { finalizeFromOriginals } from '../protected-final-originals.mjs';
-import { currentOwnerRequest } from '../conversation-owner-context.mjs';
+import { projectResearchToolMenu } from '../tools/research-tool-menu.mts';
+import { finalizeFromOriginals } from './protected-final-originals.mts';
+import { currentOwnerRequest } from '../conversation/owner-context.mts';
 import {
   readResearchNeeds,
   researchNeedsInstruction,
   RESEARCH_NEEDS_TOOL
-} from '../research-needs.mjs';
+} from '../research-project/needs.mts';
 import {
   canOfferMidrunIntent,
   RESEARCH_INTENT_TOOL,
   isDeepResearchNeedsActive,
   readDeepResearchProgress,
   deepResearchInstruction
-} from '../research-intent.mjs';
-import { settleAsyncChildExecutions } from '../child-execution.mjs';
-import { publicReportAssessment } from '../report-assessment.mjs';
+} from '../tools/research-intent.mts';
+import { settleAsyncChildExecutions } from '../child/execution.mts';
+import { publicReportAssessment } from '../artifacts/assessment.mts';
 import {
   decideRunControl,
   validateControlObservations,
   controlErrorCode,
   ORIGINAL_READ_CORRECTION,
   matchesOriginalReadCorrection
-} from '../run-control.mjs';
+} from './run-control.mts';
 import { projectReservationCancellation } from './run-control.mts';
-import { validateResponseCall } from '../human-response.mjs';
-import { createTaskTime, projectTaskTime } from '../temporal.mjs';
+import { validateResponseCall } from '../human/response.mts';
+import { createTaskTime, projectTaskTime } from './temporal.mts';
 import { mkdtemp, open } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -68,14 +68,14 @@ import {
   ensureSafeDirectory,
   assertHostSnapshotVersion,
   assertWorkingInputToolSelection
-} from '../tools.mjs';
-import { createRootBudget } from '../cooperation.mjs';
+} from '../tools/host.mts';
+import { createRootBudget } from './cooperation.mts';
 import { compactWorkingView } from './compaction.mts';
-import { projectMemory } from '../memory-projection.mjs';
-import { projectContext, projectControlProofs, assertContextCapacity } from '../context.mjs';
-import { activateTrustedPlugins, inspectTrustedPlugins } from '../plugins.mjs';
-import { sha256 } from '../source.mjs';
-import { preparePublication } from '../publication.mjs';
+import { projectMemory } from '../memory/projection.mts';
+import { projectContext, projectControlProofs, assertContextCapacity } from './context.mts';
+import { activateTrustedPlugins, inspectTrustedPlugins } from '../tools/plugins.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { preparePublication } from '../artifacts/publication.mts';
 import { validateProposal } from './proposal.mts';
 import {
   assertSameRecoveredRun,
@@ -87,12 +87,12 @@ import {
   projectProviderProtocolDiagnostic,
   isProviderIdleTransport,
   PROVIDER_IDLE_CODE
-} from '../gateway.mjs';
+} from '../providers/chat.mts';
 import {
   projectSettledModelRejection,
   isSettledEmptyFinalStop,
   isKnownAdmissionNonDispatch
-} from '../admission.mjs';
+} from '../admission/owner.mts';
 
 import {
   cancelRuntimeCheckpoint,
@@ -1478,8 +1478,7 @@ async function drive(
                         memoryMessages[0],
                         {
                           role: 'system',
-                          content: (await import('../financial-chart-input.mjs'))
-                            .INPUT_CHART_GUIDANCE
+                          content: (await import('../finance/chart/input.mts')).INPUT_CHART_GUIDANCE
                         },
                         ...memoryMessages.slice(1)
                       ]

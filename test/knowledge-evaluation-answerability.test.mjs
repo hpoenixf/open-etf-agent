@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sha256 } from '../src/source.mjs';
-import { evaluateKnowledgeRetrieval } from '../src/knowledge-evaluation.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
+import { evaluateKnowledgeRetrieval } from '../src/evaluation/knowledge.mts';
 const text = 'Management charge is 0.15 percent. Subscription charge is not specified.';
 const catalog = {
   schemaVersion: 'document-catalog@1',

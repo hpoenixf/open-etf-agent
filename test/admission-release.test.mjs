@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createSharedAdmission } from '../src/admission.mjs';
-import { openSession } from '../src/session.mjs';
-import { submitRun, run } from '../src/runtime.mjs';
+import { createSharedAdmission } from '../src/admission/owner.mts';
+import { openSession } from '../src/session/owner.mts';
+import { submitRun, run } from '../src/composition/runtime.mts';
 const bindings = {
   gateway: {
     mode: 'fixture',
@@ -146,8 +146,8 @@ test('plain JSON cannot attest terminal Session; wrong identity/hash/acknowledge
 });
 
 test('original Project CLI releases only its exact terminal ticket and displays retained unknown', async (t) => {
-  const project = await import('../src/research-project.mjs'),
-    { importProjectSources } = await import('../src/project-sources.mjs'),
+  const project = await import('../src/research-project/project.mts'),
+    { importProjectSources } = await import('../src/research-project/sources.mts'),
     { runResearchCli } = await import('../src/research-cli.mjs'),
     { writeFile, readFile } = await import('node:fs/promises');
   const directory = await mkdtemp(
@@ -350,8 +350,8 @@ test('every full original ticket identity field is compared, with no partial rel
 async function releaseProcessPair(f, intents, { maintenanceNow } = {}) {
   const { spawn } = await import('node:child_process');
   const { pathToFileURL } = await import('node:url');
-  const admissionUrl = pathToFileURL(join(process.cwd(), 'src/admission.mjs')).href,
-    sessionUrl = pathToFileURL(join(process.cwd(), 'src/session.mjs')).href;
+  const admissionUrl = pathToFileURL(join(process.cwd(), 'src/admission/owner.mts')).href,
+    sessionUrl = pathToFileURL(join(process.cwd(), 'src/session/owner.mts')).href;
   const children = intents.map((intent) =>
     spawn(
       process.execPath,
@@ -610,8 +610,8 @@ test('maintenance preserves manual events and rejects clock rollback', async (t)
 });
 
 test('Project maintenance CLI applies standing policy on next invocation, not a scheduled daemon', async (t) => {
-  const project = await import('../src/research-project.mjs'),
-    { importProjectSources } = await import('../src/project-sources.mjs'),
+  const project = await import('../src/research-project/project.mts'),
+    { importProjectSources } = await import('../src/research-project/sources.mts'),
     { runResearchCli } = await import('../src/research-cli.mjs'),
     { writeFile } = await import('node:fs/promises');
   const directory = await mkdtemp(join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'expiry-cli-'));
@@ -1003,8 +1003,8 @@ test('Admission stop survives a Session cancellation transaction failure and sta
 });
 
 test('Project work entry and exit lazily release only original terminal unknowns', async (t) => {
-  const project = await import('../src/research-project.mjs'),
-    { importProjectSources } = await import('../src/project-sources.mjs'),
+  const project = await import('../src/research-project/project.mts'),
+    { importProjectSources } = await import('../src/research-project/sources.mts'),
     { writeFile } = await import('node:fs/promises');
   const directory = await mkdtemp(
     join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'project-work-maintenance-')
@@ -1102,8 +1102,8 @@ test('Project exit maintenance still runs when an original database close throws
   const { DatabaseSync } = await import('node:sqlite');
   const realClose = DatabaseSync.prototype.close;
   let closeFault = true;
-  const project = await import('../src/research-project.mjs'),
-    { importProjectSources } = await import('../src/project-sources.mjs'),
+  const project = await import('../src/research-project/project.mts'),
+    { importProjectSources } = await import('../src/research-project/sources.mts'),
     { writeFile } = await import('node:fs/promises');
   const directory = await mkdtemp(
     join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'project-work-maintenance-')
@@ -1210,8 +1210,8 @@ test('Project exit maintenance still runs when an original database close throws
 });
 
 test('scheduled occurrence is lazily reclaimed through confirmed original task mapping without replay', async (t) => {
-  const project = await import('../src/research-project.mjs'),
-    { importProjectSources } = await import('../src/project-sources.mjs'),
+  const project = await import('../src/research-project/project.mts'),
+    { importProjectSources } = await import('../src/research-project/sources.mts'),
     { writeFile } = await import('node:fs/promises');
   const directory = await mkdtemp(
     join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'scheduled-maintenance-')

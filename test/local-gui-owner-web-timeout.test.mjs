@@ -4,9 +4,9 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { openOwnerWeb } from '../src/gui-owner-web.mjs';
-import { inspectWebAcquisition } from '../src/web-acquisition.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { openOwnerWeb } from '../src/gui-host/owner-web.mts';
+import { inspectWebAcquisition } from '../src/web/acquisition.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
 const good = 'https://example.com/verified',

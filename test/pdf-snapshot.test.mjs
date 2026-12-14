@@ -8,8 +8,8 @@ import {
   normalizePdfSnapshot,
   pdfSnapshotBinding,
   openPdfInput
-} from '../src/pdf-input.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
+} from '../src/pdf/input.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
 const fixture = JSON.parse(
   await readFile(new URL('../fixtures/local-pdf.json', import.meta.url), 'utf8')
 ).documents.text;

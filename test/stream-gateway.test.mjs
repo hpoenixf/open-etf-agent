@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createChatGateway } from '../src/gateway.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
 const configured = (text, capture) =>
   createChatGateway({
     endpoint: 'https://example.invalid/v1/chat/completions',
@@ -29,7 +29,7 @@ test('2.2 streaming mode connects the complete SSE decoder to the same Gateway c
 
 const idleOwner = async (fetchImpl, stream = true) => {
   const { OPENCODE_GO_OWNER_PROVIDER: provider, OPENCODE_GO_CURRENT_ENDPOINT: endpoint } =
-    await import('../src/gateway.mjs');
+    await import('../src/providers/chat.mts');
   return createChatGateway({
     provider,
     endpoint,
@@ -46,7 +46,7 @@ const input = { messages: [{ role: 'user', content: 'synthetic' }], tools: [] };
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 test('owner idle watchdog stops a silent local fetch at exactly three minutes', async (t) => {
-  const { isProviderIdleTransport } = await import('../src/gateway.mjs');
+  const { isProviderIdleTransport } = await import('../src/providers/chat.mts');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const observed = [];
   let localSignal,
@@ -73,7 +73,7 @@ test('owner idle watchdog stops a silent local fetch at exactly three minutes', 
 });
 
 test('real SSE progress refreshes idle, keepalive and role-only frames do not', async (t) => {
-  const { isProviderIdleTransport } = await import('../src/gateway.mjs');
+  const { isProviderIdleTransport } = await import('../src/providers/chat.mts');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let controller,
     cancelled = false,
@@ -115,9 +115,9 @@ test('only a branded idle timeout releases the exact durable unknown slot on pro
   const { mkdtemp, rm } = await import('node:fs/promises'),
     { join } = await import('node:path'),
     { tmpdir } = await import('node:os');
-  const project = await import('../src/research-project.mjs');
+  const project = await import('../src/research-project/project.mts');
   const { OPENCODE_GO_OWNER_PROVIDER: provider, OPENCODE_GO_CURRENT_ENDPOINT: endpoint } =
-    await import('../src/gateway.mjs');
+    await import('../src/providers/chat.mts');
   const projectDir = await mkdtemp(join(tmpdir(), 'owner-idle-proof-'));
   t.after(() => rm(projectDir, { recursive: true, force: true }));
   await project.createResearchProject({

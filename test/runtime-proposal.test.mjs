@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PUBLICATION_TEXT_MAX_BYTES } from '../src/publication.mjs';
+import { PUBLICATION_TEXT_MAX_BYTES } from '../src/artifacts/publication.mts';
 import { validateProposal } from '../src/runtime/proposal.mts';
 
 test('runtime accepts final text at the UTF-8 byte limit', () => {

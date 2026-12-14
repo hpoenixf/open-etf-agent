@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fork, spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 const base = resolve('test-output');
 async function directory() {
   await mkdir(base, { recursive: true });

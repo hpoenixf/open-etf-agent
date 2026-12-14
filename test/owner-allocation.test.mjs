@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createOwnerAllocationReader } from '../src/owner-allocation.mjs';
+import { createOwnerAllocationReader } from '../src/portfolio-ledger/allocation.mts';
 const owner = {},
   guest = {},
   time = () => Date.parse('2026-10-21T08:00:00Z');

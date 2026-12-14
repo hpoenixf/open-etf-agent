@@ -1,7 +1,7 @@
-import { createScheduleManagementReader } from '../../src/schedule-management-read.mjs';
-import { scheduleManagementView } from '../../src/schedule-management-view.mjs';
-import { previewScheduleDraft } from '../../src/schedule-draft.mjs';
-import { confirmScheduledTask, runDueScheduledTasks } from '../../src/scheduled-tasks.mjs';
+import { createScheduleManagementReader } from '../../src/schedule/management-read.mts';
+import { scheduleManagementView } from '../../src/schedule/management-view.mts';
+import { previewScheduleDraft } from '../../src/schedule/draft.mts';
+import { confirmScheduledTask, runDueScheduledTasks } from '../../src/schedule/tasks.mts';
 
 async function contracts(
   input: unknown,

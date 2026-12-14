@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { sha256 } from '../source.mjs';
-import { REPORT_TEXT_MAX_BYTES } from '../report.mjs';
+import { sha256 } from './source.mts';
+import { REPORT_TEXT_MAX_BYTES } from './report.mts';
 import type { ResultIndexEntry } from './result-store.mts';
 import type { RuntimeToolCall } from '../runtime/proposal.mts';
 

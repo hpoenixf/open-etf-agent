@@ -127,7 +127,7 @@ test('uninstalled dependencies are reported independently, and unsafe options ar
 
 test('real offline GUI answers the check without reading its workspace or starting work', async (t) => {
   const directory = join(await fixture(t), 'project');
-  const { startLocalGui } = await import('../src/gui-server.mjs');
+  const { startLocalGui } = await import('../src/gui-host/server.mts');
   const gui = await startLocalGui({ projectDir: directory });
   t.after(() => gui.close());
   const result = await cli('--json', '--project', directory, '--port', new URL(gui.origin).port);

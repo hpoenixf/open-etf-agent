@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { readChatStream, projectStreamProtocolDiagnostic } from '../src/stream.mjs';
-import { createChatGateway, projectProviderProtocolDiagnostic } from '../src/gateway.mjs';
-import { run } from '../src/runtime.mjs';
+import { readChatStream, projectStreamProtocolDiagnostic } from '../src/providers/stream.mts';
+import { createChatGateway, projectProviderProtocolDiagnostic } from '../src/providers/chat.mts';
+import { run } from '../src/composition/runtime.mts';
 
 const grant = { providerApproved: true, syntheticDataApproved: true, costApproved: true };
 const event = (value) => 'data: ' + JSON.stringify(value) + '\n\n';

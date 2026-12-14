@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { scheduleCanonical, scheduleRunId } from '../schedule.mjs';
-import { previewScheduleDraft } from '../schedule-draft.mjs';
+import { scheduleCanonical, scheduleRunId } from '../schedule/schedule.mts';
+import { previewScheduleDraft } from '../schedule/draft.mts';
 import { ownerScheduleReportSource, type ConversationSource } from './conversation-source.mts';
 
 type Fields = Record<string, unknown>;

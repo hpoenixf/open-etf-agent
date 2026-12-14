@@ -1,23 +1,27 @@
-import type { acquireApprovedWebPdf } from '../web-transport.mjs';
+import type { acquireApprovedWebPdf } from '../web/transport.mts';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { WEB_TEXT_MAX_PAGES, WEB_TEXT_PAGE_BYTES, webTextPageSizes } from '../web-text-pages.mjs';
+import {
+  WEB_TEXT_MAX_PAGES,
+  WEB_TEXT_PAGE_BYTES,
+  webTextPageSizes
+} from '../artifacts/web-text-pages.mts';
 import { createHash } from 'node:crypto';
-import { acquireProjectWebSources, inspectWebAcquisition } from '../web-acquisition.mjs';
-import { extractWebPdfLinks } from '../web-extraction.mjs';
-import { LINKED_PDF_NATIVE_TABLES, openLinkedWebPdfOwner } from '../web-linked-pdf.mjs';
-import { loadProjectSources } from '../project-sources.mjs';
-import { readProjectJson } from '../research-project.mjs';
-import { normalizeWebUrl, ownerDocumentUrl, validateOwnerWebPageInput } from '../web-policy.mjs';
-import { callYuanbaoSearchMcp } from '../yuanbao-search-mcp.mjs';
-import { ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
+import { acquireProjectWebSources, inspectWebAcquisition } from '../web/acquisition.mts';
+import { extractWebPdfLinks } from '../web/extraction.mts';
+import { LINKED_PDF_NATIVE_TABLES, openLinkedWebPdfOwner } from '../pdf/linked.mts';
+import { loadProjectSources } from '../research-project/sources.mts';
+import { readProjectJson } from '../research-project/project.mts';
+import { normalizeWebUrl, ownerDocumentUrl, validateOwnerWebPageInput } from '../web/policy.mts';
+import { callYuanbaoSearchMcp } from '../web/yuanbao-search-mcp.mts';
+import { ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import {
   ORIGINAL_READ_OUTCOME,
   heldOriginalRead,
   originalReadValue,
   previousOriginalRead
-} from '../original-read-outcome.mjs';
+} from '../web/original-read-outcome.mts';
 
 type QueryArgs = { query: string };
 type PageArgs = { url: string };

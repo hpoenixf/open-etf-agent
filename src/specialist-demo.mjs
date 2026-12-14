@@ -1,14 +1,14 @@
 import { join } from 'node:path';
 import { lstat } from 'node:fs/promises';
-import { run, validateRuntimeCheckpoint } from './runtime.mjs';
-import { openSession } from './session.mjs';
-import { createChatGateway } from './gateway.mjs';
-import { openArtifactStore } from './artifacts.mjs';
+import { run, validateRuntimeCheckpoint } from './composition/runtime.mts';
+import { openSession } from './session/owner.mts';
+import { createChatGateway } from './providers/chat.mts';
+import { openArtifactStore } from './artifacts/store.mts';
 import {
   createSpecialistChildBinding,
   sourceCheckBinding,
   readSpecialistHandoff
-} from './specialist-child.mjs';
+} from './child/specialist.mts';
 
 const question =
   'Compare the original synthetic guides; ask one source-checking specialist to inspect free export limits and caveats, then synthesize a cited report.';

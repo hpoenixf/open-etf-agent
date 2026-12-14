@@ -2,8 +2,8 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { sha256 } from '../source.mjs';
-import { publishImmutable, safeDirectory } from '../storage-files.mjs';
+import { sha256 } from './source.mts';
+import { publishImmutable, safeDirectory } from '../storage/files.mts';
 
 import type { ReportReceipt } from './report.mts';
 import type { StoredSource } from './result-store.mts';
@@ -108,8 +108,8 @@ async function publicCitationIndex({
   const publicCitations = [];
   if (sources.some((s) => s.web) && definition.sourceManifestSha256) {
     const [{ loadProjectSources }, { normalizeWebUrl }] = await Promise.all([
-      import('../project-sources.mjs'),
-      import('../web-policy.mjs')
+      import('../research-project/sources.mts'),
+      import('../web/policy.mts')
     ]);
     // Bind the stored report's public references to the original admitted Web
     // catalog. Local documents, raw excerpts and transport records stay local.
@@ -152,7 +152,8 @@ export async function exportReportBundle({
   runId,
   directory
 }: Request & { directory: string }): Promise<ReportBundleReceipt> {
-  const { readResearchOutput, inspectResearchTask } = await import('../research-project.mjs');
+  const { readResearchOutput, inspectResearchTask } =
+    await import('../research-project/project.mts');
   const output: unknown = await readResearchOutput({ projectDir, runId });
   // The project reader validates the full output. Only a published report is an exportable view.
   const view = output as PublishedReport | { kind?: unknown; publicationStatus?: unknown };

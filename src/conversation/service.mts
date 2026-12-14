@@ -142,28 +142,24 @@ type HistoricalContinuation = {
 };
 
 import { ownerCaptureBinding } from '../owner-memory/conversation-capture.mjs';
-import { inputChartChoice, hasSuppliedChartData } from '../financial-chart-input.mjs';
-import { isResearchSkillChoice } from '../financial-analysis-methods.mjs';
-import { offerReasoningEffort } from '../gateway.mjs';
-import { agentChartChoice } from '../financial-chart-agent.mjs';
-import { ownerChartChoice, readOwnerChartViews } from '../financial-chart-owner.mjs';
-import {
-  validateDailyContext,
-  buildDailyQuestion,
-  dailyBriefLabel
-} from '../conversation-daily-context.mjs';
-import { readConversationCalculations } from '../conversation-history.mjs';
+import { inputChartChoice, hasSuppliedChartData } from '../finance/chart/input.mts';
+import { isResearchSkillChoice } from '../finance/financial-analysis-methods.mts';
+import { offerReasoningEffort } from '../providers/chat.mts';
+import { agentChartChoice } from '../finance/chart/agent.mts';
+import { ownerChartChoice, readOwnerChartViews } from '../finance/chart/owner.mts';
+import { validateDailyContext, buildDailyQuestion, dailyBriefLabel } from './daily-context.mts';
+import { readConversationCalculations } from './history.mts';
 import { publishIndexedTurn, readTurnIndex } from './turn-index.mts';
-import { projectPostgres } from '../project-persistence.mjs';
+import { projectPostgres } from '../research-project/persistence.mts';
 import { join } from 'node:path';
 import { lstat, readdir } from 'node:fs/promises';
 import {
   buildOwnerFollowupQuestion,
   MAX_OWNER_HISTORY_CANDIDATES,
   MAX_OWNER_HISTORY_TURNS
-} from '../conversation-owner-context.mjs';
-import { sha256 } from '../source.mjs';
-import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage-files.mjs';
+} from './owner-context.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import {
   readProjectJson,
   inspectResearchProject,
@@ -181,16 +177,16 @@ import {
   listResearchInteractions,
   controlResearchTask,
   inspectResearchControl
-} from '../research-project.mjs';
-import { readReportReview } from '../report-review.mjs';
-import { readResearchPublication } from '../research-project.mjs';
+} from '../research-project/project.mts';
+import { readReportReview } from '../artifacts/review.mts';
+import { readResearchPublication } from '../research-project/project.mts';
 import {
   OWNER_LINKED_PDF_REVISION,
   OWNER_LINKED_PDF_LOCAL_MISS,
   OWNER_LINKED_PDF_CELLS,
   OWNER_LINKED_PDF_INDEXED_CELLS
-} from '../gui-owner-web.mjs';
-import { readOwnerWebSources } from '../conversation-owner-read-sources.mjs';
+} from '../gui-host/owner-web.mts';
+import { readOwnerWebSources } from './owner-read-sources.mts';
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { createChatGateway } from '../src/gateway.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
 import {
   createResearchProject,
   submitResearchTask,
@@ -12,9 +12,9 @@ import {
   inspectResearchChildren,
   inspectResearchTask,
   inspectResearchCapacity
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 const endpoint = 'https://opencode.ai/zen/go/v1/chat/completions';
 const authorization = { providerApproved: true, dataApproved: true, costApproved: true };
 const input = { messages: [{ role: 'user', content: 'Synthetic question' }], tools: [] };

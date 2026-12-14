@@ -79,12 +79,12 @@ import {
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_WEB_EXCERPTS_URL_MISS,
   OWNER_WEB_EXCERPTS_REDIRECT_MISS
-} from '../gui-owner-web.mjs';
-import { LINKED_PDF_LIMITS } from '../pdf-parse-limits.mjs';
-import { publicPdfNavigationQuery } from '../public-pdf-navigation.mjs';
-import { normalizeWebUrl } from '../web-policy.mjs';
-import { WEB_TEXT_MAX_PAGES, WEB_TEXT_PAGE_BYTES } from '../web-text-pages.mjs';
-import { ORIGINAL_READ_OUTCOME, pairedOriginalReads } from '../original-read-outcome.mjs';
+} from '../gui-host/owner-web.mts';
+import { LINKED_PDF_LIMITS } from '../pdf/parse-limits.mts';
+import { publicPdfNavigationQuery } from '../web/public-pdf-navigation.mts';
+import { normalizeWebUrl } from '../web/policy.mts';
+import { WEB_TEXT_MAX_PAGES, WEB_TEXT_PAGE_BYTES } from '../artifacts/web-text-pages.mts';
+import { ORIGINAL_READ_OUTCOME, pairedOriginalReads } from '../web/original-read-outcome.mts';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const isHash = (value: unknown): value is string =>

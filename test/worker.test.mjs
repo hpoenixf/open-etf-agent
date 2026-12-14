@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, stat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import * as runtime from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
+import * as runtime from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
 
 const bindings = {
   gateway: {
@@ -60,7 +60,7 @@ async function submit(options) {
   return runtime.submitRun(options);
 }
 async function work(options) {
-  const { workRun } = await import('../src/worker.mjs');
+  const { workRun } = await import('../src/runtime/worker.mts');
   assert.equal(typeof workRun, 'function');
   return workRun(options);
 }

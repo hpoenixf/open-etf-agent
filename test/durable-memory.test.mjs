@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, lstat, readFile, writeFile, readdir, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { openDurableMemory } from '../src/durable-memory.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openDurableMemory } from '../src/memory/durable.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 
 const text = 'SYNTHETIC recovery preference: preserve exact source versions.';
 let sequence = 0;
@@ -59,7 +59,7 @@ test('7.Memory operation-scoped write closes owner before returning a verifiable
 
 test('7.Memory a new actual process verifies original receipt without a new write grant', async () => {
   const dir = await directory();
-  const code = `import {openDurableMemory} from './src/durable-memory.mjs'; import {sha256} from './src/source.mjs';
+  const code = `import {openDurableMemory} from './src/memory/durable.mts'; import {sha256} from './src/artifacts/source.mts';
   const directory=process.argv[1]; const first=await openDurableMemory({directory}); const text='SYNTHETIC child-process preference.';
   const adapter=await openDurableMemory({directory,intents:[{explicit:true,libraryId:first.libraryId,operation:'save',intentId:'child-save',origin:'synthetic-test',approvedTextHash:sha256(text)}]});
   const tool=adapter.extensions.find(x=>x.name==='memory_save'); tool.validate({text}); const receipt=await tool.execute({text},{signal:new AbortController().signal}); console.log(JSON.stringify({pid:process.pid,receipt}));`;
@@ -71,7 +71,7 @@ test('7.Memory a new actual process verifies original receipt without a new writ
   assert.equal(child.status, 0, child.stderr);
   const original = JSON.parse(child.stdout);
   assert.notEqual(original.pid, process.pid);
-  const verify = `import {openDurableMemory} from './src/durable-memory.mjs'; const adapter=await openDurableMemory({directory:process.argv[1]}); const receipt=await adapter.verifyReceipt(JSON.parse(process.argv[2])); console.log(JSON.stringify({pid:process.pid,receipt}));`;
+  const verify = `import {openDurableMemory} from './src/memory/durable.mts'; const adapter=await openDurableMemory({directory:process.argv[1]}); const receipt=await adapter.verifyReceipt(JSON.parse(process.argv[2])); console.log(JSON.stringify({pid:process.pid,receipt}));`;
   const second = spawnSync(
     process.execPath,
     ['--input-type=module', '-e', verify, dir, JSON.stringify(original.receipt)],

@@ -14,8 +14,8 @@ import {
   submitResearchTask,
   updateResearchProject,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 
 const exec = promisify(execFile);
 const syntheticPreference = 'USE_MEMORY_MARKER_FOR_SYNTHETIC_SUMMARY';
@@ -195,7 +195,7 @@ test('ordinary temporary run freezes opt-out, sees no seeded preference, and del
   // injected and historical page/result state must be rehydrated from disk.
   const restartCode = `
  import assert from 'node:assert/strict';
- import {workResearchTask} from './src/research-project.mjs';
+ import {workResearchTask} from './src/research-project/project.mts';
  const syntheticPreference=${JSON.stringify(syntheticPreference)};
  const toolCall=${toolCall.toString()};
  const final=${final.toString()};

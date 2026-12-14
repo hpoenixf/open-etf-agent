@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareSkillMcpExtensions } from '../src/extensions.mjs';
-import { mcpPageContract } from '../src/mcp.mjs';
+import { prepareSkillMcpExtensions } from '../src/mcp/extensions.mts';
+import { mcpPageContract } from '../src/mcp/session.mts';
 import { fileURLToPath } from 'node:url';
 test('explicit local Skill root uses original bounded catalog and MCP page scope independently of fixture gateway', async () => {
   const contract = mcpPageContract([{ documentId: 'custom', pages: 3 }]);

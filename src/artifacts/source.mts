@@ -1,12 +1,12 @@
-import { WEB_ORIGINAL_MAX_BYTES } from '../web-policy.mjs';
-import { validWebTextPage, webTextPageLimit } from '../web-text-pages.mjs';
+import { WEB_ORIGINAL_MAX_BYTES } from '../web/policy.mts';
+import { validWebTextPage, webTextPageLimit } from './web-text-pages.mts';
 import {
   normalizeWebProvenance,
   webDocumentIdentity,
   webOriginalBytes,
   validateWebPage
-} from '../web-source.mjs';
-import { validPdfCell, validPdfCellText, validPdfTables } from '../pdf-table-evidence.mjs';
+} from './web-source.mts';
+import { validPdfCell, validPdfCellText, validPdfTables } from '../pdf/table-evidence.mts';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { StoredSource } from './result-store.mts';

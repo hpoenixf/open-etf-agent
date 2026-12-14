@@ -7,14 +7,14 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import {
   inspectResearchCapacity,
   inspectResearchTask,
   readResearchPublication
-} from '../src/research-project.mjs';
-import { inspectScheduledEmailDelivery } from '../src/scheduled-report-email.mjs';
+} from '../src/research-project/project.mts';
+import { inspectScheduledEmailDelivery } from '../src/schedule/report-email.mts';
 
 const url = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const endpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';
@@ -47,8 +47,8 @@ const alternateDailyPolicy =
     registerHooks({
       resolve(specifier, context, next) {
         const result = next(specifier, context);
-        if (!context.parentURL?.endsWith('/src/runtime.mjs') ||
-            !result.url.endsWith('/src/research-control-policy.mjs')) return result;
+        if (!context.parentURL?.endsWith('/src/composition/runtime.mts') ||
+            !result.url.endsWith('/src/research-project/control-policy.mts')) return result;
         const source = 'export * from ' + JSON.stringify(result.url) + ';' +
           'export function dailyBriefTurn({ searches, remainingTools, slots }) {' +
           "globalThis[Symbol.for('daily-policy-proof')]();" +

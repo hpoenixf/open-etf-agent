@@ -13,7 +13,7 @@ Each execution retains its original parent call, Child Run, root grant, method, 
 Use the existing project initializer/update API or JSON CLI configuration. Keep your selected Gateway, limits and data approvals. Add the `child` capability and this field:
 
 ```js
-import {CLAIM_COMPARISON_METHOD} from './src/child.mjs';
+import {CLAIM_COMPARISON_METHOD} from './src/child/runner.mts';
 
 const childExecution = {
   schemaVersion: 'child-execution@1',

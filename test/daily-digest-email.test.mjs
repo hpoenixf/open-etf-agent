@@ -7,7 +7,7 @@ import {
   composeDailyDigest,
   createDailyDigestHook,
   inspectDailyDigestEmail
-} from '../src/daily-digest-email.mjs';
+} from '../src/schedule/daily-digest-email.mts';
 
 const ownerOrigin = 'https://workspace.example.invalid',
   date = '2026-11-22';

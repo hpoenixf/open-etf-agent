@@ -1,5 +1,5 @@
-import { runSessionEffectsSync } from '../session-row-effects.mjs';
-import { sha256 } from '../source.mjs';
+import { runSessionEffectsSync } from '../session/row-effects.mts';
+import { sha256 } from '../artifacts/source.mts';
 import type {
   Database,
   Metadata,

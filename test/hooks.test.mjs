@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHookChain } from '../src/hooks.mjs';
+import { createHookChain } from '../src/tools/hooks.mts';
 const call = { id: 'c1', name: 'legacy_read', arguments: { documentId: 'atlas-a', page: 1 } };
 test('3.1 ordered before hooks retain frozen original and exact effective patch', async () => {
   const order = [];

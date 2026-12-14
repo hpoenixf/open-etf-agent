@@ -10,8 +10,8 @@ import {
   inspectResearchTask,
   inspectResearchCapacity,
   readResearchReport
-} from '../../src/research-project.mjs';
-import { importProjectSources } from '../../src/project-sources.mjs';
+} from '../../src/research-project/project.mts';
+import { importProjectSources } from '../../src/research-project/sources.mts';
 import { createNativeScheduledGenerator } from '../../src/schedule-delivery/native.mjs';
 
 // The native PostgreSQL schedule owner requires the live wire contract. Keep

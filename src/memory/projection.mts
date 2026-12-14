@@ -1,4 +1,4 @@
-import { sha256 } from '../source.mjs';
+import { sha256 } from '../artifacts/source.mts';
 
 type Fields = Record<string, unknown>;
 export type MemoryIdentity = Readonly<{ libraryId: string; id: string }>;

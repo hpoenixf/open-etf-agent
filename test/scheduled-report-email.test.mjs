@@ -6,7 +6,7 @@ import { resolve, join } from 'node:path';
 import {
   deliverScheduledReportEmail,
   inspectScheduledEmailDelivery
-} from '../src/scheduled-report-email.mjs';
+} from '../src/schedule/report-email.mts';
 
 async function fixture(t) {
   const directory = await mkdtemp(resolve('.email-ledger-'));

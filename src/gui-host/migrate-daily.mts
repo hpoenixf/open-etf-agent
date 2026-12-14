@@ -5,7 +5,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { safeDirectory } from '../storage/files.mts';
-import { inspectResearchProject } from '../research-project.mjs';
+import { inspectResearchProject } from '../research-project/project.mts';
 import { projectPostgres } from '../research-project/persistence.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 import type { PostgresTransaction } from '../postgres/async-transaction.mts';

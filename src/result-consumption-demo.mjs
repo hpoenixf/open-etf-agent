@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { sha256 } from './source.mjs';
+import { sha256 } from './artifacts/source.mts';
 
 // One fixed original synthetic fixture through the existing Source/Result Host
 // extension seam. No arbitrary path, input importer or second execution loop.

@@ -2,7 +2,7 @@ import {
   acquireWebPage,
   acquireApprovedWebPdf,
   originalDirectGetTimeoutProof
-} from '../../src/web-transport.mjs';
+} from '../../src/web/transport.mts';
 async function transportContract(url: string, reason: unknown) {
   const page = await acquireWebPage({ url, allowedUrls: [url] });
   const contents: readonly string[] = page.pages;

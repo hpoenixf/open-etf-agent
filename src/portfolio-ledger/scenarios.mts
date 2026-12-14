@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { projectPortfolioLookThrough } from './portfolio-look-through.mjs';
-import { projectFundStatement } from '../owner-portfolio-snapshot.mjs';
+import { projectFundStatement } from './statement.mts';
 
 interface Statement {
   asOf: string;

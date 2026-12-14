@@ -1,7 +1,7 @@
-import { run } from '../../src/runtime.mjs';
-import { openSession } from '../../src/session.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../../src/child.mjs';
-import { childExecutionBinding, createChildExecutionBinding } from '../../src/child-execution.mjs';
+import { run } from '../../src/composition/runtime.mts';
+import { openSession } from '../../src/session/owner.mts';
+import { CLAIM_COMPARISON_METHOD } from '../../src/child/runner.mts';
+import { childExecutionBinding, createChildExecutionBinding } from '../../src/child/execution.mts';
 const [directory, stop = '', runId = '', mode = 'correct', tick = ''] = process.argv.slice(2);
 const store = await openSession({
   directory,

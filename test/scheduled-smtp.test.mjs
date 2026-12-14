@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:tls';
-import { prepareScheduledSmtp, createScheduledSmtpHook } from '../src/scheduled-smtp.mjs';
+import { prepareScheduledSmtp, createScheduledSmtpHook } from '../src/schedule/smtp.mts';
 
 const envFrom = (attrs) =>
   Object.fromEntries(Object.entries(attrs).map(([k, v]) => ['ETF_SCHEDULED_SMTP_' + k, v]));

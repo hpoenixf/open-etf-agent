@@ -8,10 +8,10 @@ import {
   knowledgeBinding,
   createKnowledgeTool,
   normalizeKnowledgeConfig
-} from '../src/knowledge.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { sha256 } from '../src/source.mjs';
-import { validateResearchConfig } from '../src/research-project.mjs';
+} from '../src/knowledge/index.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { validateResearchConfig } from '../src/research-project/project.mts';
 
 const catalog = {
   schemaVersion: 'document-catalog@1',

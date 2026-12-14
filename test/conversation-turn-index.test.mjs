@@ -4,14 +4,14 @@ import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:f
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { execFileSync } from 'node:child_process';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import {
   createConversation,
   inspectConversation,
   readConversationDisplayPage
-} from '../src/conversation.mjs';
+} from '../src/conversation/service.mts';
 import { publishIndexedTurn, readTurnIndex } from '../src/conversation/turn-index.mts';
-import { sha256 } from '../src/source.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
 
 const endpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';
 const conversationId = 'index-fixture';

@@ -163,7 +163,7 @@ dailyHttpCase(
 );
 
 test('Run Control does not soften dispatched, partial, unknown or hook-mediated outcomes', async () => {
-  const { decideRunControl } = await import('../src/run-control.mjs');
+  const { decideRunControl } = await import('../src/runtime/run-control.mts');
   const rejected = {
     kind: 'tool-result',
     succeeded: false,
@@ -191,8 +191,8 @@ test('Run Control does not soften dispatched, partial, unknown or hook-mediated 
 });
 
 test('the original selected web validator, not a matching error string, proves pre-dispatch nonexecution', async (t) => {
-  const { createToolHost } = await import('../src/tools.mjs');
-  const { openOwnerWeb } = await import('../src/gui-owner-web.mjs');
+  const { createToolHost } = await import('../src/tools/host.mts');
+  const { openOwnerWeb } = await import('../src/gui-host/owner-web.mts');
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/web-refusal-proof-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

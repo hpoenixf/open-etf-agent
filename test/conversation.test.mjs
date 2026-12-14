@@ -8,8 +8,8 @@ import {
   readResearchReport,
   updateResearchProject,
   inspectResearchProject
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   createConversation,
   submitConversationMessage,
@@ -17,7 +17,7 @@ import {
   readConversationMessage,
   inspectConversation,
   cancelConversationMessage
-} from '../src/conversation.mjs';
+} from '../src/conversation/service.mts';
 const config = {
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'test', protocol: 'fixture@1', model: 'conversation' },
@@ -211,7 +211,7 @@ test('old task without Session finishes same admission without provider dispatch
 });
 test('completed Review must reference exactly the parent revision', async () => {
   const { prepareReportReview, submitReportReview, executeReportReview } =
-    await import('../src/report-review.mjs');
+    await import('../src/artifacts/review.mts');
   const f = await setup();
   const saved = await submitConversationMessage({ ...f, messageId: 'one', text: 'Compare.' });
   await workConversationMessage({ ...f, messageId: 'one', gateway: gateway(f) });
@@ -265,7 +265,7 @@ test('work cannot override the checked message runId', async () => {
 });
 test('empty Session admission states are visible and recover through original owner', async () => {
   const { cp } = await import('node:fs/promises'),
-    { openSession } = await import('../src/session.mjs');
+    { openSession } = await import('../src/session/owner.mts');
   const f = await setup(),
     input = { ...f, messageId: 'one', text: 'First.' };
   const first = await submitConversationMessage(input);
@@ -401,8 +401,8 @@ test('admitted receipt with lost Task and Session never recreates an execution',
 });
 test('clarification binds exact original question, same Run, idempotent reply and cold read', async () => {
   const { respondConversationQuestion, inspectConversationQuestion } =
-    await import('../src/conversation.mjs');
-  const { listResearchInteractions } = await import('../src/research-project.mjs');
+    await import('../src/conversation/service.mts');
+  const { listResearchInteractions } = await import('../src/research-project/project.mts');
   const f = await setup();
   const project = await inspectResearchProject(f);
   await updateResearchProject({
@@ -478,7 +478,7 @@ test('clarification binds exact original question, same Run, idempotent reply an
 });
 test('clarification cannot cross message identity, cancelled question, or change response target', async () => {
   const { respondConversationQuestion, listConversationQuestions } =
-    await import('../src/conversation.mjs');
+    await import('../src/conversation/service.mts');
   const f = await setup(),
     p = await inspectResearchProject(f);
   await updateResearchProject({
@@ -616,7 +616,7 @@ test('explicit continuation differs from history: binds original goal and author
 });
 test('reply recovered after receipt-file interruption does not dispatch or lose cancelled replay', async () => {
   const { respondConversationQuestion, listConversationQuestions } =
-    await import('../src/conversation.mjs');
+    await import('../src/conversation/service.mts');
   const { cp, readFile } = await import('node:fs/promises');
   const f = await setup(),
     p = await inspectResearchProject(f);
@@ -680,7 +680,7 @@ test('reply recovered after receipt-file interruption does not dispatch or lose 
   );
 });
 test('host interruption resumes original known checkpoint without a new Run or model replay', async () => {
-  const { resumeConversationMessage } = await import('../src/conversation.mjs');
+  const { resumeConversationMessage } = await import('../src/conversation/service.mts');
   const f = await setup(),
     admitted = await submitConversationMessage({ ...f, messageId: 'one', text: 'Compare.' });
   const stop = new AbortController();
@@ -774,7 +774,7 @@ test('two-hop continuation retains the root user goal, not only the word continu
 });
 test('explicit revocation binds accepted intent and cancels original grant without a new dispatch', async () => {
   const { revokeConversationExecution, resumeConversationMessage } =
-    await import('../src/conversation.mjs');
+    await import('../src/conversation/service.mts');
   const f = await setup(),
     first = await submitConversationMessage({ ...f, messageId: 'one', text: 'Compare.' });
   const rev = {
@@ -805,7 +805,7 @@ test('explicit revocation binds accepted intent and cancels original grant witho
   );
 });
 test('revocation never hides already published degraded answer', async () => {
-  const { revokeConversationExecution } = await import('../src/conversation.mjs');
+  const { revokeConversationExecution } = await import('../src/conversation/service.mts');
   const f = await setup(),
     first = await submitConversationMessage({ ...f, messageId: 'one', text: 'Compare.' });
   await workConversationMessage({ ...f, messageId: 'one', gateway: gateway(f) });
@@ -821,7 +821,7 @@ test('revocation never hides already published degraded answer', async () => {
   assert.deepEqual(after.output, before.output);
 });
 test('interrupted safe parent hands off once to a new Run; different target or input is refused', async () => {
-  const { inspectResearchControl } = await import('../src/research-project.mjs');
+  const { inspectResearchControl } = await import('../src/research-project/project.mts');
   const f = await setup(),
     parent = await submitConversationMessage({
       ...f,
@@ -1039,7 +1039,7 @@ test('unproven plugin effects cannot be repeated by completed or interrupted Con
 });
 test('cold questions CLI pages persisted clarification history without dispatch', async () => {
   const { respondConversationQuestion, listConversationQuestions } =
-    await import('../src/conversation.mjs');
+    await import('../src/conversation/service.mts');
   const { execFile } = await import('node:child_process'),
     { promisify } = await import('node:util');
   const f = await setup(),
@@ -1125,7 +1125,7 @@ test('cold questions CLI pages persisted clarification history without dispatch'
   );
 });
 test('Continue projects verified bound calculations without executable old result handles', async () => {
-  const { readConversationCalculations } = await import('../src/conversation-history.mjs');
+  const { readConversationCalculations } = await import('../src/conversation/history.mts');
   const { readFile } = await import('node:fs/promises');
   const f = await setup(),
     p = await inspectResearchProject(f);
@@ -1216,7 +1216,7 @@ test('Continue projects verified bound calculations without executable old resul
   await writeFile(path, original);
 });
 test('Continue excludes unbound calculations instead of inventing source lineage', async () => {
-  const { readConversationCalculations } = await import('../src/conversation-history.mjs');
+  const { readConversationCalculations } = await import('../src/conversation/history.mts');
   const f = await setup(),
     p = await inspectResearchProject(f);
   await updateResearchProject({

@@ -1,11 +1,11 @@
-import { freezeVectorEvidence, vectorRanks, fuseRanks } from '../knowledge-vectors.mjs';
+import { freezeVectorEvidence, vectorRanks, fuseRanks } from '../embedding/knowledge-vectors.mts';
 import { isDeepStrictEqual } from 'node:util';
 import {
   normalizeDocumentCatalog,
   documentCatalogBinding,
   readCatalogPage,
   sha256
-} from '../source.mjs';
+} from '../artifacts/source.mts';
 
 export const LEGACY_KNOWLEDGE_VERSION = 'admitted-lexical-pages@1';
 export const KNOWLEDGE_VERSION = 'admitted-lexical-pages@2';

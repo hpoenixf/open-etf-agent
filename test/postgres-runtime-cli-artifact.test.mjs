@@ -10,7 +10,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { runResearchCli } from '../src/research-cli.mjs';
-import { inspectResearchCapacity, inspectResearchTask } from '../src/research-project.mjs';
+import { inspectResearchCapacity, inspectResearchTask } from '../src/research-project/project.mts';
 
 const pgUrl = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const sourceText = 'The synthetic index has one entry.\n';

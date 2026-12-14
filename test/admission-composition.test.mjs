@@ -3,13 +3,22 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { createSharedAdmission } from '../src/admission.mjs';
-import { openSession } from '../src/session.mjs';
-import { run, submitRun, confirmScheduledRun, materializeScheduledRun } from '../src/runtime.mjs';
+import { createSharedAdmission } from '../src/admission/owner.mts';
+import { openSession } from '../src/session/owner.mts';
+import {
+  run,
+  submitRun,
+  confirmScheduledRun,
+  materializeScheduledRun
+} from '../src/composition/runtime.mts';
 
-import { workRun } from '../src/worker.mjs';
-import { SCHEDULE_PROFILE, SCHEDULE_COMPOSITION_BINDING, scheduleRunId } from '../src/schedule.mjs';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
+import { workRun } from '../src/runtime/worker.mts';
+import {
+  SCHEDULE_PROFILE,
+  SCHEDULE_COMPOSITION_BINDING,
+  scheduleRunId
+} from '../src/schedule/schedule.mts';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
 
 const bindings = {
   gateway: {

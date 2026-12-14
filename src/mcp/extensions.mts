@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { createSkillCatalog } from '../skills.mjs';
+import { createSkillCatalog } from '../skills/catalog.mts';
 import {
   connectFixtureMcp,
   type PageArguments,

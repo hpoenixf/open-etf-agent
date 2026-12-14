@@ -1,16 +1,16 @@
-import { readTimeline } from '../src/observe.mjs';
+import { readTimeline } from '../src/runtime/observe.mts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createToolHost } from '../src/tools.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createToolHost } from '../src/tools/host.mts';
 import {
   decideRunControl,
   validateControlObservations,
   controlErrorCode
-} from '../src/run-control.mjs';
+} from '../src/runtime/run-control.mts';
 const bindings = {
   gateway: {
     mode: 'fixture',
@@ -225,7 +225,7 @@ test('Host alone proves pure refusal; altered identity, foreign tool, permission
 test('original acquired source identity wins over reference-shaped spelling', async () => {
   const directory = await fixture();
   try {
-    const { sha256 } = await import('../src/source.mjs');
+    const { sha256 } = await import('../src/artifacts/source.mts');
     const text = 'Original acquired fact: 8 units.';
     const source = {
       sourceId: 'result:sha256:' + 'a'.repeat(64),
@@ -271,7 +271,7 @@ test('user cancellation during asynchronous release stays visible to final owner
   const directory = await fixture(),
     store = await openSession({ directory });
   const abort = new AbortController();
-  const { createHookChain } = await import('../src/hooks.mjs');
+  const { createHookChain } = await import('../src/tools/hooks.mts');
   try {
     const result = await run({
       question: 'A final answer.',
@@ -362,7 +362,7 @@ for (const thrown of [
 test('ordinary release observer throw cannot veto Run completion', async () => {
   const directory = await fixture(),
     store = await openSession({ directory });
-  const { createHookChain } = await import('../src/hooks.mjs');
+  const { createHookChain } = await import('../src/tools/hooks.mts');
   const original = createHookChain();
   try {
     const result = await run({
@@ -397,7 +397,7 @@ test('ordinary release observer throw cannot veto Run completion', async () => {
 test('reference-shaped original source crosses Runtime, report, durable terminal and cold read', async () => {
   const directory = await fixture(),
     store = await openSession({ directory });
-  const { sha256 } = await import('../src/source.mjs');
+  const { sha256 } = await import('../src/artifacts/source.mts');
   let calls = 0;
   const text = 'Original 8 units.';
   const source = {

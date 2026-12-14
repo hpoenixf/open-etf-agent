@@ -11,7 +11,7 @@
 沿用项目配置与 `child` 能力，显式启用：
 
 ```js
-import {CLAIM_COMPARISON_METHOD} from './src/child.mjs';
+import {CLAIM_COMPARISON_METHOD} from './src/child/runner.mts';
 const childExecution = {
   schemaVersion: 'child-execution@2',
   maxChildren: 2,

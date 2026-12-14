@@ -1,11 +1,14 @@
-import { submitConversationMessage, workConversationMessage } from '../src/conversation.mjs';
+import {
+  submitConversationMessage,
+  workConversationMessage
+} from '../src/conversation/service.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { inspectResearchTask } from '../src/research-project.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { inspectResearchTask } from '../src/research-project/project.mts';
 
 const config = {
   gateway: {

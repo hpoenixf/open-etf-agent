@@ -9,10 +9,10 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { openSession } from '../src/session.mjs';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { openSession } from '../src/session/owner.mts';
 import {
   cancelResearchChild,
   cancelResearchTask,
@@ -24,7 +24,7 @@ import {
   readResearchOutput,
   submitResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const enabled = { skip: !connectionString && 'requires disposable PostgreSQL', timeout: 30000 };

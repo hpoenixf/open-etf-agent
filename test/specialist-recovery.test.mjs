@@ -5,8 +5,11 @@ import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { openSpecialistProfiles, recoverSpecialistProfiles } from '../src/specialist-profiles.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import {
+  openSpecialistProfiles,
+  recoverSpecialistProfiles
+} from '../src/child/specialist-profiles.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 const canonical = (v) =>
   JSON.stringify(v, (_, x) =>
     x !== null && typeof x === 'object' && !Array.isArray(x)

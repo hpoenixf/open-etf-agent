@@ -51,7 +51,7 @@ try {
   }
   const coldReadMs = Math.round(performance.now() - coldStart);
 
-  const { loadLiveConfig } = await load('live-config.mjs');
+  const { loadLiveConfig } = await load('providers/live-config.mts');
   await assert.rejects(loadLiveConfig(), { code: 'LIVE_BLOCKED' });
   const capability = JSON.parse(
     run('npm', [

@@ -4,14 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import {
   childExecutionBinding,
   createAsyncChildExecutionBindings,
   inspectChildExecutions
-} from '../src/child-execution.mjs';
+} from '../src/child/execution.mts';
 const question = 'Compare synthetic evidence.',
   documents = ['atlas-a', 'atlas-b'];
 const execution = {

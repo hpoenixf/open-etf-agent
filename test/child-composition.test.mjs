@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openSession } from '../src/session.mjs';
-import { run } from '../src/runtime.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run } from '../src/composition/runtime.mts';
 import {
   createSpecialistChildBinding,
   sourceCheckBinding,
   readSpecialistHandoff
-} from '../src/specialist-child.mjs';
+} from '../src/child/specialist.mts';
 test('versioned Child binding composes custom catalog while retaining original root, scope and handoff', async () => {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/child-composition-'));

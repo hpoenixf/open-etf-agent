@@ -3,20 +3,23 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import {
   inspectResearchRequests,
   inspectResearchTask,
   maintainOwnerGuiAdmission
-} from '../src/research-project.mjs';
-import { terraRouteUnavailable } from '../src/terra-route-health.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
+} from '../src/research-project/project.mts';
+import { terraRouteUnavailable } from '../src/providers/terra-route-health.mts';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
 import {
   OPENAI_RESPONSES_ENDPOINT,
   OPENAI_RESPONSES_MODEL
-} from '../src/openai-responses-gateway.mjs';
-import { GEMINI_FREE_ENDPOINT, GEMINI_FREE_MODEL } from '../src/gemini-free-gateway.mjs';
+} from '../src/providers/openai-responses.mts';
+import { GEMINI_FREE_ENDPOINT, GEMINI_FREE_MODEL } from '../src/providers/gemini-free.mts';
 
 const google = 'AIza' + 'A'.repeat(32),
   terra = 'synthetic-terra-not-a-secret';

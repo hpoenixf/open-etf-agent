@@ -1,8 +1,8 @@
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { submitRun } from '../../src/runtime.mjs';
-import { workRun } from '../../src/worker.mjs';
-import { openSession } from '../../src/session.mjs';
+import { submitRun } from '../../src/composition/runtime.mts';
+import { workRun } from '../../src/runtime/worker.mts';
+import { openSession } from '../../src/session/owner.mts';
 
 const [directory, action, runId, pause = '', tick] = process.argv.slice(2);
 if (!['submit', 'submit-expiring', 'work'].includes(action) || !runId)

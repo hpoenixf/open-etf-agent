@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { sha256 } from '../src/source.mjs';
-import { CLAIM_COMPARISON_METHOD, normalizeChildMethod } from '../src/child.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { CLAIM_COMPARISON_METHOD, normalizeChildMethod } from '../src/child/runner.mts';
 import {
   childExecutionBinding,
   createChildExecutionBinding,
   readChildExecutionHandoff
-} from '../src/child-execution.mjs';
+} from '../src/child/execution.mts';
 
 // Synthetic source bytes reproduce the modal mismatch found in the live C02
 // review. This fixture does not ask a model to repair it or certify semantics.

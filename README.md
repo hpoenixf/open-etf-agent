@@ -84,7 +84,7 @@ Articles can describe a broader system than the public module. Coverage records 
 <a id="quickstart"></a>
 ## Quickstart
 
-Use **Node.js 26.8.1 or newer within Node 26**, plus npm. The demo runs offline after installation and needs no model key. The [reproducible release build](scripts/deploy/build-open-release.sh) and the optional [pinned web proxy profile](src/web-platform-profile.mjs) separately require **26.11.1**. If that profile reports `WEB_PLATFORM_RUNTIME_UNQUALIFIED`, use 26.11.1 for that process.
+Use **Node.js 26.8.1 or newer within Node 26**, plus npm. The demo runs offline after installation and needs no model key. The [reproducible release build](scripts/deploy/build-open-release.sh) and the optional [pinned web proxy profile](src/web/platform-profile.mts) separately require **26.11.1**. If that profile reports `WEB_PLATFORM_RUNTIME_UNQUALIFIED`, use 26.11.1 for that process.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version

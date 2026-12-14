@@ -5,9 +5,9 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { GO_DEEPSEEK_MODEL, OPENCODE_GO_CURRENT_ENDPOINT } from '../src/gateway.mjs';
-import { inspectResearchProject, inspectResearchTask } from '../src/research-project.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { GO_DEEPSEEK_MODEL, OPENCODE_GO_CURRENT_ENDPOINT } from '../src/providers/chat.mts';
+import { inspectResearchProject, inspectResearchTask } from '../src/research-project/project.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
 const exec = promisify(execFile);

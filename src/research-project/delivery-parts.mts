@@ -1,9 +1,9 @@
-import { runSessionEffectsSync } from '../session-row-effects.mjs';
+import { runSessionEffectsSync } from '../session/row-effects.mts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { validateSource } from '../source.mjs';
-import { validateSourceDescriptor } from '../results.mjs';
-import { webProvenanceSha256 } from '../web-source.mjs';
+import { validateSource } from '../artifacts/source.mts';
+import { validateSourceDescriptor } from '../artifacts/result-store.mts';
+import { webProvenanceSha256 } from '../artifacts/web-source.mts';
 import {
   RESEARCH_DELIVERY_LIMITS,
   validDeliveryId as id,

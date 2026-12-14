@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { preparePublication } from '../src/publication.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { preparePublication } from '../src/artifacts/publication.mts';
 
 const body = '已提交正文。\nOriginal transaction body.';
 const bindings = {

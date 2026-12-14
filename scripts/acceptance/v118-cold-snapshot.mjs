@@ -10,9 +10,9 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {DatabaseSync} from 'node:sqlite';
 import {Client} from 'pg';
-import {createSharedAdmission} from '../../src/admission.mjs';
-import {createResearchProject, submitResearchTask, cancelResearchTask, inspectResearchCapacity, workResearchTask} from '../../src/research-project.mjs';
-import {importProjectSources} from '../../src/project-sources.mjs';
+import {createSharedAdmission} from '../../src/admission/owner.mts';
+import {createResearchProject, submitResearchTask, cancelResearchTask, inspectResearchCapacity, workResearchTask} from '../../src/research-project/project.mts';
+import {importProjectSources} from '../../src/research-project/sources.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const url = new URL(connectionString);

@@ -1,6 +1,6 @@
-import { run } from '../../src/runtime.mjs';
-import { openSession } from '../../src/session.mjs';
-import { sourceCheckBinding, createSpecialistChildBinding } from '../../src/specialist-child.mjs';
+import { run } from '../../src/composition/runtime.mts';
+import { openSession } from '../../src/session/owner.mts';
+import { sourceCheckBinding, createSpecialistChildBinding } from '../../src/child/specialist.mts';
 const [directory, mode, stop = '', runId = '', logicalTick = '', initialBlockMs = '0'] =
   process.argv.slice(2);
 // This fixture tests crash boundaries, not wall-time lease expiry under load.

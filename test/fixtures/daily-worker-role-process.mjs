@@ -1,5 +1,5 @@
-import { startLocalGui, startLocalScheduledWorker } from '../../src/gui-server.mjs';
-import { createScheduledReportEmailHook } from '../../src/scheduled-report-email.mjs';
+import { startLocalGui, startLocalScheduledWorker } from '../../src/gui-host/server.mts';
+import { createScheduledReportEmailHook } from '../../src/schedule/report-email.mts';
 
 const [projectDir, role, scenario] = process.argv.slice(2);
 const hold = scenario === 'hold-unknown';

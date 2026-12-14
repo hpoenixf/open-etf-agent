@@ -4,7 +4,7 @@ import {
   normalizeChatCompletion,
   createChatGateway,
   projectProviderProtocolDiagnostic
-} from '../src/gateway.mjs';
+} from '../src/providers/chat.mts';
 const completion = (message, finish_reason) => ({
   choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason }]
 });

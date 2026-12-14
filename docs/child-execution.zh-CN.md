@@ -13,7 +13,7 @@ v0.22 提供有界 Child 执行，参见[分阶段验收与边界](verification/
 通过原项目初始化/更新 API 或 JSON CLI 配置启用。保留已有 Gateway、限制和数据授权，添加 `child` 能力及以下字段：
 
 ```js
-import {CLAIM_COMPARISON_METHOD} from './src/child.mjs';
+import {CLAIM_COMPARISON_METHOD} from './src/child/runner.mts';
 
 const childExecution = {
   schemaVersion: 'child-execution@1',

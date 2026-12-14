@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { acquireProjectWebSources, inspectWebAcquisition } from '../src/web-acquisition.mjs';
+import { acquireProjectWebSources, inspectWebAcquisition } from '../src/web/acquisition.mts';
 import {
   createResearchProject,
   submitResearchTask,
   workResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { importProjectSources, loadProjectSources } from '../src/project-sources.mjs';
-import { sha256 } from '../src/source.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources, loadProjectSources } from '../src/research-project/sources.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 import { runResearchCli, parseResearchArguments } from '../src/research-cli.mjs';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
@@ -292,7 +292,7 @@ test('Cold terminal inspection rejects forged counters and validates the selecte
 });
 
 test('Failed terminal counters are bounded local observations, and unobserved dispatch stays null', async (t) => {
-  const { validateWebAcquisitionTerminal } = await import('../src/web-acquisition-records.mjs');
+  const { validateWebAcquisitionTerminal } = await import('../src/web/acquisition-records.mts');
   const network = mockWebNetwork(t, {
       routes: { ...routes, [url]: { status: 403, body: 'denied' } }
     }),
@@ -329,8 +329,8 @@ test('Failed terminal counters are bounded local observations, and unobserved di
 });
 
 test('2 MiB HTML with a small extract is retained and cold-readable; larger input is rejected', async (t) => {
-  const { WEB_ORIGINAL_MAX_BYTES } = await import('../src/web-policy.mjs');
-  const { openArtifactStore } = await import('../src/artifacts.mjs');
+  const { WEB_ORIGINAL_MAX_BYTES } = await import('../src/web/policy.mts');
+  const { openArtifactStore } = await import('../src/artifacts/store.mts');
   const head = '<html><body><p>Visible source evidence.</p><!--',
     tail = '--></body></html>';
   const original = Buffer.from(
@@ -372,7 +372,7 @@ test('2 MiB HTML with a small extract is retained and cold-readable; larger inpu
 });
 
 test('Archived direct and platform plans retain their exact old limits and admit no mixed profiles', async () => {
-  const { normalizeWebAcquisitionPlan } = await import('../src/web-acquisition-records.mjs');
+  const { normalizeWebAcquisitionPlan } = await import('../src/web/acquisition-records.mts');
   const limits = {
     urls: 4,
     originalBytes: 524288,

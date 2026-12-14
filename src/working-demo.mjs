@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { run } from './runtime.mjs';
-import { openMemoryLibrary } from './memory.mjs';
-import { createMemoryBindings } from './memory-tools.mjs';
-import { createRootBudget } from './cooperation.mjs';
-import { sha256 } from './source.mjs';
+import { run } from './composition/runtime.mts';
+import { openMemoryLibrary } from './memory/library.mts';
+import { createMemoryBindings } from './memory/tools.mts';
+import { createRootBudget } from './runtime/cooperation.mts';
+import { sha256 } from './artifacts/source.mts';
 const final = (text) => ({ kind: 'final', text });
 const call = (id, name, args = {}) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 export async function runMemoryDemo({ libraryDirectory, outputRoot, signal }) {

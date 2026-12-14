@@ -49,9 +49,9 @@ type OriginalDocument = {
 };
 type Basis = Parameters<Awaited<ReturnType<typeof createResultStore>>['verifySnapshot']>[0];
 
-import { createResultStore } from '../results.mjs';
-import { loadProjectSources } from '../project-sources.mjs';
-import { sha256 } from '../source.mjs';
+import { createResultStore } from '../artifacts/result-store.mts';
+import { loadProjectSources } from '../research-project/sources.mts';
+import { sha256 } from '../artifacts/source.mts';
 
 // Read-only historical projection. The Result owner, not model prose or an
 // index hint, verifies the exact original calculation and selected operands.

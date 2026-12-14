@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectProposalTrace } from '../src/live-trace.mjs';
+import { projectProposalTrace } from '../src/providers/live-trace.mts';
 const scope = {
   allowedTools: ['calculate_change', 'save_report'],
   allowedSourceIds: ['atlas-a@A-2026-01:p1'],

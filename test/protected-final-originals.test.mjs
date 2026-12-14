@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { finalizeFromOriginals } from '../src/protected-final-originals.mjs';
+import { finalizeFromOriginals } from '../src/runtime/protected-final-originals.mts';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 function original(id, name = 'public_web_read') {

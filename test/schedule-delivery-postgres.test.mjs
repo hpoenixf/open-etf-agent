@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createActionConfirmations } from '../src/action-confirmation.mjs';
+import { createActionConfirmations } from '../src/actions/confirmation.mts';
 import { ownerScheduleConversation } from '../src/schedule-delivery/conversation-source.mjs';
 import { createScheduledDelivery } from '../src/schedule-delivery/service.mjs';
 import { createScheduledDeliveryHandler } from '../src/schedule-delivery/http.mjs';

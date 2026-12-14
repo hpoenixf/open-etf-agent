@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createTaskTime } from '../temporal.mjs';
-import { PUBLICATION_BINDING } from '../publication.mjs';
+import { createTaskTime } from '../runtime/temporal.mts';
+import { PUBLICATION_BINDING } from '../artifacts/publication.mts';
 
 import type {
   Checkpoint,

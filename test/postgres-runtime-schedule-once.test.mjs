@@ -11,7 +11,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import pg from 'pg';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
-import { projectPostgres } from '../src/project-persistence.mjs';
+import { projectPostgres } from '../src/research-project/persistence.mts';
 import { runResearchCli } from '../src/research-cli.mjs';
 import {
   inspectResearchCapacity,
@@ -19,9 +19,9 @@ import {
   inspectResearchScheduledTask,
   materializeResearchScheduledTask,
   readResearchOutput
-} from '../src/research-project.mjs';
-import { scheduleRunId } from '../src/schedule.mjs';
-import { openSession } from '../src/session.mjs';
+} from '../src/research-project/project.mts';
+import { scheduleRunId } from '../src/schedule/schedule.mts';
+import { openSession } from '../src/session/owner.mts';
 
 const url = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const source = 'Original synthetic one-shot research.\n';

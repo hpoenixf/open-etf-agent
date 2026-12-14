@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { lstat, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { startLocalGui, startLocalScheduledWorker } from '../../src/gui-server.mjs';
+import { startLocalGui, startLocalScheduledWorker } from '../../src/gui-host/server.mts';
 
 const mode = process.argv[2];
 assert.ok(['missing-daily-schema', 'ready'].includes(mode), 'select disposable schema variant');

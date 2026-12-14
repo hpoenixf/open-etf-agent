@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, rm, readFile, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openResearchMaterials } from '../src/research-materials.mjs';
-import { loadProjectSources } from '../src/project-sources.mjs';
+import { openResearchMaterials } from '../src/research-project/materials.mts';
+import { loadProjectSources } from '../src/research-project/sources.mts';
 async function setup(fn) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/materials-'));
@@ -125,7 +125,7 @@ test('selected old manifest is frozen by original task owner after replacement/r
       inspectResearchTask,
       workResearchTask,
       readResearchReport
-    } = await import('../src/research-project.mjs');
+    } = await import('../src/research-project/project.mts');
     const p = await createResearchProject({
       directory: root,
       config: {
@@ -217,7 +217,7 @@ test('two independent processes race the same expected revision: exactly one com
     await writeFile(b, 'second');
     const run = (path) =>
       new Promise((resolve) => {
-        const script = `import {openResearchMaterials} from ${JSON.stringify(new URL('../src/research-materials.mjs', import.meta.url).href)};try{const s=await openResearchMaterials(${JSON.stringify({ projectDir: root, projectId: 'synthetic' })});await s.import(${JSON.stringify({ id: 's', file: path, expectedRevision: 1 })});console.log('ok');}catch(e){console.log(e.code);}`;
+        const script = `import {openResearchMaterials} from ${JSON.stringify(new URL('../src/research-project/materials.mts', import.meta.url).href)};try{const s=await openResearchMaterials(${JSON.stringify({ projectDir: root, projectId: 'synthetic' })});await s.import(${JSON.stringify({ id: 's', file: path, expectedRevision: 1 })});console.log('ok');}catch(e){console.log(e.code);}`;
         const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
         let out = '',
           err = '';
@@ -275,9 +275,9 @@ test('new material version cannot reuse old dynamic-knowledge source binding or 
       updateResearchProject,
       submitResearchTask,
       inspectResearchProject
-    } = await import('../src/research-project.mjs');
-    const { acquireKnowledgeVectors } = await import('../src/knowledge-acquisition.mjs');
-    const { pageVectorIdentity } = await import('../src/knowledge-query-tool.mjs');
+    } = await import('../src/research-project/project.mts');
+    const { acquireKnowledgeVectors } = await import('../src/knowledge/acquisition.mts');
+    const { pageVectorIdentity } = await import('../src/knowledge/query-tool.mts');
     const config = {
       schemaVersion: 'research-project@1',
       gateway: { mode: 'fixture', provider: 'test', protocol: 'fixture@1', model: 'fixture' },

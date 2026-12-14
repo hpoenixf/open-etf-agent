@@ -1,7 +1,7 @@
 // Local-only transport for the existing Project/Recovery CLI. The .invalid
 // endpoint and its placeholder cannot reach a real provider from these tests.
 import assert from 'node:assert/strict';
-import { sha256 } from '../../src/source.mjs';
+import { sha256 } from '../../src/artifacts/source.mts';
 
 export const orderedEndpoint = 'https://ordered-fixture.invalid/v1/chat/completions';
 export const orderedSource = 'Original synthetic ordered delivery evidence.\n';

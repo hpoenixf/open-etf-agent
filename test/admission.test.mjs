@@ -5,10 +5,10 @@ import { fork } from 'node:child_process';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createSharedAdmission } from '../src/admission.mjs';
-import { openSession } from '../src/session.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
-import { run as executeRun, submitRun } from '../src/runtime.mjs';
+import { createSharedAdmission } from '../src/admission/owner.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { run as executeRun, submitRun } from '../src/composition/runtime.mts';
 
 const fixtureLeaseMs = 5000;
 const bindings = {

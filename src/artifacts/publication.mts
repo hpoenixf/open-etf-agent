@@ -1,4 +1,4 @@
-import { validatePublicReportAssessment } from '../report-assessment.mjs';
+import { validatePublicReportAssessment } from './assessment.mts';
 import { createHash } from 'node:crypto';
 
 // Text-only adaptation of the original Publication contract. Not an Artifact receipt.

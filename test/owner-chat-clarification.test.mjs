@@ -6,7 +6,7 @@ import {
   createResearchProject,
   inspectResearchProject,
   inspectResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 import {
   createConversation,
   listConversationQuestions,
@@ -14,7 +14,7 @@ import {
   respondConversationQuestion,
   submitConversationMessage,
   workConversationMessage
-} from '../src/conversation.mjs';
+} from '../src/conversation/service.mts';
 
 const config = {
   schemaVersion: 'research-project@1',

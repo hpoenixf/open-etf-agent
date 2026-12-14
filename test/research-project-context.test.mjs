@@ -11,9 +11,9 @@ import {
   inspectResearchTask,
   workResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { importProjectSources, loadProjectSources } from '../src/project-sources.mjs';
-import { readTimeline } from '../src/observe.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources, loadProjectSources } from '../src/research-project/sources.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
 const config = () => ({
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'test', protocol: 'fixture@1', model: 'context-contract' },

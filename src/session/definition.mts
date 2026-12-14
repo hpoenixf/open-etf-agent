@@ -3,19 +3,19 @@ import {
   DAILY_BRIEF_BUDGET,
   INPUT_CHART_PROMPT_REVISION
 } from '../runtime/product-contract.mts';
-import { isResearchToolMenu } from '../research-tool-menu.mjs';
-import { isReasoningEffort } from '../gateway.mjs';
-import { validResearchProfile } from '../research-intent.mjs';
-import { validateKnowledgeQueryConfig } from '../knowledge-query-session.mjs';
-import { validateInteractionDefinition } from '../human-interaction.mjs';
-import { validateControlObservations } from '../run-control.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../source.mjs';
+import { isResearchToolMenu } from '../tools/research-tool-menu.mts';
+import { isReasoningEffort } from '../providers/chat.mts';
+import { validResearchProfile } from '../tools/research-intent.mts';
+import { validateKnowledgeQueryConfig } from '../knowledge/query-session.mts';
+import { validateInteractionDefinition } from '../human/interaction.mts';
+import { validateControlObservations } from '../runtime/run-control.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../artifacts/source.mts';
 import {
   hasOwnerClarification,
   hasResponseComposition,
   validateResponseProfile
-} from '../human-response.mjs';
-import { validateTaskTime } from '../temporal.mjs';
+} from '../human/response.mts';
+import { validateTaskTime } from '../runtime/temporal.mts';
 import { validateSessionCheckpoint } from './checkpoint-profile.mts';
 import { fields, fail, identifier, hash, json, MAX_CHECKPOINT_JSON } from './codec.mts';
 import type { RunRow, RootRow } from './row-view.mts';

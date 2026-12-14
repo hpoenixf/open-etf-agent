@@ -1,8 +1,8 @@
-import { webOriginalArtifactId } from '../web-source.mjs';
+import { webOriginalArtifactId } from './web-source.mts';
 import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import { publishImmutable, safeDirectory } from '../storage-files.mjs';
-import { sha256 } from '../source.mjs';
+import { publishImmutable, safeDirectory } from '../storage/files.mts';
+import { sha256 } from './source.mts';
 import type {
   ArtifactStore,
   ArtifactEffect,

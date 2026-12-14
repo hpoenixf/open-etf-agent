@@ -1,4 +1,4 @@
-import { sha256 } from '../source.mjs';
+import { sha256 } from '../artifacts/source.mts';
 import type { RuntimeToolCall } from '../runtime/proposal.mts';
 type WriteOperation = 'save' | 'revise' | 'forget';
 type Fields = Record<string, unknown>;

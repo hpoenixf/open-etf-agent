@@ -5,9 +5,9 @@ import { watch } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { importProjectSources, loadProjectSources } from '../src/project-sources.mjs';
-import { sha256, readCatalogPage } from '../src/source.mjs';
-import { openPdfInput } from '../src/pdf-input.mjs';
+import { importProjectSources, loadProjectSources } from '../src/research-project/sources.mts';
+import { sha256, readCatalogPage } from '../src/artifacts/source.mts';
+import { openPdfInput } from '../src/pdf/input.mts';
 const testRoot = fileURLToPath(new URL('../test-output/', import.meta.url));
 async function setup(fn) {
   await mkdir(testRoot, { recursive: true });
@@ -241,7 +241,7 @@ test('cold process restore consumes only selected snapshot identity', () =>
     const path = await selected(input, 'a.md', 'Persisted evidence.'),
       first = await importProjectSources({ projectDir, files: [path] });
     await rm(input, { recursive: true });
-    const moduleUrl = new URL('../src/project-sources.mjs', import.meta.url).href;
+    const moduleUrl = new URL('../src/research-project/sources.mts', import.meta.url).href;
     const script = `import {loadProjectSources} from ${JSON.stringify(moduleUrl)};const result=await loadProjectSources(${JSON.stringify({ projectDir, manifestSha256: first.manifestSha256 })});process.stdout.write(JSON.stringify(result));`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
       encoding: 'utf8',

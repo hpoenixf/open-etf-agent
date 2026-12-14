@@ -1,5 +1,5 @@
-import { normalizeChildMethod } from '../child.mjs';
-import { normalizeDocumentCatalog, sha256 } from '../source.mjs';
+import { normalizeChildMethod } from './runner.mts';
+import { normalizeDocumentCatalog, sha256 } from '../artifacts/source.mts';
 
 export type ScopeInput = {
   question?: unknown;

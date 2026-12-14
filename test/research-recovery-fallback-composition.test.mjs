@@ -6,8 +6,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
-import * as admission from '../src/admission.mjs';
-import { GO_DEEPSEEK_MODEL } from '../src/gateway.mjs';
+import * as admission from '../src/admission/owner.mts';
+import { GO_DEEPSEEK_MODEL } from '../src/providers/chat.mts';
 
 // This is an explicit integration gate, not a claim that the independent .124
 // candidate owns or ships the separate .123 route implementation.

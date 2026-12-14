@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openOwnerWind, OWNER_WIND_TOOL_NAMES, prepareOwnerWind } from '../src/gui-owner-wind.mjs';
+import {
+  openOwnerWind,
+  OWNER_WIND_TOOL_NAMES,
+  prepareOwnerWind
+} from '../src/gui-host/owner-wind.mts';
 
 const key = 'synthetic-wind-fixture-key';
 const q = { windCode: '588200.SH', beginDate: '2026-06-01', endDate: '2026-06-03' };

@@ -3,7 +3,7 @@
 // Committed means durable Publication, not notification delivery to a user.
 // Original Project APIs own receipt validation and artifact byte readback.
 import {createHash} from 'node:crypto';
-import {inspectResearchTask,readResearchOutput} from '../../src/research-project.mjs';
+import {inspectResearchTask,readResearchOutput} from '../../src/research-project/project.mts';
 const fingerprint=text=>({sha256:createHash('sha256').update(text).digest('hex'),bytes:Buffer.byteLength(text)});
 export async function inspectResearchDelivery({projectDir,runId}) {
  const {run}=await inspectResearchTask({projectDir,runId});

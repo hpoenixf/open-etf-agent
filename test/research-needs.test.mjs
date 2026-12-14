@@ -4,14 +4,14 @@ import {
   researchProfileFor,
   DEEP_EVIDENCE_REVISION,
   RESEARCH_NEEDS_REVISION
-} from '../src/research-intent.mjs';
+} from '../src/tools/research-intent.mts';
 import {
   readResearchNeeds,
   researchNeedsTool,
   researchNeedsInstruction,
   RESEARCH_NEEDS_TOOL,
   RESEARCH_NEEDS_RECEIPT
-} from '../src/research-needs.mjs';
+} from '../src/research-project/needs.mts';
 const profile = researchProfileFor('deep', RESEARCH_NEEDS_REVISION);
 const auto = researchProfileFor('auto', RESEARCH_NEEDS_REVISION);
 const prompt = { role: 'user', content: 'This is the exact original user question.' };

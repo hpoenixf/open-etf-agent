@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
-import { startLocalGui, startLocalScheduledWorker } from '../gui-server.mjs';
-import { readProjectJson } from '../research-project.mjs';
-import { configuredProjectPostgresUrl } from '../project-persistence.mjs';
+import { startLocalGui, startLocalScheduledWorker } from './server.mts';
+import { readProjectJson } from '../research-project/project.mts';
+import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
 
 type Host =
   Awaited<ReturnType<typeof startLocalGui>> | Awaited<ReturnType<typeof startLocalScheduledWorker>>;

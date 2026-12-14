@@ -1,7 +1,7 @@
 import {resolve} from 'node:path';
-import {loadLiveConfig} from '../src/live-config.mjs';
-import {runPinnedValidation} from '../src/live-validation.mjs';
-import {parseLiveOptions} from '../src/live-options.mjs';
+import {loadLiveConfig} from '../src/providers/live-config.mts';
+import {runPinnedValidation} from '../src/providers/live-validation.mts';
+import {parseLiveOptions} from '../src/providers/live-options.mts';
 const controller=new AbortController();const cancel=()=>controller.abort();process.on('SIGINT',cancel);process.on('SIGTERM',cancel);
 try{
  const options=parseLiveOptions(process.argv.slice(2));

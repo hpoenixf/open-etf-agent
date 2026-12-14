@@ -1,6 +1,6 @@
-import { previewReminderWrite, actionReminder } from '../../src/action-reminders.mjs';
-import { reminderConfirmationAdapter } from '../../src/reminder-confirmation.mjs';
-import { openOnceScheduleActions } from '../../src/action-schedule-confirmation.mjs';
+import { previewReminderWrite, actionReminder } from '../../src/actions/reminders.mts';
+import { reminderConfirmationAdapter } from '../../src/actions/reminder-confirmation.mts';
+import { openOnceScheduleActions } from '../../src/actions/schedule-confirmation.mts';
 
 async function contracts(store: string) {
   const adapter = reminderConfirmationAdapter(store);

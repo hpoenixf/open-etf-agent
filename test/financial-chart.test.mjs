@@ -6,7 +6,7 @@ import {
   createFinancialChartSkill,
   projectFinancialChart,
   CHART_TOOL_NAME
-} from '../src/financial-chart.mjs';
+} from '../src/finance/chart/core.mts';
 import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
 const runId = 'run-1',
   callId = 'chart-1',

@@ -1,5 +1,5 @@
 import {isAbsolute} from 'node:path';
-import {createOwnerPortfolioTool,readPrivatePortfolioJson} from '../src/owner-portfolio-snapshot.mjs';
+import {createOwnerPortfolioTool,readPrivatePortfolioJson} from '../src/portfolio-ledger/statement.mts';
 import {projectPortfolioLookThrough} from '../src/portfolio-ledger/portfolio-look-through.mjs';
 
 const [statement,flag,composition,...rest]=process.argv.slice(2);

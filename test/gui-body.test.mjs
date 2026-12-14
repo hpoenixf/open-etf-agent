@@ -5,11 +5,11 @@ import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { createLocalGuiWorkspace } from '../src/gui-server.mjs';
-import { createConversation, submitConversationMessage } from '../src/conversation.mjs';
-import { inspectResearchTask } from '../src/research-project.mjs';
-import { openSession } from '../src/session.mjs';
-import { preparePublication } from '../src/publication.mjs';
+import { createLocalGuiWorkspace } from '../src/gui-host/server.mts';
+import { createConversation, submitConversationMessage } from '../src/conversation/service.mts';
+import { inspectResearchTask } from '../src/research-project/project.mts';
+import { openSession } from '../src/session/owner.mts';
+import { preparePublication } from '../src/artifacts/publication.mts';
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const conv = '/api/conversations/exact';

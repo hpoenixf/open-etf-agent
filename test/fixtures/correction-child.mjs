@@ -1,5 +1,5 @@
-import { run } from '../../src/runtime.mjs';
-import { openSession } from '../../src/session.mjs';
+import { run } from '../../src/composition/runtime.mts';
+import { openSession } from '../../src/session/owner.mts';
 const [directory, stop = '', runId = '', mode = 'correct', logicalTick = ''] =
   process.argv.slice(2);
 // Crash-boundary fixture, not a wall-clock heartbeat test.

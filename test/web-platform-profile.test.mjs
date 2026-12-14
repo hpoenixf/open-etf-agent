@@ -12,8 +12,8 @@ import {
   platformPinnedTransport,
   validateDnsAnswer,
   createPlatformResolver
-} from '../src/web-platform-profile.mjs';
-import { acquireWebPage } from '../src/web-transport.mjs';
+} from '../src/web/platform-profile.mts';
+import { acquireWebPage } from '../src/web/transport.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 const host = 'example.org',
   address = { address: '93.184.216.34', family: 4 };

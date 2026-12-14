@@ -46,8 +46,8 @@ test('trusted CLI Gateway factory receives original Session; prepare and termina
   const original = await runSpecialistDemo({ directory: root + '/source' });
   const module = root + '/host.mjs',
     marker = root + '/calls';
-  const gatewayUrl = new URL('../src/gateway.mjs', import.meta.url).href,
-    admissionUrl = new URL('../src/admission.mjs', import.meta.url).href;
+  const gatewayUrl = new URL('../src/providers/chat.mts', import.meta.url).href,
+    admissionUrl = new URL('../src/admission/owner.mts', import.meta.url).href;
   await writeFile(
     module,
     `import {appendFile} from 'node:fs/promises';\nimport {createChatGateway} from ${JSON.stringify(gatewayUrl)};\nimport {createSharedAdmission} from ${JSON.stringify(admissionUrl)};\nexport const gatewayBinding={mode:'live',provider:'offline',protocol:'chat-completions',model:'synthetic',version:'1'};\nexport async function createGateway({session,directory,runId}){await appendFile(${JSON.stringify(marker)},'factory\\n');const admission=await createSharedAdmission({directory:directory+'/capacity',routeId:'synthetic'});const native=createChatGateway({endpoint:'https://synthetic.invalid/chat/completions',model:'synthetic',apiKey:'synthetic-placeholder',authorization:{providerApproved:true,syntheticDataApproved:true,costApproved:true},fetchImpl:async()=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({findings:[],unchecked:['Offline fixture only.']})}}]}),{status:200})});return {gateway:admission.wrap(native,{session,runId}),close:()=>admission.close()};}`

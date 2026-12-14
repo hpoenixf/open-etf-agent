@@ -10,16 +10,16 @@ import type {
 } from './contracts.mts';
 import { validateExecutionProfile } from './execution-profile.mts';
 import { canonical } from './checkpoint.mts';
-import { DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog } from '../source.mjs';
-import { PUBLICATION_BINDING } from '../publication.mjs';
-import { normalizePdfSnapshot } from '../pdf-input.mjs';
-import { isResearchToolMenu } from '../research-tool-menu.mjs';
+import { DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog } from '../artifacts/source.mts';
+import { PUBLICATION_BINDING } from '../artifacts/publication.mts';
+import { normalizePdfSnapshot } from '../pdf/input.mts';
+import { isResearchToolMenu } from '../tools/research-tool-menu.mts';
 import {
   validateSchedule,
   scheduleRunId,
   hasScheduleComposition,
   validateScheduleCompositionScope
-} from '../schedule.mjs';
+} from '../schedule/schedule.mts';
 
 const failure = (code: string) => Object.assign(new Error(code), { code });
 

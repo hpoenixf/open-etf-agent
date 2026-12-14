@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { runPinnedValidation } from '../src/live-validation.mjs';
+import { runPinnedValidation } from '../src/providers/live-validation.mts';
 const configuration = {
   endpoint: 'https://provider.example.invalid/v1/chat/completions',
   model: 'synthetic-model',
@@ -110,7 +110,7 @@ test('5.9 injected Git identity with real frozen v01 bytes executes actual Runti
     const result = await basic(output);
     assert.equal(result.baselineCommit, local);
     for (const path of [
-      'src/live-options.mjs',
+      'src/providers/live-options.mts',
       'src/providers/live-config.mts',
       'src/providers/live-options.mts',
       'src/providers/live-transport.mts',

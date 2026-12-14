@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createToolHost } from '../src/tools.mjs';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { openArtifactStore, encodeCsv } from '../src/artifacts.mjs';
-import { createHookChain } from '../src/hooks.mjs';
-import { decideRunControl } from '../src/run-control.mjs';
-import { readTimeline } from '../src/observe.mjs';
-import { sha256, DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
+import { createToolHost } from '../src/tools/host.mts';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { openArtifactStore, encodeCsv } from '../src/artifacts/store.mts';
+import { createHookChain } from '../src/tools/hooks.mts';
+import { decideRunControl } from '../src/runtime/run-control.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
+import { sha256, DOCUMENT_REVOCATION_PROFILE } from '../src/artifacts/source.mts';
 import { initialize, options as protectedOptions } from './protected-runtime-fixture.mjs';
 import {
   createResearchProject,
@@ -18,10 +18,10 @@ import {
   workResearchTask,
   inspectResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
 const call = (id, name, args) => ({ id, name, arguments: args });
 const proposal = (...calls) => ({ kind: 'calls', calls });
 const rows = [
@@ -502,7 +502,7 @@ test('public Child, calculation and corrected CSV retain same Run debit, report 
     timeline.entries.filter((e) => e.type === 'validation_correction_offered').length,
     1
   );
-  const code = `import{workResearchTask,readResearchReport,inspectResearchTask}from${JSON.stringify(new URL('../src/research-project.mjs', import.meta.url).href)};const projectDir=${JSON.stringify(projectDir)};let calls=0;const out=await workResearchTask({projectDir,runId:'csv-child',gateway:{mode:'fixture',next(){calls++;throw Error('no replay');}}});const report=await readResearchReport({projectDir,runId:'csv-child'}),state=await inspectResearchTask({projectDir,runId:'csv-child'});process.stdout.write(JSON.stringify({calls,status:out.run.status,sha256:report.report.sha256,rootUsage:state.run.rootUsage,corrections:state.run.snapshot.corrections}));`;
+  const code = `import{workResearchTask,readResearchReport,inspectResearchTask}from${JSON.stringify(new URL('../src/research-project/project.mts', import.meta.url).href)};const projectDir=${JSON.stringify(projectDir)};let calls=0;const out=await workResearchTask({projectDir,runId:'csv-child',gateway:{mode:'fixture',next(){calls++;throw Error('no replay');}}});const report=await readResearchReport({projectDir,runId:'csv-child'}),state=await inspectResearchTask({projectDir,runId:'csv-child'});process.stdout.write(JSON.stringify({calls,status:out.run.status,sha256:report.report.sha256,rootUsage:state.run.rootUsage,corrections:state.run.snapshot.corrections}));`;
   const cold = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
     encoding: 'utf8',
     timeout: 10000,

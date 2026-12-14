@@ -8,19 +8,19 @@ import {
   documentCatalogBinding,
   readCatalogPage,
   validateSource
-} from '../src/source.mjs';
+} from '../src/artifacts/source.mts';
 import {
   normalizeWebProvenance,
   webDocumentIdentity,
   webOriginalArtifactId,
   webOriginalBytes,
   webProvenanceSha256
-} from '../src/web-source.mjs';
-import { createResultStore } from '../src/results.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { startReader } from '../src/reader.mjs';
-import { run } from '../src/runtime.mjs';
+} from '../src/artifacts/web-source.mts';
+import { createResultStore } from '../src/artifacts/result-store.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { startReader } from '../src/reader/server.mts';
+import { run } from '../src/composition/runtime.mts';
 
 const raw = Buffer.from(
   '<!doctype html><html><body><p>Original synthetic selected fact.</p><script>throw Error("must never execute")</script></body></html>'

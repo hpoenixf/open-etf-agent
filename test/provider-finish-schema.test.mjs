@@ -7,11 +7,11 @@ import {
   normalizeChatCompletion,
   createChatGateway,
   projectProviderProtocolDiagnostic
-} from '../src/gateway.mjs';
-import { readChatStream, projectStreamProtocolDiagnostic } from '../src/stream.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { run, validateRuntimeCheckpoint } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
+} from '../src/providers/chat.mts';
+import { readChatStream, projectStreamProtocolDiagnostic } from '../src/providers/stream.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { run, validateRuntimeCheckpoint } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
 import { prepareResultConsumption } from '../src/result-consumption-demo.mjs';
 const cases = [
   ['length', 'incomplete', 'PROVIDER_OUTPUT_INCOMPLETE'],

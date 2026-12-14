@@ -4,13 +4,13 @@ import { readFile, mkdtemp, writeFile, symlink, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { sha256, validateSource } from '../src/source.mjs';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { sha256, validateSource } from '../src/artifacts/source.mts';
 const fixtures = JSON.parse(
   await readFile(new URL('../fixtures/local-pdf.json', import.meta.url), 'utf8')
 ).documents;
 const bytes = (id) => Buffer.from(fixtures[id].base64, 'base64');
-const api = () => import('../src/pdf-input.mjs');
+const api = () => import('../src/pdf/input.mts');
 async function setup(id = 'text') {
   const directory = await mkdtemp(join(tmpdir(), 'open-pdf-'));
   const path = join(directory, 'selected.pdf');
@@ -154,7 +154,7 @@ test(
     const s = await setup(),
       path = join(s.directory, 'pipe.pdf');
     execFileSync('mkfifo', [path]);
-    const script = `import assert from 'node:assert/strict';import{openPdfInput}from${JSON.stringify(new URL('../src/pdf-input.mjs', import.meta.url).href)};const owner=openPdfInput({input:{path:${JSON.stringify(path)}},store:{put(){throw new Error('must not store a FIFO');}}});try{await assert.rejects(owner.readPage(1),e=>e.code==='PDF_UNSAFE_FILE');}finally{await owner.close();}process.stdout.write('FIFO rejected and closed');`;
+    const script = `import assert from 'node:assert/strict';import{openPdfInput}from${JSON.stringify(new URL('../src/pdf/input.mts', import.meta.url).href)};const owner=openPdfInput({input:{path:${JSON.stringify(path)}},store:{put(){throw new Error('must not store a FIFO');}}});try{await assert.rejects(owner.readPage(1),e=>e.code==='PDF_UNSAFE_FILE');}finally{await owner.close();}process.stdout.write('FIFO rejected and closed');`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
       encoding: 'utf8',
       timeout: 5000

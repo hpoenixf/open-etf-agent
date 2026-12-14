@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { projectContext } from '../src/context.mjs';
-import { sha256 } from '../src/source.mjs';
-import { run } from '../src/runtime.mjs';
+import { projectContext } from '../src/runtime/context.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { run } from '../src/composition/runtime.mts';
 const group = (id, text) => {
   const value = {
     sourceId: id,
@@ -111,7 +111,7 @@ test('Gateway-only hard envelope fails before reservation, with no new tools or 
   assert.equal(calls, 0);
 });
 
-import { createToolHost } from '../src/tools.mjs';
+import { createToolHost } from '../src/tools/host.mts';
 import {
   createResearchProject,
   submitResearchTask,
@@ -119,8 +119,8 @@ import {
   inspectResearchTask,
   validateResearchConfig,
   updateResearchProject
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 async function project(configExtra = {}) {
@@ -361,7 +361,7 @@ test('Gateway-only narrow profile cannot manufacture reread capability for an ov
   assert.equal(result.rootUsage.model, 1);
   assert.equal(result.toolsDispatched, 1);
 });
-import { readTimeline } from '../src/observe.mjs';
+import { readTimeline } from '../src/runtime/observe.mts';
 test('existing timeline consumes numeric fitting observations without exposing injected payload', async () => {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/fit-observe-'));

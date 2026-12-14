@@ -4,27 +4,31 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import {
   createResearchProject,
   inspectResearchTask,
   submitResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 import {
   readDeepResearchProgress,
   researchProfileFor,
   DEEP_EVIDENCE_REVISION
-} from '../src/research-intent.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+} from '../src/tools/research-intent.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import {
   openOwnerWeb,
   OWNER_WEB_EXCERPTS,
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_WEB_EXCERPTS_REDIRECT_MISS
-} from '../src/gui-owner-web.mjs';
+} from '../src/gui-host/owner-web.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
-import { paginateWebText, WEB_TEXT_PAGE_BYTES, webTextPageSizes } from '../src/web-text-pages.mjs';
+import {
+  paginateWebText,
+  WEB_TEXT_PAGE_BYTES,
+  webTextPageSizes
+} from '../src/artifacts/web-text-pages.mts';
 
 const url = 'https://example.com/official';
 const manifestSha256 = 'a'.repeat(64),

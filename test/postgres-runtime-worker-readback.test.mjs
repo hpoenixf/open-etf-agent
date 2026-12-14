@@ -9,9 +9,9 @@ import {
   postgresOwnerScope,
   postgresScopeLockKey
 } from '../src/postgres/owner-scope.mts';
-import { run, submitRun } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { workRun } from '../src/worker.mjs';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { workRun } from '../src/runtime/worker.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 

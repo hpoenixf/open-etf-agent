@@ -1,6 +1,6 @@
 import type { ResponseFact } from './contracts.mts';
-import { validateInteractionFacts } from '../human-interaction.mjs';
-import { validateResponseAbsence, validateResponseFact } from '../human-response.mjs';
+import { validateInteractionFacts } from '../human/interaction.mts';
+import { validateResponseAbsence, validateResponseFact } from '../human/response.mts';
 
 export const RESPONSE_ROW_SQL = 'SELECT * FROM ordinary_responses WHERE run_id=$1';
 export const INTERACTION_ROWS_SQL =

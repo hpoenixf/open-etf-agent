@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { openMemoryLibrary } from '../src/memory.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openMemoryLibrary } from '../src/memory/library.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/memory-'));

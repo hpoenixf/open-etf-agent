@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createToolHost } from '../src/tools.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
-import { run } from '../src/runtime.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { startReader } from '../src/reader.mjs';
-import { sha256 } from '../src/source.mjs';
-import { openPdfInput } from '../src/pdf-input.mjs';
+import { createToolHost } from '../src/tools/host.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { run } from '../src/composition/runtime.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { startReader } from '../src/reader/server.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { openPdfInput } from '../src/pdf/input.mts';
 const directory = () => mkdtemp(join(tmpdir(), 'open-pdf-delivery-'));
 const fixture = JSON.parse(
   await readFile(new URL('../fixtures/local-pdf.json', import.meta.url), 'utf8')

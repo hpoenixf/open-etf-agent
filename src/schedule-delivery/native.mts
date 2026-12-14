@@ -1,11 +1,11 @@
-import { createNativeOnceSchedulePort } from '../schedule-once-native.mjs';
+import { createNativeOnceSchedulePort } from '../schedule/once-native.mts';
 import {
   inspectResearchProject,
   inspectResearchTask,
   workResearchTask,
   readResearchReport,
   cancelResearchTask
-} from '../research-project.mjs';
+} from '../research-project/project.mts';
 import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
 import { canonical, fail, hash, id, occurrenceSchedule, verifiedReport } from './model.mts';
 
@@ -29,7 +29,7 @@ type NativeProject = {
   sourceManifestSha256: string;
   expectedConfigSha256?: string;
   authorization?: OperationInput<
-    typeof import('../research-project.mjs').submitResearchTask
+    typeof import('../research-project/project.mts').submitResearchTask
   >['authorization'];
 };
 type Controls = Omit<

@@ -161,7 +161,7 @@ dailyHttpCase(
 );
 
 test('provider snippet instructions cannot admit a cleartext read or replace trusted transport hints', async (t) => {
-  const { openOwnerWeb } = await import('../src/gui-owner-web.mjs');
+  const { openOwnerWeb } = await import('../src/gui-host/owner-web.mts');
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/exa-untrusted-'));
   t.after(() => rm(projectDir, { recursive: true, force: true }));
@@ -189,7 +189,7 @@ test('provider snippet instructions cannot admit a cleartext read or replace tru
       }
     }
   });
-  const { createToolHost } = await import('../src/tools.mjs');
+  const { createToolHost } = await import('../src/tools/host.mts');
   const host = await createToolHost({
     directory: projectDir,
     extensions: [read, search],

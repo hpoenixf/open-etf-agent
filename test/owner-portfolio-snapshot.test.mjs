@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import {
   createOwnerPortfolioTool,
   projectFundStatement
-} from '../src/owner-portfolio-snapshot.mjs';
+} from '../src/portfolio-ledger/statement.mts';
 
 const owner = {},
   live = () => Date.parse('2030-04-10T12:00:00Z');

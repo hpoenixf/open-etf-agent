@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateChange, validateCalculation } from '../src/calculation.mjs';
+import { calculateChange, validateCalculation } from '../src/core/calculation.mts';
 
 const inputs = { baseline: 80, current: 100, baselineUnit: 'USD', currentUnit: 'USD' };
 const binding = {

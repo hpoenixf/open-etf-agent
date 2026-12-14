@@ -5,10 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createLocalGuiWorkspace } from '../../src/gui-server.mjs';
+import { createLocalGuiWorkspace } from '../../src/gui-host/server.mts';
 import { createOwnerMemoryHandler } from '../../src/owner-memory/http.mjs';
-import { createScheduleManagementReader } from '../../src/schedule-management-read.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../../src/gateway.mjs';
+import { createScheduleManagementReader } from '../../src/schedule/management-read.mts';
+import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../../src/providers/chat.mts';
 
 export async function launchOwnerWorkspacePreview(port = 0) {
   await mkdir('test-output', { recursive: true });

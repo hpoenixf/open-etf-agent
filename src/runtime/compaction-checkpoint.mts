@@ -1,4 +1,4 @@
-import { sha256 } from '../source.mjs';
+import { sha256 } from '../artifacts/source.mts';
 
 // Checkpoint payloads are durable: keep the historical profile checks and error
 // order together, independent of the state machine that drives new turns.

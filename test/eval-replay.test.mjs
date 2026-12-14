@@ -15,9 +15,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { run } from '../src/runtime.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { run } from '../src/composition/runtime.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 
 const exec = promisify(execFile);
 const path = (name) => fileURLToPath(new URL('../src/' + name, import.meta.url));

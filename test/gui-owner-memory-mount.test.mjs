@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
 import { createOwnerMemoryHandler } from '../src/owner-memory/http.mjs';
 
 test('owner-only GUI mounts memory management; PATCH and DELETE preserve the API receipt', async (t) => {

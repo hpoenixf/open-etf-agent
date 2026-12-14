@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { run } from '../../src/runtime.mjs';
-import { PUBLICATION_BINDING } from '../../src/publication.mjs';
-import { openSession } from '../../src/session.mjs';
+import { run } from '../../src/composition/runtime.mts';
+import { PUBLICATION_BINDING } from '../../src/artifacts/publication.mts';
+import { openSession } from '../../src/session/owner.mts';
 
 const [phase, directory, workspace, existingRunId] = process.argv.slice(2);
 const body = '已确认的合成回答。\nOriginal publication after restart.';

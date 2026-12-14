@@ -52,8 +52,8 @@ test('declaring a runtime store never falls back to SQLite, for reads or writes'
       async () => {
         const { default: assert } = await import('node:assert/strict');
         const { join } = await import('node:path');
-        const { openSession } = await import('./src/session.mjs');
-        const { createSharedAdmission } = await import('./src/admission.mjs');
+        const { openSession } = await import('./src/session/owner.mts');
+        const { createSharedAdmission } = await import('./src/admission/owner.mts');
         const directory = join(process.env.HOME, 'must-not-exist');
         for (const readOnly of [false, true]) {
           await assert.rejects(openSession({ directory, readOnly }), {
@@ -63,7 +63,8 @@ test('declaring a runtime store never falls back to SQLite, for reads or writes'
             code: 'POSTGRES_OWNER_BINDING_REQUIRED'
           });
         }
-        const { configuredProjectPostgresUrl } = await import('./src/project-persistence.mjs');
+        const { configuredProjectPostgresUrl } =
+          await import('./src/research-project/persistence.mts');
         assert.throws(() => configuredProjectPostgresUrl(), {
           code:
             process.env.OPEN_ETF_AGENT_RUNTIME_STORE === 'postgres'
@@ -85,8 +86,8 @@ test('isolated offline owners still deliberately open their own local fixture st
       const { default: assert } = await import('node:assert/strict');
       const { join } = await import('node:path');
       const { mkdir, readdir } = await import('node:fs/promises');
-      const { openSession } = await import('./src/session.mjs');
-      const { createSharedAdmission } = await import('./src/admission.mjs');
+      const { openSession } = await import('./src/session/owner.mts');
+      const { createSharedAdmission } = await import('./src/admission/owner.mts');
       const directory = join(process.env.HOME, 'offline');
       await mkdir(directory);
       const session = await openSession({ directory });
@@ -150,9 +151,9 @@ test(
         const { default: assert } = await import('node:assert/strict');
         const { randomUUID } = await import('node:crypto');
         const { join } = await import('node:path');
-        const { openNativePostgresSession } = await import('./src/session.mjs');
+        const { openNativePostgresSession } = await import('./src/session/owner.mts');
         const { openPostgresAdmissionWriter, openPostgresAdmissionReader } =
-          await import('./src/admission.mjs');
+          await import('./src/admission/owner.mts');
         const workspace = randomUUID();
         const connectionString = process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL;
         const directory = join(process.env.HOME, 'must-not-exist');

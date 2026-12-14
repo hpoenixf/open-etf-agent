@@ -52,8 +52,8 @@ type MethodRun = SourceRun &
     projection?: string;
   };
 
-import { run } from '../runtime.mjs';
-import { sha256, normalizeDocumentCatalog } from '../source.mjs';
+import { run } from '../composition/runtime.mts';
+import { sha256, normalizeDocumentCatalog } from '../artifacts/source.mts';
 export async function runReadOnlyChild({
   taskId,
   question,

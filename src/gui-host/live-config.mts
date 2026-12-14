@@ -1,10 +1,10 @@
-import { openAIResponsesCredential } from '../openai-responses-gateway.mjs';
-import { validateResearchConfig } from '../research-project.mjs';
+import { openAIResponsesCredential } from '../providers/openai-responses.mts';
+import { validateResearchConfig } from '../research-project/project.mts';
 import {
   directDeepSeekProfile,
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
-} from '../gateway.mjs';
+} from '../providers/chat.mts';
 
 const shape = (value: unknown, allowed: readonly string[]): value is Record<string, unknown> =>
   value !== null &&

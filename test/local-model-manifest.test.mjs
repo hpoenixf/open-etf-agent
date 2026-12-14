@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import {
   prepareLocalModelManifest,
   writeLocalModelManifest
-} from '../src/local-model-manifest.mjs';
+} from '../src/embedding/local-model-manifest.mts';
 test('large standard tokenizer JSON is inventoried while other JSON keeps the smaller bound', async (t) => {
   const a = await fixture(t);
   const content = JSON.stringify({ padding: 'x'.repeat(3 * 1024 ** 2) });

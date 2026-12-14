@@ -25,8 +25,8 @@ if (plan) {
 // @ts-expect-error not a supported route
 failoverRouteDescriptor('unregistered');
 
-import { createChatGateway, normalizeChatCompletion } from '../../src/gateway.mjs';
-import { readChatStream } from '../../src/stream.mjs';
+import { createChatGateway, normalizeChatCompletion } from '../../src/providers/chat.mts';
+import { readChatStream } from '../../src/providers/stream.mts';
 import type { GatewayRequest, Proposal } from '../../src/providers/contracts.mts';
 
 const answer = normalizeChatCompletion(raw);
@@ -54,9 +54,9 @@ void [results, usage];
 import {
   createOpenAIResponsesGateway,
   validateOpenAIReasoning
-} from '../../src/openai-responses-gateway.mjs';
-import { createGeminiFreeGateway } from '../../src/gemini-free-gateway.mjs';
-import { createFixtureGateway } from '../../src/fixture-gateway.mjs';
+} from '../../src/providers/openai-responses.mts';
+import { createGeminiFreeGateway } from '../../src/providers/gemini-free.mts';
+import { createFixtureGateway } from '../../src/providers/fixture.mts';
 import type { ReasoningItem } from '../../src/providers/contracts.mts';
 declare const opaque: unknown;
 validateOpenAIReasoning(opaque);

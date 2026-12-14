@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const source = resolve(new URL('../src', import.meta.url).pathname);
-const { openSession } = await import(pathToFileURL(join(source, 'session.mjs'))),
-  { run } = await import(pathToFileURL(join(source, 'runtime.mjs'))),
+const { openSession } = await import(pathToFileURL(join(source, 'session/owner.mts'))),
+  { run } = await import(pathToFileURL(join(source, 'composition/runtime.mts'))),
   { createDurableChildBinding } = await import(pathToFileURL(join(source, 'durable-child.mjs'))),
-  { sha256 } = await import(pathToFileURL(join(source, 'source.mjs')));
+  { sha256 } = await import(pathToFileURL(join(source, 'artifacts/source.mts')));
 const base = join(import.meta.dirname, '../test-output');
 await mkdir(join(base, 'owned-data'), { recursive: true });
 for (const cause of ['lease-expiry', 'new-parent-fence', 'parent-deadline', 'user-cancel'])

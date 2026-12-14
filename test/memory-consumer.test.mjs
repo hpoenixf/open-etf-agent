@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile, readdir, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openMemoryLibrary } from '../src/memory.mjs';
-import { openMemoryConsumer } from '../src/memory-consumer.mjs';
+import { openMemoryLibrary } from '../src/memory/library.mts';
+import { openMemoryConsumer } from '../src/memory/consumer.mts';
 import { runMemoryRecall } from '../src/memory-recall-demo.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
-import { run } from '../src/runtime.mjs';
-import { sha256 } from '../src/source.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { run } from '../src/composition/runtime.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 
 async function directory() {
   await mkdir('test-output', { recursive: true });

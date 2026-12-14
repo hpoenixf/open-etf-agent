@@ -9,10 +9,10 @@ import {
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_LINKED_PDF_REVISION,
   OWNER_LINKED_PDF_LOCAL_MISS
-} from '../src/gui-owner-web.mjs';
-import { extractWebPdfLinks } from '../src/web-extraction.mjs';
-import { inspectResearchTask } from '../src/research-project.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
+} from '../src/gui-host/owner-web.mts';
+import { extractWebPdfLinks } from '../src/web/extraction.mts';
+import { inspectResearchTask } from '../src/research-project/project.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 

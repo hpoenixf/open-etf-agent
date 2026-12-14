@@ -217,7 +217,7 @@ dailyHttpCase(
 
 async function recoverAcceptance(t, postgres = false) {
   const { createDailyDigestHook, inspectDailyDigestEmail } =
-    await import('../src/daily-digest-email.mjs');
+    await import('../src/schedule/daily-digest-email.mts');
   let time = at('22', '07:50'),
     models = 0,
     mail = [];
@@ -315,7 +315,7 @@ dailyHttpCase(
 );
 
 test('Resend digest requires explicit exact transport and authenticated configured origin; rotation changes consent version', async () => {
-  const { prepareOwnerDailyDigest } = await import('../src/gui-daily-digest-delivery.mjs');
+  const { prepareOwnerDailyDigest } = await import('../src/gui-host/daily-digest-delivery.mts');
   assert.equal(prepareOwnerDailyDigest({}), null);
   assert.throws(() => prepareOwnerDailyDigest({ ETF_DAILY_DIGEST_ENABLED: '1' }), {
     code: 'GUI_DAILY_DIGEST_CONFIG_INVALID'
@@ -373,7 +373,7 @@ test('Resend digest requires explicit exact transport and authenticated configur
 
 async function fullDigest(t, postgres = false) {
   const { createDailyDigestHook, inspectDailyDigestEmail } =
-    await import('../src/daily-digest-email.mjs');
+    await import('../src/schedule/daily-digest-email.mts');
   let time = at('22', '07:45'),
     modelCalls = 0,
     mails = [];

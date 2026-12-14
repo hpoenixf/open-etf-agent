@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createKnowledgeIndex, queryKnowledge } from '../src/knowledge.mjs';
+import { createKnowledgeIndex, queryKnowledge } from '../src/knowledge/index.mts';
 function index() {
   return createKnowledgeIndex({
     catalog: {

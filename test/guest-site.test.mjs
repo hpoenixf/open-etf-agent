@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { mkdir, mkdtemp, readdir, rm, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { startGuestSite } from '../src/guest-site.mjs';
+import { startGuestSite } from '../src/guest/site.mts';
 import { startPreparedAccountFixture } from './fixtures/account-site-fixture.mjs';
 
 const guestOrigin = 'https://guest.example.test',

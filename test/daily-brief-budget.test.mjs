@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
-import { dailyBriefTurn, dailySearchCount } from '../src/research-control-policy.mjs';
+import { dailyBriefTurn, dailySearchCount } from '../src/research-project/control-policy.mts';
 
 test('brief guidance starts at 15, ends search at 25 and protects the last model slots', () => {
   const turn = (searches, remainingTools = 45, slots = 12) =>

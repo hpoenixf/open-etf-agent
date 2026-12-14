@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fork } from 'node:child_process';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 const testTimeoutMs = 12000,
   leaseExpiryMarginMs = 25,
   recoveryReserveMs = 1000;

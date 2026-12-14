@@ -9,8 +9,8 @@ import {
   createResearchProject,
   submitResearchTask,
   inspectResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 const base = 'openspec/changes/v034-context-fitting';
 async function inputs() {
   const c = JSON.parse(await readFile(join(base, 'acceptance-inputs.json')));
@@ -35,7 +35,14 @@ test('frozen A14 package attests the original Runtime and rejects a different ch
   assert.equal(r.realAcceptance, 'not-started');
   assert.equal(r.priorUnknownRequests, 2);
   const matches = await Promise.all(
-    Object.entries(code).map(async ([path, bytes]) => (await readFile(path)).equals(bytes))
+    Object.entries(code).map(async ([path, bytes]) => {
+      try {
+        return (await readFile(path)).equals(bytes);
+      } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      }
+    })
   );
   if (matches.every(Boolean)) assert.deepEqual(await checkInputs(), r);
   else await assert.rejects(checkInputs(), { message: 'A14_INPUT_CONTRACT_INVALID' });

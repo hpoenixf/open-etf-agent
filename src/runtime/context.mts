@@ -1,4 +1,4 @@
-import { validateSource } from '../source.mjs';
+import { validateSource } from '../artifacts/source.mts';
 import { ORIGINAL_READ_CORRECTION } from './run-control.mts';
 type Fields = Record<string, unknown>;
 type Awaitable<T> = T | PromiseLike<T>;

@@ -4,7 +4,7 @@
 
 - Keep `npm run agent` (`src/agent/cli.mjs`) independent of product code. `npm run workspace` (`src/gui-cli.mjs`) starts the research product. Verify both with `node scripts/ci/quickstart-smoke.mjs` after a clean build.
 - Put native TypeScript in its owner directory, not directly in `src/`. For example, follow `src/conversation/turn-index.mts` for history and `src/research-project/budget-policy.mts` for research accounting. Import the owner directly inside the project.
-- Keep documented commands and the public `src/runtime.mjs` and `src/session.mjs` entry points. Before retiring any forwarding file check scripts, manifests, dynamic loads, tests and the built package, not just static imports. Do not add forwarding files for unsupported internal paths.
+- Keep documented commands and the public `src/composition/runtime.mts` and `src/session/owner.mts` entry points. Before retiring any forwarding file check scripts, manifests, dynamic loads, tests and the built package, not just static imports. Do not add forwarding files for unsupported internal paths.
 - Run `npm run build` after install and before running Workspace, account/guest browser tests, or `npm test`. Browser TypeScript lives in `src/`; the pinned build writes and verifies browser modules in `dist/browser/`. An unpacked release already contains these artifacts and does not run the compiler.
 - Run `npm run lint`, `npm run typecheck` and the relevant tests. ESLint parses native `.mts` using the TypeScript parser; strict `tsc` continues to check type and name resolution. `@types/node` is a development dependency: revisit it when code needs newer Node API declarations. Supported runtime versions are defined by `engines.node` and verified separately by Quickstart.
 

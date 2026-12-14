@@ -80,7 +80,7 @@ Only the authorized Project owner/unique writer should run recovery, with other
 catalog writers stopped. Use the Project's exact directory and project ID:
 
 ```js
-import { recoverSpecialistProfiles } from './src/specialist-profiles.mjs';
+import { recoverSpecialistProfiles } from './src/child/specialist-profiles.mts';
 const store = await recoverSpecialistProfiles({ directory, projectId });
 console.log(store.recovery); // { repairedCount, alreadyPresentCount }
 ```

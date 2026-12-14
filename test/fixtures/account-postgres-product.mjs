@@ -7,7 +7,7 @@ import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../../src/gui-server.mjs';
+import { startLocalGui } from '../../src/gui-host/server.mts';
 import { accountProjectBasename } from '../../src/account/site.mts';
 import { startPostgresAccountSite } from '../../src/account/postgres-workspace.mts';
 

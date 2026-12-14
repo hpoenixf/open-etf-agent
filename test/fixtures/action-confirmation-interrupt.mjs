@@ -1,5 +1,5 @@
-import { createActionConfirmations } from '../../src/action-confirmation.mjs';
-import { reminderConfirmationAdapter } from '../../src/reminder-confirmation.mjs';
+import { createActionConfirmations } from '../../src/actions/confirmation.mts';
+import { reminderConfirmationAdapter } from '../../src/actions/reminder-confirmation.mts';
 
 const [store, id, revision, checkpoint] = process.argv.slice(2);
 const adapter = reminderConfirmationAdapter(store);

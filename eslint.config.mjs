@@ -11,7 +11,6 @@ const controlFlowRules = {
 };
 
 // TypeScript checks undefined names and unused declarations in .mts implementations.
-// Keep the equivalent JS checks and Node globals scoped to the four server entry points.
 export default [
   { ignores: ['src/gui/vendor/**'] },
   {
@@ -22,37 +21,5 @@ export default [
     files: ['src/**/*.mts'],
     languageOptions: { parser: tsParser, sourceType: 'module' },
     rules: { ...commonRules, ...controlFlowRules }
-  },
-  {
-    files: ['src/runtime.mjs', 'src/session.mjs', 'src/research-project.mjs', 'src/tools.mjs'],
-    languageOptions: {
-      globals: {
-        AbortController: 'readonly',
-        AbortSignal: 'readonly',
-        Buffer: 'readonly',
-        process: 'readonly',
-        setTimeout: 'readonly',
-        clearTimeout: 'readonly',
-        structuredClone: 'readonly',
-        TextDecoder: 'readonly',
-        clearInterval: 'readonly',
-        setInterval: 'readonly',
-        performance: 'readonly',
-        URL: 'readonly'
-      }
-    },
-    rules: {
-      'no-undef': 'error',
-      'no-unused-vars': [
-        'error',
-        {
-          args: 'after-used',
-          varsIgnorePattern: '^_',
-          argsIgnorePattern: '^_',
-          caughtErrorsIgnorePattern: '^_'
-        }
-      ],
-      ...controlFlowRules
-    }
   }
 ];

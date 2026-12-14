@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
-import { run, submitRun } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const body = 'An original synthetic answer after native contract recovery.';

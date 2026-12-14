@@ -6,7 +6,7 @@ import {
   readSessionResponseAsync,
   validateStoredInteractions,
   validateStoredResponse
-} from '../src/session-response-rows.mjs';
+} from '../src/session/response-rows.mts';
 
 const state = {
   runId: 'run-1',

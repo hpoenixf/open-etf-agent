@@ -23,7 +23,7 @@ A new Project enables `report` and `knowledge`, uses hybrid retrieval, and binds
 }
 ```
 
-Prepare page vectors once with `scripts/prepared-knowledge.mjs prepare`; supply a seed query that is **not** a business query. `export` produces the evidence file for `run submit --knowledge-vectors`. `pageVectorIdentity` from `src/knowledge-query-tool.mjs` hashes provider, dimension and page identities, excluding the finite prepared-query cache. The [executed ten-task config](../engineering/v032-dynamic-20261118/final/config.json) and [frozen plan](../engineering/v032-dynamic-20261118/final/PLAN.safe.json) show exact qualified inputs.
+Prepare page vectors once with `scripts/prepared-knowledge.mjs prepare`; supply a seed query that is **not** a business query. `export` produces the evidence file for `run submit --knowledge-vectors`. `pageVectorIdentity` from `src/knowledge/query-tool.mts` hashes provider, dimension and page identities, excluding the finite prepared-query cache. The [executed ten-task config](../engineering/v032-dynamic-20261118/final/config.json) and [frozen plan](../engineering/v032-dynamic-20261118/final/PLAN.safe.json) show exact qualified inputs.
 
 At work time, supply a private local mapping containing only absolute paths:
 

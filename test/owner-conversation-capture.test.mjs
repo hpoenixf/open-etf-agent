@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { run } from '../src/runtime.mjs';
+import { run } from '../src/composition/runtime.mts';
 import {
   createOwnerConversationMemoryTool,
   OWNER_MEMORY_PROPOSAL_TOOL

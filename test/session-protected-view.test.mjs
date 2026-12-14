@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
+import { DOCUMENT_REVOCATION_PROFILE } from '../src/artifacts/source.mts';
 import {
   DOCUMENT_AUTHORITY_ROWS_SQL,
   readProtectedSessionViewAsync,
   validateDocumentAuthorityRows,
   validateProtectedSessionView
-} from '../src/session-protected-view.mjs';
+} from '../src/session/protected-view.mts';
 
 const authority = {
   schemaVersion: 'document-authority@1',

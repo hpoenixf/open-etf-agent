@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { openSession } from '../../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile } from '../../src/source.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE as profile } from '../../src/artifacts/source.mts';
 
 const [directory, runId, expected] = process.argv.slice(2);
 const store = await openSession({ directory, profile, readOnly: true });

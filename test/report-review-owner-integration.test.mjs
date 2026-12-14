@@ -10,18 +10,18 @@ import {
   inspectResearchTask,
   workResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { acquireProjectWebSources, inspectWebAcquisition } from '../src/web-acquisition.mjs';
-import { loadProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+} from '../src/research-project/project.mts';
+import { acquireProjectWebSources, inspectWebAcquisition } from '../src/web/acquisition.mts';
+import { loadProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import {
   prepareReportReview,
   submitReportReview,
   executeReportReview,
   readReportReview
-} from '../src/report-review.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
-import { readFixturePage } from '../src/source.mjs';
+} from '../src/artifacts/review.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
+import { readFixturePage } from '../src/artifacts/source.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
 const call = (id, name, args) => ({
@@ -229,7 +229,7 @@ test('unknown review survives process exit and independent CLI cold read/reexecu
     requestId: 'unknown-process'
   });
   const { runId } = await submitReportReview({ directory: reviewDir, request });
-  const reviewModule = new URL('../src/report-review.mjs', import.meta.url).href;
+  const reviewModule = new URL('../src/artifacts/review.mts', import.meta.url).href;
   const producer = spawnSync(
     process.execPath,
     [

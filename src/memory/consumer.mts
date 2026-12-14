@@ -1,4 +1,4 @@
-import { createMemoryBindings } from '../memory-tools.mjs';
+import { createMemoryBindings } from './tools.mts';
 
 // The mode decision precedes the owner import and all selected-library IO.
 export async function openMemoryConsumer(
@@ -14,7 +14,7 @@ export async function openMemoryConsumer(
       workingInput: undefined,
       close: async () => {}
     });
-  const { openMemoryLibrary } = await import('../memory.mjs');
+  const { openMemoryLibrary } = await import('./library.mts');
   if (typeof directory !== 'string') throw new Error('Explicit Memory directory required');
   const library = await openMemoryLibrary({ directory, writable: false });
   try {

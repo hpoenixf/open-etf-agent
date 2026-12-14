@@ -4,10 +4,10 @@ import {appendFile, readFile, rename, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import pg from 'pg';
-import {createSharedAdmission} from '../../src/admission.mjs';
-import {PUBLICATION_BINDING} from '../../src/publication.mjs';
-import {run, submitRun} from '../../src/runtime.mjs';
-import {openSession} from '../../src/session.mjs';
+import {createSharedAdmission} from '../../src/admission/owner.mts';
+import {PUBLICATION_BINDING} from '../../src/artifacts/publication.mts';
+import {run, submitRun} from '../../src/composition/runtime.mts';
+import {openSession} from '../../src/session/owner.mts';
 
 const [phase, directory, workspace] = process.argv.slice(2);
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;

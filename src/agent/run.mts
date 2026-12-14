@@ -1,4 +1,4 @@
-import { run } from '../runtime.mjs';
+import { run } from '../composition/runtime.mts';
 
 export type Turn = Readonly<{
   messages: readonly unknown[];
@@ -11,8 +11,8 @@ type LocalInput = Readonly<{
   outputRoot?: string;
   gateway:
     | { mode: string; next(turn: Turn): Promise<unknown> }
-    | ReturnType<typeof import('../fixture-gateway.mjs').createFixtureGateway>
-    | Awaited<ReturnType<typeof import('../extensions.mjs').prepareSkillMcp>>['gateway'];
+    | ReturnType<typeof import('../providers/fixture.mts').createFixtureGateway>
+    | Awaited<ReturnType<typeof import('../mcp/extensions.mts').prepareSkillMcp>>['gateway'];
   extensions?: readonly { name: string }[];
   allowedTools?: readonly string[];
   allowedDocuments?: readonly string[];
@@ -22,7 +22,7 @@ type LocalInput = Readonly<{
     typeof import('../working-demo.mjs').prepareCompactionDemo
   >['workingInput'];
   contextBytes?: number;
-  hooks?: ReturnType<typeof import('../hooks.mjs').createHookChain>;
+  hooks?: ReturnType<typeof import('../tools/hooks.mts').createHookChain>;
   pdfInput?: { path?: string };
   durable?: never;
 }>;

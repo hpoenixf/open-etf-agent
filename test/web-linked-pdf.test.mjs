@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { extractWebPdfLinks } from '../src/web-extraction.mjs';
-import { LINKED_PDF_NATIVE_TABLES, openLinkedWebPdfOwner } from '../src/web-linked-pdf.mjs';
-import { parsePdfBytes } from '../src/pdf-input.mjs';
-import { LINKED_PDF_LIMITS } from '../src/pdf-parse-limits.mjs';
-import { acquireApprovedWebPdf, acquireWebPage } from '../src/web-transport.mjs';
+import { extractWebPdfLinks } from '../src/web/extraction.mts';
+import { LINKED_PDF_NATIVE_TABLES, openLinkedWebPdfOwner } from '../src/pdf/linked.mts';
+import { parsePdfBytes } from '../src/pdf/input.mts';
+import { LINKED_PDF_LIMITS } from '../src/pdf/parse-limits.mts';
+import { acquireApprovedWebPdf, acquireWebPage } from '../src/web/transport.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 import { multiPagePdf, pdf } from './fixtures/native-table-pdf.mjs';
 

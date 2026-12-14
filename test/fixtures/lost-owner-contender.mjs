@@ -1,5 +1,5 @@
-import { openSession } from '../../src/session.mjs';
-import { createSharedAdmission } from '../../src/admission.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { createSharedAdmission } from '../../src/admission/owner.mts';
 import { join } from 'node:path';
 process.send({ ready: true });
 process.once('message', async (input) => {

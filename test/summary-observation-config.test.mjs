@@ -9,8 +9,8 @@ import {
   submitResearchTask,
   inspectResearchTask,
   validateResearchConfig
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 const cfg = {
   schemaVersion: 'research-project@1',
   gateway: { mode: 'fixture', provider: 'local', protocol: 'fixture@1', model: 'observation' },

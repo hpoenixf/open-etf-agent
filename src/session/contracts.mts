@@ -2,7 +2,7 @@ import type { Definition, RunRoot } from './definition.mts';
 import type { RunRow, SessionRowView } from './row-view.mts';
 import type { Effect, EffectResult, SyncRows, AsyncTransaction } from './row-effects.mts';
 import type { PostgresBinding } from '../postgres/owner-scope.mts';
-import type { localRows } from '../local-runtime-rows.mjs';
+import type { localRows } from '../runtime/local-rows.mts';
 
 export type Statements<T> = Generator<Effect, T, EffectResult>;
 export type ControlStatements = Generator<

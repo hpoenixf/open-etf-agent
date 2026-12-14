@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { actionReminder, inspectReminderExecution } from '../src/action-reminders.mjs';
+import { actionReminder, inspectReminderExecution } from '../src/actions/reminders.mts';
 
 const exec = promisify(execFile);
 const due = '2099-11-01T08:00:00Z';
@@ -194,8 +194,9 @@ test('CLI accepts an explicit longer TTL and rejects malformed or retargeted wri
 
 test('an ordinary research reply leaves the separate action card pending', async (t) => {
   const { store, run, action, draft } = await setup(t);
-  const { createResearchProject, workResearchTask } = await import('../src/research-project.mjs');
-  const { importProjectSources } = await import('../src/project-sources.mjs');
+  const { createResearchProject, workResearchTask } =
+    await import('../src/research-project/project.mts');
+  const { importProjectSources } = await import('../src/research-project/sources.mts');
   const project = join(store, 'project');
   await createResearchProject({
     directory: project,

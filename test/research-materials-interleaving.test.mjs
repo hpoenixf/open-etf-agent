@@ -4,9 +4,9 @@ import nativeFs, * as fs from 'node:fs/promises';
 import { stripTypeScriptTypes, syncBuiltinESMExports } from 'node:module';
 import { constants } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
-import { safeDirectory, publishImmutable } from '../src/storage-files.mjs';
-import { importProjectSources, loadProjectSources } from '../src/project-sources.mjs';
-import { sha256 } from '../src/source.mjs';
+import { safeDirectory, publishImmutable } from '../src/storage/files.mts';
+import { importProjectSources, loadProjectSources } from '../src/research-project/sources.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 // Execute the unchanged production function body with controlled native I/O
 // dependencies. No test hooks or alternate implementation are shipped in src.
 const source = stripTypeScriptTypes(
@@ -132,7 +132,7 @@ test('actual process SIGKILL after native seal link recovers the committed versi
     // Exercise the shipped module, not a copy obtained by parsing its source.
     const script = `import fs from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
-import {openResearchMaterials} from ${JSON.stringify(new URL('../src/research-materials.mjs', import.meta.url).href)};
+import {openResearchMaterials} from ${JSON.stringify(new URL('../src/research-project/materials.mts', import.meta.url).href)};
 const link=fs.link;
 fs.link=async(a,b)=>{
   await link(a,b);

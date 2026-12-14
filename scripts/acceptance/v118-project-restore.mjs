@@ -5,8 +5,8 @@ import {join} from 'node:path';
 import {
   createResearchProject, inspectResearchCapacity, inspectResearchProject, inspectResearchTask,
   readResearchOutput, readResearchReport, submitResearchTask, workResearchTask
-} from '../../src/research-project.mjs';
-import {importProjectSources} from '../../src/project-sources.mjs';
+} from '../../src/research-project/project.mts';
+import {importProjectSources} from '../../src/research-project/sources.mts';
 
 const [operation, projectDir] = process.argv.slice(2);
 const runId = 'paired-fixture-run';

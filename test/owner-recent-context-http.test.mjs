@@ -4,18 +4,21 @@ import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createLocalGuiWorkspace } from '../src/gui-server.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
+import { createLocalGuiWorkspace } from '../src/gui-host/server.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import {
   createResearchProject,
   inspectResearchRequests,
   inspectResearchTask
-} from '../src/research-project.mjs';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../src/gateway.mjs';
+} from '../src/research-project/project.mts';
+import {
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  OPENCODE_GO_OWNER_PROVIDER
+} from '../src/providers/chat.mts';
 import {
   OPENAI_RESPONSES_ENDPOINT,
   OPENAI_RESPONSES_MODEL
-} from '../src/openai-responses-gateway.mjs';
+} from '../src/providers/openai-responses.mts';
 import {
   bindOwnerRecentContext,
   createOwnerRecentContext,

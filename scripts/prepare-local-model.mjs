@@ -1,6 +1,6 @@
 import {open} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {writeLocalModelManifest} from '../src/local-model-manifest.mjs';
+import {writeLocalModelManifest} from '../src/embedding/local-model-manifest.mts';
 export async function main(args=process.argv.slice(2)){
  if(args.length!==4||args[0]!=='--config'||args[2]!=='--output')throw Error('Usage: node scripts/prepare-local-model.mjs --config CONFIG.json --output MANIFEST.json');
  const file=await open(args[1],'r');let config;

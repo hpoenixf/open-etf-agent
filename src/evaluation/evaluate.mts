@@ -1,8 +1,8 @@
 import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import { safeDirectory } from '../storage-files.mjs';
-import { startReader } from '../reader.mjs';
-import { sha256, validateSource } from '../source.mjs';
+import { safeDirectory } from '../storage/files.mts';
+import { startReader } from '../reader/server.mts';
+import { sha256, validateSource } from '../artifacts/source.mts';
 const caseIds = ['T1', 'T2', 'T3', 'T4'] as const;
 type CaseId = (typeof caseIds)[number];
 type Row = { caseId: CaseId; semanticStatus: 'unreviewed' } & (

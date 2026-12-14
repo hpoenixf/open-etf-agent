@@ -3,17 +3,17 @@ import {
   hasResponseComposition,
   hasOwnerClarification,
   responseCanonical
-} from '../human-response.mjs';
-import { hasInteractionBinding, validateInteractionConfig } from '../human-interaction.mjs';
+} from '../human/response.mts';
+import { hasInteractionBinding, validateInteractionConfig } from '../human/interaction.mts';
 import {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
   DAILY_TOOL_MAX,
   INPUT_CHART_PROMPT_REVISION
 } from './product-contract.mts';
-import { PUBLICATION_BINDING } from '../publication.mjs';
-import { isReasoningEffort } from '../gateway.mjs';
-import { validResearchProfile } from '../research-intent.mjs';
+import { PUBLICATION_BINDING } from '../artifacts/publication.mts';
+import { isReasoningEffort } from '../providers/chat.mts';
+import { validResearchProfile } from '../tools/research-intent.mts';
 
 type Binding = { readonly id: string; readonly version: string };
 type Options = {

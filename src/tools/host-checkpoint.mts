@@ -3,10 +3,10 @@ import {
   encodeCsv,
   validateArtifactProtection,
   validateProtectedArtifactDescriptor
-} from '../artifacts.mjs';
-import { validateProtectedReportReceipt } from '../report.mjs';
-import { validateSourceDescriptor } from '../results.mjs';
-import { sha256 } from '../source.mjs';
+} from '../artifacts/store.mts';
+import { validateProtectedReportReceipt } from '../artifacts/report.mts';
+import { validateSourceDescriptor } from '../artifacts/result-store.mts';
+import { sha256 } from '../artifacts/source.mts';
 
 type UnknownRecord = Record<string, unknown>;
 

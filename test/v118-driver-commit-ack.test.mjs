@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { PUBLICATION_BINDING } from '../src/publication.mjs';
-import { run, submitRun } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
+import { PUBLICATION_BINDING } from '../src/artifacts/publication.mts';
+import { run, submitRun } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
 
 const driverFixture = fileURLToPath(
   new URL('./fixtures/postgres-lost-commit.cjs', import.meta.url)

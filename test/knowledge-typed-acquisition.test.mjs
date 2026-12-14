@@ -3,11 +3,11 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { importProjectSources } from '../src/project-sources.mjs';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import {
   acquireKnowledgeVectors,
   inspectKnowledgeAcquisition
-} from '../src/knowledge-acquisition.mjs';
+} from '../src/knowledge/acquisition.mts';
 async function setup(t) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/typed-acquisition-'));
@@ -67,7 +67,7 @@ test('typed acquisition freezes role-specific receipt and recovers without backe
     [
       '--input-type=module',
       '-e',
-      `import {inspectKnowledgeAcquisition} from './src/knowledge-acquisition.mjs'; console.log((await inspectKnowledgeAcquisition(${JSON.stringify(a)})).status)`
+      `import {inspectKnowledgeAcquisition} from './src/knowledge/acquisition.mts'; console.log((await inspectKnowledgeAcquisition(${JSON.stringify(a)})).status)`
     ],
     { encoding: 'utf8' }
   );

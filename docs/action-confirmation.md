@@ -32,7 +32,7 @@ If the native store is temporarily inaccessible after dispatch, inspection retur
 
 ## Existing host intents and cards
 
-`createActionConfirmations` in `src/action-confirmation.mjs` accepts a trusted workspace/conversation, an explicit directory and an adapter. Supply the recognized, structured request to `propose({id, intent, ttlMs})`. The adapter's `preview` calls the existing card producer. Its `execute` receives only the persisted draft. Authenticated handlers call `decide({id, revision, choice})` using `confirm` or `cancel`. Model output and ordinary research replies have no decision authority.
+`createActionConfirmations` in `src/actions/confirmation.mts` accepts a trusted workspace/conversation, an explicit directory and an adapter. Supply the recognized, structured request to `propose({id, intent, ttlMs})`. The adapter's `preview` calls the existing card producer. Its `execute` receives only the persisted draft. Authenticated handlers call `decide({id, revision, choice})` using `confirm` or `cancel`. Model output and ordinary research replies have no decision authority.
 
 A host must authenticate the requester and resolve the workspace, conversation and storage directory before opening the journal. Only explicit terminal refusals established by the executor belong in `rejectionCode`. An optional read-only `lookup(draft)` returns `null` or a native proof shaped as `{revision, result}`. Verify the immutable request and scope in the native store before returning that proof. Current mutable target state alone cannot establish which action produced it.
 
@@ -40,7 +40,7 @@ The local reminder adapter commits its native receipt with the actual write in t
 
 ## Compose with the one-time scheduling owner
 
-`openOnceScheduleActions` in `src/action-schedule-confirmation.mjs` accepts the scheduling owner's `previewScheduleDraft`, `createOnceScheduleConfirmer` and native `confirmOnce` functions. Pass an authenticated owner session, the conversation ID, the trusted time zone and the allowed lateness. Call `propose` with the owner's existing structured timing intent. The returned card freezes the original preview and native lateness. Confirmation hands that card to the existing scoped confirmer. The result identifies the native scheduled occurrence. The adapter supports one-time, email-disabled drafts.
+`openOnceScheduleActions` in `src/actions/schedule-confirmation.mts` accepts the scheduling owner's `previewScheduleDraft`, `createOnceScheduleConfirmer` and native `confirmOnce` functions. Pass an authenticated owner session, the conversation ID, the trusted time zone and the allowed lateness. Call `propose` with the owner's existing structured timing intent. The returned card freezes the original preview and native lateness. Confirmation hands that card to the existing scoped confirmer. The result identifies the native scheduled occurrence. The adapter supports one-time, email-disabled drafts.
 
 The standalone composition check accepts a clean checkout containing the scheduling owner's three public modules. It verifies the Git blob identities from owner commit `514709ccd8f9d9ee060288e97cdc8a6640e0ab87`, creates a temporary fixture project, and drives the native confirmation port. The invocation below assumes both checkouts have their locked dependencies installed.
 

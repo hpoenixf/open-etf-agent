@@ -12,10 +12,10 @@ import {
   resumeConversationMessage,
   submitConversationMessage,
   workConversationMessage
-} from '../src/conversation.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { inspectResearchTask } from '../src/research-project.mjs';
+} from '../src/conversation/service.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { inspectResearchTask } from '../src/research-project/project.mts';
 
 const exec = promisify(execFile);
 

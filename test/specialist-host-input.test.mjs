@@ -8,10 +8,10 @@ import {
   submitResearchTask,
   inspectResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
-import { REPORT_GUIDANCE_PROFILE } from '../src/report-guidance.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
+import { REPORT_GUIDANCE_PROFILE } from '../src/artifacts/guidance.mts';
 import { parseResearchArguments } from '../src/research-cli.mjs';
 const call = (id, name, args) => ({
   kind: 'calls',
@@ -41,7 +41,7 @@ test('Host projection executes long Unicode local task and authored method acros
     files.push(file);
   }
   const sources = await importProjectSources({ projectDir: root, files });
-  const { sha256 } = await import('../src/source.mjs');
+  const { sha256 } = await import('../src/artifacts/source.mts');
   const text = 'X'.repeat(7999),
     method = { ...CLAIM_COMPARISON_METHOD, text, contentSha256: sha256(text) };
   const profiles = await openProjectSpecialists({ projectDir: root, create: true }),

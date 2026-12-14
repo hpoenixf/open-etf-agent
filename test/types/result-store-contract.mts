@@ -1,6 +1,6 @@
 // Compile-only checks through the public ABI, not an alternate store.
-import { createResultStore, type ResultIndexEntry } from '../../src/results.mjs';
-import { readChildSources } from '../../src/child-results.mjs';
+import { createResultStore, type ResultIndexEntry } from '../../src/artifacts/result-store.mts';
+import { readChildSources } from '../../src/artifacts/child-results.mts';
 import type { ResultRef, SourceDescriptor } from '../../src/artifacts/result-contract.mts';
 import type { CalculationFact } from '../../src/core/calculation.mts';
 import type { DerivedWorkingNote } from '../../src/runtime/working-note.mts';

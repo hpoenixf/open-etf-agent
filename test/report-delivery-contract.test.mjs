@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import * as project from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+import * as project from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { runResearchCli } from '../src/research-cli.mjs';
 const contract = 'artifact-required@1';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
@@ -169,8 +169,8 @@ test('unknown contract is rejected and CLI explicitly admits the supported contr
   );
 });
 test('new terminal contract keeps unknown-outcome priority and rejects a fabricated completed checkpoint', async (t) => {
-  const { decideRunControl } = await import('../src/run-control.mjs');
-  const { validateRuntimeCheckpoint } = await import('../src/runtime.mjs');
+  const { decideRunControl } = await import('../src/runtime/run-control.mts');
+  const { validateRuntimeCheckpoint } = await import('../src/composition/runtime.mts');
   assert.deepEqual(
     decideRunControl(
       { kind: 'sealed-final', reportPresent: false, publicationCommitted: true },
@@ -194,7 +194,7 @@ test('new terminal contract keeps unknown-outcome priority and rejects a fabrica
   });
 });
 test('artifact contract refuses protected and scheduled Runtime scope without weakening disclosure rules', async () => {
-  const { run } = await import('../src/runtime.mjs');
+  const { run } = await import('../src/composition/runtime.mts');
   for (const scope of [
     { documentProtection: true, durable: { store: { schemaVersion: 4 } } },
     { durable: { store: { schemaVersion: 5 } } }
@@ -239,7 +239,7 @@ test('plain final publication checkpoint resumes to required-report failure with
   const original = (await project.readResearchOutput(f.request)).publication;
   const { spawnSync } = await import('node:child_process'),
     { pathToFileURL } = await import('node:url');
-  const script = `import * as p from ${JSON.stringify(pathToFileURL(resolve('src/research-project.mjs')).href)};const r=await p.workResearchTask({...${JSON.stringify(f.request)},gateway:{mode:'fixture',next(){throw Error('MUST_NOT_REPLAY');}}});console.log(JSON.stringify({pid:process.pid,status:r.run.status,code:r.run.snapshot.code,publication:(await p.readResearchOutput(${JSON.stringify(f.request)})).publication}));`;
+  const script = `import * as p from ${JSON.stringify(pathToFileURL(resolve('src/research-project/project.mts')).href)};const r=await p.workResearchTask({...${JSON.stringify(f.request)},gateway:{mode:'fixture',next(){throw Error('MUST_NOT_REPLAY');}}});console.log(JSON.stringify({pid:process.pid,status:r.run.status,code:r.run.snapshot.code,publication:(await p.readResearchOutput(${JSON.stringify(f.request)})).publication}));`;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
     encoding: 'utf8',
     timeout: 30000

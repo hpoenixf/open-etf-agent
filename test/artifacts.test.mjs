@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openArtifactStore, encodeCsv } from '../src/artifacts.mjs';
-import { readFixturePage } from '../src/source.mjs';
+import { openArtifactStore, encodeCsv } from '../src/artifacts/store.mts';
+import { readFixturePage } from '../src/artifacts/source.mts';
 async function dir() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/artifacts-'));

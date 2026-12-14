@@ -57,13 +57,14 @@ fi
 admin -d "$database" -v app_role="$role" -f - < scripts/acceptance/v118-admission-history.sql
 measure() {
   echo "Admission history source $1"
+  shift
   env -i PATH="$PATH" LANG=C TMPDIR="$work" OPEN_ETF_TEST_POSTGRES_URL="$url" \
-    node scripts/acceptance/v118-admission-history.mjs "$2"
+    node scripts/acceptance/v118-admission-history.mjs "$@"
 }
 if [[ -n "${1:-}" ]]; then
   mkdir "$work/prior"
   git archive "$1" | tar -x -C "$work/prior"
   ln -s "$PWD/node_modules" "$work/prior/node_modules"
-  measure "$1" "$work/prior"
+  measure "$1" "$work/prior" --pinned-archive
 fi
 measure "$(git rev-parse HEAD)" "$PWD"

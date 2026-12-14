@@ -4,12 +4,12 @@ import {
   validateProtectedArtifactDescriptor,
   type ArtifactDescriptor,
   type OutputProof
-} from '../../src/artifacts.mjs';
+} from '../../src/artifacts/store.mts';
 import {
   saveReport,
   validateProtectedReportReceipt,
   type ReportReceipt
-} from '../../src/report.mjs';
+} from '../../src/artifacts/report.mts';
 declare const raw: unknown;
 declare const directory: string;
 declare const body: Parameters<typeof saveReport>[0];

@@ -1,6 +1,6 @@
-import { openSession } from '../../src/session.mjs';
-import { run } from '../../src/runtime.mjs';
-import { taskTimeMessage } from '../../src/temporal.mjs';
+import { openSession } from '../../src/session/owner.mts';
+import { run } from '../../src/composition/runtime.mts';
+import { taskTimeMessage } from '../../src/runtime/temporal.mts';
 const [directory, runId, clock, stop] = process.argv.slice(2);
 const store = await openSession({ directory, clock: () => Number(clock), leaseMs: 1000 });
 try {

@@ -2,7 +2,7 @@
 // request, or mints an Admission reservation. The Host must bind the plan and
 // prove each attempt with the original admission and protocol owners.
 import { createHash } from 'node:crypto';
-import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../gateway.mjs';
+import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from './chat.mts';
 
 const goGroup = 'opencode-go-shared-allowance';
 const goResponses = 'https://opencode.ai/inference/go/openai/v1/responses';

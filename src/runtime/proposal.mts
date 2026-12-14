@@ -1,4 +1,4 @@
-import { PUBLICATION_TEXT_MAX_BYTES } from '../publication.mjs';
+import { PUBLICATION_TEXT_MAX_BYTES } from '../artifacts/publication.mts';
 
 type Proposal = {
   readonly kind?: unknown;

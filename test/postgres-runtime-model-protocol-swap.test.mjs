@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
 import pg from 'pg';
-import { importUploadedPdf, loadProjectSources } from '../src/project-sources.mjs';
+import { importUploadedPdf, loadProjectSources } from '../src/research-project/sources.mts';
 import {
   createResearchProject,
   inspectResearchCapacity,
@@ -16,7 +16,7 @@ import {
   submitResearchTask,
   updateResearchProject,
   workResearchTask
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 
 const url = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const exec = promisify(execFile);

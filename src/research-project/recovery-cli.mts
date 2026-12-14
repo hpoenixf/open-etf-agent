@@ -7,13 +7,13 @@ import {
   submitResearchTask,
   cancelResearchTask,
   readProjectJson
-} from '../research-project.mjs';
+} from './project.mts';
 import { runResearchCli, researchError } from '../research-cli.mjs';
 import {
   inspectResearchRecovery,
   resumeResearchDelivery,
   readResearchRecoveryOutput
-} from '../research-recovery.mjs';
+} from './recovery.mts';
 import {
   createResearchRecoveryDemo,
   workResearchRecoveryDemo

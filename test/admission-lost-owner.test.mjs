@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createSharedAdmission } from '../src/admission.mjs';
-import { openSession } from '../src/session.mjs';
-import { submitRun, run } from '../src/runtime.mjs';
+import { createSharedAdmission } from '../src/admission/owner.mts';
+import { openSession } from '../src/session/owner.mts';
+import { submitRun, run } from '../src/composition/runtime.mts';
 const bindings = {
   gateway: {
     mode: 'fixture',

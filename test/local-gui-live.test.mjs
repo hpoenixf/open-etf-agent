@@ -6,12 +6,15 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createChatGateway } from '../src/gateway.mjs';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { prepareGuiLiveConfig } from '../src/gui-live-config.mjs';
-import { inspectResearchCapacity } from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { submitConversationMessage, workConversationMessage } from '../src/conversation.mjs';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
+import { inspectResearchCapacity } from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import {
+  submitConversationMessage,
+  workConversationMessage
+} from '../src/conversation/service.mts';
 
 const config = {
   gateway: {

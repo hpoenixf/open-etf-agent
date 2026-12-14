@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createResearchProject } from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { listScheduledTasks } from '../src/scheduled-tasks.mjs';
-import { previewScheduleDraft } from '../src/schedule-draft.mjs';
-import { createOnceScheduleConfirmer } from '../src/schedule-draft-confirm.mjs';
-import { createNativeOnceSchedulePort } from '../src/schedule-once-native.mjs';
+import { createResearchProject } from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { listScheduledTasks } from '../src/schedule/tasks.mts';
+import { previewScheduleDraft } from '../src/schedule/draft.mts';
+import { createOnceScheduleConfirmer } from '../src/schedule/draft-confirm.mts';
+import { createNativeOnceSchedulePort } from '../src/schedule/once-native.mts';
 
 test('confirmed owner draft cold reads through native store, retry stays one occurrence', async () => {
   await mkdir('test-output', { recursive: true });

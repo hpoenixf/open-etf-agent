@@ -4,8 +4,8 @@ import {
   createKnowledgeIndex,
   queryKnowledge,
   KNOWLEDGE_RESPONSE_BYTES
-} from '../src/knowledge.mjs';
-import { sha256 } from '../src/source.mjs';
+} from '../src/knowledge/index.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 const queryAcquisition = {
   schemaVersion: 'local-knowledge-query@1',
   requestSha256: 'a'.repeat(64),

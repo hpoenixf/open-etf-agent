@@ -7,11 +7,11 @@ import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import workers from 'node:worker_threads';
 import pg from 'pg';
-import { openNativePostgresSession } from '../src/session.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile, sha256 } from '../src/source.mjs';
-import { run } from '../src/runtime.mjs';
-import { startReader } from '../src/reader.mjs';
-import { encodeCsv, openArtifactStore } from '../src/artifacts.mjs';
+import { openNativePostgresSession } from '../src/session/owner.mts';
+import { DOCUMENT_REVOCATION_PROFILE as profile, sha256 } from '../src/artifacts/source.mts';
+import { run } from '../src/composition/runtime.mts';
+import { startReader } from '../src/reader/server.mts';
+import { encodeCsv, openArtifactStore } from '../src/artifacts/store.mts';
 import {
   POSTGRES_SCOPE_LOCK,
   postgresOwnerScope,

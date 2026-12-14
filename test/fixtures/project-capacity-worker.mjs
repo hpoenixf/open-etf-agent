@@ -3,7 +3,7 @@ import {
   workResearchTask,
   inspectResearchTask,
   inspectResearchRequests
-} from '../../src/research-project.mjs';
+} from '../../src/research-project/project.mts';
 
 const { projectDir, runId, inspect, unknown } = JSON.parse(process.argv[2]);
 const send = (message) =>

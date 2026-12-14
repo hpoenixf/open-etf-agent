@@ -7,11 +7,11 @@ import { get as requestHttp } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
+import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import {
   createScheduledReportEmailHook,
   inspectScheduledEmailDelivery
-} from '../src/scheduled-report-email.mjs';
+} from '../src/schedule/report-email.mts';
 
 const exec = promisify(execFile);
 const url = process.env.OPEN_ETF_TEST_POSTGRES_URL;

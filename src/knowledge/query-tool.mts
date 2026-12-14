@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
-import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../source.mjs';
-import { freezeVectorEvidence } from '../knowledge-vectors.mjs';
+import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../artifacts/source.mts';
+import { freezeVectorEvidence } from '../embedding/knowledge-vectors.mts';
 import {
   createKnowledgeIndex,
   createKnowledgeTool,
   queryKnowledge,
   KNOWLEDGE_QUERY_GUIDANCE
-} from '../knowledge.mjs';
-import { encodeTypedInputs } from '../embedding-protocol.mjs';
-import { validateKnowledgeQueryConfig } from '../knowledge-query-session.mjs';
+} from './index.mts';
+import { encodeTypedInputs } from '../embedding/embedding-protocol.mts';
+import { validateKnowledgeQueryConfig } from './query-session.mts';
 
 import { canonical, fail, object } from '../session/codec.mts';
 import type { Claim } from '../session/contracts.mts';

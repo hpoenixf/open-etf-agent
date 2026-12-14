@@ -5,7 +5,7 @@ import {
   queryKnowledge,
   createKnowledgeTool,
   verifyKnowledgeResult
-} from '../src/knowledge.mjs';
+} from '../src/knowledge/index.mts';
 const catalog = {
   schemaVersion: 'document-catalog@1',
   id: 'scoped',

@@ -1,5 +1,5 @@
-import { publicAddresses, validateOwnerWebPageInput, webLimits } from '../../src/web-policy.mjs';
-import { originalReadValue, previousOriginalRead } from '../../src/original-read-outcome.mjs';
+import { publicAddresses, validateOwnerWebPageInput, webLimits } from '../../src/web/policy.mts';
+import { originalReadValue, previousOriginalRead } from '../../src/web/original-read-outcome.mts';
 declare const wire: unknown;
 validateOwnerWebPageInput(wire);
 const url: string = wire.url;

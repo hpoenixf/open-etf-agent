@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readSessionRowViewAsync, readSessionRowViewSync } from '../src/session-row-view.mjs';
+import { readSessionRowViewAsync, readSessionRowViewSync } from '../src/session/row-view.mts';
 
 const row = {
   run_id: 'fixture',

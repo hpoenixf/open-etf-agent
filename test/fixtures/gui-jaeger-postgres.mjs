@@ -5,15 +5,18 @@ import { once } from 'node:events';
 import { join, resolve } from 'node:path';
 import { lstat, mkdir, mkdtemp, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { prepareOwnerLangfuse } from '../../src/gui-langfuse.mjs';
-import { prepareGuiLiveConfig } from '../../src/gui-live-config.mjs';
+import { prepareOwnerLangfuse } from '../../src/gui-host/langfuse.mts';
+import { prepareGuiLiveConfig } from '../../src/gui-host/live-config.mts';
 import { receiptRetentionMs } from '../../src/gui-host/jaeger-receipt-contract.mts';
 import { provisionFreshPostgresJaeger } from '../../src/gui-host/jaeger-receipt-owner.mts';
 import { openPostgresDailyWatch } from '../../src/gui-host/daily-postgres.mts';
-import { createResearchProject, inspectResearchProject } from '../../src/research-project.mjs';
+import {
+  createResearchProject,
+  inspectResearchProject
+} from '../../src/research-project/project.mts';
 import { withPostgresRuntimeScope } from '../../src/postgres/async-transaction.mts';
 import { postgresOwnerScope } from '../../src/postgres/owner-scope.mts';
-import { startLocalGui } from '../../src/gui-server.mjs';
+import { startLocalGui } from '../../src/gui-host/server.mts';
 
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 assert.ok(connectionString, 'requires a provisioned disposable PostgreSQL Jaeger fixture');

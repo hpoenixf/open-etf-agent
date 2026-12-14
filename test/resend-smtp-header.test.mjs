@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { prepareScheduledSmtp } from '../src/scheduled-smtp.mjs';
+import { prepareScheduledSmtp } from '../src/schedule/smtp.mts';
 
 const key = 'f'.repeat(64);
 const worker = fileURLToPath(new URL('../src/scheduled-smtp-worker.py', import.meta.url));

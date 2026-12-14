@@ -1,7 +1,7 @@
 import { strict as strictAssert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { buildDailyQuestion } from '../src/conversation-daily-context.mjs';
+import { buildDailyQuestion } from '../src/conversation/daily-context.mts';
 
 const previous = 'LAST_ISSUE_SHOULD_NOT_APPEAR 中国测试';
 const daily = { date: '2026-12-04', baseline: { date: '2026-12-03', sha256: 'a'.repeat(64) } };

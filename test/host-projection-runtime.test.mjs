@@ -9,9 +9,9 @@ import {
   submitResearchTask,
   inspectResearchTask,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 const call = (id, name, args) => ({
   kind: 'calls',
   calls: [{ id, name, arguments: args }],
@@ -136,7 +136,7 @@ test('actual Runtime latest Child reference and Unicode pages survive cold read 
   );
   assert.equal(children, 2);
   assert.equal(round, 1);
-  const code = `import assert from 'node:assert/strict';import {workResearchTask} from ${JSON.stringify(new URL('../src/research-project.mjs', import.meta.url).href)};import {sha256} from ${JSON.stringify(new URL('../src/source.mjs', import.meta.url).href)};
+  const code = `import assert from 'node:assert/strict';import {workResearchTask} from ${JSON.stringify(new URL('../src/research-project/project.mts', import.meta.url).href)};import {sha256} from ${JSON.stringify(new URL('../src/artifacts/source.mts', import.meta.url).href)};
  const summary=${JSON.stringify(summary)},sources=${JSON.stringify(sources)},request=${JSON.stringify(request)};let read='',offset=0,round=1,children=2,ref,sourceIds,resuming=true;const call=${call.toString()};const gateway={mode:'fixture',inputBudget:{maxBytes:24000,measure:v=>Buffer.byteLength(JSON.stringify(v))},${gateway.next.toString()}};
  const done=await workResearchTask({...request,gateway});process.stdout.write(JSON.stringify({pid:process.pid,status:done.run.status,code:done.run.snapshot?.code,readHash:sha256(read),children,round}));`;
   const processResult = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
@@ -149,7 +149,7 @@ test('actual Runtime latest Child reference and Unicode pages survive cold read 
   assert.notEqual(done.pid, process.pid);
   assert.equal(done.status, 'completed', done.code);
   assert.equal(done.children, 2);
-  const { sha256 } = await import('../src/source.mjs');
+  const { sha256 } = await import('../src/artifacts/source.mts');
   assert.equal(done.readHash, sha256(summary));
   const before = await inspectResearchTask(request);
   assert.deepEqual(
@@ -176,7 +176,7 @@ test('actual Runtime latest Child reference and Unicode pages survive cold read 
     before.run.snapshot.outcome.answer
   );
 });
-import { run } from '../src/runtime.mjs';
+import { run } from '../src/composition/runtime.mts';
 test('default new policy checks encoded gateway capacity even without explicit contextBytes or reader grant', async () => {
   await mkdir('test-output', { recursive: true });
   const outputRoot = await mkdtemp(resolve('test-output/encoded-host-'));

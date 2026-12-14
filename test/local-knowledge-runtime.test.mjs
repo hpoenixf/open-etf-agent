@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { sha256 } from '../src/source.mjs';
-import { createProjectLocalEmbedding } from '../src/local-knowledge-runtime.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
+import { createProjectLocalEmbedding } from '../src/embedding/local-knowledge-runtime.mts';
 test('selected local runtime binds exact manifest bytes, model shape and fixed worker without starting encoding', async (t) => {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/local-knowledge-runtime-'));

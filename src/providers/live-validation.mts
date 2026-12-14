@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { openLiveLedger, createControlledFetch } from './live-transport.mts';
 import type { LiveConfig } from './live-transport.mts';
-import { safeDirectory, ensureSafeDirectory } from '../storage-files.mjs';
+import { safeDirectory, ensureSafeDirectory } from '../storage/files.mts';
 import { projectProposalTrace } from './live-trace.mts';
 
 interface ValidationInput {
@@ -116,13 +116,8 @@ export async function runPinnedValidation({
   await ensureSafeDirectory(outputRoot);
   const adapterInputs: Record<string, string> = {};
   for (const path of [
-    'src/live-options.mjs',
-    'src/live-config.mjs',
-    'src/live-transport.mjs',
-    'src/live-validation.mjs',
-    'src/live-trace.mjs',
-    'src/providers/live-config.mts',
     'src/providers/live-options.mts',
+    'src/providers/live-config.mts',
     'src/providers/live-transport.mts',
     'src/providers/live-validation.mts',
     'src/providers/live-trace.mts',

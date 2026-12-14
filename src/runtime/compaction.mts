@@ -1,10 +1,10 @@
 import { validateNote, noteRef as contentNoteRef } from './working-note.mts';
 import type { DerivedWorkingNote } from './working-note.mts';
-import { projectMemory } from '../memory-projection.mjs';
-import { isNativeMemoryTool } from '../memory-tools.mjs';
+import { projectMemory } from '../memory/projection.mts';
+import { isNativeMemoryTool } from '../memory/tools.mts';
 import { projectContext } from './context.mts';
 import type { ContextProjectionOptions } from './context.mts';
-import { validateSource, sha256 } from '../source.mjs';
+import { validateSource, sha256 } from '../artifacts/source.mts';
 
 type WireObject = Record<string, unknown>;
 type Awaitable<T> = T | PromiseLike<T>;

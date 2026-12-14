@@ -5,11 +5,11 @@ import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createChatGateway, normalizeChatCompletion } from '../src/gateway.mjs';
-import { readChatStream } from '../src/stream.mjs';
-import { openArtifactStore } from '../src/artifacts.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createChatGateway, normalizeChatCompletion } from '../src/providers/chat.mts';
+import { readChatStream } from '../src/providers/stream.mts';
+import { openArtifactStore } from '../src/artifacts/store.mts';
 
 const completion = (message, finish_reason = 'stop') => ({
   choices: [{ index: 0, finish_reason, message: { role: 'assistant', ...message } }]

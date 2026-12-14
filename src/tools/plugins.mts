@@ -1,8 +1,8 @@
 import { open, constants } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sha256 } from '../source.mjs';
-import { safeDirectory } from '../storage-files.mjs';
+import { sha256 } from '../artifacts/source.mts';
+import { safeDirectory } from '../storage/files.mts';
 import { createHookChain, hookPhases as phases } from './hooks.mts';
 import type { RuntimeToolCall } from '../runtime/proposal.mts';
 import type { ToolExtension } from './host-contract.mts';

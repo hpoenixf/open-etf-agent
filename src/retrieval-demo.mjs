@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { searchPages } from './retrieval.mjs';
+import { searchPages } from './memory/retrieval.mts';
 export function prepareRetrieval({
   query = 'offline editing',
   allowedDocuments = ['atlas-a', 'atlas-b']

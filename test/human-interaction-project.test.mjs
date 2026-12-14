@@ -12,8 +12,8 @@ import {
   inspectResearchInteraction,
   readResearchReport,
   updateResearchProject
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 import { runResearchCli } from '../src/research-cli.mjs';
 const config = {
   schemaVersion: 'research-project@1',
@@ -171,7 +171,7 @@ test('one unmaterialized admitted task is reported without hiding other pending 
   try {
     const { readFile } = await import('node:fs/promises'),
       { createHash } = await import('node:crypto'),
-      { openSession } = await import('../src/session.mjs');
+      { openSession } = await import('../src/session/owner.mts');
     await submitResearchTask({
       projectDir: f.root,
       runId: 'ready',

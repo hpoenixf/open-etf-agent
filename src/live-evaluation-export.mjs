@@ -2,7 +2,7 @@
 import { constants, open, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { safeDirectory } from './storage-files.mjs';
+import { safeDirectory } from './storage/files.mts';
 const commitPattern = /^[a-f0-9]{40}$/;
 const casePattern = /^(REG|TIME|WEB|PDF|ETFS|FIN|DEEP|LIFE|ACT|MAIL)-(0[1-9]|1[0-9]|20)$/;
 const hashPattern = /^[a-f0-9]{64}$/;

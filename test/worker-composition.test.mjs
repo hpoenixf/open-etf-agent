@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { openMemoryLibrary } from '../src/memory.mjs';
-import { openMemoryConsumer } from '../src/memory-consumer.mjs';
-import { openSession } from '../src/session.mjs';
-import { submitRun } from '../src/runtime.mjs';
-import { workRun } from '../src/worker.mjs';
-import { sha256 } from '../src/source.mjs';
+import { openMemoryLibrary } from '../src/memory/library.mts';
+import { openMemoryConsumer } from '../src/memory/consumer.mts';
+import { openSession } from '../src/session/owner.mts';
+import { submitRun } from '../src/composition/runtime.mts';
+import { workRun } from '../src/runtime/worker.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 test('Worker composes read-only Memory, Context and Publication with original binding and stop/resume', async () => {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/worker-composition-'));
@@ -122,7 +122,7 @@ test('Worker composes read-only Memory, Context and Publication with original bi
 });
 test('Worker plugin admission checks original bytes without activation, then original owner activates/releases', async () => {
   const { readFile } = await import('node:fs/promises');
-  const { inspectTrustedPlugins } = await import('../src/plugins.mjs');
+  const { inspectTrustedPlugins } = await import('../src/tools/plugins.mts');
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/worker-plugin-'));
   let store;

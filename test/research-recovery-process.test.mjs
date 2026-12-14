@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
-import { deliveryCanonical } from '../src/research-delivery-parts.mjs';
-import { classifyResearchRecovery } from '../src/research-recovery.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { deliveryCanonical } from '../src/research-project/delivery-parts.mts';
+import { classifyResearchRecovery } from '../src/research-project/recovery.mts';
 
 const worker = new URL('./fixtures/research-recovery-worker.mjs', import.meta.url);
 // Keep the SQLite Session's clock fixed while a worker is alive. Move it only

@@ -5,13 +5,13 @@ import { mkdir, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { readProjectJson } from '../research-project.mjs';
-import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../storage-files.mjs';
-import { verifyWebPdfLink } from '../web-extraction.mjs';
-import { acquireApprovedWebPdf, originalDirectGetTimeoutProof } from '../web-transport.mjs';
-import { retryableOriginalRead } from '../original-read-outcome.mjs';
-import { LINKED_PDF_LIMITS } from '../pdf-parse-limits.mjs';
-import { WEB_TEXT_PAGE_BYTES, webTextPageSizes } from '../web-text-pages.mjs';
+import { readProjectJson } from '../research-project/project.mts';
+import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../storage/files.mts';
+import { verifyWebPdfLink } from '../web/extraction.mts';
+import { acquireApprovedWebPdf, originalDirectGetTimeoutProof } from '../web/transport.mts';
+import { retryableOriginalRead } from '../web/original-read-outcome.mts';
+import { LINKED_PDF_LIMITS } from './parse-limits.mts';
+import { WEB_TEXT_PAGE_BYTES, webTextPageSizes } from '../artifacts/web-text-pages.mts';
 import { prepareLinkedWebPdfSnapshot, type PdfSnapshot } from './input.mts';
 import {
   pdfCellLimits,

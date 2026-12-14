@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, rm, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sha256 } from '../src/source.mjs';
+import { sha256 } from '../src/artifacts/source.mts';
 const cli = (args) => {
   const p = spawnSync(process.execPath, ['src/research-cli.mjs', ...args], {
     encoding: 'utf8',

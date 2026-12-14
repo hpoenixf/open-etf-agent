@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile, readdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { run } from '../src/runtime.mjs';
-import { createFixtureGateway } from '../src/fixture-gateway.mjs';
-import { startReader } from '../src/reader.mjs';
-import { readTimeline } from '../src/observe.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { createFixtureGateway } from '../src/providers/fixture.mts';
+import { startReader } from '../src/reader/server.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
 async function root() {
   await mkdir('test-output', { recursive: true });
   return mkdtemp(resolve('test-output/artifact-integration-'));

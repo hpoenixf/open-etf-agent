@@ -3,7 +3,7 @@ import {
   preparePublication,
   validatePublicationReceipt,
   type PublicationReceipt
-} from '../../src/publication.mjs';
+} from '../../src/artifacts/publication.mts';
 declare const raw: unknown;
 const output = preparePublication(raw);
 const format: 'text' = output.content.type;

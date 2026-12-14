@@ -3,8 +3,8 @@ import test from 'node:test';
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pg from 'pg';
-import { startLocalGui } from '../../src/gui-server.mjs';
-import { inspectResearchProject } from '../../src/research-project.mjs';
+import { startLocalGui } from '../../src/gui-host/server.mts';
+import { inspectResearchProject } from '../../src/research-project/project.mts';
 import { openPostgresDailyWatch } from '../../src/gui-host/daily-postgres.mts';
 
 export const dailyHttpPostgres = Object.freeze({

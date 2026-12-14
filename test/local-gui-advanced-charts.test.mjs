@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { startLocalGui } from '../src/gui-server.mjs';
-import { INPUT_CHART_GUIDANCE, suppliedChartDatasets } from '../src/financial-chart-input.mjs';
-import { compileFinancialChart, sealFinancialChartEvidence } from '../src/financial-chart.mjs';
+import { startLocalGui } from '../src/gui-host/server.mts';
+import { INPUT_CHART_GUIDANCE, suppliedChartDatasets } from '../src/finance/chart/input.mts';
+import { compileFinancialChart, sealFinancialChartEvidence } from '../src/finance/chart/core.mts';
 import { createFinancialChartView } from '../dist/browser/financial-chart-view.mjs';
 
 const asOf = '2026-11-26',

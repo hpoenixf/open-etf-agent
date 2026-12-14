@@ -3,19 +3,19 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { createHookChain } from '../src/hooks.mjs';
-import { decideRunControl } from '../src/run-control.mjs';
-import { readTimeline } from '../src/observe.mjs';
-import { CLAIM_COMPARISON_METHOD } from '../src/child.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { createHookChain } from '../src/tools/hooks.mts';
+import { decideRunControl } from '../src/runtime/run-control.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
+import { CLAIM_COMPARISON_METHOD } from '../src/child/runner.mts';
 import {
   childExecutionBinding,
   createChildExecutionBinding,
   childExecutionInputRefusal
-} from '../src/child-execution.mjs';
-import { DOCUMENT_REVOCATION_PROFILE } from '../src/source.mjs';
+} from '../src/child/execution.mts';
+import { DOCUMENT_REVOCATION_PROFILE } from '../src/artifacts/source.mts';
 import { initialize, options as protectedOptions } from './protected-runtime-fixture.mjs';
 import {
   createResearchProject,
@@ -23,8 +23,8 @@ import {
   workResearchTask,
   inspectResearchTask,
   readResearchReport
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
 // Shape/correction fixtures test authority and replay, not short-lease expiry.
 const normalLeaseMs = 5000;
 const schema = 'child-execution-input-validation@1';
@@ -672,7 +672,7 @@ test('public project missing documents recovers through model-owned new call and
   assert.equal(state.run.snapshot.corrections, 1);
   assert.deepEqual({ main, child }, { main: 4, child: 2 });
   assert.ok(report.receipt);
-  const code = `import{workResearchTask,inspectResearchTask,readResearchReport}from${JSON.stringify(new URL('../src/research-project.mjs', import.meta.url).href)};let calls=0;const projectDir=${JSON.stringify(projectDir)},runId='child-input-public';const out=await workResearchTask({projectDir,runId,gateway:{mode:'fixture',next(){calls++;throw Error('no replay');}}}),state=await inspectResearchTask({projectDir,runId}),report=await readResearchReport({projectDir,runId});process.stdout.write(JSON.stringify({calls,status:out.run.status,rootUsage:state.run.rootUsage,corrections:state.run.snapshot.corrections,sha256:report.report.sha256}));`;
+  const code = `import{workResearchTask,inspectResearchTask,readResearchReport}from${JSON.stringify(new URL('../src/research-project/project.mts', import.meta.url).href)};let calls=0;const projectDir=${JSON.stringify(projectDir)},runId='child-input-public';const out=await workResearchTask({projectDir,runId,gateway:{mode:'fixture',next(){calls++;throw Error('no replay');}}}),state=await inspectResearchTask({projectDir,runId}),report=await readResearchReport({projectDir,runId});process.stdout.write(JSON.stringify({calls,status:out.run.status,rootUsage:state.run.rootUsage,corrections:state.run.snapshot.corrections,sha256:report.report.sha256}));`;
   const cold = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
     encoding: 'utf8',
     timeout: 10000,

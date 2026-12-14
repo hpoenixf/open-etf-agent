@@ -2,8 +2,8 @@ import {
   normalizeWebAcquisitionPlan,
   validateWebTransportRecord,
   validateWebAcquisitionTerminal
-} from '../../src/web-acquisition-records.mjs';
-import { inspectWebAcquisition, acquireProjectWebSources } from '../../src/web-acquisition.mjs';
+} from '../../src/web/acquisition-records.mts';
+import { inspectWebAcquisition, acquireProjectWebSources } from '../../src/web/acquisition.mts';
 declare const wire: unknown;
 const plan = normalizeWebAcquisitionPlan(wire);
 const observation = validateWebTransportRecord(wire, plan);

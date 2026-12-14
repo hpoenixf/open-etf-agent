@@ -1,8 +1,8 @@
-import { createRootBudget, batchRead } from './cooperation.mjs';
-import { createHookChain } from './hooks.mjs';
-import { readFixturePage } from './tools.mjs';
-import { runReadOnlyChild } from './child.mjs';
-import { readChildSources } from './child-results.mjs';
+import { createRootBudget, batchRead } from './runtime/cooperation.mts';
+import { createHookChain } from './tools/hooks.mts';
+import { readFixturePage } from './tools/host.mts';
+import { runReadOnlyChild } from './child/runner.mts';
+import { readChildSources } from './artifacts/child-results.mts';
 const tasks = [
   { taskId: 'version-a', documentId: 'atlas-a', page: 1 },
   { taskId: 'version-b', documentId: 'atlas-b', page: 1 }

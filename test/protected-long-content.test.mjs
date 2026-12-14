@@ -6,10 +6,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { openSession } from '../src/session.mjs';
-import { run } from '../src/runtime.mjs';
-import { startReader } from '../src/reader.mjs';
-import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/source.mjs';
+import { openSession } from '../src/session/owner.mts';
+import { run } from '../src/composition/runtime.mts';
+import { startReader } from '../src/reader/server.mts';
+import { DOCUMENT_REVOCATION_PROFILE as profile } from '../src/artifacts/source.mts';
 import { initialize, options } from './protected-runtime-fixture.mjs';
 
 const execute = promisify(execFile);

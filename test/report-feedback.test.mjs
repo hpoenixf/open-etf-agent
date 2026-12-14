@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { projectControlProofs, projectContext } from '../src/context.mjs';
-import { createToolHost } from '../src/tools.mjs';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
+import { projectControlProofs, projectContext } from '../src/runtime/context.mts';
+import { createToolHost } from '../src/tools/host.mts';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 const bindings = {
   gateway: {

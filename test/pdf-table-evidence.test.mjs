@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePdfBytes, openPdfInput } from '../src/pdf-input.mjs';
+import { parsePdfBytes, openPdfInput } from '../src/pdf/input.mts';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -10,10 +10,10 @@ import {
   submitResearchTask,
   workResearchTask,
   validateResearchConfig
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { sha256 } from '../src/source.mjs';
-import { validPdfTables, validPdfCell } from '../src/pdf-table-evidence.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { sha256 } from '../src/artifacts/source.mts';
+import { validPdfTables, validPdfCell } from '../src/pdf/table-evidence.mts';
 const exec = promisify(execFile);
 
 function pdf(rows) {

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { run } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { createChatGateway } from '../src/gateway.mjs';
-import { createRootBudget } from '../src/cooperation.mjs';
+import { run } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { createChatGateway } from '../src/providers/chat.mts';
+import { createRootBudget } from '../src/runtime/cooperation.mts';
 
 async function directory(label) {
   await mkdir('test-output', { recursive: true });

@@ -4,12 +4,12 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import pg from 'pg';
-import { startLocalGui, startLocalScheduledWorker } from '../src/gui-server.mjs';
+import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import {
   inspectResearchProject,
   inspectResearchTask,
   readResearchOutput
-} from '../src/research-project.mjs';
+} from '../src/research-project/project.mts';
 import { DAILY_OPENAI_TRIAL_FILE } from '../src/gui-host/daily-openai-permit.mts';
 
 const postgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;

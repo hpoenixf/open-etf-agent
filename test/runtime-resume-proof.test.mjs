@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { projectModelReservation, run, submitRun } from '../src/runtime.mjs';
-import { openSession } from '../src/session.mjs';
-import { sha256 } from '../src/source.mjs';
+import { projectModelReservation, run, submitRun } from '../src/composition/runtime.mts';
+import { openSession } from '../src/session/owner.mts';
+import { sha256 } from '../src/artifacts/source.mts';
 import {
   assertSameRecoveredRun,
   createModelReservationAuthority,

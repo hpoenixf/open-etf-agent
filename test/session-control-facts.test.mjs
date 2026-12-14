@@ -4,7 +4,7 @@ import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { openSession } from '../src/session.mjs';
+import { openSession } from '../src/session/owner.mts';
 const canonical = (v) =>
   v === null || typeof v !== 'object'
     ? JSON.stringify(v)

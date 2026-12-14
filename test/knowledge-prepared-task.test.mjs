@@ -7,10 +7,10 @@ import {
   createResearchProject,
   inspectResearchKnowledge,
   workResearchTask
-} from '../src/research-project.mjs';
-import { importProjectSources } from '../src/project-sources.mjs';
-import { acquireKnowledgeVectors } from '../src/knowledge-acquisition.mjs';
-import { submitPreparedKnowledgeTask } from '../src/knowledge-prepared-task.mjs';
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+import { acquireKnowledgeVectors } from '../src/knowledge/acquisition.mts';
+import { submitPreparedKnowledgeTask } from '../src/knowledge/prepared-task.mts';
 async function setup(t) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/prepared-task-'));
@@ -156,7 +156,7 @@ test('real Runtime consumes prepared evidence then resumes in new process withou
   assert.equal(interrupted.workerStatus, 'interrupted');
   const calls = a.calls();
   await rm(join(a.projectDir, 'knowledge-acquisitions'), { recursive: true });
-  const code = `import {workResearchTask} from './src/research-project.mjs';const result=await workResearchTask({projectDir:${JSON.stringify(a.projectDir)},runId:'runtime',gateway:{mode:'fixture',async next({messages}){const results=messages.filter(m=>m.role==='tool').map(m=>m.result),v=results.find(r=>r.value?.kind==='knowledge-evidence')?.value;if(!v||v.retrieval.channels.vector.status!=='available')throw Error('missing frozen result');if(!results.some(r=>r.value?.path==='report.md'))return{kind:'calls',calls:[{id:'save',name:'save_report',arguments:{text:'# Cash\\nCash reserves cover redemptions [1].',sourceIds:v.sources.map(s=>s.sourceId)}}]};return{kind:'final',text:'Saved.'};}}});console.log(result.run.status);`;
+  const code = `import {workResearchTask} from './src/research-project/project.mts';const result=await workResearchTask({projectDir:${JSON.stringify(a.projectDir)},runId:'runtime',gateway:{mode:'fixture',async next({messages}){const results=messages.filter(m=>m.role==='tool').map(m=>m.result),v=results.find(r=>r.value?.kind==='knowledge-evidence')?.value;if(!v||v.retrieval.channels.vector.status!=='available')throw Error('missing frozen result');if(!results.some(r=>r.value?.path==='report.md'))return{kind:'calls',calls:[{id:'save',name:'save_report',arguments:{text:'# Cash\\nCash reserves cover redemptions [1].',sourceIds:v.sources.map(s=>s.sourceId)}}]};return{kind:'final',text:'Saved.'};}}});console.log(result.run.status);`;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
     encoding: 'utf8'
   });

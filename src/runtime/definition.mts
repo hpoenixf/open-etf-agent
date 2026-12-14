@@ -1,9 +1,9 @@
-import { pdfSnapshotBinding } from '../pdf-input.mjs';
-import { documentCatalogBinding } from '../source.mjs';
-import { INTERACTION_PROFILE } from '../human-interaction.mjs';
-import { RESPONSE_PROFILE } from '../human-response.mjs';
-import { PUBLICATION_BINDING } from '../publication.mjs';
-import type { createTaskTime } from '../temporal.mjs';
+import { pdfSnapshotBinding } from '../pdf/input.mts';
+import { documentCatalogBinding } from '../artifacts/source.mts';
+import { INTERACTION_PROFILE } from '../human/interaction.mts';
+import { RESPONSE_PROFILE } from '../human/response.mts';
+import { PUBLICATION_BINDING } from '../artifacts/publication.mts';
+import type { createTaskTime } from './temporal.mts';
 import type { Prepared } from './prepare.mts';
 
 // Persist the public binding view, never the live gateway, callbacks or document bytes.

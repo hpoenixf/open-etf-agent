@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openSession } from './session.mjs';
-import { SCHEDULE_PROFILE } from './schedule.mjs';
-import { confirmScheduledRun, materializeScheduledRun } from './runtime.mjs';
-import { workRun } from './worker.mjs';
-import { PUBLICATION_BINDING } from './publication.mjs';
-import { sha256 } from './source.mjs';
+import { openSession } from './session/owner.mts';
+import { SCHEDULE_PROFILE } from './schedule/schedule.mts';
+import { confirmScheduledRun, materializeScheduledRun } from './composition/runtime.mts';
+import { workRun } from './runtime/worker.mts';
+import { PUBLICATION_BINDING } from './artifacts/publication.mts';
+import { sha256 } from './artifacts/source.mts';
 
 // A finite public synthetic recipe, not a scheduler, transport, or executor.
 // Nothing here discovers future instants or invokes itself after exit.
