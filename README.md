@@ -19,7 +19,7 @@
 | Choose a path | First command | What you'll see |
 | --- | --- | --- |
 | **[Agent CLI](#quickstart)** | `npm run agent` | Compare documents and inspect the report, evidence, and execution trace. No model key needed. |
-| **[Try the research workspace](#try-workspace)** | `npm run workspace` | Open a browser and try conversations, progress, reports, and sources. No model key needed. |
+| **[Try the research workspace](#try-workspace)** | `npm run workspace` | Open a browser and try conversations, progress, reports, and sources. Requires PostgreSQL, not a model key. |
 
 Just need a calculation? Run [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.en.md), or the [holdings ledger](docs/portfolio-ledger.md) without starting the workspace.
 
@@ -116,7 +116,8 @@ Use `npm run agent -- --list` to see the general-purpose cases. For example, `np
 <a id="try-workspace"></a>
 ## Try the research workspace
 
-After installing the dependencies above, run:
+After installing the dependencies above, [prepare an isolated PostgreSQL database and runtime login](docs/local-gui.md#start).
+The standalone Agent CLI does not need a database.
 
 ```sh
 npm run workspace
@@ -124,7 +125,7 @@ npm run workspace
 
 Open the local address printed by the command and ask about one of the bundled synthetic sources. Follow the research progress, open the report, and follow an evidence link back to the source. The offline workspace does not call a live model, send email, or open a public listener. To research real material, [configure a local model provider and optional tools](docs/local-gui-live.md). This is not a shared hosted demo and does not load private hosted data.
 
-The existing `npm run demo` and `npm run gui` commands still work.
+`npm run gui` is an alias with the same PostgreSQL requirement. `npm run demo` remains a source-checkout command.
 
 <a id="versions"></a>
 <a id="latest-three-modules"></a>

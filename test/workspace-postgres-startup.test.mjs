@@ -16,13 +16,51 @@ async function fixture(t) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   return {
     project: join(directory, 'not-created'),
-    run: (role, project, settings) =>
-      exec(process.execPath, [cli, '--project', project, '--role', role], {
+    run: (role, project, settings, extra = []) =>
+      exec(process.execPath, [cli, '--project', project, '--role', role, ...extra], {
         env: { PATH: process.env.PATH, LANG: 'C', ...settings },
         timeout: 12000
       })
   };
 }
+
+test('all public Workspace roles require a PostgreSQL binding and leave no directory without it', async (t) => {
+  const { project, run } = await fixture(t);
+  for (const role of ['combined', 'web', 'scheduled-worker']) {
+    await assert.rejects(run(role, project, {}), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, '');
+      assert.match(
+        error.stderr,
+        /^GUI_START_FAILED: WORKSPACE_POSTGRES_REQUIRED .*OPEN_ETF_AGENT_RUNTIME_DATABASE_URL/
+      );
+      return true;
+    });
+    await assert.rejects(lstat(project), { code: 'ENOENT' });
+  }
+});
+
+test('a PostgreSQL Workspace never starts a Jaeger SQLite receipt ledger', async (t) => {
+  const { project, run } = await fixture(t);
+  await assert.rejects(
+    run(
+      'web',
+      project,
+      {
+        OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+        OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: 'postgresql://127.0.0.1:9/never-contacted',
+        ETF_LANGFUSE_ENABLED: '1',
+        ETF_LANGFUSE_PROFILE: 'jaeger'
+      },
+      ['--live-config', join(project, 'not-read.json')]
+    ),
+    (error) =>
+      error.code === 1 &&
+      error.stdout === '' &&
+      error.stderr === 'GUI_START_FAILED: WORKSPACE_JAEGER_POSTGRES_REQUIRED\n'
+  );
+  await assert.rejects(lstat(project), { code: 'ENOENT' });
+});
 
 test('explicit PostgreSQL Workspace and Worker refuse missing or invalid settings before creating a project', async (t) => {
   const { project, run } = await fixture(t);
@@ -38,7 +76,7 @@ test('explicit PostgreSQL Workspace and Worker refuse missing or invalid setting
     ],
     [{ OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: invalidUrl }, 'PROJECT_PERSISTENCE_CONFIG_INVALID']
   ];
-  for (const role of ['web', 'scheduled-worker']) {
+  for (const role of ['combined', 'web', 'scheduled-worker']) {
     for (const [env, expected] of settings) {
       await assert.rejects(run(role, project, env), (error) => {
         assert.equal(error.code, 1);
@@ -63,7 +101,7 @@ test('a closed PostgreSQL endpoint cannot create a Workspace or start a Worker',
     OPEN_ETF_AGENT_RUNTIME_DATABASE_URL:
       'postgresql://fixture:fixture@127.0.0.1:' + port + '/closed'
   };
-  for (const role of ['web', 'scheduled-worker']) {
+  for (const role of ['combined', 'web', 'scheduled-worker']) {
     await assert.rejects(run(role, project, env), (error) => {
       assert.equal(error.code, 1);
       assert.equal(error.stdout, '');

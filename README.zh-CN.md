@@ -17,7 +17,7 @@
 | 先选一条 | 第一步 | 你会看到什么 |
 | --- | --- | --- |
 | **[Agent CLI](#quickstart)** | `npm run agent` | 无需模型密钥，跑文档比较，查看报告、证据和执行轨迹。 |
-| **[试用投研工作台](#try-workspace)** | `npm run workspace` | 无需模型密钥，打开浏览器体验对话、研究进度、报告和来源。 |
+| **[试用投研工作台](#try-workspace)** | `npm run workspace` | 需要 PostgreSQL，不需要模型密钥。用浏览器体验对话、研究进度、报告和来源。 |
 
 只想做一次计算？直接用 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)或[持仓账本](docs/portfolio-ledger.md)，不用先开工作台。
 
@@ -114,7 +114,7 @@ npm run agent -- --case document-compare
 <a id="try-workspace"></a>
 ## 试用投研工作台
 
-完成上面的安装后，运行：
+完成上面的安装后，先[准备独立 PostgreSQL 库和低权限账号](docs/local-gui.md#start)，再运行：
 
 ```sh
 npm run workspace
@@ -122,7 +122,7 @@ npm run workspace
 
 打开终端打印的本机地址，选一份自带的合成资料提问。你可以查看研究进度、打开报告，再从证据回到原文。离线试用不会调用真实模型、发邮件或开放公网。想研究真实资料，下一步是[配置本机真实模型与可选工具](docs/local-gui-live.md)；这不是共享的线上试用站，也不会载入托管环境的个人数据。
 
-`npm run demo` 和 `npm run gui` 是旧教程仍可使用的命令。
+`npm run gui` 是同一入口的旧名称，也需要 PostgreSQL；源码目录中的 `npm run demo` 不变。
 
 <a id="versions"></a>
 <a id="最近三个模块"></a>

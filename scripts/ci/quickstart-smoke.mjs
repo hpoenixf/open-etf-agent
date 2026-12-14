@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 const artifact = process.argv[2];
@@ -49,39 +47,27 @@ try {
 
   const { loadLiveConfig } = await load('live-config.mjs');
   await assert.rejects(loadLiveConfig(), { code: 'LIVE_BLOCKED' });
-  const { ownerToolCatalog } = await load('gui-tool-catalog.mjs');
-  assert.ok(ownerToolCatalog({ connectivity: {} }).tools.length > 0);
-  const workspace = spawn(
-    'npm',
-    ['run', '--silent', 'workspace', '--', '--project', join(home, 'gui')],
-    { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'inherit'] }
+  const capability = JSON.parse(
+    run('npm', [
+      'run',
+      '--silent',
+      'agent',
+      '--',
+      '--case',
+      'skill-mcp',
+      '--output',
+      join(home, 'mcp')
+    ])
   );
-  const closed = once(workspace, 'close');
-  const output = createInterface({ input: workspace.stdout });
-  try {
-    const [first] = await Promise.race([
-      once(output, 'line', { signal: AbortSignal.timeout(15_000) }),
-      closed.then(() => {
-        throw new Error('npm run workspace exited before readiness');
-      })
-    ]);
-    const boot = JSON.parse(first);
-    assert.equal(boot.mode, 'offline-demo');
-    assert.equal(boot.providerCalls, 0);
-    assert.equal(new URL(boot.origin).hostname, '127.0.0.1');
-    const response = await fetch(boot.origin + '/api/workspace', {
-      signal: AbortSignal.timeout(5000)
-    });
-    assert.equal(response.status, 200);
-    assert.ok((await response.json()).sources.length > 0);
-  } finally {
-    output.close();
-    // On the Linux and macOS runners stop the whole group, not just the npm wrapper.
-    if (workspace.pid && workspace.exitCode === null && workspace.signalCode === null) {
-      process.kill(-workspace.pid, 'SIGTERM');
-    }
-    await closed;
-  }
+  assert.equal(capability.caseId, 'skill-mcp');
+  assert.equal(capability.status, 'completed');
+  assert.equal(capability.mcp?.closed, true);
+  assert.equal(
+    readdirSync(home, { recursive: true }).some((name) =>
+      /\.(?:sqlite3?|db)(?:-(?:wal|shm|journal))?$/i.test(name)
+    ),
+    false
+  );
   console.log(
     JSON.stringify({
       artifact: Boolean(artifact),
@@ -89,7 +75,8 @@ try {
       node: process.versions.node,
       demoMs,
       coldReadMs,
-      reports: demo.denominator
+      reports: demo.denominator,
+      mcp: true
     })
   );
 } finally {

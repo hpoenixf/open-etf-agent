@@ -2,7 +2,7 @@
 
 Without `--live-config`, neither the original GUI startup nor its bundled offline demo dispatch a provider request. This alternative is an explicit, single-operator mode. It uses the existing Research Project, Conversation, Worker and Admission identities; it does not introduce another model client or request ledger.
 
-Use a **new, separate Project directory**. It cannot adopt an offline Project, and the offline launcher refuses a live Project. Restart with the same Project directory, configuration and port. The built-in listener does not provide authentication or public ingress; keep it on loopback. The owner profile can import a selected text PDF per question; this is not a general upload service. It does not support web crawling, guest access or account sharing.
+Set up [PostgreSQL for the local Workspace](local-gui.md#start) before launching. Use a **new, separate Project directory**. It cannot adopt an offline Project, and the offline launcher refuses a live Project. Restart with the same Project directory, configuration and port. The built-in listener does not provide authentication or public ingress; keep it on loopback. The owner profile can import a selected text PDF per question; this is not a general upload service. It does not support web crawling, guest access or account sharing.
 
 1. Select a provider and model that explicitly allow your research workload and regional usage. Independently verify the account's spend settings and data retention. The model must support function tools. The default protocol is Chat Completions; a source-bound alternative is shown below.
 2. Create an operator-only configuration file outside version control. Set **non-secret metadata only**. Inject the credential as the dedicated server-side `ETF_GUI_PROVIDER_KEY` environment variable for Chat Completions from your approved secrets store. Do not pass its value in the file, browser, command line, git or tickets.
@@ -24,7 +24,7 @@ Illustrative configuration (replace the domain and model; `.invalid` does not na
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
-npm run gui -- --project ./test-output/local-gui-real --port 4179 --live-config /path/to/config.json
+npm run workspace -- --project ./test-output/local-gui-real --port 4179 --live-config /path/to/config.json
 ```
 
 The host prints its **loopback-only** origin. Opening the interface, starting a conversation and reading History do not dispatch. In the source-bound preview, the UI asks you to authorize the selected source, question and provider. In the Go owner profile, clicking Send submits immediately to the configured provider and may use its allowance. A repeated submission acknowledges only its original message and never resumes it by itself. An interrupted active Run only resumes through a separate explicit action; Admission retains the original accounting records and cannot guarantee that a provider will not charge. A request ceiling is **not** a dollar guarantee. No real-request evidence is implied by mocked transport tests.

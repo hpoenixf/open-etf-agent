@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
-import { createInterface } from 'node:readline';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -152,34 +150,21 @@ test('every independent example in the public catalog works without product impl
   }
 });
 
-test('bare workspace command starts only a local offline product, with no config or model calls', async () => {
+test('public Workspace and Agent CLI are distinct; the bare Workspace requires PostgreSQL', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts.agent, 'node src/agent/cli.mjs');
   assert.equal(pkg.scripts.workspace, 'node src/gui-cli.mjs');
-  const child = spawn(process.execPath, [join(root, 'src/gui-cli.mjs')], {
+  const child = spawnSync(process.execPath, [join(root, 'src/gui-cli.mjs')], {
     cwd: out,
-    stdio: ['ignore', 'pipe', 'pipe']
+    env: {},
+    encoding: 'utf8',
+    timeout: 15000
   });
-  const stopped = once(child, 'exit');
-  const stream = createInterface({ input: child.stdout });
-  const signal = AbortSignal.timeout(15000);
-  try {
-    const [first] = await Promise.race([
-      once(stream, 'line', { signal }),
-      stopped.then(() => {
-        throw Error('Workspace exited before ready');
-      })
-    ]);
-    const boot = JSON.parse(first);
-    assert.equal(boot.mode, 'offline-demo');
-    assert.equal(boot.providerCalls, 0);
-    assert.equal(new URL(boot.origin).hostname, '127.0.0.1');
-    const res = await fetch(boot.origin, { signal });
-    assert.equal(res.status, 200);
-    assert.match(await res.text(), /<html/i);
-  } finally {
-    stream.close();
-    child.kill('SIGTERM');
-    await stopped;
-  }
+  assert.equal(child.status, 1);
+  assert.equal(child.stdout, '');
+  assert.match(
+    child.stderr,
+    /^GUI_START_FAILED: WORKSPACE_POSTGRES_REQUIRED .*OPEN_ETF_AGENT_RUNTIME_DATABASE_URL/
+  );
+  assert.equal(existsSync(join(out, 'research-example')), false);
 });
