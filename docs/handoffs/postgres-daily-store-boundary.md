@@ -34,21 +34,32 @@ The intentionally manufactured v1 SQLite-format upgrade case in the
 continuity suite remains historical fixture coverage; it is not a product
 backend test.
 
+The native Daily evidence variants also exercise Exa discovery versus an
+opened HTTPS original, interactive linked-PDF authority staying out of
+scheduled Work, and an existing Watch retaining its schedule until its
+actual scheduled tool profile changes. The Owner Recent scheduled fixture
+creates the Watch through HTTP, executes it in a separate worker and
+verifies cold readback without binding or reading Owner history.
+
+The Daily SMTP suite uses a local TLS transport and native PostgreSQL. It
+repairs only the lost status projection in the fixture, reads the original
+accepted or unknown receipt, and confirms there is no new send without fresh
+recipient consent. The split-process suite also verifies native Web and Worker
+restart, unchanged publication, separate copy receipts, and loss of the
+scheduler fence.
+
+The offline import test now creates the released SQLite input schema and
+fixed synthetic rows inside the test. It preserves malformed/import-conflict,
+byte-for-byte unchanged input, and held delivery checks without importing
+the old writer.
+
 ## Remaining live fixture callers before deleting the writer
 
-- `exa-http-discovery` and `local-gui-linked-pdf`: end-to-end Daily paths
-  constrained by Search/PDF source provenance.
-- `scheduled-smtp-daily`: real local protocol and deliberate old-sidecar
-  injections; move fault seeding to scoped native receipts without broadening
-  the runtime role. `local-gui-scheduled-worker-role` retains equivalent PG
-  and legacy split/restart cases; use the PG cases as the replacement evidence.
-- `home-recommendations-owner-e2e` and `owner-recent-context-http` explicitly
-  open the legacy Watch adapter for genuine Owner pages. Within the PG
-  recommendation suite, finish verifying its mixed original store/read check
-  before retiring that comparison; do not weaken its stale-save or owner guards.
-- `postgres-runtime-daily-ledger` still seeds a legacy ledger for the documented
-  read-only offline migration/held receipt tests. Move that synthetic seed
-  outside the runtime writer before deleting it; keep import/verify coverage.
+- `home-recommendations-owner-e2e` explicitly opens the legacy Watch adapter
+  for the Owner browser page. It needs local Playwright/Chromium in its
+  qualification. The separate PG recommendation suite covers native stale
+  saves and owner isolation; preserve the browser visibility and receipt
+  assertions when porting the remaining comparison.
 - `schedule-browser`, `gui-composer-effort`, and capability/Guest denial checks
   can stay on their mocks or denial fixtures; keep the pure Agent CLI
   independent of PostgreSQL.
