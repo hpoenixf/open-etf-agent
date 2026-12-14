@@ -101,7 +101,7 @@ import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { openGuiDailyWatch, DAILY_TIME_ZONE, dailySlot } from '../gui-daily-watch.mjs';
 import { createSkillCatalog } from '../skills.mjs';
 import { offerReasoningEffort } from '../gateway.mjs';
-import { readConversationProgress } from './progress.mts';
+import { readConversationProgress } from '../conversation/progress.mts';
 import { readGuiResearchProgress, readGuiReasoningEffort } from '../gui-progress.mjs';
 import { createGoHealth } from '../go-health.mjs';
 import { prepareGuiLiveConfig } from '../gui-live-config.mjs';

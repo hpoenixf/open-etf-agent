@@ -22,6 +22,20 @@ first.json:
 ```
 Live admission additionally requires explicit authorization with providerApproved, dataApproved and costApproved all true, only when actually authorized. Work reads the original configured credential environment variable, never a .env file. Submit/list/read do not call models. CLI fixture execution is not a live test.
 
+## Reconnect without running the task again
+
+Open **研究进度** in the Workspace or read the same turn from the project directory:
+
+```sh
+node src/conversation-cli.mjs progress --project PROJECT --conversation fees --message first
+node src/conversation-cli.mjs progress --project PROJECT --conversation fees --message first --after CURSOR
+```
+
+The matching GET is `/api/conversations/fees/messages/first/progress/events`, optionally with `?after=CURSOR`. Each read verifies the conversation and admitted message first. The cursor is not an access token. Older hosts still support the plain `/progress` snapshot.
+
+- **snapshot / reset:** replace the local list with the returned events (up to 80). A cursor outside this window, from another Run, or from a changed prefix resets the list. **delta:** append only the new events, retain the last 80, then save the cursor. An empty delta can still carry an updated snapshot. Use event cursors, never trace sequence numbers.
+- **Execution and delivery are separate.** A disconnect is local, not cancellation. A recoverable checkpoint still requires an explicit action. Only `snapshot.publication.status === 'published'` confirms publication. Compare the answer SHA-256 with the existing `/body` read, and the optional report SHA-256 with `/report.md` or CLI `read`. Neither progress nor reconnect submits work.
+
 ## Three different relationships
 
 1. **Ordinary follow-up:** add parent: {"messageId":"first","start":0,"end":120}. These are JavaScript UTF-16 offsets in a completed original output, not values to copy blindly. The selected bytes and original hash are frozen. It is a new question, not inherited execution authority.

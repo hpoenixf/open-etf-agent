@@ -1,4 +1,4 @@
-import { readConversationProgress } from '../gui-host/progress.mts';
+import { readConversationProgress } from './progress.mts';
 import { resolve } from 'node:path';
 import {
   createConversation,

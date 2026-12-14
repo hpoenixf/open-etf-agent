@@ -686,7 +686,7 @@ async function loadProgress(conversation, entry, message) {
         if (state.conversation === conversation &&
             state.progress.get(message.id) === entry &&
             entry.content?.isConnected)
-            progressContent(entry.content, { execution: 'disconnected' }, entry);
+            progressContent(entry.content, { execution: message.status === 'cancelled' ? 'cancelled' : 'disconnected' }, entry);
     }
     finally {
         entry.loading = false;

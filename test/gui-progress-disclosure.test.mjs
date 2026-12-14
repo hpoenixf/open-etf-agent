@@ -61,3 +61,71 @@ test('technical steps preserve explicit expansion and collapse across poll, miss
   context.state.progress.clear();
   assert.equal(context.progressDetails(m, node('context')).open, false);
 });
+
+test('a disconnected disclosure keeps its cursor, applies one delta, replaces on reset and falls back to polling an older host', async () => {
+  const paths = [];
+  const page = (mode, cursor, execution, label) => ({
+    schemaVersion: 'run-progress@1',
+    mode,
+    cursor,
+    snapshot: { status: 'available', execution, omitted: 0 },
+    events: [{ label, cursor }]
+  });
+  const replies = [
+    page('snapshot', 'a', 'active', 'A'),
+    null,
+    page('delta', 'b', 'recoverable', 'B'),
+    page('reset', 'c', 'cancelled', 'C'),
+    steps('legacy')
+  ];
+  const state = {
+    conversation: 'c1',
+    progress: new Map(),
+    workspace: { capabilities: ['run-progress@1'] }
+  };
+  const context = {
+    make: node,
+    state,
+    async api(path) {
+      paths.push(path);
+      const reply = replies.shift();
+      if (!reply) throw new Error('connection lost');
+      return reply;
+    }
+  };
+  runInNewContext(
+    gui.slice(gui.indexOf('function progressContent('), gui.indexOf('function originalWebLink(')),
+    context
+  );
+  const turn = { id: 'turn', status: 'active', working: true };
+  context.progressDetails(turn, node('context'));
+  const entry = state.progress.get(turn.id);
+  const poll = () => context.loadProgress('c1', entry, turn);
+  const labels = () => first(first(entry.content, 'details'), 'ol').children.map((x) => x.text);
+  await poll();
+  assert.deepEqual(labels(), ['A']);
+  await poll();
+  assert.match(first(entry.content, 'p').text, /连接已断开/);
+  assert.equal(first(entry.content, 'details'), undefined);
+  await poll();
+  assert.deepEqual(labels(), ['A', 'B']);
+  assert.match(first(entry.content, 'p').text, /可继续原任务/);
+  await poll();
+  assert.deepEqual(labels(), ['C']);
+  assert.match(first(entry.content, 'p').text, /已取消/);
+  state.workspace.capabilities = [];
+  await poll();
+  assert.deepEqual(labels(), ['legacy']);
+  turn.status = 'cancelled';
+  await poll();
+  assert.match(first(entry.content, 'p').text, /已取消/);
+  const path = '/api/conversations/c1/messages/turn/progress';
+  assert.deepEqual(paths, [
+    path + '/events',
+    path + '/events?after=a',
+    path + '/events?after=a',
+    path + '/events?after=b',
+    path,
+    path
+  ]);
+});

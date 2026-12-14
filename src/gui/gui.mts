@@ -1,4 +1,5 @@
-import type { EffortReceipt, readConversationProgress } from '../gui-host/progress.mts';
+import type { EffortReceipt } from '../gui-host/progress.mts';
+import type { readConversationProgress } from '../conversation/progress.mts';
 import {
   mountScheduleManagementPage,
   readScheduleManagement
@@ -955,7 +956,11 @@ async function loadProgress(conversation: string, entry: ProgressEntry, message:
       state.progress.get(message.id) === entry &&
       entry.content?.isConnected
     )
-      progressContent(entry.content, { execution: 'disconnected' }, entry);
+      progressContent(
+        entry.content,
+        { execution: message.status === 'cancelled' ? 'cancelled' : 'disconnected' },
+        entry
+      );
   } finally {
     entry.loading = false;
   }
