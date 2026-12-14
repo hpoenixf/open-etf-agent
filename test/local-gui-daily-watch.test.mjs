@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { dailyHttpWorkspace, dailyHttpPostgres } from './fixtures/daily-http-workspace.mjs';
 import { dailySlot, openGuiDailyWatch } from '../src/gui-daily-watch.mjs';
 import { createScheduledReportEmailHook } from '../src/scheduled-report-email.mjs';
 
@@ -21,34 +19,11 @@ const result = (text) =>
   Response.json({
     choices: [{ message: { role: 'assistant', content: text }, finish_reason: 'stop' }]
   });
-async function workspace(t) {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/daily-watch-'));
-  const servers = [];
-  t.after(async () => {
-    await Promise.all(servers.map((s) => s.close()));
-    await rm(projectDir, { recursive: true, force: true });
-  });
-  return {
-    projectDir,
-    async launch(options = {}) {
-      const server = await startLocalGui({ projectDir, liveConfig: fixed, env, ...options });
-      servers.push(server);
-      const get = (path, init) => fetch(server.origin + path, init);
-      const post = (path, body) =>
-        get(path, {
-          method: 'POST',
-          headers: { origin: server.origin, 'content-type': 'application/json' },
-          body: JSON.stringify(body)
-        });
-      const daily = () => get('/api/daily-watch').then((r) => r.json());
-      return { ...server, get, post, daily };
-    }
-  };
-}
+const workspace = (t, postgres = false) =>
+  dailyHttpWorkspace(t, { liveConfig: fixed, env, postgres, prefix: 'daily-watch' });
 const collection = '/api/daily-watch';
 
-test('three due watches are independently observed once; busy manual work preserves all slots; paused and edited schedules stay authoritative', async (t) => {
+async function editsAndBusyWork(t, postgres = false) {
   let now = at('22T07:55:00'),
     modelCalls = 0,
     entered,
@@ -60,7 +35,7 @@ test('three due watches are independently observed once; busy manual work preser
     release = r;
   });
   t.after(() => release());
-  const setup = await workspace(t);
+  const setup = await workspace(t, postgres);
   const launch = () =>
     setup.launch({
       dailyClock: () => now,
@@ -170,7 +145,11 @@ test('three due watches are independently observed once; busy manual work preser
   await cold.sweepDaily();
   assert.equal(modelCalls, 4);
   assert.deepEqual(await cold.daily(), visible);
-});
+}
+const busy =
+  'three due watches are independently observed once; busy manual work preserves all slots; paused and edited schedules stay authoritative';
+test(busy, (t) => editsAndBusyWork(t));
+test(busy + ' [native PostgreSQL]', dailyHttpPostgres, (t) => editsAndBusyWork(t, true));
 
 test('daily receipt holds a crash ambiguity; Shanghai calendar does not catch up old days or late settings', async (t) => {
   let now = at('22T08:01:00');
@@ -325,9 +304,9 @@ test('cold sweep observes a Run committed between daily claim and index write, b
   assert.equal(model, 1);
 });
 
-test('pause/edit without configured mail preserves prior explicit preference', async (t) => {
+async function rememberedConsent(t, postgres = false) {
   let now = at('22T07:55:00');
-  const setup = await workspace(t);
+  const setup = await workspace(t, postgres);
   const g = await setup.launch({
     dailyClock: () => now,
     onDailyCompleted: async () => ({ status: 'accepted' })
@@ -350,4 +329,7 @@ test('pause/edit without configured mail preserves prior explicit preference', a
   });
   assert.equal(edit.status, 200);
   assert.equal((await edit.json()).emailEnabled, true);
-});
+}
+const preference = 'pause/edit without configured mail preserves prior explicit preference';
+test(preference, (t) => rememberedConsent(t));
+test(preference + ' [native PostgreSQL]', dailyHttpPostgres, (t) => rememberedConsent(t, true));

@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { dailyHttpWorkspace, dailyHttpPostgres } from './fixtures/daily-http-workspace.mjs';
 
 const at = (date, time) => Date.parse('2026-11-' + date + 'T' + time + ':00+08:00');
 const liveConfig = {
@@ -15,25 +13,16 @@ const liveConfig = {
   limits: { model: 1 }
 };
 const env = { ETF_GUI_PROVIDER_KEY: 'fixture-only', ETF_GUI_DAILY_AUTORUN: '1' };
-async function setup(t) {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/daily-digest-'));
-  const opened = [];
-  t.after(async () => {
-    await Promise.all(opened.map((s) => s.close()));
-    await rm(projectDir, { recursive: true, force: true });
+async function setup(t, postgres = false) {
+  const fixture = await dailyHttpWorkspace(t, {
+    liveConfig,
+    env,
+    postgres,
+    prefix: 'daily-digest'
   });
   return async (options) => {
-    const gui = await startLocalGui({ projectDir, liveConfig, env, ...options });
-    opened.push(gui);
-    const get = (path) => fetch(gui.origin + path).then((r) => r.json());
-    const post = (path, body) =>
-      fetch(gui.origin + path, {
-        method: 'POST',
-        headers: { origin: gui.origin, 'content-type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-    return { ...gui, get, post, daily: () => get('/api/daily-watch') };
+    const site = await fixture.launch(options);
+    return { ...site, get: async (path) => (await site.get(path)).json() };
   };
 }
 
@@ -368,13 +357,13 @@ test('Resend digest requires explicit exact transport and authenticated configur
   );
 });
 
-test('Daily Watch Skill to full digest: fresh consent, exact Markdown, safe HTML, no repeat dispatch', async (t) => {
+async function fullDigest(t, postgres = false) {
   const { createDailyDigestHook, inspectDailyDigestEmail } =
     await import('../src/daily-digest-email.mjs');
   let time = at('22', '07:45'),
     modelCalls = 0,
     mails = [];
-  const launch = await setup(t);
+  const launch = await setup(t, postgres);
   const ownerOrigin = 'https://workbench.example.invalid';
   const answer =
     '## 纳指\n\n- **变化**：重大消息。\n- **建议**：等待公告。\n\n[来源](https://exchange.example.invalid/item?p=1&n=2)\n\n[危险链接](javascript:fixture)\n\n![远程图片](https://tracking.example.invalid/pixel)\n\n<img src="https://tracking.example.invalid/extra">\n\n## 红利低波\n\n末尾校验：这是完整正文。';
@@ -393,7 +382,8 @@ test('Daily Watch Skill to full digest: fresh consent, exact Markdown, safe HTML
         createDailyDigestHook({
           ownerOrigin,
           mode,
-          resolveConfirmedDestination: () => (job.confirmed() ? target : null),
+          // The original consent is checked again right before dispatch.
+          resolveConfirmedDestination: async () => ((await job.confirmCurrent()) ? target : null),
           transport: async (payload) => {
             mails.push(payload);
             return { status: 'accepted', receiptId: 'test-full-report-accepted' };
@@ -519,4 +509,12 @@ test('Daily Watch Skill to full digest: fresh consent, exact Markdown, safe HTML
   await cold.sweepDigest();
   assert.deepEqual([modelCalls, mails.length], [1, 1]);
   assert.equal((await cold.daily()).digest.history[0].status, 'accepted');
-});
+  const follow = await cold.get(
+    '/api/conversations/' + exact.conversationId + '/messages/' + exact.messageId + '/body'
+  );
+  assert.equal(follow.body.text, answer);
+}
+const completeDigest =
+  'Daily Watch Skill to full digest: fresh consent, exact Markdown, safe HTML, no repeat dispatch';
+test(completeDigest, (t) => fullDigest(t));
+test(completeDigest + ' [native PostgreSQL]', dailyHttpPostgres, (t) => fullDigest(t, true));

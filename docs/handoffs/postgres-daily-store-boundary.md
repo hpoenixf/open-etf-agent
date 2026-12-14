@@ -13,7 +13,12 @@ That does not claim the entire Workspace process is free of all SQLite imports.
 
 1. Give the Daily HTTP tests one reusable disposable PostgreSQL provisioning
    path. Apply the existing schema as the migration owner, then open each
-   fresh Project (distinct UUID/scope) as the restricted runtime role. Keep
+   fresh Project (distinct UUID/scope) as the restricted runtime role.
+   `daily-http-workspace.mjs` now does this for the v118 test run: busy/edit
+   and stored mail preference (Watch); full report, fresh membership and
+   no duplicate after a cold reopen (Digest). The ordinary no-PG suite
+   still exercises the original scenarios until the legacy fixture is retired.
+   Keep
    the pure Agent CLI and presentation-only browser tests independent of a DB.
 2. Move the Watch/Digest and adjacent behavior fixtures to that path. Keep
    edits, consent boundaries, Watch/Digest membership, original baselines,

@@ -67,18 +67,16 @@ test('explicit Jaeger configuration cannot open or create an obsolete receipt da
   );
   assert.ok(exporter);
   const exportRun = async () => {
-    exporter
-      .start()
-      .finish(dir, {
-        runId: 'fixture-not-authorized',
-        status: 'completed',
-        admittedAt: now,
-        delivery: 'report',
-        modelUsed: 0,
-        toolUsed: 0,
-        modelLimit: 1,
-        toolLimit: 1
-      });
+    exporter.start().finish(dir, {
+      runId: 'fixture-not-authorized',
+      status: 'completed',
+      admittedAt: now,
+      delivery: 'report',
+      modelUsed: 0,
+      toolUsed: 0,
+      modelLimit: 1,
+      toolLimit: 1
+    });
     await exporter.drain();
   };
   await exportRun();
