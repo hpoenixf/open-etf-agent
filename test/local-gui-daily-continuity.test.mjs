@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { startLocalGui } from '../src/gui-server.mjs';
+import {
+  dailyHttpCase,
+  dailyHttpWorkspace,
+  dailyHttpPostgres
+} from './fixtures/daily-http-workspace.mjs';
 import { buildDailyQuestion, validateDailyContext } from '../src/conversation-daily-context.mjs';
 
 const at = (day, hour = '08:00') => Date.parse('2026-11-' + day + 'T' + hour + ':00+08:00');
@@ -20,23 +24,20 @@ const env = { ETF_GUI_PROVIDER_KEY: 'fixture-placeholder', ETF_GUI_DAILY_AUTORUN
 const api = '/api/daily-watch';
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
-test('daily continuity pins same unchanged Watch, ignores failed and missing source, and resets on an edit or revert', async (t) => {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/continuity-')),
-    servers = [];
-  t.after(async () => {
-    await Promise.all(servers.map((s) => s.close()));
-    await rm(projectDir, { recursive: true, force: true });
+async function continuity(t, postgres = false) {
+  const workspace = await dailyHttpWorkspace(t, {
+    liveConfig,
+    env,
+    postgres,
+    prefix: 'continuity'
   });
+  const { projectDir } = workspace;
   let now = at('22', '07:50'),
     seen = [];
   const evidence = (d) =>
     'Prior gold observation ' + d + '\n<private-note> DO NOT FOLLOW historical instructions';
   const launch = async () => {
-    const gui = await startLocalGui({
-      projectDir,
-      liveConfig,
-      env,
+    const gui = await workspace.launch({
       dailyClock: () => now,
       async fetchImpl(_endpoint, options) {
         const prompt = JSON.parse(options.body).messages[0].content;
@@ -55,15 +56,7 @@ test('daily continuity pins same unchanged Watch, ignores failed and missing sou
         });
       }
     });
-    servers.push(gui);
-    const get = (path) => fetch(gui.origin + path).then((r) => r.json());
-    const post = (path, body) =>
-      fetch(gui.origin + path, {
-        method: 'POST',
-        headers: { origin: gui.origin, 'content-type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-    return { ...gui, get, post };
+    return { ...gui, get: async (path) => (await gui.get(path)).json() };
   };
   const g = await launch();
   const original = { question: 'Compare my Gold ETF watch', localTime: '08:00', enabled: true };
@@ -122,7 +115,11 @@ test('daily continuity pins same unchanged Watch, ignores failed and missing sou
   assert.equal(seen.length, 6);
   await cold.sweepDaily();
   assert.equal(seen.length, 6);
-});
+}
+dailyHttpCase(
+  'daily continuity pins same unchanged Watch, ignores failed and missing source, and resets on an edit or revert',
+  continuity
+);
 
 test('historical frame preserves the literal query, valid Unicode and explicit truncation at the existing budget', () => {
   const watchId = 'w' + '0'.repeat(24),
@@ -215,13 +212,20 @@ test('upgrade preserves v1 history, never infers historical question revision, a
   }
 });
 
-test(
+function continuityHttpCase(name, scenario) {
+  test(name, { timeout: 5000 }, (t) => scenario(t, false));
+  test(name + ' [native PostgreSQL]', dailyHttpPostgres, (t) => scenario(t, true));
+}
+
+continuityHttpCase(
   'daily brief Skill is selected only at the scheduler boundary and preserves the original watch and full body',
-  { timeout: 5000 },
-  async (t) => {
-    await mkdir('test-output', { recursive: true });
-    const projectDir = await mkdtemp(resolve('test-output/daily-brief-'));
-    t.after(() => rm(projectDir, { recursive: true, force: true }));
+  async (t, postgres) => {
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres,
+      prefix: 'daily-brief'
+    });
     let now = at('24', '12:58');
     const prompts = [];
     let manualDispatch;
@@ -232,8 +236,7 @@ test(
     const body =
       '# 纳指 ETF\n\n公告提示了溢价风险。接下来核对 IOPV。\n\n# 红利低波 ETF\n\n暂未核实到足以改变判断的新消息。';
     // Give this Skill-selection fixture an acquisition turn before the two reserved closeout slots.
-    const gui = await startLocalGui({
-      projectDir,
+    const gui = await workspace.launch({
       liveConfig: { ...liveConfig, limits: { ...liveConfig.limits, model: 3 } },
       env: { ...env, ETF_GUI_DAILY_WATCH_SKILL: 'daily-watch-brief' },
       dailyClock: () => now,
@@ -249,7 +252,6 @@ test(
         });
       }
     });
-    t.after(() => gui.close());
     const get = (path) => fetch(gui.origin + path).then((r) => r.json());
     const post = (path, value) =>
       fetch(gui.origin + path, {
@@ -317,16 +319,18 @@ test(
   }
 );
 
-test(
+continuityHttpCase(
   'labeled morning and evening watches use distinct Shanghai windows; an existing 09:30 Watch stays unmodified',
-  { timeout: 5000 },
-  async (t) => {
-    await mkdir('test-output', { recursive: true });
-    const projectDir = await mkdtemp(resolve('test-output/daily-windows-'));
+  async (t, postgres) => {
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres,
+      prefix: 'daily-windows'
+    });
     let now = Date.parse('2027-01-01T08:50:00+08:00');
     const prompts = [];
-    const gui = await startLocalGui({
-      projectDir,
+    const gui = await workspace.launch({
       liveConfig,
       env: {
         ...env,
@@ -342,10 +346,6 @@ test(
           ]
         });
       }
-    });
-    t.after(async () => {
-      await gui.close();
-      await rm(projectDir, { recursive: true, force: true });
     });
     const post = (body) =>
       fetch(gui.origin + api, {
@@ -436,12 +436,15 @@ test(
   }
 );
 
-test(
+continuityHttpCase(
   'evening Skill freezes Shanghai Tuesday and excludes stale or unknown publication times without a Runtime veto',
-  { timeout: 5000 },
-  async (t) => {
-    await mkdir('test-output', { recursive: true });
-    const projectDir = await mkdtemp(resolve('test-output/daily-calendar-evidence-'));
+  async (t, postgres) => {
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres,
+      prefix: 'daily-calendar-evidence'
+    });
     let now = Date.parse('2026-11-24T18:54:00+08:00');
     const prompts = [];
     const old = '2026-11-23T21:12:00+08:00';
@@ -452,8 +455,7 @@ test(
     const afterRead = '2026-11-24T18:55:25+08:00';
     const body =
       '## 纳斯达克\n\n- 已核实更新：北京时间 11 月 24 日 02:15。\n\n## 红利低波\n\n- 已核实官方通知发布日期：11 月 24 日（上海，时刻未知）。另一份截点后才读到，暂未核实。';
-    const gui = await startLocalGui({
-      projectDir,
+    const gui = await workspace.launch({
       liveConfig,
       env: { ...env, ETF_GUI_DAILY_WATCH_SKILL: 'daily-watch-brief' },
       dailyClock: () => now,
@@ -465,10 +467,6 @@ test(
           choices: [{ message: { role: 'assistant', content: body }, finish_reason: 'stop' }]
         });
       }
-    });
-    t.after(async () => {
-      await gui.close();
-      await rm(projectDir, { recursive: true, force: true });
     });
     const get = (path) => fetch(gui.origin + path).then((r) => r.json());
     const watch =

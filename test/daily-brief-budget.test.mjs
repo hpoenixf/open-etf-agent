@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { startLocalGui } from '../src/gui-server.mjs';
+import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 import { dailyBriefTurn, dailySearchCount } from '../src/research-control-policy.mjs';
 
 test('brief guidance starts at 15, ends search at 25 and protects the last model slots', () => {
@@ -30,14 +28,7 @@ test('brief guidance starts at 15, ends search at 25 and protects the last model
   );
 });
 
-test('real Daily Watch path preserves final body after 25 search and 60 tool calls', async (t) => {
-  await mkdir('test-output', { recursive: true });
-  const projectDir = await mkdtemp(resolve('test-output/daily-budget-'));
-  const instances = [];
-  t.after(async () => {
-    for (const instance of instances) await instance.close();
-    await rm(projectDir, { recursive: true, force: true });
-  });
+async function boundedBrief(t, postgres = false) {
   let now = Date.parse('2026-11-24T08:55:00+08:00'),
     searchCalls = 0,
     readCalls = 0,
@@ -59,7 +50,6 @@ test('real Daily Watch path preserves final body after 25 search and 60 tool cal
     function: { name, arguments: JSON.stringify(args) }
   });
   const app = {
-    projectDir,
     dailyClock: () => now,
     liveConfig: {
       gateway: {
@@ -149,8 +139,13 @@ test('real Daily Watch path preserves final body after 25 search and 60 tool cal
       return model({ content: answers }, 'stop');
     }
   };
-  const gui = await startLocalGui(app);
-  instances.push(gui);
+  const workspace = await dailyHttpWorkspace(t, {
+    liveConfig: app.liveConfig,
+    env: app.env,
+    postgres,
+    prefix: 'daily-budget'
+  });
+  const gui = await workspace.launch(app);
   const posted = await fetch(gui.origin + '/api/daily-watch', {
     method: 'POST',
     headers: { origin: gui.origin, 'content-type': 'application/json' },
@@ -181,8 +176,7 @@ test('real Daily Watch path preserves final body after 25 search and 60 tool cal
   assert.deepEqual([searchCalls, readCalls, modelCalls], [25, 35, 13]);
   assert.ok(sawSoft && sawSearchClosed && sawToolFree);
   await gui.close();
-  const cold = await startLocalGui(app);
-  instances.push(cold);
+  const cold = await workspace.launch(app);
   await cold.sweepDaily();
   const result = await fetch(
     cold.origin +
@@ -195,4 +189,8 @@ test('real Daily Watch path preserves final body after 25 search and 60 tool cal
   assert.equal(result.status, 200);
   assert.equal((await result.json()).body.text, answers);
   assert.deepEqual([searchCalls, readCalls, modelCalls], [25, 35, 13]);
-});
+}
+dailyHttpCase(
+  'real Daily Watch path preserves final body after 25 search and 60 tool calls',
+  boundedBrief
+);

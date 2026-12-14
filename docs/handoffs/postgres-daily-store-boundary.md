@@ -25,13 +25,17 @@ withdrawal, accepted-delivery recovery and full original Markdown/HTML.
 The Resend option-shape test is pure and does not use a store. The original
 SQLite variants remain until the remaining callers below are ported.
 
+The same v118 lane now includes native variants for continuity and the Daily
+Brief budget/recovery fixtures. They check the original baseline and time
+windows, 25 search/60 tool closeout with the exact final body after reopening,
+a valid original citation after a real validator rejects a synthetic redirect,
+and retention of settled source records after a pre-dispatch URL refusal.
+The intentionally manufactured v1 SQLite-format upgrade case in the
+continuity suite remains historical fixture coverage; it is not a product
+backend test.
+
 ## Remaining live fixture callers before deleting the writer
 
-- `local-gui-daily-continuity`, `daily-brief-web-recovery`,
-  `daily-brief-budget` and `daily-web-url-refusal`: original baseline and
-  time-zone/rollover/early-late selection, valid evidence after an original
-  read refusal, and budgeted final publication. These exercise the actual
-  host/worker, not just a static render.
 - `exa-http-discovery` and `local-gui-linked-pdf`: end-to-end Daily paths
   constrained by Search/PDF source provenance.
 - `scheduled-smtp-daily`: real local protocol and deliberate old-sidecar
