@@ -1,3 +1,4 @@
+import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
 import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
 import type { ReportReceipt } from '../artifacts/report.mts';
@@ -1718,7 +1719,8 @@ async function assemble(
     checkpointAccess,
     onDelivery,
     ownerMemoryCapture,
-    ownerRecentContext
+    ownerRecentContext,
+    confirmDailyOpenAI
   }: Controls = {},
   allowSessionCreation = false
 ) {
@@ -1734,6 +1736,20 @@ async function assemble(
         group.policy !== 'project-endpoint-capacity@1'))
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
+  const dailyPrimary: DailyOpenAIBinding | undefined = definition.authorization?.dailyOpenAIPrimary;
+  if (
+    dailyPrimary &&
+    dispatch &&
+    (!binding ||
+      !frozenDirectAuthority(definition) ||
+      definition.dailyBriefBudget !== DAILY_BRIEF_BUDGET ||
+      definition.projectId !== dailyPrimary.projectId ||
+      hash(definition.config) !== dailyPrimary.configSha256 ||
+      typeof confirmDailyOpenAI !== 'function' ||
+      !fetchImpl ||
+      !openAIKey)
+  )
+    fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
   const nativeDefault = Boolean(dispatch && binding);
   if (checkpointAccess !== undefined && (checkpointAccess !== 'postgres-async@1' || !nativeDefault))
     fail('PROJECT_ASYNC_CHECKPOINT_UNSUPPORTED');
@@ -1988,15 +2004,46 @@ async function assemble(
     if (directResponses && dispatch && typeof openAIKey === 'string' && openAIKey) {
       const spec = config.ownerOpenAIResponses!;
       const context = recentContextForTask(ownerRecentContext, definition, ownerAdmission);
+      let sentTrial = false;
       const direct = createOpenAIResponsesGateway({
         apiKey: openAIKey,
         authorization: definition.authorization,
-        maxOutputTokens: spec.maxOutputTokens,
-        maxInputBytes: OPENAI_OWNER_REQUEST_BYTES,
+        maxOutputTokens: dailyPrimary?.maxOutputTokens ?? spec.maxOutputTokens,
+        maxInputBytes: dailyPrimary?.maxInputBytes ?? OPENAI_OWNER_REQUEST_BYTES,
         ownerIdleTimeout: ownerAdmission,
         observeTransport: observeGuiRun,
-        ownerRecentContext: context?.consume,
-        fetchImpl
+        ownerRecentContext: dailyPrimary ? undefined : context?.consume,
+        ...(dailyPrimary
+          ? {
+              requireExactUsage: true,
+              standardTier: true,
+              fetchImpl: async (url, init, ticket) => {
+                if (
+                  !ticket ||
+                  ticket.rootId !== runId ||
+                  ticket.runId !== runId ||
+                  ticket.modelOrdinal !== 1 ||
+                  (ticket.purpose && ticket.purpose !== 'main') ||
+                  String(url) !== dailyPrimary.endpoint ||
+                  init?.method !== 'POST' ||
+                  init.redirect !== 'error' ||
+                  typeof init.body !== 'string' ||
+                  Buffer.byteLength(init.body) > dailyPrimary.maxInputBytes ||
+                  !confirmDailyOpenAI ||
+                  !fetchImpl
+                )
+                  fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                init.signal?.throwIfAborted();
+                // Admission's prior check protects the queue; its persisted state transitions
+                // can yield. Revalidate at the last possible point before network I/O.
+                await confirmDailyOpenAI(dailyPrimary, ticket.modelOrdinal);
+                init.signal?.throwIfAborted();
+                if (sentTrial) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                sentTrial = true;
+                return fetchImpl(url, init, ticket);
+              }
+            }
+          : { fetchImpl })
       });
       const owner = await openProjectAdmission(
         projectDir,
@@ -2010,15 +2057,23 @@ async function assemble(
         session: store,
         runId,
         modelRoute: OPENAI_RESPONSES_MODEL,
-        ...(context
+        ...(dailyPrimary
           ? {
-              beforeDispatch: async (input, ticket) => {
-                // Admission supplies the original typed GatewayInput here without serializing it.
-                await context.prepare(input as unknown as GatewayInput, direct.inputBudget);
-                if (projectMemoryEnabled(definition)) await memoryGate(input, ticket);
+              beforeDispatch: async (_input, ticket) => {
+                if (ticket.rootId !== runId || ticket.runId !== runId || !confirmDailyOpenAI)
+                  fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                await confirmDailyOpenAI(dailyPrimary, ticket.modelOrdinal);
               }
             }
-          : {})
+          : context
+            ? {
+                beforeDispatch: async (input, ticket) => {
+                  // Admission supplies the original typed GatewayInput here without serializing it.
+                  await context.prepare(input as unknown as GatewayInput, direct.inputBudget);
+                  if (projectMemoryEnabled(definition)) await memoryGate(input, ticket);
+                }
+              }
+            : {})
       });
     }
     let wrapped = admission.wrap(selectedGateway, {
@@ -2034,6 +2089,11 @@ async function assemble(
         ? { beforeDispatch: memoryGate }
         : {})
     });
+    if (dispatch && dailyPrimary) {
+      if (!independentFallback) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+      // Explicit primary, not runtime failover: no health probe or Go attempt.
+      wrapped = independentFallback as typeof wrapped;
+    }
     if (dispatch && definition.geminiPublicSha256 && geminiFreeKey && goHealth) {
       const spec = config.ownerGeminiFree!,
         routeId = geminiGroup(spec.model),
@@ -2878,6 +2938,32 @@ export async function submitResearchTask({
     skillId,
     chartSkill
   });
+  const dailyPrimary = authorization?.dailyOpenAIPrimary;
+  if (
+    dailyPrimary &&
+    (dailyPrimary.profile !== 'isolated-daily-openai-primary@1' ||
+      !frozenDirectAuthority({
+        config,
+        authorization,
+        sourceManifestSha256,
+        schedule,
+        memoryMode
+      } as FrozenTask) ||
+      dailyBudget !== DAILY_BRIEF_BUDGET ||
+      dailyPrimary.projectId !== project.projectId ||
+      dailyPrimary.configSha256 !== hash(config) ||
+      !projectPostgres(project) ||
+      config.ownerConnectivity !== undefined ||
+      config.limits.model > dailyPrimary.maxModelCalls ||
+      !config.ownerOpenAIResponses ||
+      config.ownerOpenAIResponses.maxOutputTokens < dailyPrimary.maxOutputTokens ||
+      geminiPublicSha256 ||
+      captureBinding ||
+      ownerLinkedPdfRevision !== undefined ||
+      chartSkill !== undefined ||
+      enableOwnerClarification !== undefined)
+  )
+    fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
   const definition: FrozenTask = {
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
@@ -2949,7 +3035,8 @@ export async function submitResearchTask({
             costApproved: true,
             ...(config.ownerOpenAIResponses && authorization!.openAIApproved === true
               ? { openAIApproved: true }
-              : {})
+              : {}),
+            ...(dailyPrimary ? { dailyOpenAIPrimary: structuredClone(dailyPrimary) } : {})
           }
         : null,
     ...(memoryMode === undefined ? {} : { memoryMode }),

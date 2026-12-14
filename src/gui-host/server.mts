@@ -1,3 +1,9 @@
+import {
+  permitsDailyOpenAIOccurrence,
+  readDailyOpenAIApproval,
+  requireCurrentDailyOpenAIApproval,
+  type DailyOpenAIBinding
+} from './daily-openai-permit.mts';
 import { bindHome, type HomeOptions } from '../home-recommendations/host.mts';
 import {
   bindOwnerRecentContext,
@@ -181,6 +187,7 @@ type WebSubmission = {
     dataApproved: true;
     costApproved: true;
     openAIApproved?: true;
+    dailyOpenAIPrimary?: DailyOpenAIBinding;
   };
 };
 type SubmittedTurn = { runId: string; status: string | undefined; messageId: string };
@@ -213,6 +220,8 @@ type WorkspaceOptions = {
   dailyClock?: () => number;
   onDailyCompleted?: (job: MailJob) => Promise<MailReceipt | undefined>;
   dailyBriefCopy?: DailyBriefCopyPolicy;
+  // Trusted test launcher only. Never read this from a browser or infer it from a Key.
+  isolatedDailyOpenAITrial?: true;
   smtpOptions?: Parameters<typeof prepareScheduledSmtp>[1];
   ownerDailyDigest?: ReturnType<typeof prepareOwnerDailyDigest>;
   langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
@@ -471,7 +480,10 @@ export async function createLocalGuiWorkspace(options: WorkspaceOptions = {}) {
 
 // Only startLocalGui owns a loopback listener. A caller-supplied origin or a
 // host option must never be enough to enable local source-bound uploads.
-async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOptions) {
+async function openWorkspace(
+  scope: 'mount' | 'loopback' | 'isolated-trial',
+  options: WorkspaceOptions
+) {
   const {
     projectDir: configuredProjectDir,
     origin: mountOrigin,
@@ -483,6 +495,7 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
     dailyClock,
     onDailyCompleted,
     dailyBriefCopy,
+    isolatedDailyOpenAITrial,
     smtpOptions,
     ownerDailyDigest,
     langfuseOptions,
@@ -593,6 +606,36 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
         ).read('daily-watch-brief')
       : undefined;
   const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
+  if (
+    isolatedDailyOpenAITrial !== undefined &&
+    (isolatedDailyOpenAITrial !== true ||
+      scope !== 'isolated-trial' ||
+      processRole !== 'scheduled-worker' ||
+      typeof fetchImpl !== 'function' ||
+      dailyClock !== undefined ||
+      !dailyDatabase ||
+      expectedConfig.limits.model !== 1 ||
+      !live?.openAIKey ||
+      !live.config.ownerOpenAIResponses ||
+      live.config.ownerConnectivity !== undefined ||
+      env.ETF_GUI_DAILY_AUTORUN !== '1' ||
+      dailyBriefSkill ||
+      agentChart ||
+      ownerAdmission ||
+      ownerWebTransport ||
+      ownerWindFetch ||
+      ownerMemoryManagement ||
+      ownerRecentContext ||
+      resolveOwnerMemoryCapture ||
+      scheduleManagement ||
+      afterConversationWork ||
+      smtpOptions ||
+      onDailyCompleted ||
+      ownerDailyDigest ||
+      dailyBriefCopy ||
+      telemetry)
+  )
+    reject(400, 'DAILY_OPENAI_TRIAL_HOST_INVALID');
   const daily = !freeform
     ? null
     : dailyDatabase
@@ -606,8 +649,14 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
     digestProfile: ReturnType<typeof prepareOwnerDailyDigest> | null,
     fullWatch: ReturnType<typeof prepareFullWatchEmail> | undefined;
   try {
-    digestProfile = daily ? (ownerDailyDigest ?? prepareOwnerDailyDigest(env, smtpOptions)) : null;
-    smtp = daily && !digestProfile ? prepareScheduledSmtp(env, smtpOptions) : null;
+    digestProfile =
+      daily && !isolatedDailyOpenAITrial
+        ? (ownerDailyDigest ?? prepareOwnerDailyDigest(env, smtpOptions))
+        : null;
+    smtp =
+      daily && !digestProfile && !isolatedDailyOpenAITrial
+        ? prepareScheduledSmtp(env, smtpOptions)
+        : null;
     const watchContent = env.ETF_DAILY_WATCH_EMAIL_CONTENT ?? 'text';
     if (!['text', 'full-report'].includes(watchContent)) reject(500, 'WATCH_FULL_EMAIL_MODE');
     if (daily && watchContent === 'full-report') {
@@ -953,7 +1002,8 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
     sourceId: string | null,
     ownerMemoryCapture?: ConversationBinding,
     attachment?: { id: string } | null,
-    attachedContext?: OwnerRecentContextGrant
+    attachedContext?: OwnerRecentContextGrant,
+    confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -987,6 +1037,7 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
               ownerWindFetch,
               ownerAdmission,
               ownerRecentContext: attachedContext,
+              confirmDailyOpenAI,
               observeGuiRun: trace?.observe
             }
           : {
@@ -1221,7 +1272,7 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
       return;
     const work = (async () => {
       if (!(await holdsDailyFence())) return;
-      for (const previous of await daily.pending()) {
+      for (const previous of isolatedDailyOpenAITrial ? [] : await daily.pending()) {
         let runId = previous.runId;
         try {
           if (!runId) {
@@ -1254,6 +1305,9 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
       )
         return;
       if (!(await holdsDailyFence()) || used() || hostSignal.signal.aborted) return;
+      const trial = isolatedDailyOpenAITrial ? await readDailyOpenAIApproval(projectDir) : null;
+      if (isolatedDailyOpenAITrial && (!trial || !dailyConfigVersion)) return;
+      const trialNow = Date.now;
       // A PostgreSQL claim yields. Hold the same capacity as the former
       // synchronous claim until its stable conversation identity is known.
       const claimKey = '/daily-claim';
@@ -1261,9 +1315,24 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
       let occurrence;
       try {
         occurrence = await daily.claim(dailyConfigVersion, {
-          perWatchEmail: !digestProfile,
+          perWatchEmail: !digestProfile && !isolatedDailyOpenAITrial,
           fullWatchEmail: !!fullWatch,
-          emailVersion
+          emailVersion,
+          ...(trial
+            ? {
+                allowTrial: (candidate) =>
+                  Boolean(dailyBriefLabel(candidate.question)) &&
+                  permitsDailyOpenAIOccurrence(
+                    trial,
+                    {
+                      ...candidate,
+                      projectId: demo.projectId,
+                      configSha256: dailyConfigVersion!
+                    },
+                    trialNow()
+                  )
+              }
+            : {})
         });
       } finally {
         submitting.delete(claimKey);
@@ -1272,7 +1341,7 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
       const { conversationId, messageId, question } = occurrence;
       const dailyKey = workKey(conversationId, messageId);
       reserve(dailyKey);
-      let runId, runWork;
+      let runId: string | undefined, runWork;
       try {
         await createConversation({ projectDir, conversationId });
         let baseline = null;
@@ -1321,12 +1390,50 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
             dailyBriefSkill && (!labeledDailyBriefOnly || dailyBriefLabel(question))
               ? { skill: dailyBriefSkill, asOf: new Date((dailyClock ?? Date.now)()).toISOString() }
               : undefined,
-          authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+          authorization: {
+            providerApproved: true,
+            dataApproved: true,
+            costApproved: true,
+            ...(trial ? { openAIApproved: true, dailyOpenAIPrimary: trial } : {})
+          }
         });
         runId = turn.runId;
         await daily.settlement(occurrence, 'submitted', runId);
         if (turn.status === 'active' && !hostSignal.signal.aborted)
-          runWork = begin(conversationId, messageId, null);
+          runWork = begin(
+            conversationId,
+            messageId,
+            null,
+            undefined,
+            undefined,
+            undefined,
+            trial
+              ? async (frozen, ordinal) => {
+                  if (
+                    hostSignal.signal.aborted ||
+                    frozen.approvalSha256 !== trial.approvalSha256 ||
+                    !('currentTrial' in daily) ||
+                    !dailyConfigVersion ||
+                    !runId ||
+                    !(await daily.currentTrial(
+                      {
+                        watchId: occurrence.watchId,
+                        date: occurrence.date,
+                        revision: occurrence.revision,
+                        question,
+                        scheduledAtMs: trial.scheduledAtMs
+                      },
+                      dailyConfigVersion,
+                      runId
+                    )) ||
+                    !(await holdsDailyFence()) ||
+                    hostSignal.signal.aborted
+                  )
+                    reject(409, 'DAILY_OPENAI_TRIAL_SCOPE_CHANGED');
+                  await requireCurrentDailyOpenAIApproval(projectDir, frozen, trialNow, ordinal);
+                }
+              : undefined
+          );
       } catch {
         await daily.settlement(occurrence, 'unknown', runId);
         return;
@@ -2109,7 +2216,8 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
     }, 3600000);
     telemetryLoop.unref();
   }
-  if (consumesDaily && (dailyAutorun || digestProfile)) {
+  // The isolated trial only runs on the launcher's explicit one-shot sweep.
+  if (!isolatedDailyOpenAITrial && consumesDaily && (dailyAutorun || digestProfile)) {
     dailyLoop = setInterval(() => {
       void sweepDaily().catch(() => {});
       void sweepDigest().catch(() => {});
@@ -2152,11 +2260,14 @@ async function openWorkspace(scope: 'mount' | 'loopback', options: WorkspaceOpti
 }
 // The split worker reuses the original scheduler, completion path and mail ledger.
 export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) {
-  const workspace = await createLocalGuiWorkspace({
-    ...options,
-    origin: undefined,
-    processRole: 'scheduled-worker'
-  });
+  const workspace = await openWorkspace(
+    options.isolatedDailyOpenAITrial ? 'isolated-trial' : 'mount',
+    {
+      ...options,
+      origin: undefined,
+      processRole: 'scheduled-worker'
+    }
+  );
   return {
     mode: workspace.mode,
     sweepDaily: workspace.sweepDaily,

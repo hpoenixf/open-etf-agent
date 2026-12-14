@@ -79,7 +79,15 @@ export type ReadOptions = {
   digestVersion?: string | null;
   fullWatchEmail?: boolean;
 };
+export type TrialWatchClaim = {
+  watchId: string;
+  date: string;
+  revision: number;
+  scheduledAtMs: number;
+  question: string;
+};
 export type ClaimOptions = {
+  allowTrial?: (occurrence: TrialWatchClaim) => boolean;
   perWatchEmail?: boolean;
   fullWatchEmail?: boolean;
   emailVersion?: string | null;

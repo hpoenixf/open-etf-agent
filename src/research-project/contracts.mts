@@ -2,6 +2,7 @@ import type {
   OwnerRecentContextGrant,
   RecentContextProjector
 } from '../recent-context/dispatch.mts';
+import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
 import type { Gateway as RuntimeGateway } from '../runtime/contracts.mts';
 export type ProjectRef = { projectDir: string };
 export type TaskRef = ProjectRef & { runId: string };
@@ -102,6 +103,7 @@ export type Approval = {
   dataApproved?: boolean;
   costApproved?: boolean;
   openAIApproved?: boolean;
+  dailyOpenAIPrimary?: DailyOpenAIBinding;
 };
 export type Schedule = Fields & {
   scheduledInstant: string;
@@ -192,6 +194,7 @@ export type Controls = {
   onDelivery?: (value: unknown) => unknown;
   ownerMemoryCapture?: unknown;
   ownerRecentContext?: OwnerRecentContextGrant;
+  confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>;
 };
 export type Reservation = {
   rootId: string;

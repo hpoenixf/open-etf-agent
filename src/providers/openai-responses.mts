@@ -23,6 +23,8 @@ type ResponsesConfig = TransportOptions & {
   maxInputBytes?: number;
   finalOnlyMaxInputBytes?: number;
   ownerRecentContext?: RecentContextProjector;
+  requireExactUsage?: true;
+  standardTier?: true;
 };
 type InputItem =
   | ReasoningItem
@@ -118,7 +120,8 @@ export function validateOpenAIReasoning(items: unknown): asserts items is readon
 
 function encode(
   { messages, tools, reasoningByCall = {}, finalOnly = false }: GatewayInput,
-  maxOutputTokens: number
+  maxOutputTokens: number,
+  standardTier?: true
 ) {
   const input: InputItem[] = [];
   const seenCalls = new Set<string>(),
@@ -173,6 +176,7 @@ function encode(
     stream: false,
     include: ['reasoning.encrypted_content'],
     max_output_tokens: maxOutputTokens,
+    ...(standardTier ? { service_tier: 'default' } : {}),
     input,
     ...(finalOnly ? { tool_choice: 'none' } : {}),
     tools: (finalOnly ? [] : tools).map(({ name, description, parameters }) => ({
@@ -185,7 +189,7 @@ function encode(
   });
 }
 
-function project(reply: unknown, key: string): Proposal {
+function project(reply: unknown, key: string, strictMaximumOutput?: number): Proposal {
   if (
     !closed(reply) ||
     reply.object !== 'response' ||
@@ -252,6 +256,17 @@ function project(reply: unknown, key: string): Proposal {
         total_tokens: scalar(counts.total_tokens)
       }
     : null;
+  if (
+    strictMaximumOutput !== undefined &&
+    (!usage ||
+      usage.prompt_tokens === null ||
+      usage.prompt_tokens === 0 ||
+      usage.completion_tokens === null ||
+      usage.completion_tokens === 0 ||
+      usage.completion_tokens > strictMaximumOutput ||
+      usage.total_tokens !== usage.prompt_tokens + usage.completion_tokens)
+  )
+    fail('OPENAI_RESPONSES_USAGE_REQUIRED');
   const proposal = normalizeChatCompletion({
     choices: [
       {
@@ -281,7 +296,9 @@ export function createOpenAIResponsesGateway({
   ownerIdleTimeout = false,
   fetchImpl = globalThis.fetch,
   observeTransport,
-  ownerRecentContext
+  ownerRecentContext,
+  requireExactUsage,
+  standardTier
 }: ResponsesConfig = {}) {
   if (
     authorization?.providerApproved !== true ||
@@ -309,14 +326,17 @@ export function createOpenAIResponsesGateway({
     mode: 'live' as const,
     inputBudget: Object.freeze({
       maxBytes: maxInputBytes,
-      measure: (input: GatewayInput) => Buffer.byteLength(encode(input, maxOutputTokens))
+      measure: (input: GatewayInput) =>
+        Buffer.byteLength(encode(input, maxOutputTokens, standardTier))
     }),
     ...(finalOnlyMaxInputBytes > maxInputBytes
       ? {
           finalOnlyInputBudget: Object.freeze({
             maxBytes: finalOnlyMaxInputBytes,
             measure: (input: GatewayInput) =>
-              Buffer.byteLength(encode({ ...input, finalOnly: true }, maxOutputTokens))
+              Buffer.byteLength(
+                encode({ ...input, finalOnly: true }, maxOutputTokens, standardTier)
+              )
           })
         }
       : {}),
@@ -337,9 +357,13 @@ export function createOpenAIResponsesGateway({
             const limit = finalOnly === true ? finalOnlyMaxInputBytes : maxInputBytes;
             const input = { messages, tools, reasoningByCall, finalOnly };
             const projected = ownerRecentContext?.({ ...input, signal, reservation });
-            let body = encode(input, maxOutputTokens);
+            let body = encode(input, maxOutputTokens, standardTier);
             if (projected?.current()) {
-              const enriched = encode({ ...input, messages: projected.messages }, maxOutputTokens);
+              const enriched = encode(
+                { ...input, messages: projected.messages },
+                maxOutputTokens,
+                standardTier
+              );
               // Optional untrusted text must not break the ordinary credential or size guards.
               if (Buffer.byteLength(enriched) <= limit && !enriched.includes(apiKey))
                 body = enriched;
@@ -396,7 +420,13 @@ export function createOpenAIResponsesGateway({
             } catch {
               fail('OPENAI_RESPONSES_OUTPUT_INVALID');
             }
-            const proposal = project(reply, apiKey);
+            if (standardTier && (!closed(reply) || reply.service_tier !== 'default'))
+              fail('OPENAI_RESPONSES_SERVICE_TIER_REQUIRED');
+            const proposal = project(
+              reply,
+              apiKey,
+              requireExactUsage ? maxOutputTokens : undefined
+            );
             try {
               observeTransport?.({
                 type: 'model-transport',

@@ -25,6 +25,7 @@ import {
   type BaselineCandidate,
   type Binding,
   type ClaimOptions,
+  type TrialWatchClaim,
   type ReadOptions
 } from './daily-watch.mts';
 import {
@@ -233,6 +234,14 @@ export async function openPostgresDailyWatch(
           const due = dueWatch(row, time, configVersion, options);
           if (!due) continue;
           const { date, instant, conversationId, messageId, emailAllowed } = due;
+          const trial = {
+            watchId: row.id,
+            date,
+            revision: row.question_revision,
+            scheduledAtMs: instant,
+            question: row.question
+          };
+          if (options.allowTrial && !options.allowTrial(trial)) continue;
           const result = await tx.query(
             `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision)
          VALUES($1,$2,$3,$4,$5,$6,'claimed',$7,$8,$9) ON CONFLICT(scope,watch_id,day) DO NOTHING`,
@@ -259,6 +268,26 @@ export async function openPostgresDailyWatch(
             };
         }
         return null;
+      }),
+    currentTrial: (claim: TrialWatchClaim, configVersion: string, runId: string) =>
+      perform(true, async (tx) => {
+        const current = await tx.query(
+          `SELECT 1 FROM daily_watch w JOIN daily_occurrence o ON o.watch_id=w.id
+           WHERE w.id=$1 AND o.day=$2 AND w.question_revision=$3 AND o.question_revision=$3
+             AND w.enabled=1 AND w.after_ms<=o.instant AND o.instant=$4 AND o.status='submitted'
+             AND NOT o.imported AND w.config_version=$5 AND w.question=$6 AND o.question=$6
+             AND o.run_id=$7`,
+          [
+            claim.watchId,
+            claim.date,
+            claim.revision,
+            claim.scheduledAtMs,
+            configVersion,
+            claim.question,
+            runId
+          ]
+        );
+        return current.rowCount === 1;
       }),
     baselineCandidates: ({ watchId, date, revision }: Binding & { revision: number }) =>
       perform(

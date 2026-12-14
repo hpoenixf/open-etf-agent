@@ -1,10 +1,13 @@
 import type { DailyContext } from './daily-context.mts';
+import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import { dailySlot } from '../gui-host/daily-watch.mts';
 type Approval = {
   syntheticDataApproved?: boolean;
   providerApproved?: boolean;
   dataApproved?: boolean;
   costApproved?: boolean;
   openAIApproved?: boolean;
+  dailyOpenAIPrimary?: DailyOpenAIBinding;
 };
 // Worker controls travel unchanged to the Research/Session validator.
 type Controls = Record<string, unknown>;
@@ -46,6 +49,7 @@ type MessageInput = OwnerFeatures & {
   ownerMemoryCaptureBinding?: string;
   geminiPublicSha256?: string;
   dailyResearch?: DailyContext;
+  dailyOpenAIApprovalSha256?: string;
 };
 type ContinuationRoot = { messageId: string; runId: string; text: string; textHash: string };
 type MessageRecord = {
@@ -606,6 +610,23 @@ export async function submitConversationMessage({
     if (!freeform) fail('CONVERSATION_DAILY_CONTEXT_INVALID');
     daily = validateDailyContext(dailyResearch, { conversationId, messageId });
   }
+  const dailyOpenAIPrimary = authorization?.dailyOpenAIPrimary;
+  if (
+    dailyOpenAIPrimary &&
+    (!daily ||
+      !dailyBriefLabel(text) ||
+      daily.baseline !== null ||
+      sourceManifestSha256 !== null ||
+      parent !== null ||
+      review !== null ||
+      continuationOfMessageId !== null ||
+      daily.watchId !== dailyOpenAIPrimary.watchId ||
+      daily.revision !== dailyOpenAIPrimary.revision ||
+      daily.date !== dailySlot(dailyOpenAIPrimary.scheduledAtMs, '00:00').date ||
+      loc.meta.projectId !== dailyOpenAIPrimary.projectId ||
+      sha256(text) !== dailyOpenAIPrimary.questionSha256)
+  )
+    fail('CONVERSATION_DAILY_OPENAI_SCOPE');
   if (
     chartSkill !== undefined &&
     (!freeform ||
@@ -719,6 +740,7 @@ export async function submitConversationMessage({
     ...(researchDepth === undefined ? {} : { researchDepth }),
     ...(chartSkill === undefined ? {} : { chartSkill }),
     ...(daily === undefined ? {} : { dailyResearch: daily }),
+    ...(dailyOpenAIPrimary ? { dailyOpenAIApprovalSha256: dailyOpenAIPrimary.approvalSha256 } : {}),
     ...(continuationOfMessageId === null ? {} : { continuationOfMessageId })
   };
   await immutable(loc.directory, messageId + '.request.json', {
@@ -1108,6 +1130,8 @@ export async function submitConversationMessage({
   }
   if (admittedProject.configSha256 !== record.configSha256)
     fail('CONVERSATION_CONFIG_CHANGED_BEFORE_ADMISSION');
+  if (record.input.dailyOpenAIApprovalSha256 !== authorization?.dailyOpenAIPrimary?.approvalSha256)
+    fail('CONVERSATION_DAILY_OPENAI_SCOPE');
   const task = await submitResearchTask({
     projectDir: loc.projectDir,
     runId: record.runId,
@@ -1437,6 +1461,8 @@ async function checkedTask(loc: Location, record: MessageRecord): Promise<Admitt
     hash(canonical(task.definition.config)) !== record.configSha256 ||
     task.definition.projectId !== loc.meta.projectId ||
     task.definition.question !== record.question ||
+    task.definition.authorization?.dailyOpenAIPrimary?.approvalSha256 !==
+      record.input.dailyOpenAIApprovalSha256 ||
     task.definition.ownerMemoryCaptureBinding !== record.input.ownerMemoryCaptureBinding ||
     (task.definition.ownerClarification === OWNER_CLARIFICATION) !==
       (record.input.enableOwnerClarification === true) ||
