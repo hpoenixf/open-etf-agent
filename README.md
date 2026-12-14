@@ -132,9 +132,9 @@ The existing `npm run demo` and `npm run gui` commands still work.
 
 **Three recent GitHub releases**
 
+- **[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · Strict TypeScript checks and dependency maintenance.** Restores unused declaration checks in the typed implementations and updates the shared cross-spawn dependency. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
 - **[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · Workspace evidence and recovery.** Opt in to local text-PDF research with source-page links and to recent-conversation references or homepage recommendations. PostgreSQL Daily Watch and Digest recovery avoids replaying accepted or unknown deliveries. This release does not upgrade hosted environments. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 - **[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · Strict TypeScript and native async PostgreSQL.** Typed production paths replace the synchronous PostgreSQL bridge on supported core paths. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
-- **[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · Typed research tools and result references.** Research tools, their output contracts, and saved result references gain TypeScript checks. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -142,6 +142,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · Typed research tools and result references.** Research tools, their output contracts, and saved result references gain TypeScript checks. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 
 **[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · Typed Workspace rendering and image export.** Three authoring modules for Markdown, answer-image export, and branding move to TypeScript. Browser-facing JavaScript entrypoints and the offline output stay unchanged. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
