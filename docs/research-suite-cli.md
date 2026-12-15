@@ -25,3 +25,9 @@ npm run --silent research:workbench -- organize --project "$P" --run comparison-
 The worker uses the project’s ordinary approvals; selecting a template does not grant them. A disabled template cannot admit a previously prepared preview. Editing a template creates a new revision and does not rewrite earlier Runs. Organizing a saved result requires its current label revision; stale revisions fail rather than overwriting someone else’s edit.
 
 Search can match titles or the already-saved body. An interrupted Run with published sections can still be read. Use `--limit` and `--cursor` with the original filters to page through the same set of Runs, or `--archived all` to include archived items. These commands do not enable the hosted GUI, an editable PNG/HTML export, or a live provider. For a no-key end-to-end example run `node --test test/research-suite-cli.test.mjs`.
+
+## Read-only saved research in the account Workspace
+
+An authenticated Owner with an existing PostgreSQL Workspace can open **研究成果** to find completed saved reports by title. Each stable link belongs to the original Project and report revision, and can be reopened after signing in to that same Workspace. The viewer reads the original report body and the verified source excerpts, including physical pages when available. A missing or inconsistent original is shown as unavailable; opening it never searches again, starts the Agent, rewrites the report, or sends anything.
+
+The browser checks at most 28 candidate Run records per page and never scans report bodies for list filtering. The project may contain up to 2,048 task directory entries in this bounded view. A page without matches can still have a next page. Cursors carry only the authenticated scope, filter identity, and a metadata position; the server does not store cursor files or another report copy. Editing, exporting, template reuse, and using a result in a new model run are not part of this view.

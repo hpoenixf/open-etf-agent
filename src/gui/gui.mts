@@ -2032,6 +2032,7 @@ async function load() {
   const workspace = await api<Workspace>('/api/workspace');
   if (workspace.projectId !== state.workspace?.projectId) state.readSources.clear();
   state.workspace = workspace;
+  byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
   byId('material-preflight').hidden = !materialsAvailable();
   configureEffortPicker();

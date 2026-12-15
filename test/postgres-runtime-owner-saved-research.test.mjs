@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import pg from 'pg';
+import { accountProjectBasename, startAccountSite } from '../src/account/site.mts';
+import { createLocalGuiWorkspace } from '../src/gui-host/server.mts';
+import {
+  inspectResearchProject,
+  inspectResearchTask,
+  readResearchReport,
+  submitResearchTask,
+  workResearchTask
+} from '../src/research-project/project.mts';
+import { importProjectSources } from '../src/research-project/sources.mts';
+
+const postgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+const origin = 'https://saved-research.example.test';
+const cookieName = '__Secure-open-etf-account.session_token';
+const subjects = ['synthetic-owner-a', 'synthetic-owner-b'];
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+function send(app, path, { cookie, method = 'GET', body } = {}) {
+  const bytes = body ? Buffer.from(JSON.stringify(body)) : undefined;
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        hostname: '127.0.0.1',
+        port: app.port,
+        path,
+        method,
+        headers: {
+          Host: new URL(origin).host,
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...(method === 'POST' ? { Origin: origin } : {}),
+          ...(bytes ? { 'Content-Type': 'application/json', 'Content-Length': bytes.length } : {})
+        }
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (part) => chunks.push(part));
+        res.on('error', reject);
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString();
+          let json;
+          try {
+            json = JSON.parse(text);
+          } catch {}
+          resolve({ status: res.statusCode, headers: res.headers, text, json });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end(bytes);
+  });
+}
+
+function sessions() {
+  const tokens = new Map();
+  return {
+    async getSession(headers) {
+      return tokens.get(headers.get('cookie')) ?? null;
+    },
+    async handler(req) {
+      const body = await req.json();
+      const subject = subjects.find((id) => id + '@example.test' === body.email);
+      if (!subject || body.password !== 'synthetic-account-password')
+        return new Response(null, { status: 401 });
+      const cookie = cookieName + '=' + randomBytes(24).toString('hex');
+      tokens.set(cookie, { user: { id: subject } });
+      return Response.json(
+        {},
+        { headers: { 'set-cookie': cookie + '; Secure; HttpOnly; SameSite=Strict; Path=/' } }
+      );
+    }
+  };
+}
+async function signIn(app, subject) {
+  const r = await send(app, '/api/auth/sign-in/email', {
+    method: 'POST',
+    body: { email: subject + '@example.test', password: 'synthetic-account-password' }
+  });
+  assert.equal(r.status, 200);
+  return r.headers['set-cookie'][0].split(';')[0];
+}
+
+async function assertTestDatabase(url) {
+  const dsn = new URL(url);
+  assert.ok(['postgres:', 'postgresql:'].includes(dsn.protocol));
+  assert.ok(['127.0.0.1', '[::1]', 'localhost'].includes(dsn.hostname));
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5000 });
+  await client.connect();
+  try {
+    const { rows } = await client.query(`
+      SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
+        OR has_database_privilege(current_user,current_database(),'CREATE') AS privileged
+      FROM pg_roles WHERE rolname=current_user`);
+    assert.equal(rows[0].privileged, false);
+  } finally {
+    await client.end();
+  }
+}
+
+test(
+  'Owner Workspace filters saved reports, cold reopens immutable citations, and refuses sibling result and cursor',
+  {
+    skip: !postgres && 'requires disposable PostgreSQL',
+    timeout: 90_000
+  },
+  async (t) => {
+    await assertTestDatabase(postgres);
+    const savedEnv = Object.fromEntries(
+      ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'].map((key) => [
+        key,
+        process.env[key]
+      ])
+    );
+    process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+    process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = postgres;
+
+    await mkdir('test-output', { recursive: true });
+    const root = await mkdtemp(resolve('test-output/owner-saved-research-'));
+    const hosts = [];
+    t.after(async () => {
+      for (const host of hosts) await host.close();
+      await rm(root, { recursive: true, force: true });
+      for (const [key, value] of Object.entries(savedEnv))
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+    });
+    const bindings = new Map();
+    for (const subject of subjects) {
+      const slug = accountProjectBasename(subject);
+      const projectDir = join(root, slug);
+      const bootstrap = await createLocalGuiWorkspace({
+        projectDir,
+        origin,
+        env: {},
+        processRole: 'web'
+      });
+      await bootstrap.close();
+      const { projectId, persistence } = await inspectResearchProject({ projectDir });
+      assert.equal(persistence, 'postgres@1');
+      bindings.set(slug, { projectDir, expectedExistingProjectId: projectId });
+    }
+    const [aProject, bProject] = subjects.map(
+      (s) => bindings.get(accountProjectBasename(s)).projectDir
+    );
+
+    let modelCalls = 0;
+    async function save(projectDir, runId, label) {
+      const file = join(projectDir, runId + '-synthetic.md');
+      const original = 'Synthetic original for ' + label + '.';
+      await writeFile(file, original);
+      const { catalog, manifestSha256 } = await importProjectSources({ projectDir, files: [file] });
+      const question = label + ' completed research';
+      await submitResearchTask({
+        projectDir,
+        runId,
+        question,
+        sourceManifestSha256: manifestSha256
+      });
+      const response = '# ' + label + '\n\nSaved from one synthetic source.';
+      const gateway = {
+        mode: 'fixture',
+        async next({ messages }) {
+          modelCalls++;
+          const results = messages.filter((m) => m.role === 'tool').map((m) => m.result.value);
+          const source = results.find((r) => r?.sourceId);
+          const call = (id, name, args) => ({
+            kind: 'calls',
+            calls: [{ id, name, arguments: args }],
+            usage: null
+          });
+          if (!source)
+            return call('read', 'read_page', { documentId: catalog.documents[0].id, page: 1 });
+          if (!results.some((r) => r?.path === 'report.md'))
+            return call('save', 'save_report', { text: response, sourceIds: [source.sourceId] });
+          return { kind: 'final', text: 'Synthetic complete.', usage: null };
+        }
+      };
+      const worked = await workResearchTask({ projectDir, runId, gateway });
+      assert.equal(worked.run.status, 'completed');
+      return { ...(await readResearchReport({ projectDir, runId })), original };
+    }
+    const own = await save(aProject, 'same-result', 'Blue owner');
+    await save(aProject, 'different-result', 'Red owner');
+    await save(bProject, 'same-result', 'Other owner');
+    const { manifestSha256: pendingManifest } = await importProjectSources({
+      projectDir: aProject,
+      files: [join(aProject, 'same-result-synthetic.md')]
+    });
+    await submitResearchTask({
+      projectDir: aProject,
+      runId: 'not-delivered',
+      question: 'Pending owner research',
+      sourceManifestSha256: pendingManifest
+    });
+    assert.notEqual(
+      (await inspectResearchTask({ projectDir: aProject, runId: 'not-delivered' })).run.status,
+      'completed'
+    );
+    const seedCalls = modelCalls;
+    async function launch() {
+      const preparedWorkspaces = new Map();
+      for (const [slug, binding] of bindings)
+        preparedWorkspaces.set(
+          slug,
+          await createLocalGuiWorkspace({
+            ...binding,
+            origin,
+            env: {},
+            processRole: 'web'
+          })
+        );
+      const app = await startAccountSite({ origin, auth: sessions(), preparedWorkspaces });
+      hosts.push(app);
+      return app;
+    }
+    const rootPath = '/api/saved-research';
+    const filter = '?q=owner&limit=1';
+    let app = await launch();
+    let a = await signIn(app, subjects[0]);
+    const b = await signIn(app, subjects[1]);
+    assert.equal((await send(app, '/saved-research')).status, 401);
+    assert.equal((await send(app, rootPath)).status, 401);
+    assert.equal((await send(app, rootPath, { cookie: a, method: 'POST', body: {} })).status, 405);
+    const workspace = (await send(app, '/api/workspace', { cookie: a })).json;
+    assert.ok(workspace.capabilities.includes('owner-saved-research'));
+    assert.match((await send(app, '/', { cookie: a })).text, /id="saved-research-link"/);
+    assert.match((await send(app, '/saved-research', { cookie: a })).text, /研究成果/);
+    const browserAsset = await send(app, '/saved-research.mjs', { cookie: a });
+    assert.equal(browserAsset.status, 200);
+    assert.match(browserAsset.text, /原报告或原始引用不可用/);
+    assert.equal((await send(app, '/saved-research.css', { cookie: a })).status, 200);
+    const filtered = await send(app, rootPath + '?q=Blue', { cookie: a });
+    assert.equal(filtered.status, 200);
+    assert.equal(filtered.json.items.length, 1);
+    assert.match(filtered.json.items[0].title, /Blue owner/);
+    const ref = filtered.json.items[0].ref;
+    assert.equal(filtered.json.items[0].href, '/saved-research#' + ref);
+    const route = rootPath + '/' + ref;
+    const sibling = (await send(app, rootPath, { cookie: b })).json;
+    assert.equal(sibling.items.length, 1);
+    assert.notEqual(sibling.items[0].ref, ref);
+    assert.equal((await send(app, route, { cookie: b })).status, 404);
+    const all = (await send(app, rootPath + '?q=owner', { cookie: a })).json;
+    assert.equal(all.items.length, 2);
+    assert.ok(all.items.every((item) => !item.ref.startsWith('not-delivered~')));
+    const first = (await send(app, rootPath + filter, { cookie: a })).json;
+    assert.ok(first.nextCursor);
+    const nextUrl = rootPath + filter + '&cursor=' + first.nextCursor;
+    assert.equal((await send(app, nextUrl, { cookie: b })).status, 404);
+    const opened = await send(app, route, { cookie: a });
+    assert.equal(opened.status, 200);
+    assert.equal(opened.headers['cache-control'], 'no-store');
+    assert.equal(opened.json.report.text, own.report.text);
+    assert.equal(opened.json.report.sha256, own.report.sha256);
+    assert.equal(opened.json.report.revisionId, own.revision.revisionId);
+    assert.equal(sha256(opened.json.report.text), own.receipt.sha256);
+    assert.equal(opened.json.citations[0].id, own.revision.sources[0].sourceId);
+    assert.equal(opened.json.citations[0].sha256, own.revision.sources[0].sha256);
+    assert.match(opened.json.citations[0].excerpt, /Synthetic original for Blue owner/);
+    assert.strictEqual(Object.hasOwn(opened.json, 'directory'), false);
+    await app.close();
+
+    app = await launch();
+    a = await signIn(app, subjects[0]);
+    assert.deepEqual((await send(app, route, { cookie: a })).json, opened.json);
+    const resumed = await send(app, nextUrl, { cookie: a });
+    assert.equal(resumed.status, 200);
+    assert.equal(resumed.json.items.length, 1);
+    assert.notEqual(resumed.json.items[0].ref, first.items[0].ref);
+    assert.equal(resumed.json.nextCursor, null);
+    assert.equal(modelCalls, seedCalls);
+    assert.equal(
+      (await inspectResearchTask({ projectDir: aProject, runId: 'same-result' })).run.rootUsage
+        .model,
+      3
+    );
+    await assert.rejects(access(join(aProject, 'research-workbench')), { code: 'ENOENT' });
+    assert.equal((await send(app, route, { cookie: a, method: 'HEAD' })).text, '');
+
+    const originalBytes = join(own.directory, 'artifacts', 'objects', own.report.sha256 + '.md');
+    await rm(originalBytes);
+    const missing = await send(app, route, { cookie: a });
+    assert.equal(missing.status, 410);
+    assert.deepEqual(missing.json, { error: 'SAVED_REPORT_UNAVAILABLE' });
+    assert.ok(
+      (await send(app, rootPath + '?q=Blue', { cookie: a })).json.items.some(
+        (item) => item.ref === ref
+      )
+    );
+    assert.equal(modelCalls, seedCalls);
+  }
+);

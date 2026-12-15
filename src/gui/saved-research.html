@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>研究成果 · Open ETF Agent</title>
+  <link rel="stylesheet" href="/gui.css">
+  <link rel="stylesheet" href="/saved-research.css">
+  <script type="module" src="/saved-research.mjs"></script>
+</head>
+<body class="saved-research">
+  <header class="saved-header">
+    <a href="/">← 返回工作台</a>
+    <span>Open ETF Agent</span>
+  </header>
+  <main class="saved-frame">
+    <h1>研究成果</h1>
+    <p class="saved-muted">查看这个工作台已经交付的原报告和引用。只读，不会重新运行。</p>
+    <div class="saved-grid">
+      <section class="saved-panel" aria-label="成果列表">
+        <form id="saved-search" role="search">
+          <label for="saved-query">按标题筛选</label>
+          <div class="saved-actions">
+            <input id="saved-query" type="search" maxlength="80" placeholder="输入关键词">
+            <button type="submit">搜索</button>
+          </div>
+        </form>
+        <p id="saved-list-status" class="saved-muted" role="status"></p>
+        <ul id="saved-items"></ul>
+        <nav class="saved-actions" aria-label="成果列表分页">
+          <button id="saved-first" type="button" hidden>返回第一页</button>
+          <button id="saved-more" type="button" hidden>下一页</button>
+        </nav>
+      </section>
+      <section class="saved-panel" aria-labelledby="saved-title">
+        <h2 id="saved-title" tabindex="-1">原报告</h2>
+        <p id="saved-detail-status" class="saved-muted" role="status">从列表选择一份成果。</p>
+        <article id="saved-report" hidden></article>
+        <section id="saved-citations" aria-labelledby="saved-citations-title" hidden>
+          <h3 id="saved-citations-title">引用与原文摘录</h3>
+          <ol id="saved-citation-items"></ol>
+        </section>
+        <details id="saved-integrity" hidden>
+          <summary>查看原件校验信息</summary>
+          <p id="saved-hash"></p>
+          <p id="saved-revision"></p>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
