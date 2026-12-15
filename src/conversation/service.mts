@@ -20,6 +20,7 @@ type ReviewPointer = { directory: string; runId: string };
 type DisplayScope = ConversationRef & { isWorking?: (messageId: string) => boolean };
 type DisplayPage = DisplayScope & { before?: string; through?: string };
 type OwnerFeatures = {
+  chatFirstHop?: 'openai-responses@1';
   chartSkill?: string;
   researchDepth?: string;
   reasoningEffort?: string;
@@ -548,6 +549,7 @@ export async function submitConversationMessage({
   dailyResearch,
   dailyBrief,
   dailyBriefHarness,
+  chatFirstHop,
   chartSkill,
   researchDepth,
   reasoningEffort,
@@ -616,6 +618,18 @@ export async function submitConversationMessage({
     if (!freeform) fail('CONVERSATION_DAILY_CONTEXT_INVALID');
     daily = validateDailyContext(dailyResearch, { conversationId, messageId });
   }
+  if (
+    chatFirstHop !== undefined &&
+    (chatFirstHop !== 'openai-responses@1' ||
+      !freeform ||
+      daily ||
+      parent ||
+      review ||
+      continuationOfMessageId !== null ||
+      approveGeminiPublic ||
+      authorization?.openAIApproved !== true)
+  )
+    fail('CONVERSATION_CHAT_FIRST_HOP_SCOPE');
   const dailyOpenAIPrimary = authorization?.dailyOpenAIPrimary;
   if (
     dailyBriefHarness !== undefined &&
@@ -741,6 +755,7 @@ export async function submitConversationMessage({
   )
     fail('CONVERSATION_MEMORY_CAPTURE_UNAVAILABLE');
   const input: MessageInput = {
+    ...(chatFirstHop ? { chatFirstHop } : {}),
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(enableOwnerClarification === true ? { enableOwnerClarification } : {}),
     ...(geminiPublicSha256 === undefined ? {} : { geminiPublicSha256 }),
@@ -1128,6 +1143,7 @@ export async function submitConversationMessage({
       question: record.question,
       sourceManifestSha256: record.input.sourceManifestSha256,
       expectedConfigSha256: record.configSha256,
+      chatFirstHop: record.input.chatFirstHop,
       chartSkill: record.input.chartSkill,
       researchDepth: record.input.researchDepth,
       reasoningEffort: record.input.reasoningEffort,
@@ -1169,6 +1185,7 @@ export async function submitConversationMessage({
     knowledgeVectorEvidence: undefined,
     specialistSelection: undefined,
     expectedConfigSha256: record.configSha256,
+    chatFirstHop: record.input.chatFirstHop,
     chartSkill: record.input.chartSkill,
     researchDepth: record.input.researchDepth,
     reasoningEffort: record.input.reasoningEffort,
@@ -1361,6 +1378,7 @@ export async function readConversationInput({ projectDir, conversationId, messag
     record = await intent(loc, messageId);
   return {
     text: record.input.text,
+    ...(record.input.chatFirstHop ? { chatFirstHop: record.input.chatFirstHop } : {}),
     ...(record.input.ownerMemoryCaptureBinding
       ? { ownerMemoryCaptureBinding: record.input.ownerMemoryCaptureBinding }
       : {}),
@@ -1497,6 +1515,7 @@ async function checkedTask(loc: Location, record: MessageRecord): Promise<Admitt
     task.definition.sourceManifestSha256 !== record.input.sourceManifestSha256 ||
     task.definition.ownerLinkedPdfRevision !== record.input.ownerLinkedPdfRevision ||
     task.definition.skillId !== (record.appliedSkillId ?? record.input.skillId) ||
+    task.definition.chatFirstHop !== record.input.chatFirstHop ||
     task.definition.chartSkill !== record.input.chartSkill ||
     task.definition.researchDepth !== record.input.researchDepth ||
     task.definition.reasoningEffort !== record.input.reasoningEffort

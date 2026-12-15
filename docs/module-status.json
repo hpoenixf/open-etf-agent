@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.1",
-  "reviewedSource": "ec5637c8980433139fcb3036acb5266c122e3666",
+  "reviewedVersion": "1.3.2",
+  "reviewedSource": "7aea21204f3c93f41719d232c9b3e103e0d64ed3",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.1-independent-daily-briefs.md",
+  "evidence": "docs/handoffs/v1.3.2-explicit-owner-chat-route.md",
   "layers": [
     {
       "id": "L1",
@@ -237,7 +237,7 @@
         "en": "Synthetic sources; no live mail",
         "zh": "合成来源，不作真实投递"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {
@@ -530,14 +530,14 @@
       "group": "loop",
       "name": "Gateway",
       "summary": {
-        "en": "Classify model route boundaries",
-        "zh": "区分模型切换与请求结果边界"
+        "en": "Explicit ordinary chat first hop",
+        "zh": "普通对话首跳可配置"
       },
       "boundary": {
-        "en": "Do not replay unknown outcomes",
-        "zh": "结果未知时不重发"
+        "en": "Existing grants; no unknown replay",
+        "zh": "沿用既有授权，未知不重发"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/providers/chat.mts",
       "kind": "module",
       "article": {

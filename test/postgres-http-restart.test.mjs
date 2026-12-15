@@ -108,23 +108,28 @@ async function start(
         },
         limits: { model: 2 },
         ...(preferOpenAI ? {
+          chatFirstHop: 'openai-responses@1',
           openAIBackup: { profile: 'owner-gpt-6-1-terra@1', maxOutputTokens: 2048, maxAttempts: 8 }
         } : {})
       },
       env: { ...process.env, ETF_GUI_PROVIDER_KEY: 'fixture-not-secret',
         ...(preferOpenAI ? { ETF_OPENAI_API_KEY: 'fixture-openai-not-secret' } : {}) },
       fetchImpl: async (url, { body, method }) => {
-        // Drive the same pre-dispatch provider decision as the hosted
-        // OpenAI-first policy. Neither endpoint is contacted.
+        // Both synthetic adapters are healthy. Observe only a closed transport label,
+        // never a prompt, response, credential or user identifier.
+        const responses = String(url) === openAIEndpoint;
+        assert.ok((preferOpenAI && responses) || String(url) === goEndpoint);
         if (preferOpenAI && method === 'HEAD') {
           assert.equal(String(url), goEndpoint);
           assert.equal(body, undefined);
-          return new Response(null, { status: 503 });
+          await mkdtemp(join(process.env.HOME, 'route-probe-'));
+          return new Response(null, { status: 405 });
         }
-        assert.equal(String(url), preferOpenAI ? openAIEndpoint : goEndpoint);
         assert.equal(method, 'POST');
+        if (preferOpenAI)
+          await mkdtemp(join(process.env.HOME, responses ? 'route-responses-' : 'route-go-'));
         const payload = JSON.parse(body);
-        const question = (preferOpenAI ? payload.input : payload.messages)
+        const question = (responses ? payload.input : payload.messages)
           .findLast((m) => m.role === 'user').content.split(String.fromCharCode(10))[0];
         if (question === 'Synthetic turn occupy-slot') {
           await mkdir(join(process.env.HOME, 'slot-occupied'));
@@ -136,9 +141,8 @@ async function start(
         }
         if (question === 'Synthetic turn dispatch-cancel')
           await mkdtemp(join(process.env.HOME, 'dispatch-cancel-post-'));
-        if (preferOpenAI) {
+        if (responses) {
           assert.equal(payload.model, 'gpt-6.1-terra');
-          await mkdir(join(process.env.HOME, 'posted-' + question));
           return Response.json({ object: 'response', model: 'gpt-6.1-terra', status: 'completed',
             output: [{ type: 'message', role: 'assistant', status: 'completed',
               content: [{ type: 'output_text', text: 'Fixture response: ' + question }] }] });
@@ -640,6 +644,15 @@ if (ownerGate || ownerSmoke) {
         await json(await server.request(independent + '/messages', inputFor('prior')), 202);
         const prior = await ready(independent);
         assert.equal(prior.output.answer, 'Fixture response: Synthetic turn prior');
+        const checkHops = async (count) => {
+          const hops = (await readdir(project)).filter((name) => name.startsWith('route-'));
+          assert.equal(hops.length, count);
+          assert.ok(hops.every((name) => name.startsWith('route-responses-')));
+        };
+        if (openAIFirst) {
+          await checkHops(1);
+          t.diagnostic('owner_http_first_hop openai-responses posts=1');
+        }
 
         let isBlocked, lockKey, scope;
         const baselineMs = [];
@@ -906,6 +919,7 @@ if (ownerGate || ownerSmoke) {
         await server.stop();
         server = await start(project, env, { ownerFreeform: true, openAIFirst });
         assert.deepEqual(await read(first), [completed]);
+        if (openAIFirst) await checkHops(ownerGate ? 4 : 2);
       } finally {
         if (locked) await blocker.query('ROLLBACK').catch(() => {});
         if (slotHost) await slotHost.stop();
