@@ -1,4 +1,4 @@
-import type { Claim, State } from './contracts.mts';
+import type { Claim, SessionPort, State } from './contracts.mts';
 
 type Awaitable<T> = T | Promise<T>;
 type Debit = 'metered' | 'unmetered';
@@ -57,4 +57,21 @@ export function bindClaimWorkEffects(
       return persistUnmetered.call(claim, state);
     }
   };
+}
+
+// Only a root with an operator cancellation path needs this writer. A child
+// signal must not gain the authority to cancel its parent. Keep local cancel
+// synchronous so reservation proof still precedes its abort observation.
+export function bindRootCancellation(
+  store: Pick<SessionPort, 'cancel' | 'cancelAsync'>,
+  runId: string,
+  mode: 'postgres' | 'local'
+) {
+  if (mode === 'postgres') {
+    const cancel = store.cancelAsync;
+    if (typeof cancel !== 'function') throw unavailable();
+    return { mode, cancel: () => cancel.call(store, runId) } as const;
+  }
+  const cancel = store.cancel;
+  return { mode, cancel: () => cancel.call(store, runId) } as const;
 }

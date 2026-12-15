@@ -19,7 +19,9 @@ and refuses a batch before the first tool. It does not invoke the native
 loop. Both use the same [driver operations](../../src/runtime/driver.mts)
 for proposals, fenced tool effects and publication. The version identifies
 the progression rules; both use the existing Session checkpoint codec.
-No switch to B in ordinary chat, the scheduler or the hosted product is implied.
+Only the dedicated, non-trial Daily Worker can select B for labeled Daily
+briefs. Ordinary chat, other Task profiles and the hosted product are not
+qualified by this rehearsal.
 
 [The regression](../../test/postgres-runtime-daily-harness-swap.test.mjs)
 uses the same Project, question, tool menu, HTML, time, permissions and
@@ -40,6 +42,38 @@ Without the disposable PostgreSQL fixture this exercises the offline Project
 store. The [PostgreSQL gate](../../scripts/acceptance/v118-postgres.sh) picks
 up the same test with the restricted runtime role and checks that no local
 database files are created.
+
+## Dedicated Worker handoff and rollback
+
+[The PostgreSQL topology regression](../../test/local-gui-scheduled-worker-role.test.mjs)
+drives the same labeled Daily Watch through native A, single-call B and native
+A again in separate local processes. The question, synthetic HTML, model
+adapter, available tools and budget are unchanged; each occurrence has its
+own scheduled date and Run. The database and Project directory are shared.
+
+- While A holds the first Run, a second Worker is refused. When the synthetic
+  relay has accepted but not acknowledged the delivery, A is killed. B reads
+  the original Run/report, source bytes and timestamp, capacity record and
+  unknown email intent/attempt without requesting the model, source or relay.
+- B owns the next occurrence. Shutdown waits for B's pending delivery, with
+  its original Run still readable; A cannot acquire leadership until B
+  settles and releases it. A only processes the following day. The earlier
+  Run IDs, publication receipts, source bytes, usage and delivery state stay
+  unchanged. The unknown attempt is not resubmitted.
+- Build the browser assets and run
+  `bash scripts/acceptance/v118-postgres.sh`. That gate already includes the
+  topology test, the Daily Harness/source swap tests and the cross-client
+  reconnect test. Model, web evidence and email are deterministic fixtures;
+  there are no paid requests or actual deliveries.
+
+This proves single-active handoff against one PostgreSQL workspace and shared
+Project storage, not active-active, cross-host storage failover or a hosted
+deployment. The [cross-client test](214-daily-cross-client-proof.md) treats
+the Research CLI as an authenticated local reader and cancellation entry,
+not a browser event-stream client. [Model protocol replacement](../../test/postgres-runtime-model-protocol-swap.test.mjs)
+uses a fixed research Task, not a production route change or a second supported
+Daily model route. The ordinary-chat/Agent Harness, transport replacement on
+real services and a new storage engine are outside these results.
 
 ## Earlier boundary audit
 

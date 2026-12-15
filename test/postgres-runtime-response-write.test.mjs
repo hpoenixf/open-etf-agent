@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { run } from '../src/composition/runtime.mts';
+import { openSession, receiveExistingPostgresResponse } from '../src/session/owner.mts';
+import { RESPONSE_BINDING, RESPONSE_PROFILE } from '../src/human/response.mts';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -299,3 +303,132 @@ for (const [interaction, asyncCheckpoint] of [
     }
   );
 }
+
+test(
+  'native reply uses the original Session and claim across yield, adoption and cold read',
+  realDatabase,
+  async (t) => {
+    await mkdir('test-output', { recursive: true });
+    const root = await mkdtemp(resolve('test-output/pg-runtime-prompt-'));
+    const options = {
+      directory: join(root, 'session'),
+      profile: RESPONSE_PROFILE,
+      postgres: { connectionString, workspace: randomUUID(), namespace: 'claim-response' }
+    };
+    let store = await openSession(options);
+    t.after(async () => {
+      store.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    let calls = 0,
+      asks = 0,
+      adoptions = 0,
+      confirmed = 0,
+      redirected = 0;
+    const forbidden = () => {
+      redirected++;
+      assert.fail('native response changed writers or used a synchronous method');
+    };
+    function attempt(runId, missing) {
+      let writer;
+      const wrapped = {
+        ...store,
+        responseStatus: forbidden,
+        responseHistory: forbidden,
+        confirmResponse: forbidden,
+        async confirmResponseAsync(...args) {
+          assert.equal(this, wrapped);
+          confirmed++;
+          return store.confirmResponseAsync(...args);
+        },
+        async claimAsync(...args) {
+          const claim = await store.claimAsync(...args);
+          writer = {
+            ...claim,
+            askResponse: forbidden,
+            adoptResponse: forbidden,
+            async askResponseAsync(state) {
+              assert.equal(this, writer);
+              asks++;
+              return claim.askResponseAsync(state);
+            },
+            async adoptResponseAsync(state) {
+              assert.equal(this, writer);
+              adoptions++;
+              return claim.adoptResponseAsync(state);
+            }
+          };
+          if (missing && missing in writer) writer[missing] = undefined;
+          return writer;
+        }
+      };
+      if (missing && missing in wrapped) wrapped[missing] = undefined;
+      return run({
+        question: 'Ask which plan.',
+        ordinaryResponse: true,
+        outputRoot: join(root, 'runs'),
+        limits: { maxRounds: 3, maxTools: 2, timeoutMs: 30000 },
+        gateway: {
+          mode: 'fixture',
+          async next({ messages }) {
+            calls++;
+            if (calls === 1) return proposal('ask', 'ask_response', { question: 'Which plan?' });
+            assert.equal(messages.find((m) => m.role === 'tool')?.result.value.text, 'basic');
+            return { kind: 'final', text: 'Selected basic.' };
+          }
+        },
+        durable: {
+          store: wrapped,
+          runId,
+          grantId: 'response-grant',
+          bindings: {
+            gateway: {
+              mode: 'fixture',
+              provider: 'local',
+              protocol: 'fixture@1',
+              model: 'response',
+              version: '1'
+            },
+            plugins: [],
+            adapters: [RESPONSE_BINDING]
+          },
+          onClaim() {
+            wrapped.responseHistoryAsync = wrapped.confirmResponseAsync = forbidden;
+            writer.askResponseAsync = writer.adoptResponseAsync = forbidden;
+          }
+        }
+      });
+    }
+    for (const missing of [
+      'askResponseAsync',
+      'adoptResponseAsync',
+      'responseHistoryAsync',
+      'confirmResponseAsync'
+    ]) {
+      await assert.rejects(attempt(undefined, missing), { code: 'ASYNC_CHECKPOINT_UNAVAILABLE' });
+    }
+    assert.equal(calls, 0);
+    const paused = await attempt();
+    assert.equal(redirected, 0);
+    assert.equal(paused.status, 'awaiting-response');
+    const { runId, questionId } = paused;
+    const input = { runId, questionId, responseId: 'original', text: 'basic' };
+    const reply = await receiveExistingPostgresResponse({ ...options, input });
+    assert.deepEqual(await receiveExistingPostgresResponse({ ...options, input }), reply);
+    const done = await attempt(runId);
+    assert.equal(done.status, 'completed', done.code);
+    assert.equal(done.answer, 'Selected basic.');
+    assert.deepEqual(done.rootUsage, { model: 2, tool: 1 });
+    const beforeReopen = confirmed;
+    store.close();
+    store = await openSession(options);
+    const reopened = await attempt(runId, 'responseHistoryAsync');
+    assert.equal(reopened.answer, done.answer);
+    assert.deepEqual(reopened.rootUsage, done.rootUsage);
+    assert.equal(confirmed, beforeReopen + 1);
+    assert.deepEqual(
+      { calls, asks, adoptions, redirected },
+      { calls: 2, asks: 1, adoptions: 1, redirected: 0 }
+    );
+  }
+);

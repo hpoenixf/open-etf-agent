@@ -41,55 +41,53 @@ export function assertPublicationReady(
     fail('OUTCOME_UNKNOWN');
 }
 
-// Runtime owns the order, never the truth of a publication. Bind the original
-// claim once. A lost response permits at most one read of Session's witness,
-// never a second publish, a new claim, or a different storage route.
-export async function completeClaimPublication(
+// Select the writer, witness and readers before dispatch. An observer must
+// not be able to switch the original claim or its Session's confirmation route.
+export function bindClaimPublication(
   claim: PublicationClaim,
   store: PublicationStore,
-  mode: 'native-async' | 'existing',
+  mode: 'native-async' | 'existing'
+) {
+  if (mode === 'native-async') {
+    const { publishAsync: publish, confirmInitialPublicationAsync: prove, readAsync: read } = claim;
+    const confirm = store.confirmPublicationAsync;
+    if ([publish, prove, read, confirm].some((method) => typeof method !== 'function'))
+      fail('ASYNC_PUBLICATION_UNAVAILABLE');
+    return {
+      native: true as const,
+      publish: publish.bind(claim),
+      prove: prove.bind(claim),
+      read: read.bind(claim),
+      confirm: confirm.bind(store)
+    };
+  }
+  return {
+    native: false as const,
+    publish: claim.publish.bind(claim),
+    prove: claim.confirmInitialPublication?.bind(claim),
+    read: claim.read.bind(claim),
+    confirm: store.confirmPublication.bind(store)
+  };
+}
+
+// Runtime owns the order, never the truth of a publication. A lost response
+// permits at most one read of Session's witness, never a second publish.
+export async function completeClaimPublication(
+  route: ReturnType<typeof bindClaimPublication>,
   prepared: Publication,
   control: PublicationControl
 ) {
   const { signal } = control;
   signal.throwIfAborted();
-  const route =
-    mode === 'native-async'
-      ? {
-          native: true as const,
-          publish: claim.publishAsync,
-          prove: claim.confirmInitialPublicationAsync,
-          read: claim.readAsync,
-          confirm: store.confirmPublicationAsync
-        }
-      : {
-          native: false as const,
-          publish: claim.publish,
-          prove: claim.confirmInitialPublication,
-          read: claim.read,
-          confirm: store.confirmPublication
-        };
-  if (
-    route.native &&
-    [route.publish, route.prove, route.read, route.confirm].some(
-      (method) => typeof method !== 'function'
-    )
-  )
-    fail('ASYNC_PUBLICATION_UNAVAILABLE');
-
   let committed;
   try {
-    committed = route.native
-      ? await route.publish.call(claim, prepared)
-      : route.publish.call(claim, prepared);
+    committed = route.native ? await route.publish(prepared) : route.publish(prepared);
   } catch (error) {
     let proof;
     if (control.acknowledgement === 'allow-initial-proof' && typeof route.prove === 'function') {
       signal.throwIfAborted();
       try {
-        proof = route.native
-          ? await route.prove.call(claim, prepared)
-          : route.prove.call(claim, prepared);
+        proof = route.native ? await route.prove(prepared) : route.prove(prepared);
       } catch {
         // An unreadable, stale or cancelled claim is not evidence of a commit.
       }
@@ -107,14 +105,14 @@ export async function completeClaimPublication(
   const confirmCurrent: () => Promise<void> | void = route.native
     ? async () => {
         signal.throwIfAborted();
-        await route.read.call(claim);
-        await route.confirm.call(store, receipt);
+        await route.read();
+        await route.confirm(receipt);
         signal.throwIfAborted();
       }
     : () => {
         signal.throwIfAborted();
-        route.read.call(claim);
-        route.confirm.call(store, receipt);
+        route.read();
+        route.confirm(receipt);
       };
   const first = confirmCurrent();
   if (first) await first;
@@ -137,6 +135,6 @@ export async function completeClaimPublication(
     }
   }
   signal.throwIfAborted();
-  if (route.native) await route.read.call(claim);
-  else route.read.call(claim);
+  if (route.native) await route.read();
+  else route.read();
 }

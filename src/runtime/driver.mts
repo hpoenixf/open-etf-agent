@@ -28,7 +28,13 @@ import {
   releaseUnboundClaim,
   type ModelClaimEffects
 } from './model-claim-effects.mts';
-import { bindClaimWorkEffects, type ClaimWorkEffects } from './claim-work-effects.mts';
+import {
+  bindClaimWorkEffects,
+  bindRootCancellation,
+  type ClaimWorkEffects
+} from './claim-work-effects.mts';
+import { bindProtectedWriter } from './claim-protection.mts';
+import { bindResponseEffects, bindResponseReader } from './claim-response.mts';
 import { bindClaimHeartbeat, type ClaimHeartbeat } from './claim-heartbeat.mts';
 import {
   hasPrimaryResponsesBinding,
@@ -86,7 +92,11 @@ import {
   verifyRecoveredCorrectionHistory
 } from './recovery-proof.mts';
 import { bounded } from './observation.mts';
-import { assertPublicationReady, completeClaimPublication } from './claim-publication.mts';
+import {
+  assertPublicationReady,
+  bindClaimPublication,
+  completeClaimPublication
+} from './claim-publication.mts';
 import {
   projectProviderProtocolDiagnostic,
   isProviderIdleTransport,
@@ -298,6 +308,10 @@ async function drive(
       claim: Claim | undefined,
       modelClaim: ModelClaimEffects | undefined,
       claimWork: ClaimWorkEffects | undefined,
+      protectedWriter: ReturnType<typeof bindProtectedWriter> | undefined,
+      response: ReturnType<typeof bindResponseEffects> | undefined,
+      rootCancellation: ReturnType<typeof bindRootCancellation> | undefined,
+      publicationRoute: ReturnType<typeof bindClaimPublication> | undefined,
       claimHeartbeat: ClaimHeartbeat | undefined,
       directory: string,
       runId: string,
@@ -582,12 +596,7 @@ async function drive(
               documentCatalog,
               pdfInput,
               ordinaryResponse: ordinaryResponse
-                ? {
-                    confirm: (call, result) =>
-                      asyncCheckpoint
-                        ? session().store.confirmResponseAsync(runId, call, result)
-                        : durable.store.confirmResponse(runId, call, result)
-                  }
+                ? bindResponseReader(durable.store, runId, claimMode)
                 : undefined,
               extensions,
               hooks,
@@ -687,20 +696,9 @@ async function drive(
           meteredControl && (allowedTools?.some((name) => omitDebit(true, name)) ?? true)
         );
         claimHeartbeat = bindClaimHeartbeat(claim, claimMode);
-        if (
-          asyncCheckpoint &&
-          ((protectedMode &&
-            (typeof claim.bindProtectedSourceAsync !== 'function' ||
-              typeof claim.queryProtectedPagesAsync !== 'function' ||
-              typeof claim.registerProtectedOutputAsync !== 'function')) ||
-            (ordinaryResponse &&
-              (typeof claim.askResponseAsync !== 'function' ||
-                typeof claim.adoptResponseAsync !== 'function' ||
-                typeof session().store.responseHistoryAsync !== 'function' ||
-                typeof session().store.confirmResponseAsync !== 'function' ||
-                typeof session().store.cancelAsync !== 'function')))
-        )
-          throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+        if (protectedMode) protectedWriter = bindProtectedWriter(claim, claimMode);
+        if (ordinaryResponse)
+          response = bindResponseEffects(session().store, runId, claimMode, claim, multiResponse);
         const current = await claimWork.read();
         boundToOriginal(current);
         if (current.runId !== runId) throw failure('RUN_BINDINGS_MISMATCH');
@@ -708,6 +706,16 @@ async function drive(
         directory = current.directory;
         deadlineAt = current.definition.deadlineAt;
         boundChild = current.parentRunId !== null;
+        if (!boundChild && (signal || ordinaryResponse))
+          rootCancellation = bindRootCancellation(session().store, runId, claimMode);
+        // Child and schedule operations keep their existing adapter contract.
+        // This is a profile choice, not a fallback for a missing native method.
+        if (publication)
+          publicationRoute = bindClaimPublication(
+            claim,
+            session().store,
+            asyncCheckpoint && !boundChild && !scheduleOperation ? 'native-async' : 'existing'
+          );
       } catch (error) {
         try {
           if (modelClaim) await modelClaim.release();
@@ -749,6 +757,10 @@ async function drive(
     function activeClaimWork() {
       if (!claimWork) throw failure('SESSION_CONTRACT_UNSUPPORTED');
       return claimWork;
+    }
+    function activeResponse() {
+      if (!response) throw failure('ORDINARY_PROFILE_REQUIRED');
+      return response;
     }
     function activeClaim() {
       if (!claim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
@@ -806,22 +818,18 @@ async function drive(
       };
       // Close the local dispatch gate immediately. The original fenced write
       // and its outcome are drained before any finalization/lease release.
-      if (
-        claim &&
-        !boundChild &&
-        asyncCheckpoint &&
-        typeof session().store.cancelAsync === 'function'
-      ) {
+      if (rootCancellation?.mode === 'postgres') {
+        const cancelOriginal = rootCancellation.cancel;
         controller.abort(failure('CANCELLED'));
         pendingCancellation ??= (async () => {
           if (qualifiesForProof) {
             try {
-              retainReservation(await claim.readAsync());
+              retainReservation(await activeClaimWork().read());
             } catch {
               /* A failed read cannot establish cancellation proof. */
             }
           }
-          await session().store.cancelAsync(runId);
+          await cancelOriginal();
         })().catch(() => {});
         return;
       }
@@ -832,9 +840,9 @@ async function drive(
           /* A failed read cannot establish cancellation proof. */
         }
       }
-      if (claim && !boundChild) {
+      if (rootCancellation) {
         try {
-          session().store.cancel(runId);
+          rootCancellation.cancel();
         } catch {}
       }
       controller.abort(
@@ -967,9 +975,7 @@ async function drive(
           if (reserveModel) {
             reservedView = await activeModelClaim().reserveModel(state);
             gatewayUnsettled = true;
-          } else if (phase === 'proposal-sealed') await activeModelClaim().sealProposal(state);
-          else if (asyncCheckpoint) await claim.checkpointAsync(state);
-          else claim.checkpoint(state);
+          } else await activeModelClaim().checkpoint(state);
         } catch (error) {
           state.phase = previousPhase;
           throw error;
@@ -997,9 +1003,11 @@ async function drive(
         return reservedView;
       }
     }
-    // Child and schedule operations keep their existing adapter contract;
-    // this is a profile choice, never a fallback when a native method is absent.
-    const usesAsyncInitialPublication = () => asyncCheckpoint && !boundChild && !scheduleOperation;
+
+    function activePublication() {
+      if (!publicationRoute) throw failure('PUBLICATION_BINDING_MISMATCH');
+      return publicationRoute;
+    }
 
     async function publishAnswer(assessment?: unknown) {
       const claim = activeClaim();
@@ -1016,7 +1024,8 @@ async function drive(
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
-      const asyncPublication = usesAsyncInitialPublication();
+      const route = activePublication();
+      const asyncPublication = route.native;
       // Some paths require a direct acknowledgement even when a body exists.
       const allowProof =
         !assessment &&
@@ -1028,39 +1037,33 @@ async function drive(
         (!requireReport || (asyncPublication && Boolean(host.receipt))) &&
         reportDelivery === undefined &&
         !state.partialEffects.length;
-      await completeClaimPublication(
-        claim,
-        durable.store,
-        asyncPublication ? 'native-async' : 'existing',
-        prepared,
-        {
-          signal: controller.signal,
-          acknowledgement: allowProof ? 'allow-initial-proof' : 'require-response',
-          checkpoint(receipt) {
-            state.publication = receipt;
-            if (!durable.onCheckpoint) return;
-            return bounded(
-              Promise.resolve().then(() =>
-                durable.onCheckpoint!({
-                  phase: 'publication-committed',
-                  runId,
-                  directory,
-                  receipt: structuredClone(receipt),
-                  fence: claim.fence
-                })
-              ),
-              controller.signal
-            ).catch((error: unknown) => {
-              postPublicationCheckpointDeadline = error === ownDeadline;
-              throw error;
-            });
-          },
-          clearDeadline: () => clearTimeout(timer),
-          onPublication: durable.onPublication,
-          noteUnconfirmed: () =>
-            observeControl('publication-notification', 'PUBLICATION_NOTIFICATION_UNCONFIRMED')
-        }
-      );
+      await completeClaimPublication(route, prepared, {
+        signal: controller.signal,
+        acknowledgement: allowProof ? 'allow-initial-proof' : 'require-response',
+        checkpoint(receipt) {
+          state.publication = receipt;
+          if (!durable.onCheckpoint) return;
+          return bounded(
+            Promise.resolve().then(() =>
+              durable.onCheckpoint!({
+                phase: 'publication-committed',
+                runId,
+                directory,
+                receipt: structuredClone(receipt),
+                fence: claim.fence
+              })
+            ),
+            controller.signal
+          ).catch((error: unknown) => {
+            postPublicationCheckpointDeadline = error === ownDeadline;
+            throw error;
+          });
+        },
+        clearDeadline: () => clearTimeout(timer),
+        onPublication: durable.onPublication,
+        noteUnconfirmed: () =>
+          observeControl('publication-notification', 'PUBLICATION_NOTIFICATION_UNCONFIRMED')
+      });
     }
 
     // The original fenced claim owns asynchronous finalization too. Keep its
@@ -1140,14 +1143,7 @@ async function drive(
                 }
               : undefined,
             documentCatalog,
-            ordinaryResponse: ordinaryResponse
-              ? {
-                  confirm: (call, result) =>
-                    asyncCheckpoint
-                      ? session().store.confirmResponseAsync(runId, call, result)
-                      : session().store.confirmResponse(runId, call, result)
-                }
-              : undefined,
+            ordinaryResponse: response?.reader,
             extensions,
             hooks,
             allowedTools,
@@ -1155,7 +1151,9 @@ async function drive(
             enableNotes: !!workingInput?.compaction,
             restore: state.host ?? undefined,
             pdfInput,
-            ...(protectedMode ? { documentAccess: protectedAccess(hostClaim!, claim) } : {})
+            ...(protectedMode
+              ? { documentAccess: protectedAccess(hostClaim!, protectedWriter) }
+              : {})
           }))
         );
         if (durable?.runId)
@@ -2151,14 +2149,7 @@ async function drive(
                   throw failure('INVALID_ORDINARY_RESPONSE');
                 validateResponseCall(proposal.calls[0]);
                 const questionLimit = multiResponse ? interaction!.maxQuestions : 1;
-                if (
-                  asyncCheckpoint
-                    ? (await session().store.responseHistoryAsync(runId)).length >= questionLimit
-                    : multiResponse
-                      ? session().store.responseHistory(runId).length >= questionLimit
-                      : session().store.responseStatus(runId)
-                )
-                  throw failure('QUESTION_LIMIT');
+                if (await activeResponse().atLimit(questionLimit)) throw failure('QUESTION_LIMIT');
               }
               const ids = new Set();
               for (const c of proposal.calls) {
@@ -2465,9 +2456,7 @@ async function drive(
           while (true) {
             if (state.failureCode) throw failure(state.failureCode);
             if (state.phase === 'awaiting-response') {
-              const adopted = asyncCheckpoint
-                ? await activeClaim().adoptResponseAsync(state)
-                : activeClaim().adoptResponse(state);
+              const adopted = await activeResponse().adopt(state);
               if (!adopted) {
                 awaitingResponse = true;
                 break;
@@ -2613,9 +2602,7 @@ async function drive(
             if (call.name === 'ask_response' && state.phase !== 'result-committed') {
               if (!ordinaryResponse || !host.definitions.some((t) => t.name === 'ask_response'))
                 throw failure('ORDINARY_PROFILE_REQUIRED');
-              const asked = asyncCheckpoint
-                ? await activeClaim().askResponseAsync(state)
-                : activeClaim().askResponse(state);
+              const asked = await activeResponse().ask(state);
               state = structuredClone(asked.snapshot);
               if (session().onCheckpoint)
                 await bounded(
@@ -2866,11 +2853,11 @@ async function drive(
       ) {
         let proof, saved;
         try {
-          const asyncPublication = usesAsyncInitialPublication();
-          saved = asyncPublication
-            ? await session().store.confirmPublicationAsync(state.publication)
-            : session().store.confirmPublication(state.publication);
-          const current = asyncPublication ? await claim.readAsync() : claim.read(),
+          const route = activePublication();
+          saved = route.native
+            ? await route.confirm(state.publication)
+            : route.confirm(state.publication);
+          const current = route.native ? await route.read() : route.read(),
             snapshot = current.snapshot;
           boundToOriginal(current);
           if (
