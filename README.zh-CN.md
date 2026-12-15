@@ -122,6 +122,8 @@ npm run workspace
 
 打开终端打印的本机地址，选一份自带的合成资料提问。你可以查看研究进度、打开报告，再从证据回到原文。离线试用不会调用真实模型、发邮件或开放公网。想研究真实资料，下一步是[配置本机真实模型与可选工具](docs/local-gui-live.md)；这不是共享的线上试用站，也不会载入托管环境的个人数据。
 
+在本机显式启用 [PDF 资料绑定模式](docs/local-gui-live.md#preview-and-freeze-project-materials) 后，可以先预览并冻结一份已登记的 PDF 和一份 UTF-8 文本或 CSV，再确认提交研究。默认工作台、访客和托管入口不启用。
+
 **本机没有 PostgreSQL？** 在源码目录里，用 Docker Engine 28 及以上版本和支持 `--wait` 的 Compose v2 启动一份独立试用环境：
 
 ```sh

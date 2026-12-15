@@ -14,6 +14,7 @@ import type { Card, RecommendationRef } from '../home-recommendations/engine.mts
 type Draft = {
   question: string;
   sourceId?: string;
+  materialSelectionId?: string;
   researchDepth?: string;
   reasoningEffort?: string;
   skillId?: string;
@@ -64,6 +65,7 @@ type Turn = {
   runId?: string;
   sourceId?: string | null;
   attachment?: { name: string; pages: number };
+  frozenMaterials?: boolean;
   deepProgress?: Progress['deepProgress'];
   effectiveResearchIntent?: 'deep' | 'research' | 'direct' | 'standard';
   researchDepth?: 'auto' | 'standard' | 'deep';
@@ -210,6 +212,10 @@ type Controls = Record<
   | 'turn-history-load'
   | 'turn-history-latest'
   | 'chart-skill-clear'
+  | 'material-refresh'
+  | 'material-preview'
+  | 'material-freeze'
+  | 'material-clear'
   | 'send'
   | 'stop'
   | 'close-evidence',
@@ -228,10 +234,22 @@ type Controls = Record<
     HTMLInputElement
   > &
   Record<'daily-form' | 'daily-digest-form' | 'composer', HTMLFormElement> &
-  Record<'source' | 'chart-skill' | 'research-depth' | 'reasoning-effort', HTMLSelectElement> &
+  Record<
+    | 'source'
+    | 'chart-skill'
+    | 'research-depth'
+    | 'reasoning-effort'
+    | 'material-pdf'
+    | 'material-text',
+    HTMLSelectElement
+  > &
   Record<'question', HTMLTextAreaElement> &
   Record<
-    'chart-skill-picker' | 'pdf-picker' | 'research-settings' | 'mode-disclosure',
+    | 'chart-skill-picker'
+    | 'pdf-picker'
+    | 'research-settings'
+    | 'mode-disclosure'
+    | 'material-preflight',
     HTMLDetailsElement
   > &
   Record<'mobile-evidence', HTMLDialogElement> &
@@ -406,10 +424,191 @@ function configureToolCatalog() {
   byId('chart-skill-picker').hidden = !catalog && !supportsChart;
   byId('chart-skill-slot').hidden = byId('chart-skill-picker').hidden;
 }
+type MaterialChoice = { id: string; version: number };
+type MaterialRow = MaterialChoice & {
+  status: string;
+  name?: string;
+  kind?: string;
+  pages?: { page: number; readable: boolean }[];
+  preview?: { page: number; text: string };
+};
+type MaterialPreview = { items: MaterialRow[]; previewId: string; canFreeze: boolean };
+type MaterialReceipt = { id: string; items: MaterialRow[]; canSubmit: boolean };
+let chosenMaterials: string | undefined;
+let materialsReady = false;
+let materialsEditing = false;
+let materialsEpoch = 0;
+let materialPreview: MaterialPreview | undefined;
+const materialsAvailable = () =>
+  state.workspace?.capabilities.includes('research-material-preflight') === true;
+const materialFields = () => [byId('material-pdf'), byId('material-text')];
+function materialStatus(text: string) {
+  byId('material-status').textContent = text;
+}
+function renderMaterialRows(rows: MaterialRow[]) {
+  const label: Record<string, string> = {
+    readable: '可读',
+    missing: '缺失',
+    removed: '已移除',
+    unreadable: '不可读'
+  };
+  byId('material-evidence').replaceChildren(
+    ...rows.map((row) => {
+      const item = make('li');
+      item.append(make('strong', (row.name ?? row.id) + ' · ' + (label[row.status] ?? '未核实')));
+      if (row.pages)
+        item.append(
+          make(
+            'p',
+            row.kind === 'pdf'
+              ? '共 ' + row.pages.length + ' 个物理页；空白页保留原页码。'
+              : '共 ' + row.pages.length + ' 个文本片段。'
+          )
+        );
+      if (row.preview) item.append(make('pre', row.preview.text));
+      return item;
+    })
+  );
+}
+function materialSelectors(): MaterialChoice[] {
+  return materialFields()
+    .map((field) => field.value)
+    .filter((value) => !!value)
+    .map((value) => {
+      const [id, version] = value.split(':');
+      return { id, version: Number(version) };
+    });
+}
+async function materialChoices() {
+  if (!materialsAvailable()) return;
+  try {
+    const { items } = await api<{ items: MaterialChoice[] }>('/api/research-materials');
+    for (const field of materialFields()) {
+      const selected = field.value;
+      field.replaceChildren(
+        make('option', '选择资料'),
+        ...items.map((item) => {
+          const option = make('option', item.id + ' · v' + item.version);
+          option.value = item.id + ':' + item.version;
+          return option;
+        })
+      );
+      field.options[0].value = '';
+      field.value = [...field.options].some((option) => option.value === selected) ? selected : '';
+    }
+    if (!items.length && !chosenMaterials)
+      materialStatus('项目还没有登记资料。请先通过 research material register 登记，再刷新。');
+  } catch {
+    materialStatus('暂时无法列出已登记资料。');
+  }
+}
+function editMaterialSelection(clear = false) {
+  materialsEpoch++;
+  chosenMaterials = undefined;
+  materialsReady = false;
+  materialPreview = undefined;
+  if (clear) for (const field of materialFields()) field.value = '';
+  materialsEditing = !clear && materialSelectors().length > 0;
+  byId('material-freeze').disabled = true;
+  renderMaterialRows([]);
+  materialStatus(materialsEditing ? '先预览，再冻结；冻结后仍需另行确认并提交。' : '');
+  saveDraft();
+  controls();
+}
+async function restoreMaterials(id?: string) {
+  const epoch = ++materialsEpoch;
+  chosenMaterials = materialsAvailable() && id && /^[a-f0-9]{64}$/.test(id) ? id : undefined;
+  materialsReady = false;
+  materialsEditing = false;
+  materialPreview = undefined;
+  for (const field of materialFields()) field.value = '';
+  byId('material-freeze').disabled = true;
+  renderMaterialRows([]);
+  materialStatus('');
+  if (!chosenMaterials) return;
+  byId('material-preflight').open = true;
+  materialStatus('正在读回冻结资料…');
+  controls();
+  try {
+    const receipt = await api<MaterialReceipt>(
+      '/api/research-materials/selections/' + chosenMaterials
+    );
+    if (materialsEpoch !== epoch) return;
+    materialsReady = receipt.canSubmit;
+    renderMaterialRows(receipt.items);
+    materialStatus(
+      receipt.canSubmit ? '已冻结；尚未提交研究。' : '冻结资料已不可用于新研究，请重新选择。'
+    );
+  } catch {
+    if (materialsEpoch !== epoch) return;
+    materialStatus('无法核实冻结资料，请重新选择。');
+  }
+  controls();
+}
+byId('material-preflight').addEventListener('toggle', () => {
+  if (byId('material-preflight').open) void materialChoices();
+});
+byId('material-refresh').addEventListener('click', () => void materialChoices());
+byId('material-clear').addEventListener('click', () => editMaterialSelection(true));
+for (const field of materialFields())
+  field.addEventListener('change', () => editMaterialSelection());
+byId('material-preview').addEventListener('click', async () => {
+  if (!materialsAvailable() || state.pending || state.submitting) return;
+  const items = materialSelectors();
+  editMaterialSelection();
+  const epoch = materialsEpoch;
+  if (!items.length || new Set(items.map((item) => item.id)).size !== items.length) {
+    materialStatus('请选择不同的 PDF 和文本资料。');
+    return;
+  }
+  try {
+    const reply = await api<MaterialPreview>('/api/research-materials/preview', {
+      projectId: activeWorkspace().projectId,
+      items
+    });
+    if (epoch !== materialsEpoch) return;
+    materialPreview = reply;
+    renderMaterialRows(reply.items);
+    byId('material-freeze').disabled = !reply.canFreeze;
+    materialStatus(
+      reply.canFreeze ? '两份资料已核对，可以冻结。' : '仍需一份可读 PDF 和一份可读文本。'
+    );
+  } catch {
+    if (epoch === materialsEpoch) materialStatus('预览未完成，请刷新资料后再试。');
+  }
+});
+byId('material-freeze').addEventListener('click', async () => {
+  if (!materialPreview?.canFreeze || !materialsAvailable() || state.pending || state.submitting)
+    return;
+  const previewId = materialPreview.previewId;
+  const epoch = ++materialsEpoch;
+  byId('material-freeze').disabled = true;
+  try {
+    const receipt = await api<MaterialReceipt>('/api/research-materials/freeze', {
+      projectId: activeWorkspace().projectId,
+      items: materialSelectors(),
+      previewId
+    });
+    if (epoch !== materialsEpoch) return;
+    chosenMaterials = receipt.id;
+    materialsReady = receipt.canSubmit;
+    materialsEditing = false;
+    renderMaterialRows(receipt.items);
+    materialStatus('已冻结；尚未提交研究。');
+    saveDraft();
+  } catch {
+    if (epoch === materialsEpoch) {
+      materialPreview = undefined;
+      materialStatus('未冻结：资料可能已变更，请重新预览。');
+    }
+  }
+  controls();
+});
 function formDraft(): Draft {
   return {
     question: byId('question').value,
     sourceId: byId('source').value,
+    ...(chosenMaterials && materialsAvailable() ? { materialSelectionId: chosenMaterials } : {}),
     researchDepth: byId('research-depth').value,
     ...effortField(byId('reasoning-effort').value),
     ...selectedTurnSkill()
@@ -420,6 +619,7 @@ function saveDraft(draft = formDraft(), id = state.conversation) {
   try {
     if (
       draft.question ||
+      draft.materialSelectionId ||
       ['standard', 'deep'].includes(draft.researchDepth ?? '') ||
       draft.reasoningEffort ||
       draft.chartSkill ||
@@ -462,16 +662,21 @@ function restoreDraft() {
       : '';
   updateChartSkillLabel();
   updateSettingsLabel();
+  void restoreMaterials(draft?.materialSelectionId);
 }
 function clearMatchingDraft({ conversationId, input }: PendingTurn) {
   const saved = readDraft(conversationId);
   if (
     saved?.question !== input.question ||
+    saved?.materialSelectionId !== input.materialSelectionId ||
     saved?.chartSkill !== input.chartSkill ||
     (saved?.skillId ?? 'auto') !== (input.skillId ?? 'auto') ||
     saved?.reasoningEffort !== input.reasoningEffort ||
     (ownerMode() && (saved?.researchDepth ?? 'auto') !== (input?.researchDepth ?? 'auto')) ||
-    (!ownerMode() && !input.attachmentId && saved?.sourceId !== input.sourceId)
+    (!ownerMode() &&
+      !input.attachmentId &&
+      !input.materialSelectionId &&
+      saved?.sourceId !== input.sourceId)
   )
     return;
   try {
@@ -485,9 +690,13 @@ function fallbackTitle(id: string) {
 }
 const liveMode = () => state.workspace?.mode === 'live-research';
 const ownerMode = () => liveMode() && state.workspace?.liveNotice?.freeform === true;
-function confirmLive(pdf: boolean) {
+function confirmLive(pdf: boolean, frozen = false) {
   const budget = activeWorkspace().liveNotice!.maxModelCallsPerRun;
-  const material = pdf ? '所附 PDF 的文本摘录' : '所选演练资料';
+  const material = frozen
+    ? '已冻结的 PDF 和文本摘录'
+    : pdf
+      ? '所附 PDF 的文本摘录'
+      : '所选演练资料';
   return window.confirm(
     '将向启动时配置的真实模型发送本次问题，并提供' +
       material +
@@ -682,6 +891,7 @@ function controls() {
     Boolean(state.loading) ||
     state.loadFailed ||
     working === true ||
+    (!state.pending && (materialsEditing || (!!chosenMaterials && !materialsReady))) ||
     !state.workspace;
   send.title = state.sending
     ? '正在发送…'
@@ -693,7 +903,13 @@ function controls() {
   send.setAttribute('aria-label', send.title);
   send.dataset.retry = String(Boolean(state.pending));
   byId('question').readOnly = Boolean(state.submitting || state.pending);
-  byId('pdf-file').disabled = Boolean(state.submitting || state.pending);
+  const materialBusy = Boolean(state.submitting || state.pending);
+  for (const field of materialFields()) field.disabled = materialBusy;
+  byId('material-preview').disabled = materialBusy;
+  byId('material-freeze').disabled =
+    materialBusy || !materialPreview?.canFreeze || !!chosenMaterials;
+  byId('material-clear').disabled = materialBusy;
+  byId('pdf-file').disabled = materialBusy || materialsEditing || !!chosenMaterials;
   byId('research-depth').disabled = Boolean(state.submitting || state.pending);
   byId('reasoning-effort').disabled = Boolean(state.submitting || state.pending);
   byId('chart-skill-clear').disabled = Boolean(state.submitting || state.pending);
@@ -1369,6 +1585,7 @@ function renderTurn(m: Turn, settleCharts = false) {
     prompt.append(
       make('p', 'PDF：' + m.attachment.name + ' · ' + m.attachment.pages + ' 页', 'attachment')
     );
+  if (m.frozenMaterials) context.append(make('p', '资料：已冻结的 PDF + 文本', 'attachment'));
   response.append(progressDetails(m, context));
   if (m.evidenceAssessment === 'unreviewed')
     response.append(make('p', '结论与引文未独立核验。', 'evidence-note muted'));
@@ -1558,7 +1775,8 @@ function renderTurn(m: Turn, settleCharts = false) {
     b.addEventListener('click', async () => {
       if (state.conversation !== conversationId) return;
       try {
-        if (liveMode() && !ownerMode() && !confirmLive(Boolean(m.attachment))) return;
+        if (liveMode() && !ownerMode() && !confirmLive(Boolean(m.attachment), m.frozenMaterials))
+          return;
         await api(
           '/api/conversations/' + conversationId + '/messages/' + m.id + '/work',
           liveMode() && !ownerMode() ? { approveLive: true } : {}
@@ -1815,6 +2033,7 @@ async function load() {
   if (workspace.projectId !== state.workspace?.projectId) state.readSources.clear();
   state.workspace = workspace;
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
+  byId('material-preflight').hidden = !materialsAvailable();
   configureEffortPicker();
   updateSettingsLabel();
   if (ownerMode()) {
@@ -1888,6 +2107,10 @@ function failed(e: unknown) {
     (
       {
         GUI_WORKER_BUSY: '已有任务执行，待完成后再提交。',
+        MATERIAL_SELECTION_UNRESOLVED: '冻结资料已失效，没有提交研究。',
+        MATERIAL_SELECTION_NOT_FOUND: '本项目找不到该份冻结资料。',
+        MATERIAL_SELECTION_ORIGINAL_UNAVAILABLE:
+          '无法核对原提交的资料，请从会话历史核对，未再次发送。',
         GUI_RESEARCH_SKILL_UNAVAILABLE: '此 Skill 当前不可用。',
         GUI_ORIGIN_REQUIRED: '请从启动命令显示的本机地址打开。',
         CONVERSATION_ID_CONFLICT: '原提交内容已不同，请先确认原会话状态。',
@@ -2409,11 +2632,19 @@ byId('composer').addEventListener('submit', async (e) => {
     return;
   const q = byId('question');
   if (!q.value.trim() && !state.pending) return;
+  if (!state.pending && (materialsEditing || (chosenMaterials && !materialsReady))) return;
   const file = !state.pending && !byId('pdf-picker').hidden ? byId('pdf-file').files?.[0] : null;
+  if (file && chosenMaterials) {
+    message('请移除单个 PDF 附件，或清除已冻结的资料。');
+    return;
+  }
   if (
     liveMode() &&
     !ownerMode() &&
-    !confirmLive(Boolean(file || state.pending?.input.attachmentId))
+    !confirmLive(
+      Boolean(file || state.pending?.input.attachmentId),
+      !!(chosenMaterials || state.pending?.input.materialSelectionId)
+    )
   )
     return;
   try {
@@ -2460,9 +2691,11 @@ byId('composer').addEventListener('submit', async (e) => {
               ...(original.skillId ? { skillId: original.skillId } : {}),
               ...effortField(original.reasoningEffort)
             }
-          : attachment
-            ? { attachmentId: attachment }
-            : { sourceId: original.sourceId })
+          : original.materialSelectionId
+            ? { materialSelectionId: original.materialSelectionId }
+            : attachment
+              ? { attachmentId: attachment }
+              : { sourceId: original.sourceId })
       }
     };
     sessionStorage.setItem(pendingKey(), JSON.stringify(state.pending));
@@ -2479,6 +2712,7 @@ byId('composer').addEventListener('submit', async (e) => {
     state.pending = null;
     sessionStorage.removeItem(pendingKey());
     q.value = '';
+    void restoreMaterials();
     byId('pdf-file').value = '';
     byId('pdf-file').dispatchEvent(new Event('change'));
     byId('research-depth').value = 'auto';
@@ -2493,6 +2727,16 @@ byId('composer').addEventListener('submit', async (e) => {
     void refreshHistoryOrder().catch(() => {});
     await detail;
   } catch (error) {
+    if (
+      state.pending?.input.materialSelectionId &&
+      error instanceof Error &&
+      ['MATERIAL_SELECTION_UNRESOLVED', 'MATERIAL_SELECTION_NOT_FOUND'].includes(error.message)
+    ) {
+      state.pending = null;
+      sessionStorage.removeItem(pendingKey());
+      materialsReady = false;
+      materialStatus('未提交：资料已失效。请清除或重新预览。');
+    }
     failed(error);
   } finally {
     state.submitting = false;

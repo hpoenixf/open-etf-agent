@@ -345,3 +345,14 @@ dialog::backdrop{background:#14282480}
 .home-feed-card:hover:not(:disabled){background:var(--accent)}
 .home-feed-card small{color:var(--primary);font-size:.8rem}
 .home-feed-card span{grid-column:1/-1;line-height:1.55;white-space:pre-wrap;color:var(--muted)}
+
+.material-preflight{margin-block:.5rem .7rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:.65rem}
+.material-preflight summary{cursor:pointer}
+.material-preflight p{margin:.3rem 0;font-size:.875rem}
+.material-pickers,.material-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.material-pickers label{flex:1 1 12rem}
+.material-pickers select{display:block;width:100%}
+.material-actions{margin-block:.5rem}
+.material-preflight ul{list-style:none;margin:0;padding:0;max-height:11rem;overflow:auto}
+.material-preflight li{padding:.45rem 0;border-block-start:1px solid var(--line);overflow-wrap:anywhere}
+.material-preflight pre{margin:.3rem 0;white-space:pre-wrap;font-size:.8rem}

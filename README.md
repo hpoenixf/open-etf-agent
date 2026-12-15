@@ -125,6 +125,8 @@ npm run workspace
 
 Open the local address printed by the command and ask about one of the bundled synthetic sources. Follow the research progress, open the report, and follow an evidence link back to the source. The offline workspace does not call a live model, send email, or open a public listener. To research real material, [configure a local model provider and optional tools](docs/local-gui-live.md). This is not a shared hosted demo and does not load private hosted data.
 
+The local [source-bound PDF profile](docs/local-gui-live.md#preview-and-freeze-project-materials) also lets you review and freeze one registered PDF plus one UTF-8 text or CSV file before confirming research. This is not enabled for the default workspace, guests or hosted mounts.
+
 **No local PostgreSQL yet?** In a source checkout, with Docker Engine 28+ and Compose v2 supporting `--wait`, start a disposable copy:
 
 ```sh

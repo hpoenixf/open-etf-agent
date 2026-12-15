@@ -110,6 +110,13 @@ import { prepareGuiLiveConfig } from './live-config.mts';
 import { prepareOwnerLangfuse } from './langfuse.mts';
 import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
 import { configuredProjectPostgresUrl, projectPostgres } from '../research-project/persistence.mts';
+import {
+  freezeMaterialSelection,
+  listMaterialChoices,
+  previewMaterialSelection,
+  readMaterialSelection,
+  resolveMaterialSelectionForSubmit
+} from '../research-project/material-selection.mts';
 import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
 import { dailyTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
@@ -189,6 +196,7 @@ type WebSubmission = {
   skillId?: string;
   approveGeminiPublic?: true;
   ownerMemoryCapture?: ConversationBinding;
+  materialSelectionId?: string;
   authorization?: {
     providerApproved: true;
     dataApproved: true;
@@ -596,6 +604,7 @@ async function openWorkspace(
   )
     reject(400, 'GUI_PDF_EVIDENCE_LOCAL_ONLY');
   const acceptsPdf = freeform || localPdf;
+  const materialPreflight = localPdf && !freeform;
   const admissionMode = env.ETF_GUI_CONCURRENT_ADMISSION;
   if (admissionMode !== undefined && !['0', '1'].includes(admissionMode))
     reject(500, 'GUI_ADMISSION_MODE_INVALID');
@@ -1010,6 +1019,7 @@ async function openWorkspace(
           ? { brief: { window: m.briefWindow } }
           : {}),
         sourceId: input.sourceManifestSha256,
+        ...(input.materialSelectionId ? { frozenMaterials: true } : {}),
         ...(effort ? { reasoningEffort: effort } : {}),
         ...(chartViews.length ? { chartViews } : {}),
         ...(typeof input.researchDepth === 'string' ? { researchDepth: input.researchDepth } : {}),
@@ -1667,6 +1677,42 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      if (
+        pathname === '/api/research-materials' ||
+        pathname.startsWith('/api/research-materials/')
+      ) {
+        if (!materialPreflight) reject(404, 'NOT_FOUND');
+        if (req.headers['sec-fetch-site'] === 'cross-site') reject(403, 'GUI_ORIGIN_REQUIRED');
+        const scope = { projectDir, signal: hostSignal.signal };
+        if (req.method === 'GET') {
+          if (target === '/api/research-materials')
+            return send(200, await listMaterialChoices(scope));
+          const match = /^\/api\/research-materials\/selections\/([a-f0-9]{64})$/.exec(target);
+          if (match) return send(200, await readMaterialSelection({ ...scope, id: match[1] }));
+        }
+        if (
+          req.method === 'POST' &&
+          (target === '/api/research-materials/preview' ||
+            target === '/api/research-materials/freeze')
+        ) {
+          const frozen = target.endsWith('/freeze');
+          const input = await inputFor(req);
+          if (!exact(input, frozen ? ['projectId', 'items', 'previewId'] : ['projectId', 'items']))
+            reject(400, 'MATERIAL_SELECTION_INPUT');
+          if (input.projectId !== demo.projectId) reject(404, 'MATERIAL_SELECTION_NOT_FOUND');
+          return frozen
+            ? send(
+                201,
+                await freezeMaterialSelection({
+                  ...scope,
+                  items: input.items,
+                  previewId: input.previewId
+                })
+              )
+            : send(200, await previewMaterialSelection({ ...scope, items: input.items }));
+        }
+        reject(404, 'NOT_FOUND');
+      }
       if (req.method !== 'POST') {
         const asset = assetsByPath.get(target);
         if (asset) return send(200, asset.bytes, asset.type + '; charset=utf-8');
@@ -1723,6 +1769,7 @@ async function openWorkspace(
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
               ...(acceptsPdf ? ['pdf-attachment'] : []),
+              ...(materialPreflight ? ['research-material-preflight'] : []),
               ...(daily ? ['daily-watch'] : []),
               ...(freeform ? ['deep-research', 'research-intent'] : []),
               ...(chartAvailable ? ['financial-chart-skill'] : []),
@@ -2012,6 +2059,11 @@ async function openWorkspace(
         const input = await inputFor(req);
         if (needsConsent && input?.approveLive !== true) reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
         const hasPdf = acceptsPdf && Object.hasOwn(input ?? {}, 'attachmentId');
+        const hasSelection = materialPreflight && Object.hasOwn(input ?? {}, 'materialSelectionId');
+        const selectionId =
+          hasSelection && typeof input?.materialSelectionId === 'string'
+            ? input.materialSelectionId
+            : undefined;
         const seed = sourceFor(input?.sourceId);
         if (
           !exact(
@@ -2033,7 +2085,12 @@ async function openWorkspace(
                   ...(Object.hasOwn(input ?? {}, 'skillId') ? ['skillId'] : [])
                 ]
               : needsConsent
-                ? ['messageId', 'question', hasPdf ? 'attachmentId' : 'sourceId', 'approveLive']
+                ? [
+                    'messageId',
+                    'question',
+                    hasPdf ? 'attachmentId' : hasSelection ? 'materialSelectionId' : 'sourceId',
+                    'approveLive'
+                  ]
                 : ['messageId', 'question', 'sourceId']
           ) ||
           typeof input.messageId !== 'string' ||
@@ -2044,7 +2101,8 @@ async function openWorkspace(
             (typeof input.researchDepth !== 'string' ||
               !['auto', 'standard', 'deep'].includes(input.researchDepth))) ||
           Buffer.byteLength(input.question) > 12000 ||
-          (!freeform && !hasPdf && !seed)
+          (hasSelection && (!selectionId || !/^[a-f0-9]{64}$/.test(selectionId))) ||
+          (!freeform && !hasPdf && !hasSelection && !seed)
         )
           reject(400, 'INVALID_MESSAGE');
         if (
@@ -2094,9 +2152,31 @@ async function openWorkspace(
               if (errorCode(error) !== 'ENOENT') throw error;
             }
           }
-          const attachment = hasPdf
-            ? await pdfAttachment(conversationId, input.attachmentId)
-            : null;
+          if (retry && priorInput?.materialSelectionId !== input.materialSelectionId)
+            reject(409, 'CONVERSATION_ID_CONFLICT');
+          let attachment: { id: string } | null = null;
+          if (hasPdf) attachment = await pdfAttachment(conversationId, input.attachmentId);
+          else if (selectionId) {
+            try {
+              attachment = {
+                id: await resolveMaterialSelectionForSubmit({
+                  projectDir,
+                  id: selectionId,
+                  acceptedSource: retry ? priorInput?.sourceManifestSha256 : undefined,
+                  signal: hostSignal.signal
+                })
+              };
+            } catch (error) {
+              if (
+                retry &&
+                ['MATERIAL_SELECTION_NOT_FOUND', 'MATERIAL_SELECTION_UNRESOLVED'].includes(
+                  errorCode(error)
+                )
+              )
+                reject(409, 'MATERIAL_SELECTION_ORIGINAL_UNAVAILABLE');
+              throw error;
+            }
+          }
           if (hasPdf && !attachment) reject(400, 'GUI_PDF_ATTACHMENT_UNKNOWN');
           const sourceId = attachment?.id ?? seed?.id ?? null;
           // Auto follows the launch policy only at initial admission. An exact
@@ -2148,6 +2228,7 @@ async function openWorkspace(
             ownerMemoryCapture,
             text: input.question,
             sourceManifestSha256: sourceId,
+            ...(selectionId ? { materialSelectionId: selectionId } : {}),
             // Only this owner message entry may select a first hop. A retry keeps
             // the route accepted with the original intent, even across restarts.
             chatFirstHop: retry
@@ -2259,8 +2340,19 @@ async function openWorkspace(
       try {
         if (!isDeepStrictEqual(definition.config, expectedConfig)) reject(409, wrongProject);
         const sourceId = definition.sourceManifestSha256;
-        const attachment =
-          acceptsPdf && sourceId !== null && !sourceFor(sourceId)
+        const savedInput = materialPreflight
+          ? await readConversationInput({ projectDir, conversationId, messageId })
+          : undefined;
+        const attachment = savedInput?.materialSelectionId
+          ? {
+              id: await resolveMaterialSelectionForSubmit({
+                projectDir,
+                id: savedInput.materialSelectionId,
+                acceptedSource: sourceId,
+                signal: hostSignal.signal
+              })
+            }
+          : acceptsPdf && sourceId !== null && !sourceFor(sourceId)
             ? await pdfAttachment(conversationId, sourceId)
             : null;
         if (freeform && sourceId !== null && !attachment)
