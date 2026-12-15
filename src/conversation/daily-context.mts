@@ -13,7 +13,11 @@ export type DailyContext = {
   baseline: Baseline | null;
 };
 type DailyIdentity = { conversationId: string; messageId: string };
-type Brief = { asOf: string; skill: { id: string; version: string; text: string } };
+type Brief = {
+  asOf: string;
+  windowHours?: number;
+  skill: { id: string; version: string; text: string };
+};
 const record = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -76,18 +80,54 @@ const guidance =
   ' Clearly separate confirmed changes, no confirmed change, and what could not be verified. A research gap is not evidence that nothing changed. If no verified historical report is supplied, state that this is a new baseline. ' +
   guidancePrivate;
 const briefGuidance =
-  'Produce this report independently. Use this run’s authorized evidence and its specified time window. Cite essential facts with their source and date. Keep searches and exclusions internal; omit unsupported claims.';
+  'Produce this report independently. Use only this run’s authorized evidence. Keep searches and exclusions internal; omit unsupported claims. Link the dated primary filing for filing claims. Attribute unnamed-source reporting in the same sentence, including the lead. Select only qualifying themes, without padding or quotas. A reprint or later effective date alone is not news; cite a distinct material update only from its own opened in-window source. Omit missing-history notices, tool traces and raw tokens; keep public links beside claims.';
 // Only explicitly labeled brief watches opt in to a window. Do not infer it
 // from wall-clock time, which can be later than the configured report slot.
 export function dailyBriefLabel(request: unknown) {
   const match = /^(?:【(早报|晚报)】|(早报|晚报)(?:[：:]|\r?\n|$))/u.exec(String(request));
   return match?.[1] ?? match?.[2] ?? null;
 }
-function briefNewsWindow(request: string, date: string, asOf: string) {
+// Each slot opts in separately. A late worker must never extend the evidence
+// window past the planned freeze, nor may an early worker see future news.
+export function dailyWindowHours(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  const hours = typeof value === 'string' && /^\d{2}$/.test(value) ? Number(value) : value;
+  if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 25 || hours > 72)
+    fail('DAILY_BRIEF_WINDOW_INVALID');
+  return hours;
+}
+export function extendedBriefWindow(request: string, date: string, rawBrief: unknown) {
+  const slot = dailyBriefLabel(request);
+  if (!slot) return;
+  const brief = briefInput(rawBrief);
+  if (!brief?.windowHours) return;
+  const hour = slot === '早报' ? '08:30' : '20:00';
+  const freeze = Date.parse(date + 'T' + hour + ':00+08:00');
+  const cutoff = Math.min(freeze, Date.parse(brief.asOf));
+  const start = freeze - brief.windowHours * 3600000;
+  if (!Number.isFinite(cutoff) || cutoff < start) fail('DAILY_BRIEF_WINDOW_INVALID');
+  const shanghai = (t: number) =>
+    new Date(t + 8 * 3600000).toISOString().replace(/(?:\.000)?Z$/, '+08:00');
+  return { hours: brief.windowHours, start: shanghai(start), end: shanghai(cutoff) };
+}
+export type ExtendedWindow = ReturnType<typeof extendedBriefWindow>;
+function briefNewsWindow(request: string, date: string, brief: Brief) {
+  const { asOf } = brief;
   const label = dailyBriefLabel(request);
   if (!label) return '';
   const localMidnight = date + 'T00:00:00+08:00';
   const format = 'News window (Asia/Shanghai): [';
+  const extended = extendedBriefWindow(request, date, brief);
+  if (extended)
+    return (
+      format +
+      extended.start +
+      ', ' +
+      extended.end +
+      ']\nExpanded window: ' +
+      extended.hours +
+      'h; the host supplies its label.\n'
+    );
   if (label === '早报') {
     const previous = new Date(Date.parse(date + 'T00:00:00Z') - 86_400_000)
       .toISOString()
@@ -122,6 +162,7 @@ function briefInput(raw: unknown): Brief | undefined {
     fail('CONVERSATION_DAILY_CONTEXT_INVALID');
   return {
     asOf: raw.asOf,
+    windowHours: dailyWindowHours(raw.windowHours),
     skill: { id: raw.skill.id, version: raw.skill.version, text: raw.skill.text }
   };
 }
@@ -137,7 +178,7 @@ export function buildDailyQuestion(
       'Run as of: ' +
       brief.asOf +
       '\n' +
-      briefNewsWindow(request, context.date, brief.asOf) +
+      briefNewsWindow(request, context.date, brief) +
       'Daily Watch Skill: ' +
       brief.skill.id +
       ' ' +

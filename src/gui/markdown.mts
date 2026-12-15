@@ -93,6 +93,56 @@ export function markdownCitationRefs(text: unknown): Set<MarkdownCitationRef> {
   return refs;
 }
 
+// Only selected for labeled scheduled briefs. The receipt and raw body stay
+// byte-for-byte unchanged. In the GUI the existing inline hook verifies refs;
+// in mail there is no hook, so use only links from this publication's reads.
+export function dailyBriefMarkdown(
+  value: string,
+  window?: { hours: number; start: string; end: string },
+  links?: ReadonlyMap<string, string>
+) {
+  const refs: ReadonlySet<string> = markdownCitationRefs(value);
+  // Only remove standalone absence notices, never a factual clause about
+  // what an issuer did not disclose or a sentence that cites a prior filing.
+  const absence =
+    /^(?:本次|本期|当前|您|你|我)?(?:没有提供|未提供|未收到|没有收到|未取得|未找到|没有|缺少|暂无|无)(?:上一?[期次]|前一?期|此前|昨日|昨天|历史)的?(?:早报|晚报|简报|报告|对话|上下文)(?:正文|内容)?(?:[，,](?:故|所以|因此|暂|本次|本期)?(?:无法|不作|不能|不做|不进行)(?:与上期)?(?:比较|对比|环比|比较分析))?$/u;
+  const text = value
+    .replace(
+      /(?:^|(?<=[。！？；]))[ \t]*(?:[-*>#]+ *)?([^。！？；\n]{1,80})(?:[。！？；]|$)/gmu,
+      (sentence, claim: string) => (absence.test(claim.trim()) ? '' : sentence)
+    )
+    .replace(
+      /^[ \t]*No (?:previous|prior) (?:brief|report|history)(?: was| is)? (?:provided|supplied|available)\.[ \t]*/gimu,
+      ''
+    )
+    .replace(
+      /\uE200(?:cite|navlist|tool|source)\uE202[^\uE201\n]{0,512}\uE201|(?<![\w/=?#.-])turn\d+(?:search|view|fetch|news|file)\d+\b/gu,
+      ''
+    )
+    .replace(/\[\[((?:WEB|PDF|TOOL|CITE|SOURCE):[^\]\n]{1,256})\]\]/giu, (raw, ref: string) => {
+      if (!refs.has(ref)) return '';
+      if (!links) return raw;
+      const target = links.get(ref);
+      const href = target && linkTarget(target);
+      if (!href?.startsWith('https://')) return '［来源未能核对］';
+      // Keep literal brackets/parentheses in a verified URL inside its destination.
+      return '[原文](<' + href + '>)';
+    });
+  const readable = text.trim() ? text : '本期暂无可展示的简报正文。';
+  if (!window) return readable;
+  const local = (stamp: string) => stamp.replace('T', ' ').replace(/(?::00)?\+08:00$/, '');
+  return (
+    '新闻窗口（北京时间，上限 ' +
+    window.hours +
+    ' 小时）：' +
+    local(window.start) +
+    ' 至 ' +
+    local(window.end) +
+    '\n\n' +
+    readable.trimStart()
+  );
+}
+
 // Markdown is untrusted. Tokenize, then construct only the DOM elements below.
 const add = (parent: HTMLElement, text?: string): void =>
   parent.append(parent.ownerDocument.createTextNode(text ?? ''));

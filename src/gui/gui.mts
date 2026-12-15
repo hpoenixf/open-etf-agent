@@ -7,7 +7,7 @@ import {
 import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
 import { publicPdfNavigationQuery } from './public-pdf-navigation.mts';
-import { renderMarkdown } from './markdown.mts';
+import { dailyBriefMarkdown, renderMarkdown } from './markdown.mts';
 import { mountOwnerMemory } from './owner-memory.mts';
 import { mountHomeRecommendations, homeActionId } from './home-recommendations.mts';
 import type { Card, RecommendationRef } from '../home-recommendations/engine.mts';
@@ -60,6 +60,7 @@ type Turn = {
   phase: string | null;
   working: boolean;
   question?: string;
+  brief?: { window?: Parameters<typeof dailyBriefMarkdown>[1] };
   runId?: string;
   sourceId?: string | null;
   attachment?: { name: string; pages: number };
@@ -1402,7 +1403,8 @@ function renderTurn(m: Turn, settleCharts = false) {
     inline.push([span, ref, numbers.get(ref)!]);
   };
   const renderAnswer = (value: string) => {
-    const block = renderMarkdown(document, value, registerCitation);
+    const markdown = m.brief ? dailyBriefMarkdown(value, m.brief.window) : value;
+    const block = renderMarkdown(document, markdown, registerCitation);
     imageBlocks.push(block);
     return block;
   };
