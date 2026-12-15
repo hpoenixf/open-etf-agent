@@ -1,0 +1,58 @@
+/* This standalone reader scrolls the document, not the fixed workbench panes. */
+:root { overflow: auto; }
+body.saved-research {
+  position: static;
+  display: block;
+  overflow: visible;
+  min-height: 100vh;
+  height: auto;
+  background: #f7f8fa;
+  color: #192538;
+  line-height: 1.55;
+}
+.saved-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .9rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 1px solid #e0e4ea;
+  background: #fff;
+}
+.saved-frame {
+  display: block;
+  max-width: 1180px;
+  margin: auto;
+  padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem;
+}
+.saved-frame h1 { margin: 0; font-size: 1.85rem; }
+.saved-muted { color: #566479; }
+.saved-grid { display: grid; grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr); gap: 1rem; }
+.saved-panel {
+  min-width: 0;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  background: #fff;
+  border: 1px solid #e0e4ea;
+  border-radius: 12px;
+}
+.saved-panel h2 { margin: 0 0 .6rem; overflow-wrap: anywhere; }
+.saved-panel label { display: block; font-weight: 600; margin-bottom: .4rem; }
+.saved-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.saved-actions input { flex: 1; min-width: 7rem; }
+.saved-actions button, .saved-actions input {
+  font: inherit;
+  padding: .45rem .6rem;
+  border: 1px solid #9daabd;
+  border-radius: 6px;
+}
+.saved-actions button { background: #f3f6fb; color: #234467; }
+#saved-items { list-style: none; padding: 0; }
+#saved-items li { border-bottom: 1px solid #e8ebef; }
+#saved-items a { display: block; padding: .6rem 0; overflow-wrap: anywhere; color: #24518b; }
+#saved-items a[aria-current] { font-weight: 700; }
+#saved-items time { display: block; color: #566479; font-size: .85rem; }
+#saved-integrity, #saved-citations { margin-top: 1.2rem; border-top: 1px solid #e0e4ea; padding-top: .75rem; }
+#saved-integrity p, #saved-citations code { overflow-wrap: anywhere; }
+#saved-report pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 740px) {
+  .saved-grid { grid-template-columns: minmax(0, 1fr); }
+}

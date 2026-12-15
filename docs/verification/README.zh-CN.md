@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.3.5 · 研究成果只读回看](../handoffs/v1.3.5-read-only-saved-research.md)
 - [v1.3.4 · 投研资料预览与冻结](../handoffs/v1.3.4-workspace-material-preflight.md)
 - [v1.3.3 · 验收诊断脱敏](../handoffs/v1.3.3-sanitized-acceptance-diagnostics.md)
 - [v1.3.2 · 普通对话首跳可配置](../handoffs/v1.3.2-explicit-owner-chat-route.md)

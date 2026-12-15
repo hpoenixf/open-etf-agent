@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.3.5 · Read-only saved research](../handoffs/v1.3.5-read-only-saved-research.md)
 - [v1.3.4 · Workspace material preflight](../handoffs/v1.3.4-workspace-material-preflight.md)
 - [v1.3.3 · Sanitized acceptance diagnostics](../handoffs/v1.3.3-sanitized-acceptance-diagnostics.md)
 - [v1.3.2 · Explicit Owner chat first hop](../handoffs/v1.3.2-explicit-owner-chat-route.md)
