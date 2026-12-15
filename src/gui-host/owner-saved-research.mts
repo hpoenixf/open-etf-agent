@@ -6,6 +6,7 @@ import { sha256 } from '../artifacts/source.mts';
 import { validateProtectedReportReceipt } from '../artifacts/report.mts';
 import { titleForConversationInput } from '../conversation/service.mts';
 import { inspectResearchTask, readResearchReport } from '../research-project/project.mts';
+import { scheduleRunId } from '../schedule/schedule.mts';
 import { safeDirectory } from '../storage/files.mts';
 
 const listPath = '/api/saved-research';
@@ -97,12 +98,11 @@ function decodeCursor(raw: string, scope: string) {
 
 async function originalReceipt(owner: Owner, runId: string) {
   const { definition, run } = await inspectResearchTask({ projectDir: owner.projectDir, runId });
-  if (
-    definition.projectId !== owner.projectId ||
-    run?.status !== 'completed' ||
-    run.runId !== runId
-  )
-    return null;
+  if (definition.projectId !== owner.projectId || run?.status !== 'completed') return null;
+  // Task files and links use the definition key. One-shot reports live under
+  // the occurrence that the frozen schedule identifies, never a caller-supplied Run.
+  const persistedRunId = definition.schedule ? scheduleRunId(definition.schedule) : runId;
+  if (run.runId !== persistedRunId) return null;
   const publicReport = run.snapshot.publication as { receipt?: unknown } | undefined;
   const raw = publicReport?.receipt ?? run.snapshot.host?.receipt;
   if (!raw) return null; // A completed plain chat or a partial delivery is not a saved report.
@@ -111,13 +111,14 @@ async function originalReceipt(owner: Owner, runId: string) {
     'owner-saved-report@1',
     owner.projectId,
     runId,
+    ...(definition.schedule ? [persistedRunId] : []),
     receipt.revisionId,
     receipt.artifactId,
     receipt.sha256,
     receipt.bytes
   ]);
   const title = titleForConversationInput(definition.question) || runId;
-  return { receipt, refHash, title };
+  return { receipt, refHash, title, persistedRunId };
 }
 
 async function list(owner: Owner, search: URLSearchParams) {
@@ -200,7 +201,7 @@ async function detail(owner: Owner, runId: string, refHash: string) {
     const { revision, report } = saved;
     if (
       saved.status !== 'completed' ||
-      saved.runId !== runId ||
+      saved.runId !== original.persistedRunId ||
       revision.revisionId !== receipt.revisionId ||
       report.artifactId !== receipt.artifactId ||
       report.sha256 !== receipt.sha256 ||

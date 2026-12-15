@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import pg from 'pg';
+import { readOwnerSavedResearch } from '../src/gui-host/owner-saved-research.mts';
 import { POSTGRES_SCOPE_LOCK } from '../src/postgres/owner-scope.mts';
 import { projectPostgres } from '../src/research-project/persistence.mts';
 import { runResearchCli } from '../src/research-project/cli.mts';
@@ -162,6 +163,55 @@ async function makeFixture(t, names) {
   };
 }
 
+function mockOnceReport(t) {
+  return t.mock.method(globalThis, 'fetch', async (endpoint, request) => {
+    assert.equal(String(endpoint), providerEndpoint);
+    const tool = JSON.parse(request.body)
+      .messages.filter((m) => m.role === 'tool')
+      .map((m) => JSON.parse(m.content).value);
+    if (!tool.length) return call('read_page', { documentId: 'text:' + digest(source), page: 1 });
+    if (tool.length === 1)
+      return call('save_report', { text: report, sourceIds: [tool[0].sourceId] });
+    return proposal({ content: 'The one-shot report was saved.' }, 'stop');
+  });
+}
+
+test(
+  'Owner saved research lists and reopens the exact completed one-shot Run by task key',
+  commands,
+  async (t) => {
+    const f = await makeFixture(t, ['only']);
+    const transport = mockOnceReport(t);
+    const { projectId } = await inspectResearchProject({ projectDir: f.projectDir });
+    const owner = { projectDir: f.projectDir, projectId };
+    const path = '/api/saved-research';
+    assert.deepEqual((await readOwnerSavedResearch(path, owner)).body.items, []);
+    f.wake();
+    assert.equal((await f.execute(f.runDue)).attempted, 1);
+    const output = await readResearchOutput({ projectDir: f.projectDir, runId: 'only' });
+    assert.equal(output.runId, scheduleRunId(f.schedule('only')));
+    assert.equal(output.status, 'completed');
+    // Stable URLs use the task key, not the derived occurrence ID. Both reads
+    // must still bind to this Project's exact completed occurrence.
+    const listing = await readOwnerSavedResearch(path, owner);
+    assert.equal(listing.status, 200);
+    assert.equal(listing.body.items.length, 1);
+    const [{ ref }] = listing.body.items;
+    assert.match(ref, /^only~[a-f0-9]{64}$/u);
+    const detail = path + '/' + ref;
+    const reopened = await readOwnerSavedResearch(detail, owner);
+    assert.equal(reopened.status, 200);
+    assert.equal(reopened.body.report.text, output.report.text);
+    assert.equal(reopened.body.report.revisionId, output.revision.revisionId);
+    assert.equal(reopened.body.citations[0].sha256, output.revision.sources[0].sha256);
+    assert.equal(
+      (await readOwnerSavedResearch(detail, { ...owner, projectId: 'other' })).status,
+      404
+    );
+    assert.equal(transport.mock.callCount(), 3);
+  }
+);
+
 test(
   'live one-shot CLI admits one original Worker, publishes natively while locked, and cold-reads exact report',
   commands,
@@ -170,18 +220,7 @@ test(
     const bridge = t.mock.method(Atomics, 'wait', () =>
       assert.fail('selected Worker used the PostgreSQL sync bridge')
     );
-    let attempts = 0;
-    t.mock.method(globalThis, 'fetch', async (endpoint, request) => {
-      assert.equal(String(endpoint), providerEndpoint);
-      const tool = JSON.parse(request.body)
-        .messages.filter((m) => m.role === 'tool')
-        .map((m) => JSON.parse(m.content).value);
-      attempts++;
-      if (!tool.length) return call('read_page', { documentId: 'text:' + digest(source), page: 1 });
-      if (tool.length === 1)
-        return call('save_report', { text: report, sourceIds: [tool[0].sourceId] });
-      return proposal({ content: 'The one-shot report was saved.' }, 'stop');
-    });
+    const transport = mockOnceReport(t);
     const task = { projectDir: f.projectDir, runId: 'only' };
     const referenceBefore = (await inspectResearchScheduledTask(task)).schedule.reference;
     assert.equal((await inspectResearchScheduledTask(task)).schedule.runId, null);
@@ -245,7 +284,7 @@ test(
     } finally {
       await lock.end();
     }
-    assert.equal(attempts, 3);
+    assert.equal(transport.mock.callCount(), 3);
     assert.equal(publications, 1);
     assert.equal(bridge.mock.callCount(), 0);
     const original = await inspectResearchScheduledTask(task);

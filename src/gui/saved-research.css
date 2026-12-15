@@ -1,6 +1,9 @@
+/* This standalone reader scrolls the document, not the fixed workbench panes. */
+:root { overflow: auto; }
 body.saved-research {
+  position: static;
   display: block;
-  overflow: auto;
+  overflow: visible;
   min-height: 100vh;
   height: auto;
   background: #f7f8fa;
