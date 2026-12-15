@@ -25,6 +25,7 @@ import {
   INPUT_CHART_AUTO,
   hasSuppliedChartData
 } from '../finance/chart/input.mts';
+import type { DueFollowUp } from '../schedule/follow-up-due.mts';
 import { dailyBriefLabel, dailyWindowHours } from '../conversation/daily-context.mts';
 import {
   CHART_COMPUTE_DATE_MODE,
@@ -179,6 +180,7 @@ type WebSubmission = {
     date: string;
     revision: number;
     baseline: Record<string, unknown> | null;
+    followUps?: DueFollowUp[];
   };
   dailyBrief?: { skill: unknown; asOf: string; windowHours?: number };
   dailyBriefHarness?: Parameters<typeof submitConversationMessage>[0]['dailyBriefHarness'];
@@ -657,6 +659,7 @@ async function openWorkspace(
   const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
   const dailyConfigVersion = dailyProject ? dailyWatchConfigVersion(dailyProject) : null;
   const labeledDailyBriefOnly = env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE === 'labeled';
+  const dailyFollowUpRead = env.ETF_GUI_DAILY_FOLLOW_UPS === '1';
   const dailyBriefSkill =
     dailyDatabase &&
     env.ETF_GUI_DAILY_AUTORUN === '1' &&
@@ -1445,6 +1448,24 @@ async function openWorkspace(
           return;
         }
         const slot = dailyBriefLabel(question);
+        let followUps: DueFollowUp[] | undefined;
+        if (slot && dailyFollowUpRead && !trial && dailyDatabase) {
+          try {
+            const { readDueFollowUps } = await import('../research-project/follow-ups.mts');
+            followUps = await readDueFollowUps(
+              { projectDir, projectId: demo.projectId },
+              occurrence.scheduledAt,
+              true
+            );
+          } catch {
+            // Missing optional schema/authority never blocks or retries the watch.
+            // No fallback to report text, conversation history, or local storage.
+          }
+          if (!(await holdsDailyFence()) || hostSignal.signal.aborted) {
+            await daily.settlement(occurrence, 'unknown');
+            return;
+          }
+        }
         const turn = await submitWebTurn({
           projectDir,
           conversationId,
@@ -1455,7 +1476,8 @@ async function openWorkspace(
             watchId: occurrence.watchId,
             date: occurrence.date,
             revision: occurrence.revision,
-            baseline
+            baseline,
+            ...(followUps?.length ? { followUps } : {})
           },
           dailyBriefHarness: slot ? dailyBriefHarness : undefined,
           dailyBrief:

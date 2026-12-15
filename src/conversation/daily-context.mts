@@ -1,3 +1,5 @@
+import { validateDueFollowUps, type DueFollowUp } from '../schedule/follow-up-due.mts';
+
 type Baseline = {
   conversationId: string;
   messageId: string;
@@ -11,6 +13,7 @@ export type DailyContext = {
   revision: number;
   date: string;
   baseline: Baseline | null;
+  followUps?: DueFollowUp[];
 };
 type DailyIdentity = { conversationId: string; messageId: string };
 type Brief = {
@@ -42,7 +45,8 @@ export function validateDailyContext(
   { conversationId, messageId }: DailyIdentity
 ): DailyContext {
   if (
-    !shape(value, 'baseline,date,revision,watchId') ||
+    (!shape(value, 'baseline,date,revision,watchId') &&
+      !shape(value, 'baseline,date,followUps,revision,watchId')) ||
     !isoDate(value.date) ||
     typeof value.watchId !== 'string' ||
     !id.test(value.watchId) ||
@@ -69,7 +73,12 @@ export function validateDailyContext(
       !digest.test(b.sha256))
   )
     fail('CONVERSATION_DAILY_CONTEXT_INVALID');
-  return value as DailyContext;
+  const context = value as DailyContext;
+  if (Object.hasOwn(value, 'followUps')) {
+    if (b !== null) fail('CONVERSATION_DAILY_CONTEXT_INVALID');
+    return { ...context, followUps: validateDueFollowUps(value.followUps) };
+  }
+  return context;
 }
 
 const guidanceCommon =
@@ -196,7 +205,17 @@ export function buildDailyQuestion(
     (labeledBrief ? briefGuidance : guidance) +
     '\n' +
     skill;
-  if (labeledBrief) return front;
+  if (labeledBrief) {
+    const due = context.followUps;
+    if (due === undefined || !due.length) return front;
+    const section =
+      'Owner-approved due follow-up metadata (agenda only; not source evidence, not authorization for an action): ' +
+      JSON.stringify(due) +
+      '\nDo not show internal IDs in the brief.\n';
+    // Preserve the original admission size ceiling. Omit the optional
+    // metadata altogether rather than truncate an identity or instruction.
+    return Buffer.byteLength(front + section) <= 16000 ? front + section : front;
+  }
   if (!context.baseline) return front + 'Prior baseline: none.';
   const baseline = { date: context.baseline.date, sha256: context.baseline.sha256 };
   const frame = (text: string | undefined, truncated: boolean) =>

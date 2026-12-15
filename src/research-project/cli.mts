@@ -111,6 +111,9 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   source acquire --project DIR --acquisition ID --urls JSON_FILE --approve-public-fetch
       [--redirects JSON_FILE] [--base-manifest SHA256] [--network-profile platform-doh-pinned@1]
   source acquisition --project DIR --acquisition ID
+  follow-up change --project DIR --project-id UUID --request JSON_FILE --confirm-owner
+  follow-up list --project DIR --project-id UUID [--id ID]
+  follow-up due --project DIR --project-id UUID --as-of ISO_INSTANT --approve-due-read
   run submit --project DIR --run ID --question TEXT_FILE (--manifest SHA256 | --approve-public-fetch) [--skill ID]
       [--approve-provider --approve-data --approve-cost]
       [--knowledge-vectors JSON_FILE] [--report-delivery artifact-required@1] [--specialists JSON_FILE] [--memory-mode temporary | --memory-mode selected --memory-entries JSON_FILE | --memory-intents JSON_FILE] [--task-time JSON_FILE] [--schedule JSON_FILE]
@@ -264,6 +267,9 @@ const specifications = {
     'network-profile?'
   ],
   'source acquisition': ['project', 'acquisition'],
+  'follow-up change': ['project', 'project-id', 'request', 'confirm-owner'],
+  'follow-up list': ['project', 'project-id', 'id?'],
+  'follow-up due': ['project', 'project-id', 'as-of', 'approve-due-read'],
   'run submit': [
     'project',
     'run',
@@ -320,7 +326,9 @@ const flagNames = [
   'approve-cost',
   'approve-intent',
   'confirm-once',
-  'approve-public-fetch'
+  'approve-public-fetch',
+  'confirm-owner',
+  'approve-due-read'
 ] as const;
 const flags = new Set<string>(flagNames);
 type Command = keyof typeof specifications;
@@ -834,6 +842,33 @@ export async function runResearchCli(
             ...(operation === 'replace' ? { expectedRevision: integer(o.revision!, 1, 32) } : {})
           })
         );
+      return 0;
+    }
+    if (command === 'follow-up change') {
+      const { changeFollowUp } = await import('./follow-ups.mts');
+      emit(
+        await changeFollowUp(
+          { projectDir, projectId: o['project-id'] },
+          await readProjectJson(o.request, 4096),
+          o['confirm-owner']
+        )
+      );
+      return 0;
+    }
+    if (command === 'follow-up list') {
+      const { listFollowUps } = await import('./follow-ups.mts');
+      emit(await listFollowUps({ projectDir, projectId: o['project-id'] }, o.id));
+      return 0;
+    }
+    if (command === 'follow-up due') {
+      const { readDueFollowUps } = await import('./follow-ups.mts');
+      emit({
+        items: await readDueFollowUps(
+          { projectDir, projectId: o['project-id'] },
+          o['as-of'],
+          o['approve-due-read']
+        )
+      });
       return 0;
     }
     if (command === 'source import') {

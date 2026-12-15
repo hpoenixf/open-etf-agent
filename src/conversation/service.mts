@@ -617,6 +617,8 @@ export async function submitConversationMessage({
   if (dailyResearch !== undefined) {
     if (!freeform) fail('CONVERSATION_DAILY_CONTEXT_INVALID');
     daily = validateDailyContext(dailyResearch, { conversationId, messageId });
+    if (daily.followUps !== undefined && (!dailyBriefLabel(text) || sourceManifestSha256 !== null))
+      fail('CONVERSATION_DAILY_CONTEXT_INVALID');
   }
   if (
     chatFirstHop !== undefined &&

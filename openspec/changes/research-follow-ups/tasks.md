@@ -1,0 +1,4 @@
+- [x] Reuse the native Project, Artifact and PostgreSQL scope owners; install the additive event table with the existing migration role.
+- [x] Use explicit local consent, verify the immutable report/evidence reference, guard revision updates and test cross-owner/RLS isolation.
+- [x] Verify cold lifecycle readback and replay after revocation; use synthetic restricted PostgreSQL fixtures for the Daily Brief opt-ins.
+- [x] Keep the previous reminder CLI, delivery, schedules, existing reports and public release metadata unchanged.
