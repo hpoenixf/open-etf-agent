@@ -173,6 +173,7 @@ type WebSubmission = {
   messageId: string;
   text: string;
   sourceManifestSha256: string | null;
+  chatFirstHop?: 'openai-responses@1';
   dailyResearch?: {
     watchId: string;
     date: string;
@@ -2147,6 +2148,19 @@ async function openWorkspace(
             ownerMemoryCapture,
             text: input.question,
             sourceManifestSha256: sourceId,
+            // Only this owner message entry may select a first hop. A retry keeps
+            // the route accepted with the original intent, even across restarts.
+            chatFirstHop: retry
+              ? priorInput?.chatFirstHop
+              : freeform &&
+                  sourceId === null &&
+                  !input.approveGeminiPublic &&
+                  !explicit &&
+                  !supplied &&
+                  (input.researchDepth ?? 'auto') === 'auto' &&
+                  (input.skillId ?? 'auto') === 'auto'
+                ? live?.chatFirstHop
+                : undefined,
             skillId: typeof input.skillId === 'string' ? input.skillId : undefined,
             approveGeminiPublic: input.approveGeminiPublic === true ? true : undefined,
             ownerLinkedPdfRevision: retry

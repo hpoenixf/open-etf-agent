@@ -22,3 +22,25 @@ maintenance apply to the separate OpenAI ledger. A local release leaves the
 original unknown state and its accounting untouched. Continued research fits
 its working context against the selected Responses request envelope before
 reserving or sending its next inference.
+
+## Ordinary owner chat: select Responses first
+
+To start a new ordinary owner chat on Responses even when Go is healthy, add
+`"chatFirstHop": "openai-responses@1"` alongside `openAIBackup` in the trusted
+Workspace launch JSON. Both server credentials and the existing bounded adapter
+are required. Unknown values are refused. This is not a browser field, a new
+data grant, or a change to the Project's provider defaults.
+
+- Omit the field to keep the normal Go-first health and fallback policy. With
+  the field, an eligible chat goes straight to Responses without a Go probe or
+  a fabricated outage. The original admission limit still applies. There is no
+  new reverse fallback: unknown outcomes are not replayed on either adapter.
+- This applies to owner messages with no source or attachment, automatic or
+  omitted skill and depth, no explicit or input-data chart, and no public Gemini
+  consent. Explicit research, PDF, guest, Daily and Digest keep their own routes.
+  Removing the setting affects new turns only; a tool continuation or duplicate
+  submission keeps the accepted Run's route.
+- Run `bash scripts/acceptance/v118-postgres.sh --async-openai-http-gate` for
+  the synthetic owner HTTP profile. The probe checks the first actual transport
+  call, then contention and restart. Its first-hop diagnostic contains only
+  `owner_http_first_hop openai-responses posts=1`. No live provider is contacted.

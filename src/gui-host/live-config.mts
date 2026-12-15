@@ -27,6 +27,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
       'reasoningEffortProfile',
       'goMimoFallback',
       'openAIBackup',
+      'chatFirstHop',
       'geminiFreeBackup'
     ]) ||
     !shape(input.gateway, [
@@ -122,6 +123,10 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
         throw error;
     }
   }
+  // Launch policy, not a credential, a project-wide default or a new authorization.
+  const openAIFirst = Object.hasOwn(input, 'chatFirstHop');
+  if (openAIFirst && (input.chatFirstHop !== 'openai-responses@1' || !openAIKey))
+    fail('GUI_CHAT_FIRST_HOP_INVALID');
   let geminiFreeKey: string | undefined;
   if (config.ownerGeminiFree) {
     if (
@@ -138,6 +143,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     config,
     apiKey,
     ...(openAIKey ? { openAIKey } : {}),
+    ...(openAIFirst ? { chatFirstHop: 'openai-responses@1' as const } : {}),
     ...(geminiFreeKey ? { geminiFreeKey } : {})
   };
 }

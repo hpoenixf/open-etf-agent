@@ -111,6 +111,7 @@ export type Schedule = Fields & {
   maxLatenessMs: number;
 };
 export type UserSelection = {
+  chatFirstHop?: 'openai-responses@1';
   question: string;
   sourceManifestSha256: string | null;
   authorization?: Approval | null;
