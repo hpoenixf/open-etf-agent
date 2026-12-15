@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.2.11",
-  "notes": "## Runtime claim ownership and Daily Worker handoff\n\nOrdinary checkpoints, root cancellation, human responses, protected evidence and publication use capabilities bound to the acquired claim and its owning Session. Missing capabilities refuse dispatch on the native PostgreSQL path. The fixed Daily Worker rehearsal verifies single-active handoff and drain before rollback, preserving the original report and delivery records without replay. This does not remove all local or read-only paths, or qualify cross-host or hosted operation. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.11/docs/handoffs/v1.2.11-runtime-claim-governance.md).\n\n## 中文\n\n普通检查点、主任务取消、人工回复、受保护证据和发布动作，都使用原认领和 Session 在入口绑定的方法；PG 必要能力缺失就在派发前拒绝。固定日报演练验证单活交接、先收尾再回滚，保留原报告和投递回执，不重跑、不重投。不代表移除了所有本地或只读路径，也不代表跨主机或线上部署已验证。仅发 GitHub。\n"
+  "version": "1.3.0",
+  "notes": "## Core proof boundaries\n\nSession keeps the transaction and fenced write. Runtime qualifies original recovered history; Tool Host checks Child and Specialist refusal proof without dispatch or charges. The earlier Runtime-claim and Daily Worker handoff source is included. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.0/docs/handoffs/v1.3.0-core-owner-boundaries.md).\n\n## 中文\n\nSession 保留最终写入权，Runtime 核对原历史，Tool Host 核对 Child / Specialist 的拒绝证据，不补执行、不重复扣账。包含先前的原认领与日报 Worker 交接改动，仅发布到 GitHub，不切预发或生产。\n"
 }

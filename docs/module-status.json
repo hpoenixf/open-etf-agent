@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.11",
-  "reviewedSource": "17f7682f7866aa824a5af2e92afb23c7ab4c52b4",
+  "reviewedVersion": "1.3.0",
+  "reviewedSource": "30bbb9cd79d744af4ff85369c28a408807d7f09b",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.11-runtime-claim-governance.md",
+  "evidence": "docs/handoffs/v1.3.0-core-owner-boundaries.md",
   "layers": [
     {
       "id": "L1",
@@ -255,15 +255,15 @@
       "group": "task",
       "name": "Session",
       "summary": {
-        "en": "Fenced publication and exact receipts",
-        "zh": "发布归属与原回执核验"
+        "en": "Checkpoint transition proof",
+        "zh": "检查点迁移证明"
       },
       "boundary": {
-        "en": "Session owns publication truth",
-        "zh": "发布事实以 Session 为准"
+        "en": "Session owns final fenced writes",
+        "zh": "最终落库权仍归 Session"
       },
-      "status": "bounded",
-      "source": "src/session/owner.mts",
+      "status": "enhanced",
+      "source": "src/session/checkpoint-transition.mts",
       "kind": "module",
       "article": {
         "slug": "agent-task-session-run-worker-schedule",
@@ -555,15 +555,15 @@
       "group": "loop",
       "name": "Runtime",
       "summary": {
-        "en": "Typed effects on the original claim",
-        "zh": "原认领的类型化操作"
+        "en": "Original-Run recovery proof",
+        "zh": "按原 Run 复核恢复证据"
       },
       "boundary": {
-        "en": "Fail closed before dispatch",
-        "zh": "契约不完整时拒绝派发"
+        "en": "Cold read cannot redispatch work",
+        "zh": "回读不能重新派发"
       },
       "status": "enhanced",
-      "source": "src/runtime/driver.mts",
+      "source": "src/runtime/recovered-history.mts",
       "kind": "module",
       "article": {
         "slug": "etf-agent-model-harness-research-loop",
@@ -680,15 +680,15 @@
       "group": "tools",
       "name": "Tool Host",
       "summary": {
-        "en": "Tool bindings and authorization",
-        "zh": "工具绑定与授权"
+        "en": "Original Child refusal proof",
+        "zh": "核对原 Child 拒绝证明"
       },
       "boundary": {
-        "en": "Host retains replay and policy veto",
-        "zh": "拒绝重放和授权否决仍归 Host"
+        "en": "Proof cannot execute or charge",
+        "zh": "拒绝证明不执行、不扣账"
       },
-      "status": "bounded",
-      "source": "src/tools/host.mts",
+      "status": "enhanced",
+      "source": "src/tools/child-refusals.mts",
       "kind": "module",
       "article": {
         "slug": "agent-tool-lifecycle-and-model-input",
