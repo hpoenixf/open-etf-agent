@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.3.3 · 验收诊断脱敏](../handoffs/v1.3.3-sanitized-acceptance-diagnostics.md)
 - [v1.3.2 · 普通对话首跳可配置](../handoffs/v1.3.2-explicit-owner-chat-route.md)
 - [v1.3.1 · 早晚报独立取证](../handoffs/v1.3.1-independent-daily-briefs.md)
 - [v1.0.26 候选 · 本地持仓账本](../portfolio-ledger.md)
