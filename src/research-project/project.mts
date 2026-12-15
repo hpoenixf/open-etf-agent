@@ -1,4 +1,7 @@
-import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import {
+  SCHEDULED_DAILY_OPENAI,
+  type DailyOpenAIBinding
+} from '../gui-host/daily-openai-permit.mts';
 import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
 import type { ReportReceipt } from '../artifacts/report.mts';
@@ -1749,6 +1752,8 @@ async function assemble(
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
   const dailyPrimary: DailyOpenAIBinding | undefined = definition.authorization?.dailyOpenAIPrimary;
+  const scheduledOpenAI = dailyPrimary?.profile === SCHEDULED_DAILY_OPENAI;
+  const dailyTransport: typeof fetchImpl = fetchImpl ?? (scheduledOpenAI ? fetch : undefined);
   if (
     dailyPrimary &&
     dispatch &&
@@ -1758,7 +1763,7 @@ async function assemble(
       definition.projectId !== dailyPrimary.projectId ||
       hash(definition.config) !== dailyPrimary.configSha256 ||
       typeof confirmDailyOpenAI !== 'function' ||
-      !fetchImpl ||
+      !dailyTransport ||
       !openAIKey)
   )
     fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
@@ -2025,7 +2030,7 @@ async function assemble(
     if (directResponses && dispatch && typeof openAIKey === 'string' && openAIKey) {
       const spec = config.ownerOpenAIResponses!;
       const context = recentContextForTask(ownerRecentContext, definition, ownerAdmission);
-      let sentTrial = false;
+      let sentBoundDailyOpenAI = false;
       const direct = createOpenAIResponsesGateway({
         apiKey: openAIKey,
         authorization: definition.authorization,
@@ -2052,7 +2057,7 @@ async function assemble(
                   typeof init.body !== 'string' ||
                   Buffer.byteLength(init.body) > dailyPrimary.maxInputBytes ||
                   !confirmDailyOpenAI ||
-                  !fetchImpl
+                  !dailyTransport
                 )
                   fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
                 init.signal?.throwIfAborted();
@@ -2060,9 +2065,9 @@ async function assemble(
                 // can yield. Revalidate at the last possible point before network I/O.
                 await confirmDailyOpenAI(dailyPrimary, ticket.modelOrdinal);
                 init.signal?.throwIfAborted();
-                if (sentTrial) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
-                sentTrial = true;
-                return fetchImpl(url, init, ticket);
+                if (sentBoundDailyOpenAI) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                sentBoundDailyOpenAI = true;
+                return dailyTransport(url, init, ticket);
               }
             }
           : { fetchImpl })
@@ -2609,7 +2614,14 @@ async function assemble(
         : undefined;
     const daily = definition.dailyBriefBudget === DAILY_BRIEF_BUDGET;
     const limits = daily
-      ? { ...config.limits, maxTools: DAILY_TOOL_MAX, tool: DAILY_TOOL_MAX }
+      ? {
+          ...config.limits,
+          maxTools: DAILY_TOOL_MAX,
+          tool: DAILY_TOOL_MAX,
+          ...(scheduledOpenAI && dailyPrimary
+            ? { model: Math.min(config.limits.model, dailyPrimary.maxModelCalls) }
+            : {})
+        }
       : config.limits;
     const options = {
       dailyBriefBudget: definition.dailyBriefBudget,
@@ -2979,7 +2991,8 @@ export async function submitResearchTask({
   const dailyPrimary = authorization?.dailyOpenAIPrimary;
   if (
     dailyPrimary &&
-    (dailyPrimary.profile !== 'isolated-daily-openai-primary@1' ||
+    ((dailyPrimary.profile !== 'isolated-daily-openai-primary@1' &&
+      dailyPrimary.profile !== SCHEDULED_DAILY_OPENAI) ||
       !frozenDirectAuthority({
         config,
         authorization,
@@ -2992,7 +3005,8 @@ export async function submitResearchTask({
       dailyPrimary.configSha256 !== hash(config) ||
       !projectPostgres(project) ||
       config.ownerConnectivity !== undefined ||
-      config.limits.model > dailyPrimary.maxModelCalls ||
+      (dailyPrimary.profile === 'isolated-daily-openai-primary@1' &&
+        config.limits.model > dailyPrimary.maxModelCalls) ||
       !config.ownerOpenAIResponses ||
       config.ownerOpenAIResponses.maxOutputTokens < dailyPrimary.maxOutputTokens ||
       geminiPublicSha256 ||

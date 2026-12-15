@@ -704,9 +704,23 @@ async function openWorkspace(
       telemetry)
   )
     reject(400, 'DAILY_OPENAI_TRIAL_HOST_INVALID');
+  const recurringOpenAI =
+    processRole === 'scheduled-worker' && env.ETF_GUI_DAILY_OPENAI_RECURRING === '1';
+  if (
+    recurringOpenAI &&
+    (isolatedDailyOpenAITrial ||
+      !dailyDatabase ||
+      !dailyConfigVersion ||
+      env.ETF_GUI_DAILY_AUTORUN !== '1' ||
+      !live?.openAIKey ||
+      !live.config.ownerOpenAIResponses ||
+      expectedConfig.ownerConnectivity !== undefined)
+  )
+    reject(400, 'DAILY_OPENAI_SCHEDULE_HOST_INVALID');
   const daily = dailyDatabase
     ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
     : null;
+  if (recurringOpenAI) await daily!.requireProviderGrantSchema();
   const home =
     homeRecommendations && daily && live
       ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
@@ -1387,6 +1401,7 @@ async function openWorkspace(
           perWatchEmail: !digestProfile && !isolatedDailyOpenAITrial,
           fullWatchEmail: !!fullWatch,
           emailVersion,
+          ...(recurringOpenAI ? { recurringOpenAIProjectId: demo.projectId } : {}),
           ...(trial
             ? {
                 allowTrial: (candidate) =>
@@ -1408,6 +1423,7 @@ async function openWorkspace(
       }
       if (!occurrence) return;
       const { conversationId, messageId, question } = occurrence;
+      const permit = occurrence.provider ?? trial;
       const dailyKey = workKey(conversationId, messageId);
       reserve(dailyKey);
       let runId: string | undefined, runWork;
@@ -1456,7 +1472,7 @@ async function openWorkspace(
             revision: occurrence.revision,
             baseline
           },
-          dailyBriefHarness: slot ? dailyBriefHarness : undefined,
+          dailyBriefHarness: slot && !permit ? dailyBriefHarness : undefined,
           dailyBrief:
             dailyBriefSkill && (!labeledDailyBriefOnly || slot)
               ? {
@@ -1470,7 +1486,7 @@ async function openWorkspace(
             providerApproved: true,
             dataApproved: true,
             costApproved: true,
-            ...(trial ? { openAIApproved: true, dailyOpenAIPrimary: trial } : {})
+            ...(permit ? { openAIApproved: true, dailyOpenAIPrimary: permit } : {})
           }
         });
         runId = turn.runId;
@@ -1484,30 +1500,31 @@ async function openWorkspace(
             undefined,
             undefined,
             undefined,
-            trial
+            permit
               ? async (frozen, ordinal) => {
                   if (
                     hostSignal.signal.aborted ||
-                    frozen.approvalSha256 !== trial.approvalSha256 ||
-                    !('currentTrial' in daily) ||
+                    frozen.approvalSha256 !== permit.approvalSha256 ||
                     !dailyConfigVersion ||
                     !runId ||
-                    !(await daily.currentTrial(
-                      {
-                        watchId: occurrence.watchId,
-                        date: occurrence.date,
-                        revision: occurrence.revision,
-                        question,
-                        scheduledAtMs: trial.scheduledAtMs
-                      },
-                      dailyConfigVersion,
-                      runId
-                    )) ||
-                    !(await holdsDailyFence()) ||
-                    hostSignal.signal.aborted
+                    ordinal !== 1 ||
+                    !(await holdsDailyFence())
                   )
-                    reject(409, 'DAILY_OPENAI_TRIAL_SCOPE_CHANGED');
-                  await requireCurrentDailyOpenAIApproval(projectDir, frozen, trialNow, ordinal);
+                    reject(409, 'DAILY_OPENAI_SCOPE_CHANGED');
+                  const claim = {
+                    watchId: occurrence.watchId,
+                    date: occurrence.date,
+                    revision: occurrence.revision,
+                    question,
+                    scheduledAtMs: permit.scheduledAtMs
+                  };
+                  const current = occurrence.provider
+                    ? await daily.currentScheduledProvider(claim, frozen, runId)
+                    : await daily.currentTrial(claim, dailyConfigVersion, runId);
+                  if (!current || hostSignal.signal.aborted)
+                    reject(409, 'DAILY_OPENAI_SCOPE_CHANGED');
+                  if (!occurrence.provider)
+                    await requireCurrentDailyOpenAIApproval(projectDir, frozen, trialNow, ordinal);
                 }
               : undefined
           );
@@ -2327,8 +2344,28 @@ async function openWorkspace(
     }, 15_000);
     dailyLoop.unref();
   }
+  const dailyOpenAIProvider =
+    recurringOpenAI && daily && dailyConfigVersion && live?.config.ownerOpenAIResponses
+      ? {
+          watchRevision: daily.providerWatchRevision,
+          approve(watchId: string, expectedRevision: string, approved: unknown) {
+            return daily.approveOpenAI(
+              watchId,
+              expectedRevision,
+              { projectId: demo.projectId, configSha256: dailyConfigVersion },
+              approved,
+              live.config.ownerOpenAIResponses!.maxOutputTokens
+            );
+          },
+          revoke: (watchId: string, expectedRevision: string) =>
+            daily.removeOpenAI(watchId, expectedRevision, false),
+          restoreDefaultGo: (watchId: string, expectedRevision: string) =>
+            daily.removeOpenAI(watchId, expectedRevision, true)
+        }
+      : undefined;
   let closing: Promise<unknown> | undefined;
   return {
+    dailyOpenAIProvider,
     handle,
     setOrigin,
     mode,
@@ -2372,6 +2409,7 @@ export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) 
   );
   return {
     mode: workspace.mode,
+    dailyOpenAIProvider: workspace.dailyOpenAIProvider,
     sweepDaily: workspace.sweepDaily,
     sweepDailyBriefCopies: workspace.sweepDailyBriefCopies,
     sweepDigest: workspace.sweepDigest,
