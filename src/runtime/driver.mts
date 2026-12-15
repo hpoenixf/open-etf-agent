@@ -967,9 +967,7 @@ async function drive(
           if (reserveModel) {
             reservedView = await activeModelClaim().reserveModel(state);
             gatewayUnsettled = true;
-          } else if (phase === 'proposal-sealed') await activeModelClaim().sealProposal(state);
-          else if (asyncCheckpoint) await claim.checkpointAsync(state);
-          else claim.checkpoint(state);
+          } else await activeModelClaim().checkpoint(state);
         } catch (error) {
           state.phase = previousPhase;
           throw error;

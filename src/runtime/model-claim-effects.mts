@@ -5,7 +5,7 @@ type Mode = 'postgres' | 'local';
 
 export type ModelClaimEffects = Readonly<{
   reserveModel(state: State): Awaitable<ReturnType<Claim['reserve']>>;
-  sealProposal(state: State): Awaitable<ReturnType<Claim['checkpoint']>>;
+  checkpoint(state: State): Awaitable<ReturnType<Claim['checkpoint']>>;
   finish(state: State): Awaitable<ReturnType<Claim['finish']>>;
   confirmFinish?(state: State): Awaitable<ReturnType<Claim['confirmTerminalFinish']>>;
   release(): Awaitable<boolean>;
@@ -14,11 +14,12 @@ export type ModelClaimEffects = Readonly<{
 
 // The claim is already bound to the original owner and fence. Choose once at
 // acquisition, before any proposal, provider reservation, or host effect.
+// All ordinary checkpoints use this writer, including tool result transitions.
 export function bindModelClaimEffects(claim: Claim, mode: Mode): ModelClaimEffects {
   const native = mode === 'postgres';
   const reserve: (kind: 'model', state: State) => ReturnType<ModelClaimEffects['reserveModel']> =
     native ? claim.reserveAsync : claim.reserve;
-  const sealProposal = native ? claim.checkpointAsync : claim.checkpoint;
+  const checkpoint = native ? claim.checkpointAsync : claim.checkpoint;
   const finish = native ? claim.finishAsync : claim.finish;
   const confirmFinish: ModelClaimEffects['confirmFinish'] = native
     ? claim.confirmTerminalFinishAsync
@@ -26,14 +27,14 @@ export function bindModelClaimEffects(claim: Claim, mode: Mode): ModelClaimEffec
   const release: ModelClaimEffects['release'] = native ? claim.releaseAsync : claim.release;
   if (
     native &&
-    [reserve, sealProposal, finish, release].some((operation) => typeof operation !== 'function')
+    [reserve, checkpoint, finish, release].some((operation) => typeof operation !== 'function')
   )
     throw Object.assign(new Error('ASYNC_CHECKPOINT_UNAVAILABLE'), {
       code: 'ASYNC_CHECKPOINT_UNAVAILABLE'
     });
   return {
     reserveModel: (state) => reserve.call(claim, 'model', state),
-    sealProposal: (state) => sealProposal.call(claim, state),
+    checkpoint: (state) => checkpoint.call(claim, state),
     finish: (state) => finish.call(claim, state),
     ...(typeof confirmFinish === 'function'
       ? { confirmFinish: (state) => confirmFinish.call(claim, state) }
