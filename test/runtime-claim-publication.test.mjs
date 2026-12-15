@@ -3,6 +3,7 @@ import test from 'node:test';
 import { preparePublication } from '../src/artifacts/publication.mts';
 import {
   assertPublicationReady,
+  bindClaimPublication,
   completeClaimPublication
 } from '../src/runtime/claim-publication.mts';
 
@@ -61,7 +62,8 @@ function fixture() {
     },
     noteUnconfirmed: () => log.push('note')
   };
-  const complete = () => completeClaimPublication(claim, store, 'native-async', prepared, control);
+  const complete = async () =>
+    completeClaimPublication(bindClaimPublication(claim, store, 'native-async'), prepared, control);
   return { claim, store, log, control, complete };
 }
 

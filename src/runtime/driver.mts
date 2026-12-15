@@ -92,7 +92,11 @@ import {
   verifyRecoveredCorrectionHistory
 } from './recovery-proof.mts';
 import { bounded } from './observation.mts';
-import { assertPublicationReady, completeClaimPublication } from './claim-publication.mts';
+import {
+  assertPublicationReady,
+  bindClaimPublication,
+  completeClaimPublication
+} from './claim-publication.mts';
 import {
   projectProviderProtocolDiagnostic,
   isProviderIdleTransport,
@@ -307,6 +311,7 @@ async function drive(
       protectedWriter: ReturnType<typeof bindProtectedWriter> | undefined,
       response: ReturnType<typeof bindResponseEffects> | undefined,
       rootCancellation: ReturnType<typeof bindRootCancellation> | undefined,
+      publicationRoute: ReturnType<typeof bindClaimPublication> | undefined,
       claimHeartbeat: ClaimHeartbeat | undefined,
       directory: string,
       runId: string,
@@ -703,6 +708,14 @@ async function drive(
         boundChild = current.parentRunId !== null;
         if (!boundChild && (signal || ordinaryResponse))
           rootCancellation = bindRootCancellation(session().store, runId, claimMode);
+        // Child and schedule operations keep their existing adapter contract.
+        // This is a profile choice, not a fallback for a missing native method.
+        if (publication)
+          publicationRoute = bindClaimPublication(
+            claim,
+            session().store,
+            asyncCheckpoint && !boundChild && !scheduleOperation ? 'native-async' : 'existing'
+          );
       } catch (error) {
         try {
           if (modelClaim) await modelClaim.release();
@@ -990,9 +1003,11 @@ async function drive(
         return reservedView;
       }
     }
-    // Child and schedule operations keep their existing adapter contract;
-    // this is a profile choice, never a fallback when a native method is absent.
-    const usesAsyncInitialPublication = () => asyncCheckpoint && !boundChild && !scheduleOperation;
+
+    function activePublication() {
+      if (!publicationRoute) throw failure('PUBLICATION_BINDING_MISMATCH');
+      return publicationRoute;
+    }
 
     async function publishAnswer(assessment?: unknown) {
       const claim = activeClaim();
@@ -1009,7 +1024,8 @@ async function drive(
         text: state.answer,
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
-      const asyncPublication = usesAsyncInitialPublication();
+      const route = activePublication();
+      const asyncPublication = route.native;
       // Some paths require a direct acknowledgement even when a body exists.
       const allowProof =
         !assessment &&
@@ -1021,39 +1037,33 @@ async function drive(
         (!requireReport || (asyncPublication && Boolean(host.receipt))) &&
         reportDelivery === undefined &&
         !state.partialEffects.length;
-      await completeClaimPublication(
-        claim,
-        durable.store,
-        asyncPublication ? 'native-async' : 'existing',
-        prepared,
-        {
-          signal: controller.signal,
-          acknowledgement: allowProof ? 'allow-initial-proof' : 'require-response',
-          checkpoint(receipt) {
-            state.publication = receipt;
-            if (!durable.onCheckpoint) return;
-            return bounded(
-              Promise.resolve().then(() =>
-                durable.onCheckpoint!({
-                  phase: 'publication-committed',
-                  runId,
-                  directory,
-                  receipt: structuredClone(receipt),
-                  fence: claim.fence
-                })
-              ),
-              controller.signal
-            ).catch((error: unknown) => {
-              postPublicationCheckpointDeadline = error === ownDeadline;
-              throw error;
-            });
-          },
-          clearDeadline: () => clearTimeout(timer),
-          onPublication: durable.onPublication,
-          noteUnconfirmed: () =>
-            observeControl('publication-notification', 'PUBLICATION_NOTIFICATION_UNCONFIRMED')
-        }
-      );
+      await completeClaimPublication(route, prepared, {
+        signal: controller.signal,
+        acknowledgement: allowProof ? 'allow-initial-proof' : 'require-response',
+        checkpoint(receipt) {
+          state.publication = receipt;
+          if (!durable.onCheckpoint) return;
+          return bounded(
+            Promise.resolve().then(() =>
+              durable.onCheckpoint!({
+                phase: 'publication-committed',
+                runId,
+                directory,
+                receipt: structuredClone(receipt),
+                fence: claim.fence
+              })
+            ),
+            controller.signal
+          ).catch((error: unknown) => {
+            postPublicationCheckpointDeadline = error === ownDeadline;
+            throw error;
+          });
+        },
+        clearDeadline: () => clearTimeout(timer),
+        onPublication: durable.onPublication,
+        noteUnconfirmed: () =>
+          observeControl('publication-notification', 'PUBLICATION_NOTIFICATION_UNCONFIRMED')
+      });
     }
 
     // The original fenced claim owns asynchronous finalization too. Keep its
@@ -2843,11 +2853,11 @@ async function drive(
       ) {
         let proof, saved;
         try {
-          const asyncPublication = usesAsyncInitialPublication();
-          saved = asyncPublication
-            ? await session().store.confirmPublicationAsync(state.publication)
-            : session().store.confirmPublication(state.publication);
-          const current = asyncPublication ? await claim.readAsync() : claim.read(),
+          const route = activePublication();
+          saved = route.native
+            ? await route.confirm(state.publication)
+            : route.confirm(state.publication);
+          const current = route.native ? await route.read() : route.read(),
             snapshot = current.snapshot;
           boundToOriginal(current);
           if (

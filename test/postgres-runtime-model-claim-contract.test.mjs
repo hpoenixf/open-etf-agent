@@ -10,6 +10,11 @@ import { openSession } from '../src/session/owner.mts';
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const body = 'An original synthetic answer after native contract recovery.';
 
+const publicationMethods = [
+  'publishAsync',
+  'confirmInitialPublicationAsync',
+  'confirmPublicationAsync'
+];
 for (const absent of [
   'reserveAsync',
   'checkpointAsync',
@@ -17,7 +22,8 @@ for (const absent of [
   'releaseAsync',
   'renewAsync',
   'readAsync',
-  'rejectProposalGroupAsync'
+  'rejectProposalGroupAsync',
+  ...publicationMethods
 ]) {
   test(
     'native Runtime refuses an incomplete model claim before dispatch: ' + absent,
@@ -87,6 +93,7 @@ for (const absent of [
       const incomplete = {
         ...store,
         claim: forbidden,
+        ...(absent === 'confirmPublicationAsync' ? { confirmPublicationAsync: undefined } : {}),
         async claimAsync(...args) {
           originalClaim = await store.claimAsync(...args);
           return {
@@ -107,7 +114,9 @@ for (const absent of [
         }
       };
       await assert.rejects(run({ ...input, durable: { ...input.durable, store: incomplete } }), {
-        code: 'ASYNC_CHECKPOINT_UNAVAILABLE'
+        code: publicationMethods.includes(absent)
+          ? 'ASYNC_PUBLICATION_UNAVAILABLE'
+          : 'ASYNC_CHECKPOINT_UNAVAILABLE'
       });
       assert.deepEqual(
         { calls, publications, syncAttempts },
@@ -246,6 +255,10 @@ test(
         async onClaim(claim) {
           identity = claim;
           writer.checkpointAsync = forbidden;
+          writer.publishAsync =
+            writer.confirmInitialPublicationAsync =
+            wrapped.confirmPublicationAsync =
+              forbidden;
           await assert.rejects(other.claimAsync(claim.runId, 'competitor'), { code: 'LEASE_BUSY' });
         },
         onPublication() {
