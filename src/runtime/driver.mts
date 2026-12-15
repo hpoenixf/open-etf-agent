@@ -867,10 +867,13 @@ async function drive(
         )
       );
     };
+    const renewalInterval = claimHeartbeat
+      ? Math.max(10, Math.floor(session().store.leaseMs / 3))
+      : 0;
     if (claimHeartbeat)
       heartbeat = setInterval(
         () => claimHeartbeat.tick(controller.signal, reportRenewalFailure),
-        Math.max(10, Math.floor(session().store.leaseMs / 3))
+        renewalInterval
       );
     let host!: Host,
       log: ProcessLog | undefined,
@@ -987,6 +990,7 @@ async function drive(
             ),
             controller.signal
           );
+        if (!controller.signal.aborted) claimHeartbeat?.beforeLocalRead?.(renewalInterval);
         // Recheck the original fence after asynchronous observation/control.
         // An independently cancelled Child must not dispatch after this await.
         await activeClaimWork().read();

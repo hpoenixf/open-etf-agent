@@ -10,15 +10,18 @@ async function directory() {
   return mkdtemp(resolve('test-output/publication-cli-'));
 }
 function cli(...args) {
-  return spawnSync(process.execPath, [entry, ...args], {
+  const result = spawnSync(process.execPath, [entry, ...args], {
     encoding: 'utf8',
     timeout: 15000,
     maxBuffer: 8 * 1048576
   });
+  return { ...result, action: args[0] };
 }
 function successful(result) {
   assert.equal(result.error, undefined);
-  assert.equal(result.status, 0, result.stderr);
+  // CLI execution failures are structured outcomes on stdout, not stderr.
+  const code = result.status === 1 && result.stdout ? JSON.parse(result.stdout).code : undefined;
+  assert.equal(result.status, 0, `${result.action}: ${result.stderr || code || result.signal}`);
   return JSON.parse(result.stdout);
 }
 test('8.2 local CLI starts same Runtime and separately reads body, current event and immutable Artifact', async () => {
