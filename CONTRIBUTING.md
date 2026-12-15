@@ -12,7 +12,7 @@
 
 ## Contract-changing migrations / 跨层迁移验收
 
-Use the following checkout in the existing OpenSpec change only when an execution owner, durable write path, evidence contract, external side effect, or client lifecycle protocol moves. Ordinary feature work and behavior-preserving file moves do not require a separate form.
+Use the following checklist in the existing OpenSpec change only when an execution owner, durable write path, evidence contract, external side effect, or client lifecycle protocol moves. Ordinary feature work and behavior-preserving file moves do not require a separate form.
 
 - **Proposal or design:** name the one responsibility moving in this batch and the user-observable promises that stay unchanged. If a promise changes, state and version it as a contract change.
 - **Design:** state who accepts new work and who finishes in-flight work. A shadow path must not perform real tool side effects or commit results. If an active task must move, define its ownership transfer and how stale writes are rejected.
