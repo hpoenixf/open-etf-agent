@@ -2,12 +2,15 @@ import type {
   Gateway,
   Hooks,
   SessionPort,
-  NativePort,
-  Claim,
   DurableEvents,
   Budget,
   MemoryLookup
 } from './contracts.mts';
+import {
+  bindProtectedReader,
+  type bindProtectedWriter,
+  type ProtectionPort
+} from './claim-protection.mts';
 import { validateExecutionProfile } from './execution-profile.mts';
 import { canonical } from './checkpoint.mts';
 import { DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog } from '../artifacts/source.mts';
@@ -25,7 +28,7 @@ const failure = (code: string) => Object.assign(new Error(code), { code });
 
 type Binding = Readonly<{ id: string; version: string }>;
 type Limits = { maxRounds: number; maxTools: number; timeoutMs: number };
-type Authority = Readonly<{ authorityId: string; libraryId: string }>;
+
 type ProtectedRun = Readonly<{
   parentRunId: string | null;
   rootId: string;
@@ -37,16 +40,8 @@ type ProtectedRun = Readonly<{
     cursor: number;
   };
 }>;
-type ProtectedStore = {
-  documentAuthority(): Authority;
-  consumeProtectedSource(runId: string, source: unknown, ref: unknown): unknown;
-  protectedDependencies(runId: string): unknown;
-  protectedOutput(runId: string): unknown;
-  verifyProtectedQueryResult(runId: string, call: unknown, value: unknown): unknown;
-};
 type Store = SessionPort &
-  ProtectedStore &
-  NativePort<ProtectedStore> & {
+  ProtectionPort & {
     readonly schemaVersion: number;
     validateCheckpoint(value: unknown): unknown;
   };
@@ -377,13 +372,17 @@ export async function prepareRuntime(
   const protectedMode = documentProtection === true;
   const asyncCheckpoint =
     (durable?.checkpointAccess ?? durable?.store?.checkpointAccess) === 'postgres-async@1';
-  const protectedAsync = protectedMode && asyncCheckpoint;
   if (
     typeof documentProtection !== 'boolean' ||
     (!protectedMode && durable?.store.schemaVersion === 4)
   )
     throw failure('DOCUMENT_PROFILE_REQUIRED');
-  let protection: { authority: Authority; store: Store } | undefined;
+  let protection:
+    | {
+        authority: ReturnType<ProtectionPort['documentAuthority']>;
+        reader: ReturnType<typeof bindProtectedReader>;
+      }
+    | undefined;
   if (protectedMode) {
     if (
       !durable ||
@@ -418,24 +417,8 @@ export async function prepareRuntime(
       canonical(['search_pages', 'read_page', 'read_result', 'create_csv', 'save_report'])
     )
       throw failure('PROTECTED_TOOL_SCOPE');
-    const store = durable.store;
-    if (
-      protectedAsync &&
-      !(
-        [
-          'documentAuthorityAsync',
-          'consumeProtectedSourceAsync',
-          'protectedDependenciesAsync',
-          'protectedOutputAsync',
-          'verifyProtectedQueryResultAsync'
-        ] as const
-      ).every((name) => typeof store[name] === 'function')
-    )
-      throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
-    protection = {
-      authority: protectedAsync ? await store.documentAuthorityAsync() : store.documentAuthority(),
-      store
-    };
+    const reader = bindProtectedReader(durable.store, asyncCheckpoint ? 'postgres' : 'local');
+    protection = { authority: await reader.authority(), reader };
   }
   function protectionFor(saved: ProtectedRun) {
     if (!protection) return undefined;
@@ -455,9 +438,9 @@ export async function prepareRuntime(
       runId: saved.runId
     };
   }
-  function protectedAccess(saved: ProtectedRun, claim?: Claim) {
+  function protectedAccess(saved: ProtectedRun, writer?: ReturnType<typeof bindProtectedWriter>) {
     if (!protection) return undefined;
-    const { store } = protection;
+    const { reader } = protection;
     const runId = saved.runId,
       pending =
         saved.snapshot.phase === 'tool-dispatched' &&
@@ -465,36 +448,11 @@ export async function prepareRuntime(
     return {
       protection: protectionFor(saved),
       pendingSave: pending,
-      consume: (source: unknown, ref: unknown) =>
-        protectedAsync
-          ? store.consumeProtectedSourceAsync(runId, source, ref)
-          : store.consumeProtectedSource(runId, source, ref),
-      dependencies: () =>
-        protectedAsync
-          ? store.protectedDependenciesAsync(runId)
-          : store.protectedDependencies(runId),
-      output: () =>
-        protectedAsync ? store.protectedOutputAsync(runId) : store.protectedOutput(runId),
-      verifyQuery: (call: unknown, value: unknown) =>
-        protectedAsync
-          ? store.verifyProtectedQueryResultAsync(runId, call, value)
-          : store.verifyProtectedQueryResult(runId, call, value),
-      ...(claim
-        ? {
-            bind: (source: unknown, ref: unknown) =>
-              protectedAsync
-                ? claim.bindProtectedSourceAsync(source, ref)
-                : claim.bindProtectedSource(source, ref),
-            register: (proof: unknown) =>
-              protectedAsync
-                ? claim.registerProtectedOutputAsync(proof)
-                : claim.registerProtectedOutput(proof),
-            query: (callId: string, query: string, documents: readonly string[]) =>
-              protectedAsync
-                ? claim.queryProtectedPagesAsync(callId, query, documents)
-                : claim.queryProtectedPages(callId, query, documents)
-          }
-        : {})
+      consume: (source: unknown, ref: unknown) => reader.consume(runId, source, ref),
+      dependencies: () => reader.dependencies(runId),
+      output: () => reader.output(runId),
+      verifyQuery: (call: unknown, value: unknown) => reader.verifyQuery(runId, call, value),
+      ...writer
     };
   }
   const { ownerClarification, multiResponse, dailyBudget, meteredControl } =

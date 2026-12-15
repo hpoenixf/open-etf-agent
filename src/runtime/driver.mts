@@ -33,6 +33,7 @@ import {
   bindRootCancellation,
   type ClaimWorkEffects
 } from './claim-work-effects.mts';
+import { bindProtectedWriter } from './claim-protection.mts';
 import { bindResponseEffects, bindResponseReader } from './claim-response.mts';
 import { bindClaimHeartbeat, type ClaimHeartbeat } from './claim-heartbeat.mts';
 import {
@@ -303,6 +304,7 @@ async function drive(
       claim: Claim | undefined,
       modelClaim: ModelClaimEffects | undefined,
       claimWork: ClaimWorkEffects | undefined,
+      protectedWriter: ReturnType<typeof bindProtectedWriter> | undefined,
       response: ReturnType<typeof bindResponseEffects> | undefined,
       rootCancellation: ReturnType<typeof bindRootCancellation> | undefined,
       claimHeartbeat: ClaimHeartbeat | undefined,
@@ -689,14 +691,7 @@ async function drive(
           meteredControl && (allowedTools?.some((name) => omitDebit(true, name)) ?? true)
         );
         claimHeartbeat = bindClaimHeartbeat(claim, claimMode);
-        if (
-          asyncCheckpoint &&
-          protectedMode &&
-          (typeof claim.bindProtectedSourceAsync !== 'function' ||
-            typeof claim.queryProtectedPagesAsync !== 'function' ||
-            typeof claim.registerProtectedOutputAsync !== 'function')
-        )
-          throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+        if (protectedMode) protectedWriter = bindProtectedWriter(claim, claimMode);
         if (ordinaryResponse)
           response = bindResponseEffects(session().store, runId, claimMode, claim, multiResponse);
         const current = await claimWork.read();
@@ -1146,7 +1141,9 @@ async function drive(
             enableNotes: !!workingInput?.compaction,
             restore: state.host ?? undefined,
             pdfInput,
-            ...(protectedMode ? { documentAccess: protectedAccess(hostClaim!, claim) } : {})
+            ...(protectedMode
+              ? { documentAccess: protectedAccess(hostClaim!, protectedWriter) }
+              : {})
           }))
         );
         if (durable?.runId)

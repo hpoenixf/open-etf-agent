@@ -389,3 +389,73 @@ test(
       }
   }
 );
+
+test(
+  'protected reads and writes keep their original authorities without caching revocation results',
+  enabled,
+  async (t) => {
+    const f = await fixture(t);
+    const reads = [
+      'documentAuthorityAsync',
+      'consumeProtectedSourceAsync',
+      'protectedDependenciesAsync',
+      'protectedOutputAsync',
+      'verifyProtectedQueryResultAsync'
+    ];
+    const writes = [
+      'bindProtectedSourceAsync',
+      'registerProtectedOutputAsync',
+      'queryProtectedPagesAsync'
+    ];
+    const model = queryGateway();
+    let redirected = 0;
+    const forbidden = () => {
+      redirected++;
+      assert.fail('a protected operation changed authority or used a synchronous method');
+    };
+    function attempt(missing) {
+      let writer;
+      const store = {
+        ...f.store,
+        async claimAsync(...args) {
+          const original = await f.store.claimAsync(...args);
+          writer = { ...original };
+          for (const name of writes) {
+            writer[name.slice(0, -5)] = forbidden;
+            if (name === missing) writer[name] = undefined;
+          }
+          return writer;
+        }
+      };
+      for (const name of reads) {
+        store[name.slice(0, -5)] = forbidden;
+        if (name === missing) store[name] = undefined;
+      }
+      return run(
+        f.opts(model, {
+          store,
+          onClaim() {
+            for (const name of reads) store[name] = forbidden;
+            for (const name of writes) writer[name] = forbidden;
+          }
+        })
+      );
+    }
+    for (const missing of [...reads, ...writes]) {
+      await assert.rejects(attempt(missing), { code: 'ASYNC_CHECKPOINT_UNAVAILABLE' });
+    }
+    assert.equal(model.calls, 0);
+    const out = await attempt();
+    assert.equal(redirected, 0);
+    assert.equal(out.status, 'completed', out.code);
+    assert.deepEqual(out.rootUsage, { model: 5, tool: 4 });
+    assert.deepEqual((await f.store.protectedOutputAsync(out.runId)).reportReceipt, out.receipt);
+    await f.revoke();
+    const cold = await f.open();
+    t.after(() => cold.close());
+    await assert.rejects(run(f.opts(model, { store: cold, runId: out.runId })), {
+      code: 'DOCUMENT_REVOKED'
+    });
+    assert.equal(model.calls, 5);
+  }
+);
