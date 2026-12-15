@@ -35,9 +35,10 @@ test('project sources import multiple selected files, stable identity and origin
   setup(async ({ projectDir, input }) => {
     const bytes = Buffer.from('\ufeff' + '中🙂'.repeat(10000) + '\nend');
     const a = await selected(input, 'notes.md', bytes),
-      b = await selected(input, 'facts.txt', 'Fact: 42.');
+      b = await selected(input, 'facts.csv', 'name,value\nFact,42.');
     const result = await importProjectSources({ projectDir, files: [a, b] });
     assert.equal(result.catalog.documents.length, 2);
+    assert.ok(result.catalog.documents.some((d) => d.pages.join('') === 'name,value\nFact,42.'));
     assert.equal(result.pdfSnapshot, null);
     const file = result.manifest.files[0],
       doc = result.catalog.documents.find((d) => d.id === `text:${sha256(bytes)}`);
@@ -109,7 +110,7 @@ test('PDF-only bundle does not invent text catalog', () =>
 test('invalid selection, empty, binary, malformed UTF8, duplicate, oversized and page overflow rejected', () =>
   setup(async ({ projectDir, input }) => {
     for (const [name, bytes, code] of [
-      ['bad.csv', 'abc', 'PROJECT_SOURCE_UNSUPPORTED_TYPE'],
+      ['unsupported.bin', 'abc', 'PROJECT_SOURCE_UNSUPPORTED_TYPE'],
       ['empty.txt', '', 'PROJECT_SOURCE_EMPTY_OR_BINARY'],
       ['binary.txt', Buffer.from([0]), 'PROJECT_SOURCE_EMPTY_OR_BINARY'],
       ['utf8.txt', Buffer.from([0xff]), 'PROJECT_SOURCE_INVALID_UTF8'],

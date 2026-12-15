@@ -322,7 +322,11 @@ export async function importProjectSources({
     files.some((p) => typeof p !== 'string' || !p || p.includes('\0') || p.includes('://'))
   )
     fail('PROJECT_SOURCE_INVALID_INPUT');
-  if (files.some((p) => !['.txt', '.md', '.markdown', '.pdf'].includes(extname(p).toLowerCase())))
+  if (
+    files.some(
+      (p) => !['.txt', '.md', '.markdown', '.csv', '.pdf'].includes(extname(p).toLowerCase())
+    )
+  )
     fail('PROJECT_SOURCE_UNSUPPORTED_TYPE');
   if (files.filter((p) => extname(p).toLowerCase() === '.pdf').length > 1)
     fail('PROJECT_SOURCE_LIMIT_PDFS');
@@ -376,6 +380,40 @@ export async function importProjectSources({
   const manifestSha256 = await put(dirs.manifests, encode(manifest), 'json', signal);
   return loadProjectSources({ projectDir, manifestSha256, signal });
 }
+// Compose two previously validated, immutable, project-local source versions.
+// There is no import, parse-from-path, or web transport on this path.
+export async function composeProjectLocalSources({
+  projectDir,
+  textSha256,
+  pdfSha256,
+  signal
+}: Selection & { textSha256: string; pdfSha256: string }) {
+  const [text, pdf] = await Promise.all([
+    loadProjectSources({ projectDir, manifestSha256: textSha256, signal }),
+    loadProjectSources({ projectDir, manifestSha256: pdfSha256, signal })
+  ]);
+  if (
+    text.manifest.schemaVersion !== 'project-sources@1' ||
+    text.manifest.files.length !== 1 ||
+    text.manifest.files[0].kind !== 'text' ||
+    !text.catalog ||
+    pdf.manifest.schemaVersion !== 'project-sources@1' ||
+    pdf.manifest.files.length !== 1 ||
+    pdf.manifest.files[0].kind !== 'pdf' ||
+    !pdf.pdfSnapshot
+  )
+    fail('PROJECT_SOURCE_COMPOSITION_INVALID');
+  const manifest = validateManifest({
+    schemaVersion: 'project-sources@1',
+    files: [pdf.manifest.files[0], text.manifest.files[0]],
+    catalogBinding: documentCatalogBinding(text.catalog),
+    pdfBinding: pdfSnapshotBinding(pdf.pdfSnapshot)
+  });
+  const dirs = await directories(projectDir, false);
+  const manifestSha256 = await put(dirs.manifests, encode(manifest), 'json', signal);
+  return loadProjectSources({ projectDir, manifestSha256, signal });
+}
+
 // Direct upload is a host API, never a model tool or caller-owned path.
 export async function importUploadedPdf({
   projectDir,
