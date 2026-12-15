@@ -41,6 +41,7 @@ type SubmitMessage = MessageRef &
     dailyBriefHarness?: Parameters<typeof submitResearchTask>[0]['harness'];
     approveGeminiPublic?: boolean;
     ownerMemoryCapture?: unknown;
+    materialSelectionId?: string;
   };
 type MessageInput = OwnerFeatures & {
   text: string;
@@ -52,6 +53,7 @@ type MessageInput = OwnerFeatures & {
   geminiPublicSha256?: string;
   dailyResearch?: DailyContext;
   dailyOpenAIApprovalSha256?: string;
+  materialSelectionId?: string;
 };
 type ContinuationRoot = { messageId: string; runId: string; text: string; textHash: string };
 type MessageRecord = {
@@ -557,7 +559,8 @@ export async function submitConversationMessage({
   skillId,
   approveGeminiPublic,
   enableOwnerClarification,
-  ownerMemoryCapture
+  ownerMemoryCapture,
+  materialSelectionId
 }: SubmitMessage) {
   const loc = await location(projectDir, conversationId);
   id(messageId);
@@ -581,6 +584,16 @@ export async function submitConversationMessage({
       : typeof sourceManifestSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sourceManifestSha256)
   )
     fail('CONVERSATION_INVALID_MANIFEST');
+  if (
+    materialSelectionId !== undefined &&
+    (!/^[a-f0-9]{64}$/.test(materialSelectionId) ||
+      freeform ||
+      dailyResearch !== undefined ||
+      parent !== null ||
+      review !== null ||
+      continuationOfMessageId !== null)
+  )
+    fail('CONVERSATION_MATERIAL_SELECTION_INVALID');
   if (
     parent !== null &&
     (!parent ||
@@ -757,6 +770,7 @@ export async function submitConversationMessage({
   const input: MessageInput = {
     ...(chatFirstHop ? { chatFirstHop } : {}),
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
+    ...(materialSelectionId === undefined ? {} : { materialSelectionId }),
     ...(enableOwnerClarification === true ? { enableOwnerClarification } : {}),
     ...(geminiPublicSha256 === undefined ? {} : { geminiPublicSha256 }),
     ...(skillId === undefined ? {} : { skillId }),
@@ -1387,6 +1401,9 @@ export async function readConversationInput({ projectDir, conversationId, messag
       ? {}
       : { ownerLinkedPdfRevision: record.input.ownerLinkedPdfRevision }),
     sourceManifestSha256: record.input.sourceManifestSha256,
+    ...(record.input.materialSelectionId === undefined
+      ? {}
+      : { materialSelectionId: record.input.materialSelectionId }),
     ...(record.input.chartSkill ? { chartSkill: record.input.chartSkill } : {}),
     ...(record.input.researchDepth === undefined
       ? {}

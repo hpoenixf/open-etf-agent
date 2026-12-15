@@ -41,6 +41,32 @@ The no-key workspace only uses bundled material. For your own approved HTTPS Cha
 2. Select **＋ PDF**, attach `sample.pdf`, and ask what appears on physical page 3. Each turn accepts one text-layer PDF (up to 1 MiB and 16 pages) instead of a bundled source. No OCR. Choose only material you have permission to share.
 3. Review the confirmation before sending. Parsing and original storage are local. A confirmed request can send your question and requested page excerpts to the configured provider, and may incur charges. Select the page citation to compare the report to the saved text. Reopen History after restarting the same Project; this does not dispatch another request.
 
+### Preview and freeze Project materials
+
+In the same loopback Project, explicitly register one permitted text-layer PDF
+and one UTF-8 text, Markdown or CSV file. Use the same `--project` directory
+that you used to launch the source-bound Workspace:
+
+```sh
+npm run research -- material register --project ./test-output/pdf-live --id filing --file ./sample.pdf
+npm run research -- material register --project ./test-output/pdf-live --id notes --file ./notes.csv
+```
+
+Open **本次研究资料**, choose the two registered versions, and select
+**预览 → 冻结资料**. Preview marks missing, removed and unreadable items, and
+keeps PDF physical pages (including blank pages) aligned with the original.
+CSV is bounded UTF-8 evidence, not an interpreted spreadsheet. The freeze
+retains these exact versions, not the original paths. Reopening a frozen
+draft shows whether it can still be used. Removal blocks new admissions,
+not readback or authorized recovery of an already admitted Run.
+
+Preview and freeze are local and do not submit a message, call a model, fetch a
+URL, or send email. **Send** is a separate action and keeps the existing
+source-bound confirmation. Use **清除本轮选择** to return to ordinary source
+selection. Previously acquired Web sources are not offered here: the
+source-bound profile does not gain Web or other tools. The control is absent
+in the default, guest and hosted Workspaces.
+
 ### Use native Responses instead of Chat Completions
 
 PDF parsing, physical page numbers, citations and the stored report stay local and do not depend on a particular model. The same tools are encoded differently on the wire. For an independently authorized direct OpenAI account, the following alternative selects the existing native Responses adapter as the **only** route. It is not the Go backup. Set only the server-side `ETF_OPENAI_API_KEY` for this route; the Chat Completions credential is not a substitute. Use a separate Project directory. The model, provider, credential reference, HTTPS endpoint and non-streaming protocol must match the registered route. No redirect, model substitution or automatic retry is permitted.

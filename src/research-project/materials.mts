@@ -465,6 +465,37 @@ export async function openResearchMaterials({
       await loadVersion(v);
       return structuredClone(v);
     },
+    async inspectSelection(
+      members: readonly { id: string; version: number }[],
+      signal?: AbortSignal
+    ) {
+      const view = await head();
+      const items = [];
+      for (const member of members) {
+        signal?.throwIfAborted();
+        const material = view.state.materials.find((m) => m.id === member.id);
+        const version = material?.versions.find((v) => v.version === member.version);
+        if (!material || !version) {
+          items.push({ ...member, status: 'missing' as const });
+          continue;
+        }
+        if (material.removed) {
+          items.push({ ...member, status: 'removed' as const });
+          continue;
+        }
+        try {
+          items.push({
+            ...member,
+            status: 'readable' as const,
+            bundle: await loadVersion(version, signal)
+          });
+        } catch {
+          signal?.throwIfAborted();
+          items.push({ ...member, status: 'unreadable' as const });
+        }
+      }
+      return { generationSha256: view.sha256, items };
+    },
     async current({ id: key, expectedRevision, signal }: CurrentSelection = {}) {
       const view = await head();
       const active =

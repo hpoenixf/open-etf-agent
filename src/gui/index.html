@@ -81,6 +81,22 @@
         <form id="composer">
           <button id="turn-history-latest" class="secondary" type="button" hidden>回到最新</button>
           <div id="source-picker" class="source-picker"><label for="source">演练资料</label><select id="source" required></select></div>
+          <details id="material-preflight" class="material-preflight" hidden>
+            <summary>本次研究资料</summary>
+            <p class="muted">从当前项目已登记的资料中选一份 PDF 和一份文本或 CSV。预览和冻结不会调用模型；此模式不收录网页。</p>
+            <div class="material-pickers">
+              <label>PDF <select id="material-pdf"><option value="">选择资料</option></select></label>
+              <label>文本 / CSV <select id="material-text"><option value="">选择资料</option></select></label>
+            </div>
+            <div class="material-actions">
+              <button id="material-refresh" type="button" class="secondary">刷新列表</button>
+              <button id="material-preview" type="button" class="secondary">预览</button>
+              <button id="material-freeze" type="button" disabled>冻结资料</button>
+              <button id="material-clear" type="button" class="secondary">清除本轮选择</button>
+            </div>
+            <p id="material-status" class="muted" role="status"></p>
+            <ul id="material-evidence" aria-label="已选资料预览"></ul>
+          </details>
           <label for="question" class="visually-hidden">研究问题</label>
           <textarea id="question" rows="3" maxlength="3000" required placeholder="例如：对比 Alpha 与 Beta 的费率，并注明来源。"></textarea>
           <div id="composer-actions" class="composer-actions">
