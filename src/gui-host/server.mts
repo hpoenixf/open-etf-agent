@@ -1250,13 +1250,13 @@ async function openWorkspace(
       for (const watchId of dailyBriefCopy.watchIds) {
         if (hostSignal.signal.aborted || !(await holdsDailyFence())) return;
         try {
-          const slot = await daily.acceptedBrief(watchId, date, emailVersion);
+          const slot = await daily.eligibleBriefCopy(watchId, date, emailVersion);
           if (!slot?.briefLabel || !slot.runId || Date.parse(slot.scheduledAt) > now()) continue;
           await deliverDailyBriefCopy(
             { projectDir, ...slot, signal: hostSignal.signal },
             dailyBriefCopy,
             async () => {
-              const current = await daily.acceptedBrief(watchId, date, emailVersion);
+              const current = await daily.eligibleBriefCopy(watchId, date, emailVersion);
               return (
                 isDeepStrictEqual(current, slot) &&
                 (await holdsDailyFence()) &&

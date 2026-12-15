@@ -73,7 +73,9 @@ state stay outside the release directory.
 - If the optional copy outbox is missing or unreadable after restore, leave copy
   delivery off and reconcile the missing ledger. Do not infer that a message
   was never sent. Enable optional copies only ahead of a confirmed future slot,
-  after validating original publication, primary acceptance and current consent.
+  after validating the original publication, the bound primary’s definite
+  disposition (accepted or not dispatched), and current consent. Hold the copy
+  when the primary outcome or delivery binding cannot be verified.
   See [PG Daily Watch cutover](hosted-project-postgres.md#daily-watch-and-digest-cutover).
 
 ## Check environment parity before adopting this release procedure

@@ -343,19 +343,22 @@ export async function openPostgresDailyWatch(
         );
         return result.rowCount === 1;
       }),
-    acceptedBrief: (id: string, date: string, version: string) =>
+    eligibleBriefCopy: (id: string, date: string, version: string) =>
       perform(true, async (tx) => {
         const [row] = (
           await tx.query<OccurrenceRow>(
             `SELECT o.* FROM daily_occurrence o JOIN daily_watch w ON w.id=o.watch_id
-          WHERE o.watch_id=$1 AND o.day=$2 AND o.status='completed' AND o.email_state='accepted'
+          WHERE o.watch_id=$1 AND o.day=$2 AND o.status='completed'
+          AND o.email_state IN ('accepted','not-dispatched')
           AND NOT o.imported AND w.enabled=1 AND w.email_enabled=1 AND o.email_version=$3
           AND w.email_version=o.email_version AND w.after_ms<=o.instant AND w.question_revision=o.question_revision
           AND (w.email_confirmed_at_ms IS NULL OR w.email_confirmed_at_ms<=o.instant)`,
             [id, date, version]
           )
         ).rows;
-        return row ? watchEmail(row) : null;
+        if (!row || (row.email_state !== 'accepted' && row.email_state !== 'not-dispatched'))
+          return null;
+        return { ...watchEmail(row), emailStatus: row.email_state } as const;
       }),
     pendingEmail: () =>
       perform(true, async (tx) =>
