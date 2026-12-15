@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.0",
-  "notes": "## Core proof boundaries\n\nSession keeps the transaction and fenced write. Runtime qualifies original recovered history; Tool Host checks Child and Specialist refusal proof without dispatch or charges. The earlier Runtime-claim and Daily Worker handoff source is included. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.0/docs/handoffs/v1.3.0-core-owner-boundaries.md).\n\n## 中文\n\nSession 保留最终写入权，Runtime 核对原历史，Tool Host 核对 Child / Specialist 的拒绝证据，不补执行、不重复扣账。包含先前的原认领与日报 Worker 交接改动，仅发布到 GitHub，不切预发或生产。\n"
+  "version": "1.3.1",
+  "notes": "## Independent Daily Briefs\n\nConfigure morning and evening evidence windows independently. The default cadence and recipients do not change. Workspace and mail suppress synthetic history notices and internal citations without rewriting the stored report. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.1/docs/handoffs/v1.3.1-independent-daily-briefs.md).\n\n## 中文\n\n早报与晚报可独立设置新闻窗口，不改调度和收件人。工作台与邮件清除内部标记，仍可回读原始报告。仅发布 GitHub，不切预发或生产。\n"
 }

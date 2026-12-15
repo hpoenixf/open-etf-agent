@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.0",
-  "reviewedSource": "30bbb9cd79d744af4ff85369c28a408807d7f09b",
+  "reviewedVersion": "1.3.1",
+  "reviewedSource": "4fcb3d56599ef2f8b6b2ffb0c3b5f0122a57d164",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.0-core-owner-boundaries.md",
+  "evidence": "docs/handoffs/v1.3.1-independent-daily-briefs.md",
   "layers": [
     {
       "id": "L1",
@@ -230,14 +230,14 @@
       "group": "task",
       "name": "Daily Research Watch",
       "summary": {
-        "en": "Shared schedule definition snapshot",
-        "zh": "共享的任务定义快照"
+        "en": "Independent brief evidence windows",
+        "zh": "早晚报独立新闻窗口"
       },
       "boundary": {
-        "en": "No data or delivery migration",
-        "zh": "不迁移数据或投递记录"
+        "en": "Synthetic sources; no live mail",
+        "zh": "合成来源，不作真实投递"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {
@@ -262,7 +262,7 @@
         "en": "Session owns final fenced writes",
         "zh": "最终落库权仍归 Session"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/session/checkpoint-transition.mts",
       "kind": "module",
       "article": {
@@ -562,7 +562,7 @@
         "en": "Cold read cannot redispatch work",
         "zh": "回读不能重新派发"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime/recovered-history.mts",
       "kind": "module",
       "article": {
@@ -687,7 +687,7 @@
         "en": "Proof cannot execute or charge",
         "zh": "拒绝证明不执行、不扣账"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/tools/child-refusals.mts",
       "kind": "module",
       "article": {

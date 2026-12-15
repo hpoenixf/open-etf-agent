@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.3.1 · Independent Daily Briefs](../handoffs/v1.3.1-independent-daily-briefs.md)
 - [v1.0.26 candidate · Local portfolio ledger](../portfolio-ledger.md)
 - [v1.0.25 · Reproducible financial reports](../financial-report.md)
 - [v1.0.14 · Local portfolio allocation and look-through](v114-release-candidate.md)

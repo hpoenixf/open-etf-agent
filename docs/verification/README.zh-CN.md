@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.3.1 · 早晚报独立取证](../handoffs/v1.3.1-independent-daily-briefs.md)
 - [v1.0.26 候选 · 本地持仓账本](../portfolio-ledger.md)
 - [v1.0.25 · 可复算财报](../financial-report.md)
 - [v1.0.14 · 本地持仓配置与穿透](v114-release-candidate.md)
