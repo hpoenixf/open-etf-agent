@@ -85,7 +85,8 @@ import {
   createModelReservationAuthority,
   verifyRecoveredCorrectionHistory
 } from './recovery-proof.mts';
-import { bounded, observeCommittedPublication } from './observation.mts';
+import { bounded } from './observation.mts';
+import { assertPublicationReady, completeClaimPublication } from './claim-publication.mts';
 import {
   projectProviderProtocolDiagnostic,
   isProviderIdleTransport,
@@ -992,15 +993,9 @@ async function drive(
         return reservedView;
       }
     }
-    // Native publication and artifact requirements are independent. Runs
-    // requiring an artifact may not adopt an unconfirmed commit.
+    // Child and schedule operations keep their existing adapter contract;
+    // this is a profile choice, never a fallback when a native method is absent.
     const usesAsyncInitialPublication = () => asyncCheckpoint && !boundChild && !scheduleOperation;
-
-    async function confirmCurrentPublicationAsync(receipt: object) {
-      await activeClaim().readAsync();
-      await session().store.confirmPublicationAsync(receipt);
-      controller.signal.throwIfAborted();
-    }
 
     async function publishAnswer(assessment?: unknown) {
       const claim = activeClaim();
@@ -1010,8 +1005,7 @@ async function drive(
         signal: controller.signal
       });
       controller.signal.throwIfAborted();
-      if (gatewayUnsettled || state.gatewayOutcome !== 'settled' || state.unknownEffects.length)
-        throw failure('OUTCOME_UNKNOWN');
+      assertPublicationReady(state, Boolean(gatewayUnsettled || inFlight || pendingEffect));
       const prepared = preparePublication({
         runId,
         rootId: claim.rootId,
@@ -1019,97 +1013,50 @@ async function drive(
         ...(assessment ? { assessment: publicReportAssessment(assessment, state.answer) } : {})
       });
       const asyncPublication = usesAsyncInitialPublication();
-      if (
-        asyncPublication &&
-        (typeof claim.publishAsync !== 'function' ||
-          typeof claim.confirmInitialPublicationAsync !== 'function' ||
-          typeof durable.store.confirmPublicationAsync !== 'function')
-      )
-        throw failure('ASYNC_PUBLICATION_UNAVAILABLE');
-
-      let committed;
-      try {
-        committed = asyncPublication ? await claim.publishAsync(prepared) : claim.publish(prepared);
-      } catch (error) {
-        let proof;
-        if (
-          !assessment &&
-          // Daily delivery requires an acknowledged first publication.
-          !(dailyBudget && asyncPublication) &&
-          !boundChild &&
-          !protectedMode &&
-          noResponsePublication() &&
-          !scheduleOperation &&
-          (!requireReport || (asyncPublication && Boolean(host.receipt))) &&
-          reportDelivery === undefined &&
-          !state.partialEffects.length &&
-          (asyncPublication || typeof claim.confirmInitialPublication === 'function')
-        ) {
-          controller.signal.throwIfAborted();
-          try {
-            proof = asyncPublication
-              ? await claim.confirmInitialPublicationAsync(prepared)
-              : claim.confirmInitialPublication(prepared);
-          } catch {
-            /* No readable owner proof: keep the original failure. */
-          }
+      // Some paths require a direct acknowledgement even when a body exists.
+      const allowProof =
+        !assessment &&
+        !(dailyBudget && asyncPublication) &&
+        !boundChild &&
+        !protectedMode &&
+        noResponsePublication() &&
+        !scheduleOperation &&
+        (!requireReport || (asyncPublication && Boolean(host.receipt))) &&
+        reportDelivery === undefined &&
+        !state.partialEffects.length;
+      await completeClaimPublication(
+        claim,
+        durable.store,
+        asyncPublication ? 'native-async' : 'existing',
+        prepared,
+        {
+          signal: controller.signal,
+          acknowledgement: allowProof ? 'allow-initial-proof' : 'require-response',
+          checkpoint(receipt) {
+            state.publication = receipt;
+            if (!durable.onCheckpoint) return;
+            return bounded(
+              Promise.resolve().then(() =>
+                durable.onCheckpoint!({
+                  phase: 'publication-committed',
+                  runId,
+                  directory,
+                  receipt: structuredClone(receipt),
+                  fence: claim.fence
+                })
+              ),
+              controller.signal
+            ).catch((error: unknown) => {
+              postPublicationCheckpointDeadline = error === ownDeadline;
+              throw error;
+            });
+          },
+          clearDeadline: () => clearTimeout(timer),
+          onPublication: durable.onPublication,
+          noteUnconfirmed: () =>
+            observeControl('publication-notification', 'PUBLICATION_NOTIFICATION_UNCONFIRMED')
         }
-        if (decideRunControl({ kind: 'publication-ack-missing', proof }).action !== 'continue')
-          throw error;
-        committed = { receipt: proof!.receipt, idempotent: false };
-      }
-      state.publication = committed.receipt;
-      // A control checkpoint is deliberately separate from delivery observation.
-      if (durable.onCheckpoint) {
-        try {
-          await bounded(
-            Promise.resolve().then(() =>
-              durable.onCheckpoint!({
-                phase: 'publication-committed',
-                runId,
-                directory,
-                receipt: structuredClone(committed.receipt),
-                fence: claim.fence
-              })
-            ),
-            controller.signal
-          );
-        } catch (error) {
-          postPublicationCheckpointDeadline = error === ownDeadline;
-          throw error;
-        }
-      }
-      controller.signal.throwIfAborted();
-      if (asyncPublication) await confirmCurrentPublicationAsync(committed.receipt);
-      else {
-        claim.read();
-        durable.store.confirmPublication(committed.receipt);
-      }
-      // There is no more model/tool dispatch on this sealed-final path. Keep
-      // user cancellation and fence protection, not a notification-owned deadline.
-      clearTimeout(timer);
-      if (durable.onPublication) {
-        const confirmed = await observeCommittedPublication(
-          durable.onPublication,
-          { runId, receipt: structuredClone(committed.receipt), idempotent: committed.idempotent },
-          controller.signal
-        );
-        controller.signal.throwIfAborted();
-        if (asyncPublication) await confirmCurrentPublicationAsync(committed.receipt);
-        else {
-          claim.read();
-          durable.store.confirmPublication(committed.receipt);
-        }
-        if (!confirmed) {
-          const notificationDecision = decideRunControl({ kind: 'committed-notification' });
-          if (notificationDecision.action !== 'continue')
-            throw failure(notificationDecision.reason);
-          observeControl('publication-notification', 'PUBLICATION_NOTIFICATION_UNCONFIRMED');
-        }
-      }
-      controller.signal.throwIfAborted();
-      if (asyncPublication) await activeClaim().readAsync();
-      else activeClaim().read();
+      );
     }
 
     // The original fenced claim owns asynchronous finalization too. Keep its
