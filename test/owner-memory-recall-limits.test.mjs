@@ -23,7 +23,7 @@ function fixture(body = 'synthetic preference') {
 }
 
 for (const phase of ['authorize', 'recall', 'revalidate']) {
-  test(`a rejection after the ${phase} deadline does not escape the recall path`, async () => {
+  test(`late rejection is handled after the ${phase} deadline`, async () => {
     const { host, events } = fixture();
     const pending = Promise.withResolvers();
     const dependency = phase === 'authorize' ? host : host.store;
@@ -37,11 +37,12 @@ for (const phase of ['authorize', 'recall', 'revalidate']) {
     }
     pending.reject(new Error('synthetic delayed database rejection'));
     await setImmediate();
-    assert.deepEqual(events, phase === 'revalidate' ? ['selected', 'unavailable'] : ['unavailable']);
+    const expected = phase === 'revalidate' ? ['selected', 'unavailable'] : ['unavailable'];
+    assert.deepEqual(events, expected);
   });
 }
 
-test('an escaped memory payload over the wire limit reports unavailable without injecting text', async () => {
+test('oversized escaped memory reports unavailable without injecting text', async () => {
   const { host, events } = fixture('"'.repeat(1000));
   const reference = await bindOwnerMemoryRecall(host, {}, turn, 'Question');
   assert.equal(await reference({ reservation, route: {} }), undefined);
