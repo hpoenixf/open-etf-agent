@@ -48,3 +48,13 @@ test('oversized escaped memory reports unavailable without injecting text', asyn
   assert.equal(await reference({ reservation, route: {} }), undefined);
   assert.deepEqual(events, ['selected', 'unavailable']);
 });
+
+test('an asynchronous diagnostic failure does not escape the recall path', async () => {
+  const { host } = fixture();
+  host.observe = async () => {
+    throw new Error('synthetic diagnostic failure');
+  };
+  const reference = await bindOwnerMemoryRecall(host, {}, turn, 'Question');
+  assert.ok(await reference({ reservation, route: {} }));
+  await setImmediate();
+});
