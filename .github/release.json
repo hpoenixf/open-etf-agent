@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.2.10",
-  "notes": "## Report ownership and fenced readback\n\nReport verifies immutable bytes, manifests, and the original receipt; Tool Host retains authorization and replay vetoes. A due local checkpoint heartbeat renews only the original claim; an expired or displaced writer is still refused. PostgreSQL storage and lease duration are unchanged. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.10/docs/handoffs/v1.2.10-report-owner-readback.md).\n\n## 中文\n\n报告模块负责核对原件、清单及原回执；Tool Host 保留授权和拒绝重放的判断。 本地检查点只给原认领续租，过期或失去归属的写入者仍会被拒绝，不改变租期和 PG 路径。本版仅 GitHub 发布，不部署。\n"
+  "version": "1.2.11",
+  "notes": "## Runtime claim ownership and Daily Worker handoff\n\nOrdinary checkpoints, root cancellation, human responses, protected evidence and publication use capabilities bound to the acquired claim and its owning Session. Missing capabilities refuse dispatch on the native PostgreSQL path. The fixed Daily Worker rehearsal verifies single-active handoff and drain before rollback, preserving the original report and delivery records without replay. This does not remove all local or read-only paths, or qualify cross-host or hosted operation. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.11/docs/handoffs/v1.2.11-runtime-claim-governance.md).\n\n## 中文\n\n普通检查点、主任务取消、人工回复、受保护证据和发布动作，都使用原认领和 Session 在入口绑定的方法；PG 必要能力缺失就在派发前拒绝。固定日报演练验证单活交接、先收尾再回滚，保留原报告和投递回执，不重跑、不重投。不代表移除了所有本地或只读路径，也不代表跨主机或线上部署已验证。仅发 GitHub。\n"
 }
