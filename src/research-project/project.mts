@@ -317,6 +317,20 @@ const frozenDirectAuthority = (d: FrozenTask) =>
   d.sourceManifestSha256 === null &&
   !d.schedule &&
   d.memoryMode === undefined;
+function validateChatFirstHop(d: FrozenTask) {
+  if (
+    d.chatFirstHop !== undefined &&
+    (d.chatFirstHop !== 'openai-responses@1' ||
+      !frozenDirectAuthority(d) ||
+      !supportsOwnerFreeform(d.config) ||
+      d.dailyBriefBudget ||
+      d.authorization?.dailyOpenAIPrimary ||
+      d.geminiPublicSha256 ||
+      (d.researchDepth ?? 'auto') !== 'auto' ||
+      (d.skillId ?? 'auto') !== 'auto')
+  )
+    fail('PROJECT_CHAT_FIRST_HOP_SCOPE');
+}
 async function postgresBinding(projectDir: string) {
   // projectPostgres rejects absent connection strings before returning a binding.
   const db = projectPostgres(
@@ -1322,6 +1336,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   validateResearchConfig(record.definition.config);
   validateChartSkill(record.definition);
   validateDailyBriefBudget(record.definition);
+  validateChatFirstHop(record.definition);
   if (
     record.definition.ownerClarification !== undefined &&
     (!ownerClarification(record.definition) || !validOwnerClarification(record.definition))
@@ -2111,6 +2126,11 @@ async function assemble(
         ? { beforeDispatch: memoryGate }
         : {})
     });
+    if (dispatch && definition.chatFirstHop) {
+      // Bind the existing admitted adapter directly; never manufacture an outage.
+      if (!independentFallback) fail('OPENAI_RESPONSES_ROUTE_UNAVAILABLE');
+      wrapped = independentFallback;
+    }
     if (dispatch && dailyPrimary) {
       if (!independentFallback) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
       // Explicit primary, not runtime failover: no health probe or Go attempt.
@@ -2706,6 +2726,7 @@ export async function submitResearchTask({
   projectDir,
   runId,
   question,
+  chatFirstHop,
   dailyBriefBudget,
   harness,
   sourceManifestSha256,
@@ -3003,6 +3024,7 @@ export async function submitResearchTask({
   )
     fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
   const definition: FrozenTask = {
+    ...(chatFirstHop !== undefined ? { chatFirstHop } : {}),
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
     ...(selectedHarness ? { harness: selectedHarness } : {}),
@@ -3103,6 +3125,7 @@ export async function submitResearchTask({
   };
   if (ownerEvidenceReadRevision !== undefined)
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
+  validateChatFirstHop(definition);
   if (prior && hash(prior) !== hash(definition)) fail('PROJECT_TASK_ALREADY_DEFINED');
   const opened = await assemble(projectDir, definition, { ownerMemoryCapture }, !prior);
   try {
@@ -3119,6 +3142,7 @@ export async function submitResearchTask({
           projectDir,
           runId,
           question,
+          chatFirstHop,
           dailyBriefBudget,
           harness,
           sourceManifestSha256,
@@ -4308,6 +4332,7 @@ export async function resumeResearchTaskAdmission({
   question,
   sourceManifestSha256,
   expectedConfigSha256,
+  chatFirstHop,
   chartSkill,
   researchDepth,
   reasoningEffort,
@@ -4326,6 +4351,7 @@ export async function resumeResearchTaskAdmission({
     definition.schedule ||
     definition.skillId !== skillId ||
     definition.ownerLinkedPdfRevision !== ownerLinkedPdfRevision ||
+    definition.chatFirstHop !== chatFirstHop ||
     definition.chartSkill !== chartSkill ||
     definition.researchDepth !== researchDepth ||
     definition.reasoningEffort !== reasoningEffort ||

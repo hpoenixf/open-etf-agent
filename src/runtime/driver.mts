@@ -664,6 +664,9 @@ async function drive(
         ? await gateway.bindRunAsync(binding)
         : gateway.bindRun(binding);
     }
+    // A Responses-first Run is already bound to that adapter. Its tool
+    // continuations must keep the same admission owner, just like a failover.
+    const responsesGateway = gateway.directResponses ? gateway : gateway.directResponsesGateway;
     const rootBudget: import('./contracts.mts').Budget =
       claim?.rootBudget ??
       prepared.rootBudget ??
@@ -1273,7 +1276,7 @@ async function drive(
                 )
               );
               const routeBudget = state.openAISelected
-                ? gateway.directResponsesGateway?.inputBudget
+                ? responsesGateway?.inputBudget
                 : gateway.inputBudget;
               const encodedBudget = routeBudget
                 ? {
@@ -1624,7 +1627,7 @@ async function drive(
                     ...requestMessages.slice(1)
                   ];
                   const inputBudget = state.openAISelected
-                    ? gateway.directResponsesGateway?.inputBudget
+                    ? responsesGateway?.inputBudget
                     : gateway.inputBudget;
                   if (
                     Buffer.byteLength(JSON.stringify(guided)) <= (contextBytes ?? 1048576) &&
@@ -1658,9 +1661,7 @@ async function drive(
               inputBudget: gateway.inputBudget
             });
             let proposal: Proposal,
-              selected: Gateway | undefined = state.openAISelected
-                ? gateway.directResponsesGateway
-                : gateway,
+              selected: Gateway | undefined = state.openAISelected ? responsesGateway : gateway,
               start,
               reservation: Reservation | undefined;
             const gemini =
