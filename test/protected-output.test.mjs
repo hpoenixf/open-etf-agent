@@ -14,6 +14,7 @@ import {
 import { createResultStore } from '../src/artifacts/result-store.mts';
 import { openArtifactStore, validateProtectedOutputProof } from '../src/artifacts/store.mts';
 import { saveReport } from '../src/artifacts/report.mts';
+import { createToolHost } from '../src/tools/host.mts';
 import { preparePublication } from '../src/artifacts/publication.mts';
 const question = 'Synthetic protected saved Report effect.';
 const cp = (phase = 'ready', extra = {}) => ({
@@ -213,6 +214,34 @@ test('16.2 protected source payload rejects extra data and full current dependen
     () => f.store.consumeProtectedSource(f.root.runId, f.source, f.ref.resultRef),
     /DOCUMENT_REVOKED/
   );
+});
+test('protected Host vetoes an unregistered receipt before artifact readback and respects revocation', async (t) => {
+  const f = await fixture(t);
+  dispatch(f);
+  const receipt = await save(f);
+  const { runId } = f.root;
+  const options = {
+    directory: f.directory,
+    readOnly: true,
+    allowedTools: ['search_pages', 'read_page', 'read_result', 'create_csv', 'save_report'],
+    documentAccess: {
+      protection: f.protection,
+      consume: (source, ref) => f.store.consumeProtectedSource(runId, source, ref),
+      dependencies: () => f.store.protectedDependencies(runId),
+      output: () => f.store.protectedOutput(runId),
+      verifyQuery: (call, value) => f.store.verifyProtectedQueryResult(runId, call, value)
+    }
+  };
+  const restore = { ...(await createToolHost(options)).snapshot(), receipt, saveAttempted: true };
+  const cold = await createToolHost({ ...options, restore });
+  assert.deepEqual(cold.receipt, receipt);
+  const foreign = { ...receipt, artifactId: 'artifact:sha256:' + '0'.repeat(64) };
+  await assert.rejects(createToolHost({ ...options, restore: { ...restore, receipt: foreign } }), {
+    code: 'RECOVERY_CHECKPOINT_MISMATCH',
+    message: 'Protected report registration mismatch'
+  });
+  revoke(f);
+  await assert.rejects(createToolHost({ ...options, restore }), /DOCUMENT_REVOKED/);
 });
 test('16.2 registered Report is an independent effect; final Publication requires durable paired receipt and rechecks revoke', async (t) => {
   const f = await fixture(t);
