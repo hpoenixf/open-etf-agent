@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.3",
-  "reviewedSource": "0c9ba222f179f13997664724951285c7df80707d",
+  "reviewedVersion": "1.3.4",
+  "reviewedSource": "494798f6240e1214154bfa13431c8be1efd655cf",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.3-sanitized-acceptance-diagnostics.md",
+  "evidence": "docs/handoffs/v1.3.4-workspace-material-preflight.md",
   "layers": [
     {
       "id": "L1",
@@ -180,14 +180,14 @@
       "group": "result",
       "name": "Research Materials",
       "summary": {
-        "zh": "资料身份、版本与显式选择",
-        "en": "Material versions & selection"
+        "en": "Preview and freeze retained material",
+        "zh": "预览并冻结本次研究资料"
       },
       "boundary": {
-        "zh": "移除不撤销已接纳任务",
-        "en": "Removal does not revoke admitted Runs"
+        "en": "Enabled local Owner Workspace only",
+        "zh": "仅显式启用的本地工作台"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/research-project/materials.mts",
       "kind": "module",
       "article": {

@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.3",
-  "notes": "## Sanitized acceptance diagnostics\n\nPDF and Daily Watch acceptance can emit a separate, bounded artifact distinguishing refusal before dispatch from an unknown result after an attempt. No prompts, reports, secrets, accounts, or addresses are recorded. This is a synthetic acceptance tool, not a change to live model routing, accounting, or delivery. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.3/docs/handoffs/v1.3.3-sanitized-acceptance-diagnostics.md).\n\n## 中文\n\nPDF 与 Daily Watch 的验收共用脱敏诊断，区分未派发和派发结果未知。只验证验收工具，不改生产路由、账本或投递。仅发布 GitHub。\n"
+  "version": "1.3.4",
+  "notes": "## Workspace material preflight\n\nIn the explicitly enabled local Owner Workspace, preview one retained PDF plus one UTF-8 text/CSV, freeze the authorized evidence list, and separately confirm a new research Run. Preview and freeze do not invoke the model. Retired material blocks new work; previously admitted work can still read its original receipt without replay. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.4/docs/handoffs/v1.3.4-workspace-material-preflight.md).\n\n## 中文\n\n显式开启资料绑定的本地 Owner 工作台支持预览、冻结一份 PDF 和一份文本或 CSV。研究仍由用户单独确认；资料移除只阻止新任务，不重跑旧任务。仅发布 GitHub。\n"
 }
