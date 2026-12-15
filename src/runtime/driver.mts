@@ -5,7 +5,6 @@ import type {
   Host,
   HostFactory,
   Usage,
-  CorrectionAuthority,
   PriorSchedule,
   Reservation,
   Saved,
@@ -86,11 +85,8 @@ import { sha256 } from '../artifacts/source.mts';
 import { preparePublication } from '../artifacts/publication.mts';
 import { validateProposal } from './proposal.mts';
 import { runSingleCallLoop } from './single-call-loop.mts';
-import {
-  assertSameRecoveredRun,
-  createModelReservationAuthority,
-  verifyRecoveredCorrectionHistory
-} from './recovery-proof.mts';
+import { assertSameRecoveredRun, createModelReservationAuthority } from './recovery-proof.mts';
+import { admitRecoveredHistory, hasConsumedDerived } from './recovered-history.mts';
 import { bounded } from './observation.mts';
 import {
   assertPublicationReady,
@@ -341,45 +337,6 @@ async function drive(
     // Once a human question exists, keep the legacy ordinary-response recovery rules.
     const noResponsePublication = () =>
       !ordinaryResponse || (ownerClarification && state.responseQuestion === undefined);
-    function verifyCorrectionHistory(host: Host) {
-      // Only known synchronous observations qualify here. Native Child proofs
-      // are collected separately before the same deterministic checker runs.
-      verifyRecoveredCorrectionHistory(state, {
-        verifyGroupRejections: (calls, results) => host.verifyGroupRejections(calls, results),
-        correctionEligible: (call, result) => host.correctionEligible(call, result) === true
-      });
-    }
-    async function verifyNativeCorrectionHistory(host: Host) {
-      // Preserve identity, not just equal JSON: these facts belong to this
-      // checkpoint's exact observed groups, not another Run or a later replay.
-      const verified = new Set<Parameters<CorrectionAuthority['verifyGroupRejections']>[0]>();
-      const corrected = new Set<Parameters<CorrectionAuthority['correctionEligible']>[1]>();
-      for (let i = 1; i < state.messages.length; i++) {
-        const group = state.messages[i];
-        if (group.role !== 'assistant') continue;
-        const calls = group.calls;
-        if (!calls) throw failure('INVALID_RUNTIME_CHECKPOINT');
-        const paired = calls.map((_call, j) => state.messages[i + 1 + j]?.result);
-        if (paired.some((r) => r?.validation?.schemaVersion === 'specialist-group-refusal@1')) {
-          if ((await host.verifyGroupRejectionsAsync?.(calls, paired)) === true)
-            verified.add(calls);
-        } else if (
-          host.nativeSerialChildProofs &&
-          calls.length === 1 &&
-          paired[0]?.validation?.schemaVersion === 'child-execution-input-validation@1' &&
-          (await host.correctionEligible(calls[0], paired[0])) === true
-        )
-          corrected.add(paired[0]);
-      }
-      verifyRecoveredCorrectionHistory(state, {
-        verifyGroupRejections: (calls) => verified.has(calls),
-        correctionEligible: (call, result) =>
-          host.nativeSerialChildProofs &&
-          result?.validation?.schemaVersion === 'child-execution-input-validation@1'
-            ? corrected.has(result)
-            : host.correctionEligible(call, result) === true
-      });
-    }
     function boundToOriginal(saved: Saved) {
       if (!submitting && saved.snapshot.host != null)
         assertHostSnapshotVersion(saved.snapshot.host, protectionFor(saved));
@@ -572,23 +529,8 @@ async function drive(
                         ? stored.rootId
                         : (durable?.store.inspect(runId).rootId ?? runId)
                     },
-                    confirmDerivedConsumption: async (record) => {
-                      const groups = state.messages.filter(
-                        (m) =>
-                          m.role === 'assistant' && m.calls?.some((c) => c.id === record.call.id)
-                      );
-                      const pairs = state.messages.filter(
-                        (m) => m.role === 'tool' && m.callId === record.call.id
-                      );
-                      return (
-                        groups.length === 1 &&
-                        pairs.length === 1 &&
-                        canonical(groups[0].calls!.find((c) => c.id === record.call.id)) ===
-                          canonical(record.call) &&
-                        pairs[0].result!.status === 'succeeded' &&
-                        canonical(pairs[0].result!.value) === canonical(record.value)
-                      );
-                    }
+                    confirmDerivedConsumption: async (record) =>
+                      hasConsumedDerived(state.messages, record)
                   }
                 : {}),
               answerDelivery: publication && !protectedMode,
@@ -607,19 +549,7 @@ async function drive(
               ...(protectedMode ? { readOnly: true, documentAccess: protectedAccess(stored) } : {})
             })
           : null;
-        for (const message of state.messages)
-          if (message.role === 'tool') {
-            const call = state.messages
-              .flatMap((m) => m.calls || [])
-              .find((c) => c.id === message.callId);
-            if (call) await restored!.verifyResult(call, message.result);
-          }
-        if (state.result) {
-          const call = state.proposal?.calls?.[state.cursor];
-          if (call) await restored!.verifyResult(call, state.result);
-        }
-        if (restored?.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(restored);
-        else if (restored) verifyCorrectionHistory(restored);
+        await admitRecoveredHistory(state, restored, 'terminal');
         if (stored.status !== 'cancelled') {
           if (
             state.outcome?.runId !== runId ||
@@ -1108,22 +1038,8 @@ async function drive(
                       ? activeClaim().rootId
                       : (durable?.store.inspect(runId).rootId ?? runId)
                   },
-                  confirmDerivedConsumption: async (record) => {
-                    const groups = state.messages.filter(
-                      (m) => m.role === 'assistant' && m.calls?.some((c) => c.id === record.call.id)
-                    );
-                    const pairs = state.messages.filter(
-                      (m) => m.role === 'tool' && m.callId === record.call.id
-                    );
-                    return (
-                      groups.length === 1 &&
-                      pairs.length === 1 &&
-                      canonical(groups[0].calls!.find((c) => c.id === record.call.id)) ===
-                        canonical(record.call) &&
-                      pairs[0].result!.status === 'succeeded' &&
-                      canonical(pairs[0].result!.value) === canonical(record.value)
-                    );
-                  }
+                  confirmDerivedConsumption: async (record) =>
+                    hasConsumedDerived(state.messages, record)
                 }
               : {}),
             answerDelivery: publication && !protectedMode,
@@ -1156,17 +1072,7 @@ async function drive(
               : {})
           }))
         );
-        if (durable?.runId)
-          for (const message of state.messages)
-            if (message.role === 'tool') {
-              const call = state.messages
-                .flatMap((m) => m.calls || [])
-                .find((c) => c.id === message.callId);
-              await host.verifyResult(call, message.result);
-            }
-        if (host.verifyGroupRejectionsAsync) await verifyNativeCorrectionHistory(host);
-        else verifyCorrectionHistory(host);
-        if (state.working) await host.verifyWorkingInput(state.working, state.messages);
+        await admitRecoveredHistory(state, host, durable?.runId ? 'resume' : 'fresh');
         record.sequence = state.logSequence ?? 0;
         try {
           log = await open(join(directory, 'run.jsonl'), durable?.runId ? 'a' : 'wx', 0o600);

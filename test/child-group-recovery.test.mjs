@@ -286,3 +286,40 @@ test('original unknown model outcome stays terminal across cold recovery and gra
     await f.close();
   }
 });
+
+test('cold terminal read rejects a forged peer proof before claim; original remains readable without replay', async () => {
+  const f = await fixture();
+  try {
+    const out = await f.execute();
+    assert.equal(out.status, 'completed', out.code);
+    const before = f.store.inspect(f.runId);
+    const counts = f.counts();
+    await f.reopen();
+    let claims = 0;
+    const original = f.store;
+    const store = {
+      ...original,
+      inspect(runId) {
+        const saved = structuredClone(original.inspect(runId));
+        const peer = saved.snapshot.messages.find((m) => m.callId === 'mixed-read');
+        peer.result.validation.requestHash = '0'.repeat(64);
+        return saved;
+      },
+      claim() {
+        claims++;
+        throw new Error('Terminal proof verification must not claim');
+      }
+    };
+    await assert.rejects(f.resume({ durable: { store } }), {
+      code: 'RECOVERY_CHECKPOINT_MISMATCH'
+    });
+    assert.equal(claims, 0);
+    const again = await f.resume();
+    assert.equal(again.status, 'completed');
+    assert.deepEqual(again.rootUsage, out.rootUsage);
+    assert.deepEqual(f.counts(), counts);
+    assert.equal(f.store.inspect(f.runId).fence, before.fence);
+  } finally {
+    await f.close();
+  }
+});

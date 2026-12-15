@@ -8,17 +8,7 @@ import {
 } from '../artifacts/web-source.mts';
 import { prepareReportAssessment, assessmentHash } from '../artifacts/assessment.mts';
 import { verifyKnowledgeResult } from '../knowledge/index.mts';
-import {
-  isNativeSpecialistProofOwner,
-  specialistGroupRefusal,
-  specialistHistoricalGroup
-} from '../child/specialist.mts';
-import {
-  childExecutionGroupRefusal,
-  childExecutionHistoricalGroup,
-  childExecutionInputRefusal,
-  isNativeSerialChildProofOwner
-} from '../child/execution.mts';
+import { bindChildRefusals } from './child-refusals.mts';
 import { RESPONSE_TOOL, RESPONSE_PROFILE, validateResponseCall } from '../human/response.mts';
 import { openPdfInput, normalizePdfSnapshot } from '../pdf/input.mts';
 import { pdfCellLimits } from '../pdf/table-evidence.mts';
@@ -90,7 +80,6 @@ import type {
 import type { RuntimeToolCall as Call } from '../runtime/proposal.mts';
 import type {
   CatalogItem,
-  Correction,
   ExecutionOptions,
   Fields,
   HostSnapshot,
@@ -1025,7 +1014,7 @@ export async function createToolHost({
     for (const name of Object.keys(bindings))
       if (!allowedTools.includes(name)) delete bindings[name];
   }
-  const originalGroupOwners = new Map(
+  const originalExtensions = new Map(
     extensions.filter((b) => Object.hasOwn(bindings, b.name)).map((b) => [b.name, b])
   );
   const definitions = Object.entries(bindings).map(([name, b]) => ({
@@ -1481,71 +1470,23 @@ export async function createToolHost({
     }
     recoveryFail('CSV correction validator mismatch');
   }
-  type ChildProof = Correction & { runId: string; grantId: string };
-  type GroupProof = {
-    schemaVersion: 'specialist-group-refusal@1';
-    runId: string;
-    ownerBinding: unknown;
-    groupHash: string;
-    callIds: readonly string[];
-    ownerCallId: string;
-  };
-  function childInputProof(
-    call: Call,
-    context: { historical: true; result: ReplayResult } | { error: unknown }
-  ) {
-    if (
-      hooks ||
-      protection ||
-      !runIdentity ||
-      !Object.hasOwn(bindings, call?.name) ||
-      !checkpointJsonStable(call)
-    )
-      return null;
-    const owner = originalGroupOwners.get(call.name),
-      proof = childExecutionInputRefusal(owner, call, {
-        ...context,
-        allowedTools,
-        allowedDocuments
-      });
-    const verify = (value: ChildProof | null) =>
-      !value || value.runId !== runIdentity.runId || value.grantId !== runIdentity.grantId
-        ? null
-        : { ...value, hostDefinitionsHash: definitionsHash };
-    if (isNativeSerialChildProofOwner(owner)) return Promise.resolve(proof).then(verify);
-    if (proof instanceof Promise) recoveryFail('Asynchronous Child input proof required');
-    return verify(proof);
-  }
-  function verifyChildInputRejection(call: Call, result: ReplayResult) {
-    try {
-      fields(result, ['callId', 'status', 'dispatched', 'error', 'validation', 'durationMs']);
-    } catch {
-      recoveryFail('Child input rejection shape mismatch');
-    }
-    const checked = (expected: ChildProof | null) => {
-      if (
-        !expected ||
-        canonical(expected) !== canonical(result.validation) ||
-        result.callId !== call.id ||
-        result.status !== 'rejected' ||
-        result.dispatched !== false ||
-        result.error !== expected.code ||
-        !finite(result.durationMs) ||
-        result.durationMs < 0
-      )
-        recoveryFail('Child input rejection owner mismatch');
-      return true;
-    };
-    const expected = childInputProof(call, { historical: true, result });
-    return hasNativeSerialChild || expected instanceof Promise
-      ? Promise.resolve(expected).then(checked)
-      : checked(expected);
-  }
+  const childRefusals = bindChildRefusals({
+    originals: originalExtensions,
+    selected: new Set(Object.keys(bindings)),
+    runIdentity,
+    definitionsHash,
+    allowedTools,
+    allowedDocuments,
+    hooks: Boolean(hooks),
+    protectedMode: Boolean(protection),
+    canonical
+  });
+  const { hasNativeSerialChild } = childRefusals;
   const verifyLocalRejection = (call: Call, result: ReplayResult) =>
     result.validation?.schemaVersion === ORIGINAL_READ_CORRECTION
       ? verifyOriginalReadRejection(call, result)
       : result.validation?.schemaVersion === 'child-execution-input-validation@1'
-        ? verifyChildInputRejection(call, result)
+        ? childRefusals.verifyInput(call, result)
         : result.validation?.schemaVersion === 'builtin-csv-input-validation@1'
           ? verifyCsvRejection(call, result)
           : result.validation?.schemaVersion === 'builtin-report-reference-validation@1'
@@ -1553,88 +1494,8 @@ export async function createToolHost({
             : result.validation?.schemaVersion === 'builtin-report-input-validation@1'
               ? verifyReportRejection(call, result)
               : verifyCalculationRejection(call, result);
-  const hasNativeSerialChild = [...originalGroupOwners.values()].some(
-    isNativeSerialChildProofOwner
-  );
-  const hasNativeGroupProof =
-    hasNativeSerialChild || [...originalGroupOwners.values()].some(isNativeSpecialistProofOwner);
-  function canProveGroup(calls: readonly Call[]) {
-    return (
-      !hooks &&
-      !protection &&
-      runIdentity &&
-      Array.isArray(calls) &&
-      calls.length >= 2 &&
-      calls.every(
-        (call) =>
-          Object.hasOwn(bindings, call.name) &&
-          call.name !== 'ask_response' &&
-          checkpointJsonStable(call)
-      )
-    );
-  }
-  function groupFacts(calls: readonly Call[], historical: boolean) {
-    return [...originalGroupOwners.values()].flatMap((b) => [
-      specialistGroupRefusal(b, calls, historical),
-      childExecutionGroupRefusal(b, calls, historical)
-    ]);
-  }
-  function groupRefusals(calls: readonly Call[], historical = false) {
-    if (!canProveGroup(calls)) return null;
-    if (hasNativeGroupProof) recoveryFail('Asynchronous group proof required');
-    const facts = groupFacts(calls, historical).filter((fact) => {
-      if (fact instanceof Promise) recoveryFail('Asynchronous group proof required');
-      return fact !== null;
-    });
-    return projectGroupRefusals(calls, facts);
-  }
-  async function groupRefusalsAsync(calls: readonly Call[], historical = false) {
-    if (!canProveGroup(calls)) return null;
-    const facts = (await Promise.all(groupFacts(calls, historical))).filter(
-      (fact) => fact !== null
-    );
-    return projectGroupRefusals(calls, facts);
-  }
-  function projectGroupRefusals(calls: readonly Call[], facts: readonly GroupProof[]) {
-    if (facts.length !== 1) return null;
-    const fact = facts[0];
-    if (fact.runId !== runIdentity!.runId) recoveryFail('Group owner Run mismatch');
-    return calls.map((call) => ({
-      callId: call.id,
-      status: 'rejected',
-      dispatched: false,
-      error:
-        call.id === fact.ownerCallId ? 'SPECIALIST_SINGLE_CALL_REQUIRED' : 'GROUP_NOT_DISPATCHED',
-      validation: {
-        ...fact,
-        code:
-          call.id === fact.ownerCallId ? 'SPECIALIST_SINGLE_CALL_REQUIRED' : 'GROUP_NOT_DISPATCHED',
-        repairable: true,
-        requestHash: sha256(canonical(call))
-      },
-      durationMs: 0
-    }));
-  }
   const host = {
-    rejectProposalGroup: (calls: readonly Call[]) => groupRefusals(calls, false),
-    verifyGroupRejections(calls: readonly Call[], rejections: readonly unknown[]) {
-      const expected = groupRefusals(calls, true);
-      if (!expected || canonical(expected) !== canonical(rejections))
-        recoveryFail('Group refusal proof mismatch');
-      return true;
-    },
-    ...(hasNativeSerialChild ? { nativeSerialChildProofs: true } : {}),
-    ...(hasNativeGroupProof
-      ? {
-          rejectProposalGroupAsync: (calls: readonly Call[]) => groupRefusalsAsync(calls, false),
-          async verifyGroupRejectionsAsync(calls: readonly Call[], rejections: readonly unknown[]) {
-            const expected = await groupRefusalsAsync(calls, true);
-            if (!expected || canonical(expected) !== canonical(rejections))
-              recoveryFail('Group refusal proof mismatch');
-            return true;
-          }
-        }
-      : {}),
+    ...childRefusals.groups,
     async answerCandidate(call: Call, result: ReplayResult) {
       if (!result?.deliveryAssessment) return null;
       if (
@@ -1963,26 +1824,7 @@ export async function createToolHost({
         return;
       }
       if (result?.validation?.schemaVersion === 'specialist-group-refusal@1') {
-        const raw = [...originalGroupOwners.values()].flatMap((b) => [
-          specialistHistoricalGroup(b, call.id),
-          childExecutionHistoricalGroup(b, call.id)
-        ]);
-        const groups = (hasNativeGroupProof ? await Promise.all(raw) : raw).filter((group) => {
-          if (group instanceof Promise) recoveryFail('Asynchronous group history proof required');
-          return group !== null;
-        });
-        if (groups.length !== 1) recoveryFail('Group history owner missing');
-        const history = groups[0];
-        const proved = hasNativeGroupProof
-          ? await groupRefusalsAsync(history, true)
-          : groupRefusals(history, true);
-        const expected = proved?.find((r) => r.callId === call.id);
-        if (
-          !expected ||
-          canonical(expected) !== canonical(result) ||
-          canonical(history.find((c) => c.id === call.id)) !== canonical(call)
-        )
-          recoveryFail('Group result identity mismatch');
+        await childRefusals.verifyMember(call, result);
         return;
       }
       if (result?.validation !== undefined) {
@@ -2092,7 +1934,7 @@ export async function createToolHost({
         for (const item of value.sources) await source(item);
       }
       verifyKnowledgeResult(
-        originalGroupOwners.get(name) ?? binding,
+        originalExtensions.get(name) ?? binding,
         result.effective || call,
         value
       );
@@ -2279,11 +2121,10 @@ export async function createToolHost({
           (await canOfferReferenceCorrection?.()) === true
             ? originalReadCorrectionProof(call)
             : null;
+        const childProof = originalReadProof ? null : childRefusals.inputProof(call, { error });
         const validation =
           originalReadProof ??
-          (hasNativeSerialChild
-            ? await childInputProof(call, { error })
-            : (childInputProof(call, { error }) as ChildProof | null)) ??
+          (hasNativeSerialChild || childProof instanceof Promise ? await childProof : childProof) ??
           (!hooks &&
           !protection &&
           call?.name === 'create_csv' &&
