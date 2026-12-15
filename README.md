@@ -141,9 +141,9 @@ Open [http://127.0.0.1:19876](http://127.0.0.1:19876). Compose starts its own Po
 
 **Three recent GitHub releases**
 
+- **[v1.2.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.7) · Authorized Workspace memory recall.** New Owner conversations can use relevant memories when the host enables recall and rechecks authorization. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.7/docs/handoffs/v1.2.7-owner-memory-recall.md)
 - **[v1.2.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.6) · Daily Harness and Runtime claim boundaries.** Keep public commands and offer an explicit bounded Daily Brief execution loop. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.6/docs/handoffs/v1.2.6-daily-harness-governance.md)
 - **[v1.2.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.5) · Runtime boundaries and Workspace build output.** Explicit Runtime contracts, retired internal aliases, and generated Workspace browser assets. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.5/docs/handoffs/v1.2.5-runtime-boundaries.md)
-- **[v1.2.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.4) · One PostgreSQL path for Workspace and schedules.** No SQLite fallback; the standalone Agent CLI remains database-free, with an optional synthetic Workspace trial in Compose. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.4/docs/handoffs/v1.2.4-postgres-workspace.md)
 
 GitHub releases cover the open-source CLI/API; hosted environments roll out separately.
 
@@ -151,6 +151,8 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.2.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.4) · One PostgreSQL path for Workspace and schedules.** No SQLite fallback; the standalone Agent CLI remains database-free, with an optional synthetic Workspace trial in Compose. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.4/docs/handoffs/v1.2.4-postgres-workspace.md)
 
 **[v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3) · Daily Watch ownership and TypeScript layout.** Schedule owns the Daily Watch definition and fingerprint; TypeScript implementations move into their owning modules. The Agent CLI and Workspace commands stay the same. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
 
