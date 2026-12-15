@@ -53,7 +53,7 @@ export async function bindOwnerMemoryRecall(
   const binding = Object.freeze({ ...turn });
   const note = (status: Parameters<NonNullable<OwnerMemoryRecallHost['observe']>>[1]) => {
     try {
-      host.observe?.(binding, status);
+      void Promise.resolve(host.observe?.(binding, status)).catch(() => {});
     } catch {
       // An optional observer cannot prevent ordinary chat.
     }
