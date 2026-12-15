@@ -37,6 +37,7 @@ type SubmitMessage = MessageRef &
     authorization?: Approval | null;
     dailyResearch?: unknown;
     dailyBrief?: unknown;
+    dailyBriefHarness?: Parameters<typeof submitResearchTask>[0]['harness'];
     approveGeminiPublic?: boolean;
     ownerMemoryCapture?: unknown;
   };
@@ -538,6 +539,7 @@ export async function submitConversationMessage({
   authorization,
   dailyResearch,
   dailyBrief,
+  dailyBriefHarness,
   chartSkill,
   researchDepth,
   reasoningEffort,
@@ -607,6 +609,14 @@ export async function submitConversationMessage({
     daily = validateDailyContext(dailyResearch, { conversationId, messageId });
   }
   const dailyOpenAIPrimary = authorization?.dailyOpenAIPrimary;
+  if (
+    dailyBriefHarness !== undefined &&
+    (!daily ||
+      !dailyBriefLabel(text) ||
+      dailyOpenAIPrimary ||
+      dailyBriefHarness !== 'single-call@1')
+  )
+    fail('CONVERSATION_DAILY_HARNESS_UNSUPPORTED');
   if (
     dailyOpenAIPrimary &&
     (!daily ||
@@ -1132,6 +1142,8 @@ export async function submitConversationMessage({
     projectDir: loc.projectDir,
     runId: record.runId,
     question: record.question,
+    // This is the new-Run path only. Existing admissions retain the Project's frozen loop.
+    harness: dailyBriefHarness,
     dailyBriefBudget:
       record.input.dailyResearch !== undefined &&
       (record.appliedSkillId === 'auto' || Boolean(dailyBriefLabel(record.input.text))),
