@@ -108,7 +108,7 @@ export async function bindOwnerMemoryRecall(
           trust: 'untrusted-reference-only',
           items: valid.map(({ body }) => body)
         });
-        if (Buffer.byteLength(content) > 3584) return;
+        if (Buffer.byteLength(content) > 3584) return void note('unavailable');
         return {
           current,
           messages: [
