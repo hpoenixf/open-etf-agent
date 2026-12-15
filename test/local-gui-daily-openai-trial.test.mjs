@@ -6,11 +6,13 @@ import test from 'node:test';
 import pg from 'pg';
 import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import {
+  inspectResearchCapacity,
   inspectResearchProject,
   inspectResearchTask,
   readResearchOutput
 } from '../src/research-project/project.mts';
 import { DAILY_OPENAI_TRIAL_FILE } from '../src/gui-host/daily-openai-permit.mts';
+import { acceptanceDiagnostic, observed } from './fixtures/paid-acceptance-diagnostics.mjs';
 
 const postgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const endpoint = 'https://api.openai.com/v1/responses';
@@ -50,6 +52,7 @@ for (const outcome of [
         '【早报】A synthetic planet has two moons. Report that fact without claiming a real discovery.';
       const calls = [];
       const hosts = [];
+      let dispatchedAt;
       let now = approvedAtMs;
       t.mock.method(Date, 'now', () => now);
       t.after(async () => {
@@ -78,6 +81,7 @@ for (const outcome of [
           ETF_OPENAI_API_KEY: 'openai-fixture-placeholder'
         },
         async fetchImpl(url, init) {
+          dispatchedAt = performance.now();
           calls.push([String(url), init.method]);
           assert.equal(String(url), endpoint);
           assert.equal(init.method, 'POST');
@@ -171,10 +175,13 @@ for (const outcome of [
       assert.equal(during.items.filter((x) => x.history.length).length, 0);
       // Use a newly approved scope; no old occurrence was acquired from the rejected permit.
       now = approvedAtMs;
+      const approvalStart = performance.now();
       await save(permit);
+      const approvalObserved = performance.now();
       now = due;
       const revoked = outcome === 'revoked-after-admission';
       let afterAdmission = 0;
+      let revokedAt;
       if (revoked) {
         const query = pg.Client.prototype.query;
         t.mock.method(pg.Client.prototype, 'query', function (statement, values, ...rest) {
@@ -189,6 +196,7 @@ for (const outcome of [
             return pending.then(async (result) => {
               if (result.rowCount === 1) {
                 afterAdmission++;
+                revokedAt = performance.now();
                 await rm(file);
               }
               return result;
@@ -197,7 +205,9 @@ for (const outcome of [
           return pending;
         });
       }
+      const sweepStarted = performance.now();
       await worker.sweepDaily();
+      const sweepSettled = performance.now();
       assert.equal(afterAdmission, revoked ? 1 : 0);
       const expectedCalls = revoked ? [] : [[endpoint, 'POST']];
       assert.deepEqual(calls, expectedCalls);
@@ -217,7 +227,14 @@ for (const outcome of [
       assert.equal(run.status, accepted ? 'completed' : 'failed');
       const original = accepted ? await readResearchOutput(task) : null;
       if (original) assert.match(JSON.stringify(original), /fixture planet has two moons/);
+      const includeDiagnostic = accepted || revoked || outcome === 'transport-unknown';
+      const capacity = includeDiagnostic ? await inspectResearchCapacity(task) : null;
+      if (capacity) {
+        assert.equal(capacity.requests.length, 1);
+        assert.equal(capacity.requests[0].state, accepted ? 'completed' : 'unknown');
+      }
       await worker.close();
+      const restart = performance.now();
       const cold = await startLocalScheduledWorker({ ...options, isolatedDailyOpenAITrial: true });
       hosts.push(cold);
       // Even a still-valid permit cannot replay a previously consumed occurrence.
@@ -230,6 +247,56 @@ for (const outcome of [
       const after = await (await fetch(url)).json();
       assert.deepEqual(after.items, snapshot.items);
       if (original) assert.deepEqual(await readResearchOutput(task), original);
+      if (includeDiagnostic) {
+        assert.deepEqual(await inspectResearchCapacity(task), capacity);
+        const boundary = revoked ? revokedAt : dispatchedAt;
+        assert.ok(Number.isFinite(boundary));
+        const facts = [
+          observed('authorization', 'authorized', approvalStart, approvalObserved),
+          observed('reservation', 'held', sweepStarted, boundary),
+          observed(
+            'physical-dispatch',
+            revoked ? 'refused-before-dispatch' : 'attempted',
+            sweepStarted,
+            revoked ? sweepSettled : boundary
+          )
+        ];
+        if (!revoked)
+          facts.push(
+            observed(
+              'provider-receipt',
+              accepted ? 'response-received' : 'outcome-unknown',
+              boundary,
+              sweepSettled,
+              accepted
+            )
+          );
+        facts.push(
+          observed('cold-read', accepted ? 'verified' : 'unchanged-after-failure', restart)
+        );
+        const diagnostic = await acceptanceDiagnostic(
+          t,
+          projectDir,
+          'daily-watch',
+          accepted ? 1 : revoked ? 2 : 3,
+          facts
+        );
+        assert.equal(
+          diagnostic.find((row) => row.stage === 'physical-dispatch').code,
+          revoked ? 'refused-before-dispatch' : 'attempted'
+        );
+        const receipt = diagnostic.find((row) => row.stage === 'provider-receipt');
+        if (revoked) assert.equal(receipt, undefined);
+        else
+          assert.deepEqual(
+            [receipt.code, receipt.usageReceiptComplete],
+            accepted ? ['response-received', true] : ['outcome-unknown', false]
+          );
+        assert.doesNotMatch(
+          JSON.stringify(diagnostic),
+          /fixture planet|api.openai.com|placeholder|synthetic lost response/
+        );
+      }
     }
   );
 }

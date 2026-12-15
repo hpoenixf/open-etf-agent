@@ -12,6 +12,7 @@ import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import { loadProjectSources } from '../src/research-project/sources.mts';
 import { inspectResearchCapacity } from '../src/research-project/project.mts';
 import { createHash } from 'node:crypto';
+import { acceptanceDiagnostic, observed } from './fixtures/paid-acceptance-diagnostics.mjs';
 
 const liveConfig = {
   gateway: {
@@ -97,7 +98,7 @@ const nativeFinal = (text) =>
 const createPath = async (gui) =>
   '/api/conversations/' + (await gui.post('/api/conversations', {}).then((r) => r.json())).id;
 
-async function launch(t, config = liveConfig, refusal) {
+async function launch(t, config = liveConfig, refusal, transportWitness) {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/owner-pdf-'));
   const instances = [];
@@ -113,6 +114,7 @@ async function launch(t, config = liveConfig, refusal) {
   const sendCall = native ? nativeCall : call,
     sendFinal = native ? nativeFinal : final;
   const fetchImpl = async (_url, options, reservation) => {
+    transportWitness?.(performance.now());
     assert.equal(String(_url), config.gateway.endpoint);
     const body = JSON.parse(options.body);
     assert.equal(body.model, config.gateway.model);
@@ -143,6 +145,7 @@ async function launch(t, config = liveConfig, refusal) {
       );
     }
     sent.push(body);
+    if (refusal === 'transport-unknown') throw new TypeError('synthetic lost provider response');
     if (refusal) return new Response('upstream-private-detail', { status: refusal });
     const tools = body.tools.map((x) => (native ? x.name : x.function.name)),
       results = native
@@ -621,3 +624,71 @@ sourceBoundTest(
     assert.deepEqual(await usage(), receipt);
   }
 );
+
+test('source-bound PDF acceptance distinguishes refusal before transport from an unknown dispatch', async (t) => {
+  let dispatchedAt;
+  const { start, sent, projectDir } = await launch(t, responsesPdf, 'transport-unknown', (at) => {
+    dispatchedAt = at;
+  });
+  const gui = await start();
+  const path = await createPath(gui);
+  const { id } = await gui.upload(path, pdf('text')).then((r) => r.json());
+  const message = {
+    messageId: 'paid-diagnostic-fixture',
+    question: 'Read physical page three (synthetic fixture).',
+    attachmentId: id
+  };
+  const refusedStart = performance.now();
+  assert.equal(
+    (await gui.post(path + '/messages', { ...message, approveLive: false })).status,
+    400
+  );
+  const refusedEnd = performance.now();
+  assert.equal(sent.length, 0);
+  assert.equal(dispatchedAt, undefined);
+  assert.deepEqual((await gui.get(path).then((r) => r.json())).messages, []);
+  const refusal = await acceptanceDiagnostic(t, projectDir, 'pdf', 1, [
+    observed('authorization', 'refused', refusedStart, refusedEnd),
+    observed('physical-dispatch', 'refused-before-dispatch', refusedStart, refusedEnd)
+  ]);
+  assert.deepEqual(
+    refusal.map((row) => row.code),
+    ['refused', 'refused-before-dispatch']
+  );
+
+  const approvalStart = performance.now();
+  assert.equal((await gui.post(path + '/messages', { ...message, approveLive: true })).status, 202);
+  const approvalObserved = performance.now();
+  const turn = await settled(gui, path, message.messageId);
+  const receiptObserved = performance.now();
+  assert.equal(turn.status, 'failed');
+  assert.equal(turn.code, 'OPENAI_RESPONSES_OUTCOME_UNKNOWN');
+  assert.equal(sent.length, 1);
+  assert.ok(Number.isFinite(dispatchedAt));
+  const receipt = await inspectResearchCapacity({ projectDir, runId: turn.runId });
+  assert.equal(receipt.requests.length, 1);
+  assert.equal(receipt.requests[0].state, 'unknown');
+  await gui.close();
+
+  const restart = performance.now();
+  const cold = await start();
+  assert.deepEqual(await settled(cold, path, message.messageId), turn);
+  assert.deepEqual(await inspectResearchCapacity({ projectDir, runId: turn.runId }), receipt);
+  assert.equal(sent.length, 1);
+  const unknown = await acceptanceDiagnostic(t, projectDir, 'pdf', 2, [
+    observed('authorization', 'authorized', approvalStart, approvalObserved),
+    observed('reservation', 'held', approvalStart, dispatchedAt),
+    observed('physical-dispatch', 'attempted', approvalStart, dispatchedAt),
+    observed('provider-receipt', 'outcome-unknown', dispatchedAt, receiptObserved),
+    observed('cold-read', 'unchanged-after-failure', restart)
+  ]);
+  assert.deepEqual(
+    unknown.map((row) => row.code),
+    ['authorized', 'held', 'attempted', 'outcome-unknown', 'unchanged-after-failure']
+  );
+  assert.ok(unknown.every((row) => !row.usageReceiptComplete));
+  assert.doesNotMatch(
+    JSON.stringify([unknown, refusal]),
+    /synthetic fixture|fixture-placeholder|provider response|paid-diagnostic-fixture/
+  );
+});
