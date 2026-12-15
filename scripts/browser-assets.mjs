@@ -12,6 +12,7 @@ const browserAssets = new Map(
     'owner-memory',
     'home-recommendations',
     'schedule-management-page',
+    'saved-research',
     'public-pdf-navigation',
     'guest',
     'gui'
