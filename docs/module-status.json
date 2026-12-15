@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.7",
-  "reviewedSource": "4569999a2d990ce7e7679af4d3c711c3fd75d679",
+  "reviewedVersion": "1.2.8",
+  "reviewedSource": "7ed8f55215e7d8d9a2fb719b67fe662d1899c507",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.7-owner-memory-recall.md",
+  "evidence": "docs/handoffs/v1.2.8-daily-worker-rollback.md",
   "layers": [
     {
       "id": "L1",
@@ -162,7 +162,7 @@
         "zh": "固定输入；本地 CLI 管理",
         "en": "Frozen inputs; local CLI organization"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/research-project/project.mts",
       "kind": "module",
       "article": {
@@ -205,14 +205,14 @@
       "group": "task",
       "name": "Schedule",
       "summary": {
-        "en": "PostgreSQL-backed scheduled research",
-        "zh": "由 PostgreSQL 承接定时研究"
+        "en": "Dedicated daily loop and rollback",
+        "zh": "独立日报执行循环与回退"
       },
       "boundary": {
-        "en": "No hosted cutover or data migration",
-        "zh": "不切换托管环境或迁移旧库"
+        "en": "Real DB; synthetic model and mail",
+        "zh": "真实数据库，模拟模型和邮件"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/schedule-delivery/service.mjs",
       "kind": "module",
       "article": {
@@ -562,7 +562,7 @@
         "en": "Original ESM entry and proof formats",
         "zh": "保留原 ESM 入口与证明格式"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime/driver.mts",
       "kind": "module",
       "article": {
@@ -712,7 +712,7 @@
         "zh": "新任务复核授权，未知调用不重发",
         "en": "New scope; no uncertain call replay"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/mcp/session.mts",
       "kind": "module",
       "article": {
