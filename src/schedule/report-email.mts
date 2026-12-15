@@ -71,6 +71,7 @@ type State = {
 type Occurrence = { directory: string; occurrenceId: string };
 type Delivery = Occurrence & {
   reportRef: ReportBinding;
+  originalReportRef?: ReportBinding;
   destination: VerifiedDestination;
   readCompletedReport: (ref: ReportBinding) => MaybePromise<unknown>;
   transport: Transport;
@@ -344,6 +345,7 @@ export async function deliverScheduledReportEmail({
   directory,
   occurrenceId,
   reportRef,
+  originalReportRef,
   destination,
   readCompletedReport,
   transport,
@@ -361,7 +363,23 @@ export async function deliverScheduledReportEmail({
   const template = fullReport ? fullReportDetails(fullReport, ref) : null;
   const intent = emailIntent(key, target, ref, template, fullReport);
   const { idempotencyKey } = intent;
-  if (view.intent && !matches(view.intent, intent)) fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
+  if (view.intent && !matches(view.intent, intent)) {
+    // Historical briefs were sent with the original body binding. Recognize a
+    // matching closed receipt without rewriting it or sending different bytes.
+    const original = originalReportRef && reportBinding(originalReportRef);
+    if (
+      original &&
+      original.conversationId === ref.conversationId &&
+      original.messageId === ref.messageId &&
+      original.runId === ref.runId &&
+      matches(view.intent, emailIntent(key, target, original, template, fullReport)) &&
+      (view.status === 'accepted' ||
+        view.status === 'unknown' ||
+        (view.status === 'not-dispatched' && !(view.canRetry && retryNotDispatched)))
+    )
+      return publicView(view);
+    fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
+  }
   if (
     view.status !== 'not-started' &&
     !(view.status === 'not-dispatched' && view.canRetry && retryNotDispatched === true)
@@ -474,7 +492,9 @@ export async function readCompletedConversationEmailReport({
   };
   // Bind a changed presentation to both the original revision and the exact
   // bytes being dispatched. Never consult a live source or a browser-supplied URL.
-  const present = async (report: typeof canonical) => {
+  const present = async (
+    report: typeof canonical
+  ): Promise<typeof canonical & { originalReportRef?: ReportBinding }> => {
     if (!message.input.dailyResearch || !dailyBriefLabel(message.input.text)) return report;
     if (
       typeof report.text !== 'string' ||
@@ -500,6 +520,7 @@ export async function readCompletedConversationEmailReport({
     if (text === report.text) return report;
     return {
       ...report,
+      originalReportRef: reportBinding(report),
       revisionId: 'daily-brief:' + hash(JSON.stringify([report.revisionId, report.sha256])),
       text,
       sha256: hash(text)
@@ -584,6 +605,7 @@ export function createScheduledReportEmailHook({
     return deliverScheduledReportEmail({
       ...delivery,
       reportRef: ref,
+      originalReportRef: ref.originalReportRef,
       destination,
       readCompletedReport: read,
       recheckDestination: () => (signal?.aborted ? null : resolveConfirmedDestination(selector)),
