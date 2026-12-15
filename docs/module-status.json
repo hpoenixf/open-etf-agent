@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.4",
-  "reviewedSource": "494798f6240e1214154bfa13431c8be1efd655cf",
+  "reviewedVersion": "1.3.5",
+  "reviewedSource": "7cee58fc6db72a29be47aa78109d156551d65913",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.4-workspace-material-preflight.md",
+  "evidence": "docs/handoffs/v1.3.5-read-only-saved-research.md",
   "layers": [
     {
       "id": "L1",
@@ -187,7 +187,7 @@
         "en": "Enabled local Owner Workspace only",
         "zh": "仅显式启用的本地工作台"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/research-project/materials.mts",
       "kind": "module",
       "article": {
@@ -1105,14 +1105,14 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "PostgreSQL-backed local Workspace",
-        "zh": "由 PostgreSQL 承接本地工作台"
+        "en": "Browse original saved reports",
+        "zh": "按标题查找并回读原报告和引用"
       },
       "boundary": {
-        "en": "Optional no-key Compose trial",
-        "zh": "可选免模型密钥的 Compose 试用"
+        "en": "Read-only; authenticated Owner only",
+        "zh": "限已登录的 Owner，只读"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {

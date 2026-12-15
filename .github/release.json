@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.4",
-  "notes": "## Workspace material preflight\n\nIn the explicitly enabled local Owner Workspace, preview one retained PDF plus one UTF-8 text/CSV, freeze the authorized evidence list, and separately confirm a new research Run. Preview and freeze do not invoke the model. Retired material blocks new work; previously admitted work can still read its original receipt without replay. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.4/docs/handoffs/v1.3.4-workspace-material-preflight.md).\n\n## 中文\n\n显式开启资料绑定的本地 Owner 工作台支持预览、冻结一份 PDF 和一份文本或 CSV。研究仍由用户单独确认；资料移除只阻止新任务，不重跑旧任务。仅发布 GitHub。\n"
+  "version": "1.3.5",
+  "notes": "## Read-only saved research\n\nIn an authenticated PostgreSQL Owner Workspace, use Research results to filter completed reports by title, reopen the original report and citations from a stable link, and see when the original is unavailable. Reading never creates a new Run. This release does not enable guest access, editing, export, template reuse, or a hosted rollout. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.5/docs/handoffs/v1.3.5-read-only-saved-research.md).\n\n## 中文\n\n已登录的 PostgreSQL Owner 工作台可从「研究成果」按标题筛选已交付报告，用固定链接读回原报告及引用。原件缺失时明确提示，不会重跑。不开放游客、编辑、导出、模板复用或托管部署。仅发布 GitHub。\n"
 }
