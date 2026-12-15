@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.2.9",
-  "reviewedSource": "890f83a05aec1e040cbfe3ea0d45b6ec8ea8b37c",
+  "reviewedVersion": "1.2.10",
+  "reviewedSource": "a4ee583d2404c46079515efd9ecd1024ba38df80",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.2.9-publication-ownership.md",
+  "evidence": "docs/handoffs/v1.2.10-report-owner-readback.md",
   "layers": [
     {
       "id": "L1",
@@ -262,7 +262,7 @@
         "en": "Session owns publication truth",
         "zh": "发布事实以 Session 为准"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/session/owner.mts",
       "kind": "module",
       "article": {
@@ -562,7 +562,7 @@
         "en": "Unknown effects cannot publish",
         "zh": "有未确认结果时不发布"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/runtime/driver.mts",
       "kind": "module",
       "article": {
@@ -680,14 +680,14 @@
       "group": "tools",
       "name": "Tool Host",
       "summary": {
-        "zh": "工具宿主检查点类型化",
-        "en": "Typed tool-host checkpoints"
+        "en": "Tool bindings and authorization",
+        "zh": "工具绑定与授权"
       },
       "boundary": {
-        "zh": "保留已落盘的指纹",
-        "en": "Preserves persisted fingerprints"
+        "en": "Host retains replay and policy veto",
+        "zh": "拒绝重放和授权否决仍归 Host"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/tools/host.mts",
       "kind": "module",
       "article": {
@@ -955,14 +955,14 @@
       "group": "delivery",
       "name": "Report",
       "summary": {
-        "zh": "生成带来源的正文",
-        "en": "Compose source-linked report"
+        "en": "Immutable report readback",
+        "zh": "核验不可变报告原件"
       },
       "boundary": {
-        "zh": "读得懂 ≠ 金融结论准确",
-        "en": "Readable ≠ financially accurate"
+        "en": "Bytes, manifest and original receipt",
+        "zh": "报告原件、清单和原回执"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/artifacts/report.mts",
       "kind": "module",
       "article": {

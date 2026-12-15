@@ -592,12 +592,15 @@ test(
 );
 
 test(
-  'one-to-two-to-one Daily Workers preserve an in-flight claim and a lost mail acknowledgement',
+  'one-to-two-to-one Daily Workers preserve cited originals across crash, drain and rollback',
   dailyHttpPostgres,
   async (t) => {
     const { fork } = await import('node:child_process');
     const { once } = await import('node:events');
     const { createHash } = await import('node:crypto');
+    const { inspectResearchTask, readResearchPublication, inspectResearchCapacity } =
+      await import('../src/research-project/project.mts');
+    const { loadProjectSources } = await import('../src/research-project/sources.mts');
     const children = [];
     t.after(async () => {
       await Promise.all(
@@ -618,7 +621,7 @@ test(
     async function launch(role, scenario = 'normal') {
       const child = fork(
         new URL('./fixtures/daily-worker-role-process.mjs', import.meta.url),
-        [projectDir, role, scenario],
+        [projectDir, role, scenario, 'cited'],
         {
           stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
           execArgv: [
@@ -695,11 +698,13 @@ test(
     const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
     const due = Date.parse('2026-11-22T08:00:00+08:00');
     const today = '2026-11-22';
+    const url = 'https://example.com/topology-daily';
     const tomorrow = '2026-11-23';
+    const afterRollback = '2026-11-24';
     const primaryWeb = await launch('web');
     assert.equal(primaryWeb.type, 'ready');
     const watch = await read(primaryWeb, watchPath, {
-      question: 'Read the original synthetic Daily evidence',
+      question: '早报：核查公告 ' + url,
       localTime: '08:00',
       enabled: true,
       emailEnabled: true,
@@ -733,8 +738,30 @@ test(
     assert.equal(published.runId, submitted.runId);
     assert.equal(published.status, 'completed');
     const report = await read(primaryWeb, bodyPath(published));
-    assert.equal(report.body.text, 'Exact scheduled answer.');
+    assert.match(report.body.text, /^12 units\./);
     assert.equal(digest(report.body.text), digest(attempt.text));
+    async function snapshot(row, expectedHarness) {
+      const task = { projectDir, runId: row.runId };
+      const { definition, run } = await inspectResearchTask(task);
+      assert.equal(definition.harness, expectedHarness);
+      assert.deepEqual(run.rootUsage, { model: 2, tool: 1 });
+      const publication = await readResearchPublication(task);
+      assert.equal(publication.publication.receipt.runId, row.runId);
+      assert.equal(publication.publication.receipt.revision, 1);
+      const [, manifestSha256] = publication.publication.content.text.match(
+        /\[\[WEB:([a-f0-9]{64}):1\]\]/
+      );
+      const { catalog } = await loadProjectSources({ projectDir, manifestSha256 });
+      const [source] = catalog.documents;
+      assert.equal(source.web.finalUrl, url);
+      assert.ok(source.web.retrievedAt);
+      assert.equal(
+        Buffer.from(source.originalBase64, 'base64').toString(),
+        '<main>Confirmed amount: 12 units.</main>'
+      );
+      return { publication, source, capacity: await inspectResearchCapacity(task) };
+    }
+    const originalEvidence = await snapshot(published, undefined);
     const receipt = (day) =>
       inspectScheduledEmailDelivery({
         directory: join(projectDir, 'scheduled-email'),
@@ -754,12 +781,13 @@ test(
     assert.deepEqual(await original.exited, [null, 'SIGKILL']);
     assert.equal((await sweeping).name, 'AbortError');
     await primaryWeb.close();
-    const survivor = await launch('scheduled-worker');
+    const survivor = await launch('scheduled-worker', 'drain');
+    assert.equal(survivor.error, undefined);
     assert.equal(survivor.type, 'ready');
     assert.notEqual(survivor.pid, original.pid);
     for (const at of [due, due + 60000]) {
-      const { calls, mail } = await survivor.send('sweep', at);
-      assert.deepEqual({ calls, mail }, { calls: 0, mail: [] });
+      const { calls, mail, sourceRequests } = await survivor.send('sweep', at);
+      assert.deepEqual({ calls, mail, sourceRequests }, { calls: 0, mail: [], sourceRequests: 0 });
     }
     const coldWeb = await launch('web');
     assert.equal(coldWeb.type, 'ready');
@@ -769,33 +797,62 @@ test(
     assert.deepEqual(await read(coldWeb, bodyPath(cold)), report);
     assert.deepEqual(await receipt(today), { status: 'unknown', attempts: 1 });
 
-    // Rolling back all the way to one active Worker may only consume a new
-    // day, not treat the previous receipt as permission to send again.
+    assert.deepEqual(await snapshot(cold, undefined), originalEvidence);
+
+    // B owns only newly admitted work. Release its fence only after the admitted
+    // delivery is settled, even while A (the rollback candidate) is starting.
     const nextDue = due + 86400000;
+    const awaitingAck = survivor.wait((message) => message.type === 'relay-awaiting-ack');
+    const nextSweep = survivor.send('sweep', nextDue).catch((error) => error);
+    const nextAttempt = await awaitingAck;
+    assert.notEqual(nextAttempt.idempotencyKey, attempt.idempotencyKey);
+    const next = (await read(coldWeb)).items[0].history.find((row) => row.date === tomorrow);
+    assert.notEqual(next.runId, cold.runId);
+    const nextEvidence = await snapshot(next, 'single-call@1');
+    const draining = survivor.wait((message) => message.type === 'draining');
+    const closing = survivor.close().catch((error) => error);
+    await draining;
+    const prematureRollback = await launch('scheduled-worker');
+    assert.equal(prematureRollback.error, 'SCHEDULED_WORKER_ALREADY_RUNNING');
+    assert.deepEqual(await prematureRollback.exited, [1, null]);
+    await survivor.send('release-relay');
+    const settled = await nextSweep;
+    if (settled instanceof Error) throw settled;
+    const { calls, mail, sourceRequests } = settled;
+    assert.deepEqual([calls, sourceRequests, mail.length], [2, 2, 1]);
+    const closed = await closing;
+    if (closed instanceof Error) throw closed;
+
+    const rollback = await launch('scheduled-worker');
+    assert.equal(rollback.type, 'ready');
     for (const at of [nextDue, nextDue + 60000]) {
-      const { calls, mail } = await survivor.send('sweep', at);
-      assert.equal(calls, 1);
-      assert.deepEqual(mail, [{ to: 'watch@example.invalid', text: report.body.text }]);
+      const { calls, mail, sourceRequests } = await rollback.send('sweep', at);
+      assert.deepEqual({ calls, mail, sourceRequests }, { calls: 0, mail: [], sourceRequests: 0 });
     }
+    const nextDay = await rollback.send('sweep', nextDue + 86400000);
+    assert.deepEqual([nextDay.calls, nextDay.sourceRequests, nextDay.mail.length], [2, 2, 1]);
     const history = (await read(coldWeb)).items[0].history;
-    assert.equal(history.length, 2);
+    assert.equal(history.length, 3);
     assert.deepEqual(
       history.find((row) => row.date === today),
       cold
     );
-    const next = history.find((row) => row.date === tomorrow);
-    assert.notEqual(next?.runId, cold.runId);
-    assert.equal(next?.emailStatus, 'accepted');
-    assert.deepEqual(await receipt(today), { status: 'unknown', attempts: 1 });
+    assert.deepEqual(await snapshot(cold, undefined), originalEvidence);
+    assert.deepEqual(await snapshot(next, 'single-call@1'), nextEvidence);
+    assert.equal(await receipt(today).then((record) => record.attempts), 1);
     assert.deepEqual(await receipt(tomorrow), {
       status: 'accepted',
       attempts: 1,
       receiptId: 'fixture-receipt'
     });
+    const fresh = history.find((row) => row.date === afterRollback);
+    assert.notEqual(fresh.runId, next.runId);
+    assert.notEqual(fresh.runId, cold.runId);
+    await snapshot(fresh, undefined);
     assert.deepEqual(await outboxFor('intent.json'), originalIntent);
     assert.deepEqual(await outboxFor('attempt-1.json'), originalAttempt);
     await assert.rejects(outboxFor('attempt-2.json'), { code: 'ENOENT' });
-    await survivor.close();
+    await rollback.close();
     await coldWeb.close();
   }
 );
