@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { buildDailyQuestion } from '../src/conversation/daily-context.mts';
 import {
@@ -11,7 +12,12 @@ import {
   cancelResearchTask
 } from '../src/research-project/project.mts';
 import { loadProjectSources } from '../src/research-project/sources.mts';
-import { dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
+import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
+import {
+  createScheduledReportEmailHook,
+  inspectScheduledEmailDelivery
+} from '../src/schedule/report-email.mts';
+import { dailyHttpPostgres, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 
 const endpoint = 'https://opencode.ai/inference/go/openai/v1/chat/completions';
@@ -214,3 +220,156 @@ test('Daily Project: native → single-call → native keeps original grants, ev
   assert.equal(calls, 9);
   assert.equal(network.calls.length, 6);
 });
+
+test('only a dedicated non-trial Worker accepts a Daily loop override', async () => {
+  const option = { dailyBriefHarness: serial };
+  const refused = /INVALID_DAILY_BRIEF_HARNESS/;
+  await assert.rejects(startLocalGui(option), refused);
+  await assert.rejects(startLocalScheduledWorker({ dailyBriefHarness: 'other' }), refused);
+  await assert.rejects(
+    startLocalScheduledWorker({ ...option, isolatedDailyOpenAITrial: true }),
+    refused
+  );
+});
+
+test(
+  'Daily Worker rollback retains the cited original and never resends an unknown delivery',
+  dailyHttpPostgres,
+  async (t) => {
+    const env = {
+      ETF_GUI_PROVIDER_KEY: 'fixture-placeholder',
+      ETF_GUI_DAILY_AUTORUN: '1',
+      ETF_GUI_DAILY_WATCH_SKILL: 'daily-watch-brief',
+      ETF_GUI_DAILY_WATCH_SKILL_SCOPE: 'labeled'
+    };
+    const liveConfig = {
+      gateway: {
+        endpoint,
+        provider: config.gateway.provider,
+        model: config.gateway.model,
+        apiKeyEnv: config.gateway.apiKeyEnv
+      },
+      connectivity: config.ownerConnectivity,
+      limits: config.limits
+    };
+    const workspace = await dailyHttpWorkspace(t, {
+      liveConfig,
+      env,
+      postgres: true,
+      prefix: 'daily-loop-worker'
+    });
+    const { projectDir } = workspace;
+    const network = mockWebNetwork(t, {
+      passthroughLoopback: true,
+      routes: {
+        [robots]: { body: 'User-agent: *\nAllow: /\n' },
+        [url]: { body: html, headers: { 'content-type': 'text/html; charset=utf-8' } }
+      }
+    });
+    const sent = [];
+    const observed = [];
+    let calls = 0;
+    let now = Date.parse(asOf) - 60_000;
+    const options = {
+      projectDir,
+      liveConfig,
+      env,
+      dailyClock: () => now,
+      async fetchImpl(request, init) {
+        calls++;
+        assert.equal(String(request), endpoint);
+        const { messages, tools } = JSON.parse(init.body);
+        const result = messages.find((m) => m.role === 'tool');
+        if (!result) {
+          assert.ok(tools.some((tool) => tool.function.name === 'public_web_read'));
+          return response({ tool_calls: [read('one')] }, 'tool_calls');
+        }
+        const { value } = JSON.parse(result.content);
+        assert.match(value.text, /12 units/);
+        observed.push(value.retrievedAt);
+        return response({ content: '12 units. [[WEB:' + value.manifestSha256 + ':1]]' }, 'stop');
+      },
+      onDailyCompleted: createScheduledReportEmailHook({
+        resolveConfirmedDestination: () => ({
+          address: 'watch@example.invalid',
+          enabled: true,
+          verified: true,
+          version: 'loop-test'
+        }),
+        transport({ text, idempotencyKey }) {
+          sent.push({ text, idempotencyKey });
+          return { status: 'unknown' };
+        }
+      })
+    };
+    const web = await workspace.launch({ ...options, processRole: 'web' });
+    const saved = await web.post('/api/daily-watch', {
+      question: '早报：核查公告 ' + url,
+      localTime: '09:00',
+      enabled: true,
+      emailEnabled: true,
+      emailConsentToken: (await web.daily()).emailConsentToken
+    });
+    assert.equal(saved.status, 201);
+    const { id } = await saved.json();
+    const history = async () => (await web.daily()).items.find((item) => item.id === id).history;
+    let worker = await startLocalScheduledWorker({ ...options, dailyBriefHarness: serial });
+    t.after(() => worker.close());
+    now = Date.parse(asOf);
+    await worker.sweepDaily();
+    const [original] = await history();
+    assert.equal(original.status, 'completed');
+    assert.equal(original.emailStatus, 'unknown');
+    const task = { projectDir, runId: original.runId };
+    const { definition, run } = await inspectResearchTask(task);
+    assert.equal(definition.harness, serial);
+    assert.equal(
+      run.definition.bindings.adapters.find((a) => a.id === 'execution-loop')?.version,
+      serial
+    );
+    assert.deepEqual(run.rootUsage, { model: 2, tool: 1 });
+    const output = await readResearchPublication(task);
+    const ledger = await inspectResearchCapacity(task);
+    const { receipt, content } = output.publication;
+    assert.equal(receipt.runId, original.runId);
+    assert.equal(receipt.revision, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].text, content.text);
+    const [, manifestSha256] = content.text.match(/\[\[WEB:([a-f0-9]{64}):1\]\]/);
+    const evidence = () => loadProjectSources({ projectDir, manifestSha256 });
+    const [document] = (await evidence()).catalog.documents;
+    assert.equal(document.web.finalUrl, url);
+    assert.ok(document.web.retrievedAt);
+    assert.deepEqual(observed, [document.web.retrievedAt]);
+    assert.equal(Buffer.from(document.originalBase64, 'base64').toString(), html);
+    const delivery = () =>
+      inspectScheduledEmailDelivery({
+        directory: join(projectDir, 'scheduled-email'),
+        occurrenceId: id + ':' + original.date
+      });
+    const uncertain = await delivery();
+    assert.equal(uncertain.status, 'unknown');
+    assert.equal(uncertain.attempts, 1);
+    await worker.close();
+    worker = await startLocalScheduledWorker(options);
+    await worker.sweepDaily();
+    assert.deepEqual(await history(), [original]);
+    assert.deepEqual([calls, network.calls.length, sent.length], [2, 2, 1]);
+
+    // The new default applies to tomorrow's occurrence, never yesterday's receipt.
+    now += 86_400_000;
+    await worker.sweepDaily();
+    const [next, previous] = await history();
+    assert.deepEqual(previous, original);
+    assert.notEqual(next.runId, original.runId);
+    assert.equal(next.status, 'completed');
+    const fresh = await inspectResearchTask({ projectDir, runId: next.runId });
+    assert.equal(fresh.definition.harness, undefined);
+    assert.deepEqual([calls, network.calls.length, sent.length], [4, 4, 2]);
+    assert.notEqual(sent[1].idempotencyKey, sent[0].idempotencyKey);
+    assert.deepEqual(await delivery(), uncertain);
+    assert.deepEqual(await readResearchPublication(task), output);
+    assert.deepEqual(await inspectResearchCapacity(task), ledger);
+    assert.deepEqual((await evidence()).catalog.documents, [document]);
+  }
+);
