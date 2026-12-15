@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.2",
-  "notes": "## Explicit first hop for ordinary Owner chat\n\nOperators can opt new ordinary Owner chats into OpenAI Responses first, without simulating an unavailable default provider. The existing authorization and budget still apply; tool continuation stays on the frozen route, and unknown outcomes are not replayed. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.2/docs/handoffs/v1.3.2-explicit-owner-chat-route.md).\n\n## 中文\n\n普通 Owner 对话可显式选 OpenAI Responses 首跳，默认路由不变。授权和预算沿用原规矩，结果未知不重发。仅发布 GitHub，不切预发或生产。\n"
+  "version": "1.3.3",
+  "notes": "## Sanitized acceptance diagnostics\n\nPDF and Daily Watch acceptance can emit a separate, bounded artifact distinguishing refusal before dispatch from an unknown result after an attempt. No prompts, reports, secrets, accounts, or addresses are recorded. This is a synthetic acceptance tool, not a change to live model routing, accounting, or delivery. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.3/docs/handoffs/v1.3.3-sanitized-acceptance-diagnostics.md).\n\n## 中文\n\nPDF 与 Daily Watch 的验收共用脱敏诊断，区分未派发和派发结果未知。只验证验收工具，不改生产路由、账本或投递。仅发布 GitHub。\n"
 }
