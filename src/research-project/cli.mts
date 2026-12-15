@@ -46,6 +46,7 @@ import {
   cancelResearchChild
 } from './project.mts';
 import { importProjectSources, loadProjectSources } from './sources.mts';
+import { compareProjectSources } from './source-disagreement.mts';
 import { inspectResearchKnowledge } from './project.mts';
 import { queryImportedKnowledge } from '../knowledge/imported.mts';
 import {
@@ -111,6 +112,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   source acquire --project DIR --acquisition ID --urls JSON_FILE --approve-public-fetch
       [--redirects JSON_FILE] [--base-manifest SHA256] [--network-profile platform-doh-pinned@1]
   source acquisition --project DIR --acquisition ID
+  source compare --project DIR --selection JSON_FILE (retained plain-text evidence only)
   run submit --project DIR --run ID --question TEXT_FILE (--manifest SHA256 | --approve-public-fetch) [--skill ID]
       [--approve-provider --approve-data --approve-cost]
       [--knowledge-vectors JSON_FILE] [--report-delivery artifact-required@1] [--specialists JSON_FILE] [--memory-mode temporary | --memory-mode selected --memory-entries JSON_FILE | --memory-intents JSON_FILE] [--task-time JSON_FILE] [--schedule JSON_FILE]
@@ -264,6 +266,7 @@ const specifications = {
     'network-profile?'
   ],
   'source acquisition': ['project', 'acquisition'],
+  'source compare': ['project', 'selection'],
   'run submit': [
     'project',
     'run',
@@ -848,6 +851,16 @@ export async function runResearchCli(
     if (command === 'source list') {
       await inspectResearchProject({ projectDir });
       emit(sourceResult(await loadProjectSources({ projectDir, manifestSha256: o.manifest })));
+      return 0;
+    }
+    if (command === 'source compare') {
+      emit(
+        await compareProjectSources(
+          projectDir,
+          await readProjectJson(o.selection, 8192),
+          process.env.OPEN_ETF_SOURCE_REVISION_AUTHORITY
+        )
+      );
       return 0;
     }
     if (command === 'source acquisition') {
