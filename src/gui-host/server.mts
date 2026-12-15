@@ -180,6 +180,7 @@ type WebSubmission = {
     baseline: Record<string, unknown> | null;
   };
   dailyBrief?: { skill: unknown; asOf: string };
+  dailyBriefHarness?: Parameters<typeof submitConversationMessage>[0]['dailyBriefHarness'];
   chartSkill?: string;
   researchDepth?: string;
   reasoningEffort?: string;
@@ -227,6 +228,8 @@ type WorkspaceOptions = {
   dailyClock?: () => number;
   onDailyCompleted?: (job: MailJob) => Promise<MailReceipt | undefined>;
   dailyBriefCopy?: DailyBriefCopyPolicy;
+  // Dedicated Worker composition only. Never read from a watch or an HTTP request.
+  dailyBriefHarness?: WebSubmission['dailyBriefHarness'];
   // Trusted test launcher only. Never read this from a browser or infer it from a Key.
   isolatedDailyOpenAITrial?: true;
   smtpOptions?: Parameters<typeof prepareScheduledSmtp>[1];
@@ -519,6 +522,7 @@ async function openWorkspace(
     dailyClock,
     onDailyCompleted,
     dailyBriefCopy,
+    dailyBriefHarness,
     isolatedDailyOpenAITrial,
     smtpOptions,
     ownerDailyDigest,
@@ -534,6 +538,13 @@ async function openWorkspace(
   } = options;
   if (!['combined', 'web', 'scheduled-worker'].includes(processRole))
     reject(400, 'INVALID_GUI_PROCESS_ROLE');
+  if (
+    dailyBriefHarness !== undefined &&
+    (dailyBriefHarness !== 'single-call@1' ||
+      processRole !== 'scheduled-worker' ||
+      isolatedDailyOpenAITrial)
+  )
+    reject(400, 'INVALID_DAILY_BRIEF_HARNESS');
   if (typeof configuredProjectDir !== 'string') reject(400, 'GUI_PROJECT_REQUIRED');
   const consumesDaily = processRole !== 'web';
   if (
@@ -1435,6 +1446,7 @@ async function openWorkspace(
             revision: occurrence.revision,
             baseline
           },
+          dailyBriefHarness: dailyBriefLabel(question) ? dailyBriefHarness : undefined,
           dailyBrief:
             dailyBriefSkill && (!labeledDailyBriefOnly || dailyBriefLabel(question))
               ? { skill: dailyBriefSkill, asOf: new Date((dailyClock ?? Date.now)()).toISOString() }
