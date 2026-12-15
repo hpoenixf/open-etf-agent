@@ -1507,8 +1507,7 @@ async function openWorkspace(
                     frozen.approvalSha256 !== permit.approvalSha256 ||
                     !dailyConfigVersion ||
                     !runId ||
-                    ordinal !== 1 ||
-                    !(await holdsDailyFence())
+                    ordinal !== 1
                   )
                     reject(409, 'DAILY_OPENAI_SCOPE_CHANGED');
                   const claim = {
@@ -1518,9 +1517,15 @@ async function openWorkspace(
                     question,
                     scheduledAtMs: permit.scheduledAtMs
                   };
+                  // Project config and the Watch ledger have different owners. Read the
+                  // config first so no filesystem await follows the final PG veto.
                   const current = occurrence.provider
-                    ? await daily.currentScheduledProvider(claim, frozen, runId)
-                    : await daily.currentTrial(claim, dailyConfigVersion, runId);
+                    ? dailyWatchConfigVersion(await inspectResearchProject({ projectDir })) ===
+                        frozen.configSha256 &&
+                      (await holdsDailyFence()) &&
+                      (await daily.currentScheduledProvider(claim, frozen, runId))
+                    : (await daily.currentTrial(claim, dailyConfigVersion, runId)) &&
+                      (await holdsDailyFence());
                   if (!current || hostSignal.signal.aborted)
                     reject(409, 'DAILY_OPENAI_SCOPE_CHANGED');
                   if (!occurrence.provider)

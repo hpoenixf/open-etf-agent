@@ -43,7 +43,7 @@
 - DBA 可先应用 `scripts/deploy/postgres-daily-provider-grants.sql`；普通 Go 工作台不需要这份可选迁移。专用 Worker 必须已经配置独立 OpenAI Responses 适配器且未启用私有连通工具。只对该 Worker 显式设置 `ETF_GUI_DAILY_OPENAI_RECURRING=1`。不要改 Project 配置来强行迁移历史任务。
 - `startLocalScheduledWorker` 的受信调用者通过 `dailyOpenAIProvider.watchRevision(id)` 读取此定义的版本，用 `approve(id, revision, approval)` 写入授予。批准契约的闭合字段如下，不含密钥或收件人；实际值必须来自运维人的明确确认，不能由模型或用户消息推断。
 - `startsAtMs` 和 `expiresAtMs` 是 epoch 毫秒，从未来开始，最长 90 天；每个本地日程仅在发生后 30 分钟内可领用。批准不会补跑。改问题、时刻、开关、交付范围或项目配置后须重新确认。撤销用 `revoke(id, revision)`；若要让这条追踪未来重新走 Go，需要另行明确调用 `restoreDefaultGo(id, revision)`。
-- 调用限额是每次发生 **最多一次模型请求**、序列化输入字节数和回复 token 上限，不是美元余额或实际账单。独立请求出站前再次核对原授权；用量回执缺失或远端结果不明时保留原预约，不补发、不换模型。#197 的一次真实合成试验不等于此持续模式已做真实验收或已部署。
+- 调用限额是每次发生 **最多一次模型请求**、序列化输入字节数和回复 token 上限，不是美元余额或实际账单。独立请求出站前先读 Project 配置，再核对 Worker 租约，最后复核 PostgreSQL 授权和原发生记录。这些不是跨存储原子事务，已出站的请求不能撤回；用量回执缺失或远端结果不明时保留原预约，不补发、不换模型。#197 的一次真实合成试验不等于此持续模式已做真实验收或已部署。
 
 ```js
 const approved = {

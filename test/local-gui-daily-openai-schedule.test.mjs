@@ -12,7 +12,8 @@ import {
   inspectResearchCapacity,
   inspectResearchProject,
   inspectResearchTask,
-  readResearchOutput
+  readResearchOutput,
+  updateResearchProject
 } from '../src/research-project/project.mts';
 import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
 
@@ -276,7 +277,7 @@ dailyHttpCase(
 );
 
 dailyHttpCase(
-  'revoking after reservation but before transport is known non-dispatch; a later ambiguous fence is held',
+  'a changed Project or a revoked grant blocks transport; only the unresolved dispatch fence is held',
   async (t, postgres) => {
     const env = {
       ETF_GUI_PROVIDER_KEY: 'synthetic-go-only',
@@ -322,23 +323,48 @@ dailyHttpCase(
     assert.equal(created.status, 201);
     const { id } = await created.json();
     const admin = retry.dailyOpenAIProvider;
-    const grant = (startsAtMs) => ({ ...approval, startsAtMs });
+    const grant = (startsAtMs) => ({
+      ...approval,
+      startsAtMs,
+      expiresAtMs: startsAtMs + 10 * 60_000
+    });
     await admin.approve(id, await admin.watchRevision(id), grant(first - 60_000));
-    let denyAt = 'admitted';
+    const projectDir = workspace.projectDir;
+    const originalConfig = await inspectResearchProject({ projectDir });
+    let denyAt = 'config';
+    const configCommits = new WeakSet();
     const intercepted = [];
     const query = pg.Client.prototype.query;
     t.mock.method(pg.Client.prototype, 'query', function (statement, values, ...rest) {
       const pending = query.call(this, statement, values, ...rest);
+      if (statement === 'COMMIT' && configCommits.delete(this)) {
+        return pending.then(async (result) => {
+          intercepted.push('config');
+          const changed = await updateResearchProject({
+            projectDir,
+            expectedConfigSha256: originalConfig.configSha256,
+            config: {
+              ...originalConfig.config,
+              limits: { ...originalConfig.config.limits, model: 3 }
+            }
+          });
+          assert.notEqual(changed.configSha256, originalConfig.configSha256);
+          return result;
+        });
+      }
       const identified =
         typeof statement === 'string' &&
-        (denyAt === 'admitted'
-          ? statement.includes("SET state='admitted',updated_at=$1")
-          : statement.includes('SET state=$1,updated_at=$2') && values?.[0] === 'dispatched');
+        (denyAt === 'dispatched'
+          ? statement.includes('SET state=$1,updated_at=$2') && values?.[0] === 'dispatched'
+          : statement.includes("SET state='admitted',updated_at=$1"));
       if (!identified) return pending;
       return pending.then(async (result) => {
         if (result.rowCount === 1) {
-          intercepted.push(denyAt);
-          await admin.revoke(id, await admin.watchRevision(id));
+          if (denyAt === 'config') configCommits.add(this);
+          else {
+            intercepted.push(denyAt);
+            await admin.revoke(id, await admin.watchRevision(id));
+          }
         }
         return result;
       });
@@ -354,6 +380,20 @@ dailyHttpCase(
     };
     now = first;
     await retry.sweepDaily();
+    const changedProject = await inspect();
+    assert.equal(changedProject.requests.length, 1);
+    assert.equal(changedProject.requests[0].state, 'cancelled');
+    assert.equal(changedProject.run.snapshot.gatewayOutcome, 'settled');
+    await updateResearchProject({
+      projectDir,
+      expectedConfigSha256: (await inspectResearchProject({ projectDir })).configSha256,
+      config: originalConfig.config
+    });
+    now = first + day - 5 * 60_000;
+    await admin.approve(id, await admin.watchRevision(id), grant(first + day - 60_000));
+    denyAt = 'admitted';
+    now = first + day;
+    await retry.sweepDaily();
     const beforeDispatch = await inspect();
     assert.equal(beforeDispatch.requests.length, 1);
     assert.equal(beforeDispatch.requests[0].state, 'cancelled');
@@ -361,10 +401,10 @@ dailyHttpCase(
     assert.equal(beforeDispatch.run.rootUsage.model, 1);
     assert.equal(beforeDispatch.attempt.emailStatus, 'off');
 
-    now = first + day - 5 * 60_000;
-    await admin.approve(id, await admin.watchRevision(id), grant(first + day - 60_000));
+    now = first + 2 * day - 5 * 60_000;
+    await admin.approve(id, await admin.watchRevision(id), grant(first + 2 * day - 60_000));
     denyAt = 'dispatched';
-    now = first + day;
+    now = first + 2 * day;
     await retry.sweepDaily();
     const afterLocalFence = await inspect();
     assert.equal(afterLocalFence.requests.length, 1);
@@ -374,7 +414,7 @@ dailyHttpCase(
     assert.equal(afterLocalFence.attempt.emailStatus, 'off');
     await retry.sweepDaily();
     assert.deepEqual(await inspect(), afterLocalFence);
-    assert.deepEqual(intercepted, ['admitted', 'dispatched']);
+    assert.deepEqual(intercepted, ['config', 'admitted', 'dispatched']);
     assert.equal(transport, 0);
     await retry.close();
   }
