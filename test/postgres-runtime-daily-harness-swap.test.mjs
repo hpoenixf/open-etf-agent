@@ -334,7 +334,7 @@ test(
     assert.equal(receipt.runId, original.runId);
     assert.equal(receipt.revision, 1);
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].text, content.text);
+    assert.equal(sent[0].text, '12 units. [原文](<' + url + '>)');
     const [, manifestSha256] = content.text.match(/\[\[WEB:([a-f0-9]{64}):1\]\]/);
     const evidence = () => loadProjectSources({ projectDir, manifestSha256 });
     const [document] = (await evidence()).catalog.documents;

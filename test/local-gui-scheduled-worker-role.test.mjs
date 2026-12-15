@@ -6,7 +6,9 @@ import { dailyHttpPostgres, dailyHttpWorkspace } from './fixtures/daily-http-wor
 import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import {
   createScheduledReportEmailHook,
+  deliverScheduledReportEmail,
   inspectScheduledEmailDelivery,
+  readCompletedConversationEmailReport,
   DAILY_BRIEF_COPY_OUTBOX
 } from '../src/schedule/report-email.mts';
 
@@ -699,6 +701,7 @@ test(
     const due = Date.parse('2026-11-22T08:00:00+08:00');
     const today = '2026-11-22';
     const url = 'https://example.com/topology-daily';
+    const expectedMailText = '12 units. [原文](<' + url + '>)';
     const tomorrow = '2026-11-23';
     const afterRollback = '2026-11-24';
     const primaryWeb = await launch('web');
@@ -738,8 +741,7 @@ test(
     assert.equal(published.runId, submitted.runId);
     assert.equal(published.status, 'completed');
     const report = await read(primaryWeb, bodyPath(published));
-    assert.match(report.body.text, /^12 units\./);
-    assert.equal(digest(report.body.text), digest(attempt.text));
+    assert.equal(attempt.text, expectedMailText);
     async function snapshot(row, expectedHarness) {
       const task = { projectDir, runId: row.runId };
       const { definition, run } = await inspectResearchTask(task);
@@ -762,6 +764,11 @@ test(
       return { publication, source, capacity: await inspectResearchCapacity(task) };
     }
     const originalEvidence = await snapshot(published, undefined);
+    const canonical = originalEvidence.publication.publication.content.text;
+    assert.match(canonical, /^12 units\. \[\[WEB:[a-f0-9]{64}:1\]\]$/);
+    assert.equal(report.body.text, canonical);
+    assert.equal(report.body.sha256, digest(canonical));
+    assert.notEqual(digest(attempt.text), digest(canonical));
     const receipt = (day) =>
       inspectScheduledEmailDelivery({
         directory: join(projectDir, 'scheduled-email'),
@@ -809,6 +816,10 @@ test(
     const next = (await read(coldWeb)).items[0].history.find((row) => row.date === tomorrow);
     assert.notEqual(next.runId, cold.runId);
     const nextEvidence = await snapshot(next, 'single-call@1');
+    const nextBody = await read(coldWeb, bodyPath(next));
+    assert.equal(nextBody.body.text, nextEvidence.publication.publication.content.text);
+    assert.equal(nextBody.body.sha256, digest(nextBody.body.text));
+    assert.equal(nextAttempt.text, expectedMailText);
     const draining = survivor.wait((message) => message.type === 'draining');
     const closing = survivor.close().catch((error) => error);
     await draining;
@@ -848,11 +859,92 @@ test(
     const fresh = history.find((row) => row.date === afterRollback);
     assert.notEqual(fresh.runId, next.runId);
     assert.notEqual(fresh.runId, cold.runId);
-    await snapshot(fresh, undefined);
+    const freshEvidence = await snapshot(fresh, undefined);
+    const freshBody = await read(coldWeb, bodyPath(fresh));
+    assert.equal(freshBody.body.text, freshEvidence.publication.publication.content.text);
+    assert.equal(freshBody.body.sha256, digest(freshBody.body.text));
+    assert.equal(nextDay.mail[0].text, expectedMailText);
+    assert.deepEqual(await read(coldWeb, bodyPath(next)), nextBody);
     assert.deepEqual(await outboxFor('intent.json'), originalIntent);
     assert.deepEqual(await outboxFor('attempt-1.json'), originalAttempt);
     await assert.rejects(outboxFor('attempt-2.json'), { code: 'ENOENT' });
     await rollback.close();
+
+    // Seed pre-format receipts through the original, unrendered email contract.
+    // New code must read matching terminal receipts without a retry, changed
+    // bytes, or reclassifying an unresolved dispatch as not sent.
+    const originalRef = {
+      conversationId: cold.conversationId,
+      messageId: cold.messageId,
+      runId: cold.runId,
+      revisionId: 'publication:' + digest(canonical),
+      sha256: digest(canonical)
+    };
+    const recipient = {
+      address: 'watch@example.invalid',
+      enabled: true,
+      verified: true,
+      version: 'fixture-1'
+    };
+    let unexpectedSends = 0;
+    const noReplay = () => {
+      unexpectedSends++;
+      return { status: 'not-dispatched' };
+    };
+    const upgradedHook = createScheduledReportEmailHook({
+      resolveConfirmedDestination: () => recipient,
+      transport: noReplay
+    });
+    const changedRecipientHook = createScheduledReportEmailHook({
+      resolveConfirmedDestination: () => ({ ...recipient, version: 'fixture-2' }),
+      transport: noReplay
+    });
+    const projected = await readCompletedConversationEmailReport({ ...originalRef, projectDir });
+    assert.equal(projected.text, expectedMailText);
+    assert.equal(projected.sha256, digest(expectedMailText));
+    assert.deepEqual(projected.originalReportRef, originalRef);
+    for (const status of ['accepted', 'unknown', 'not-dispatched']) {
+      const watchId = 'pre-format-' + status;
+      const occurrence = { directory: outbox, occurrenceId: watchId + ':' + today };
+      const legacy = await deliverScheduledReportEmail({
+        ...occurrence,
+        reportRef: originalRef,
+        destination: recipient,
+        readCompletedReport: () => ({ ...originalRef, status: 'completed', text: canonical }),
+        transport(mail) {
+          assert.equal(mail.text, canonical);
+          return { status, ...(status === 'accepted' ? { receiptId: 'fixture-original' } : {}) };
+        }
+      });
+      assert.equal(legacy.status, status);
+      assert.equal(legacy.attempts, 1);
+      const job = {
+        ...originalRef,
+        projectDir,
+        watchId,
+        date: today,
+        scheduledAt: new Date(due).toISOString()
+      };
+      assert.deepEqual(await upgradedHook(job), legacy);
+      await assert.rejects(changedRecipientHook(job), { code: 'EMAIL_OCCURRENCE_BINDING_CHANGED' });
+      if (status === 'not-dispatched') {
+        assert.equal(legacy.canRetry, true);
+        await assert.rejects(
+          deliverScheduledReportEmail({
+            ...occurrence,
+            reportRef: projected,
+            originalReportRef: projected.originalReportRef,
+            destination: recipient,
+            retryNotDispatched: true,
+            readCompletedReport: () => projected,
+            transport: noReplay
+          }),
+          { code: 'EMAIL_OCCURRENCE_BINDING_CHANGED' }
+        );
+      }
+      assert.deepEqual(await inspectScheduledEmailDelivery(occurrence), legacy);
+    }
+    assert.equal(unexpectedSends, 0);
     await coldWeb.close();
   }
 );

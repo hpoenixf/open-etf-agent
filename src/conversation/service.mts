@@ -63,6 +63,7 @@ type MessageRecord = {
   input: MessageInput;
   question: string;
   appliedSkillId?: string;
+  briefWindow?: ExtendedWindow;
   continuationRoot?: ContinuationRoot;
   digest: string;
 };
@@ -148,7 +149,13 @@ import { isResearchSkillChoice } from '../finance/financial-analysis-methods.mts
 import { offerReasoningEffort } from '../providers/chat.mts';
 import { agentChartChoice } from '../finance/chart/agent.mts';
 import { ownerChartChoice, readOwnerChartViews } from '../finance/chart/owner.mts';
-import { validateDailyContext, buildDailyQuestion, dailyBriefLabel } from './daily-context.mts';
+import {
+  validateDailyContext,
+  buildDailyQuestion,
+  dailyBriefLabel,
+  extendedBriefWindow,
+  type ExtendedWindow
+} from './daily-context.mts';
 import { readConversationCalculations } from './history.mts';
 import { publishIndexedTurn, readTurnIndex } from './turn-index.mts';
 import { projectPostgres } from '../research-project/persistence.mts';
@@ -472,6 +479,7 @@ async function* projectDisplayTurns(
       messageId,
       runId: record.runId,
       workerWasRunning,
+      briefWindow: record.briefWindow,
       input: record.input,
       run,
       output,
@@ -1069,7 +1077,11 @@ export async function submitConversationMessage({
               ...(continuation ? { continuation } : {})
             });
     if (Buffer.byteLength(question) > 16000) fail('CONVERSATION_CONTEXT_TOO_LARGE');
+    // Freeze the display label with the authenticated intent, never reconstruct it
+    // from the current deployment's settings when opening a saved brief.
+    const briefWindow = daily && extendedBriefWindow(text, daily.date, dailyBrief);
     const body = {
+      ...(briefWindow ? { briefWindow } : {}),
       schemaVersion: 'conversation-message@1',
       projectId: loc.meta.projectId,
       configSha256: admittedProject.configSha256,
@@ -1375,7 +1387,14 @@ export async function readConversationMessage({
     record = await intent(loc, messageId);
   await checkedTask(loc, record);
   const output = await readResearchOutput({ projectDir: loc.projectDir, runId: record.runId });
-  return { conversationId, messageId, input: record.input, digest: record.digest, output };
+  return {
+    conversationId,
+    messageId,
+    input: record.input,
+    digest: record.digest,
+    output,
+    ...(record.briefWindow ? { briefWindow: record.briefWindow } : {})
+  };
 }
 // Exact canonical answer only: no aggregate History, report, or Progress reads.
 export async function readConversationBody({ projectDir, conversationId, messageId }: MessageRef) {

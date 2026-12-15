@@ -131,10 +131,17 @@ test('generated modules keep the brand, image, and Markdown JavaScript public ex
 });
 
 test('server and browser use the same pinned GFM citation identity projection', () => {
-  assert.deepEqual(Object.keys(markdown), ['markdownCitationRefs', 'renderMarkdown']);
+  assert.deepEqual(Object.keys(markdown), [
+    'dailyBriefMarkdown',
+    'markdownCitationRefs',
+    'renderMarkdown'
+  ]);
   assert.deepEqual(Object.keys(markdown), Object.keys(markdownType));
   assert.equal(markdownType.renderMarkdown.length, markdown.renderMarkdown.length);
   const paragraph = 'WEB:' + '1'.repeat(64) + ':10';
+  const input = '没有提供上期简报。合成公告。[[' + paragraph + ']][[TOOL:internal]]';
+  assert.equal(markdown.dailyBriefMarkdown(input), '合成公告。[[' + paragraph + ']]');
+  assert.equal(markdown.dailyBriefMarkdown(input), markdownType.dailyBriefMarkdown(input));
   const cell = 'PDF:web-pdf-cell:sha256:' + 'a'.repeat(64);
   const code = 'PDF:web-pdf-page:sha256:' + '2'.repeat(64);
   const markdownInput =

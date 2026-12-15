@@ -1,4 +1,6 @@
 // Delivery only: no scheduler, model, deployment credential, SMTP or vendor client.
+import { dailyBriefLabel } from '../conversation/daily-context.mts';
+import { dailyBriefMarkdown } from '../gui/markdown.mts';
 import { renderFullDailyDigestHtml } from './daily-digest-render.mts';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -69,6 +71,7 @@ type State = {
 type Occurrence = { directory: string; occurrenceId: string };
 type Delivery = Occurrence & {
   reportRef: ReportBinding;
+  originalReportRef?: ReportBinding;
   destination: VerifiedDestination;
   readCompletedReport: (ref: ReportBinding) => MaybePromise<unknown>;
   transport: Transport;
@@ -342,6 +345,7 @@ export async function deliverScheduledReportEmail({
   directory,
   occurrenceId,
   reportRef,
+  originalReportRef,
   destination,
   readCompletedReport,
   transport,
@@ -359,7 +363,23 @@ export async function deliverScheduledReportEmail({
   const template = fullReport ? fullReportDetails(fullReport, ref) : null;
   const intent = emailIntent(key, target, ref, template, fullReport);
   const { idempotencyKey } = intent;
-  if (view.intent && !matches(view.intent, intent)) fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
+  if (view.intent && !matches(view.intent, intent)) {
+    // Historical briefs were sent with the original body binding. Recognize a
+    // matching closed receipt without rewriting it or sending different bytes.
+    const original = originalReportRef && reportBinding(originalReportRef);
+    if (
+      original &&
+      original.conversationId === ref.conversationId &&
+      original.messageId === ref.messageId &&
+      original.runId === ref.runId &&
+      matches(view.intent, emailIntent(key, target, original, template, fullReport)) &&
+      (view.status === 'accepted' ||
+        view.status === 'unknown' ||
+        (view.status === 'not-dispatched' && !(view.canRetry && retryNotDispatched)))
+    )
+      return publicView(view);
+    fail('EMAIL_OCCURRENCE_BINDING_CHANGED');
+  }
   if (
     view.status !== 'not-started' &&
     !(view.status === 'not-dispatched' && view.canRetry && retryNotDispatched === true)
@@ -440,12 +460,14 @@ export async function readCompletedConversationEmailReport({
   runId,
   readPublishedParts
 }: Input & { readPublishedParts?: PartReader }) {
-  const { readConversationMessage } = await import('../conversation/service.mts');
-  const { output }: { output: unknown } = await readConversationMessage({
+  const { readConversationMessage, readConversationSources } =
+    await import('../conversation/service.mts');
+  const message = await readConversationMessage({
     projectDir,
     conversationId,
     messageId
   });
+  const output: unknown = message.output;
   if (!recordValue(output) || output.runId !== runId || output.status !== 'completed')
     fail('EMAIL_REPORT_NOT_VERIFIED');
   const isArtifact = output.kind === 'report';
@@ -468,10 +490,46 @@ export async function readCompletedConversationEmailReport({
     ...reportBinding({ conversationId, messageId, runId, revisionId, sha256: body?.sha256 }),
     text: body?.text
   };
+  // Bind a changed presentation to both the original revision and the exact
+  // bytes being dispatched. Never consult a live source or a browser-supplied URL.
+  const present = async (
+    report: typeof canonical
+  ): Promise<typeof canonical & { originalReportRef?: ReportBinding }> => {
+    if (!message.input.dailyResearch || !dailyBriefLabel(message.input.text)) return report;
+    if (
+      typeof report.text !== 'string' ||
+      !report.text.trim() ||
+      hash(report.text) !== report.sha256 ||
+      Buffer.byteLength(report.text) > 128000
+    )
+      fail('EMAIL_REPORT_NOT_VERIFIED');
+    const links = new Map<string, string>();
+    if (/\[\[(?:WEB|PDF):/.test(report.text)) {
+      const { view } = await readConversationSources({ projectDir, conversationId, messageId });
+      for (const row of view?.readSources ?? []) {
+        if (!row.cited) continue;
+        if (row.citationRef) links.set(row.citationRef, row.url);
+        else if (Number.isSafeInteger(row.page) && row.page > 0 && row.id.startsWith('web-pdf-')) {
+          const url = new URL(row.url);
+          url.hash = 'page=' + row.page;
+          links.set('PDF:' + row.id, url.href);
+        }
+      }
+    }
+    const text = dailyBriefMarkdown(report.text, message.briefWindow, links);
+    if (text === report.text) return report;
+    return {
+      ...report,
+      originalReportRef: reportBinding(report),
+      revisionId: 'daily-brief:' + hash(JSON.stringify([report.revisionId, report.sha256])),
+      text,
+      sha256: hash(text)
+    };
+  };
   // An actual report artifact already owns the full body. For a terminal
   // publication, a trusted host can read the saved, verified user-visible parts
   // of this exact run. Never use raw model/tool journal content or client input.
-  if (isArtifact || !readPublishedParts) return canonical;
+  if (isArtifact || !readPublishedParts) return present(canonical);
   const parts = await readPublishedParts({ projectDir, conversationId, messageId, runId });
   if (
     !Array.isArray(parts) ||
@@ -479,7 +537,7 @@ export async function readCompletedConversationEmailReport({
     parts.some((x) => typeof x !== 'string' || !x.trim())
   )
     fail('EMAIL_REPORT_NOT_VERIFIED');
-  if (!parts.length) return canonical;
+  if (!parts.length) return present(canonical);
   const originalText = canonical.text;
   if (typeof originalText !== 'string' || hash(originalText) !== canonical.sha256)
     fail('EMAIL_REPORT_NOT_VERIFIED');
@@ -491,12 +549,12 @@ export async function readCompletedConversationEmailReport({
     cursor = at + part.length;
     return true;
   });
-  if (alreadyComplete) return canonical;
+  if (alreadyComplete) return present(canonical);
   const text = [...unique, ...(originalText.trim() ? [originalText] : [])].join('\n\n');
   if (Buffer.byteLength(text) > 128000 || Buffer.from(text).toString('utf8') !== text)
     fail('EMAIL_REPORT_NOT_VERIFIED');
   const sha256 = hash(text);
-  return { ...canonical, revisionId: 'publication-parts:' + sha256, sha256, text };
+  return present({ ...canonical, revisionId: 'publication-parts:' + sha256, sha256, text });
 }
 
 // Host composition for the existing daily worker. The resolver must read the
@@ -547,6 +605,7 @@ export function createScheduledReportEmailHook({
     return deliverScheduledReportEmail({
       ...delivery,
       reportRef: ref,
+      originalReportRef: ref.originalReportRef,
       destination,
       readCompletedReport: read,
       recheckDestination: () => (signal?.aborted ? null : resolveConfirmedDestination(selector)),

@@ -25,7 +25,7 @@ import {
   INPUT_CHART_AUTO,
   hasSuppliedChartData
 } from '../finance/chart/input.mts';
-import { dailyBriefLabel } from '../conversation/daily-context.mts';
+import { dailyBriefLabel, dailyWindowHours } from '../conversation/daily-context.mts';
 import {
   CHART_COMPUTE_DATE_MODE,
   CHART_PDF_COMPUTE_CANONICAL,
@@ -179,7 +179,7 @@ type WebSubmission = {
     revision: number;
     baseline: Record<string, unknown> | null;
   };
-  dailyBrief?: { skill: unknown; asOf: string };
+  dailyBrief?: { skill: unknown; asOf: string; windowHours?: number };
   dailyBriefHarness?: Parameters<typeof submitConversationMessage>[0]['dailyBriefHarness'];
   chartSkill?: string;
   researchDepth?: string;
@@ -667,6 +667,12 @@ async function openWorkspace(
           })
         ).read('daily-watch-brief')
       : undefined;
+  const morningHours = dailyBriefSkill
+    ? dailyWindowHours(env.ETF_GUI_DAILY_MORNING_WINDOW_HOURS)
+    : undefined;
+  const eveningHours = dailyBriefSkill
+    ? dailyWindowHours(env.ETF_GUI_DAILY_EVENING_WINDOW_HOURS)
+    : undefined;
   if (
     isolatedDailyOpenAITrial !== undefined &&
     (isolatedDailyOpenAITrial !== true ||
@@ -999,6 +1005,9 @@ async function openWorkspace(
         code: run?.snapshot?.code ?? null,
         working: isWorking(m.messageId) || (status === 'active' && workerWasRunning),
         question: input.text,
+        ...(input.dailyResearch && dailyBriefLabel(input.text)
+          ? { brief: { window: m.briefWindow } }
+          : {}),
         sourceId: input.sourceManifestSha256,
         ...(effort ? { reasoningEffort: effort } : {}),
         ...(chartViews.length ? { chartViews } : {}),
@@ -1434,6 +1443,7 @@ async function openWorkspace(
           await daily.settlement(occurrence, 'unknown');
           return;
         }
+        const slot = dailyBriefLabel(question);
         const turn = await submitWebTurn({
           projectDir,
           conversationId,
@@ -1446,10 +1456,15 @@ async function openWorkspace(
             revision: occurrence.revision,
             baseline
           },
-          dailyBriefHarness: dailyBriefLabel(question) ? dailyBriefHarness : undefined,
+          dailyBriefHarness: slot ? dailyBriefHarness : undefined,
           dailyBrief:
-            dailyBriefSkill && (!labeledDailyBriefOnly || dailyBriefLabel(question))
-              ? { skill: dailyBriefSkill, asOf: new Date((dailyClock ?? Date.now)()).toISOString() }
+            dailyBriefSkill && (!labeledDailyBriefOnly || slot)
+              ? {
+                  skill: dailyBriefSkill,
+                  asOf: new Date((dailyClock ?? Date.now)()).toISOString(),
+                  windowHours:
+                    slot === '早报' ? morningHours : slot === '晚报' ? eveningHours : undefined
+                }
               : undefined,
           authorization: {
             providerApproved: true,
