@@ -149,8 +149,10 @@ docker compose up --build --wait
 <details>
 <summary>历史版本</summary>
 
-- **[v1.2.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.8) · 日报 Worker 回退与记忆召回容错。** 回退后保留原报告，同日不重跑、不重投；记忆观测异常不影响普通对话。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.8/docs/handoffs/v1.2.8-daily-worker-rollback.md)
-- **[v1.2.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.7) · 经授权的工作台记忆召回。** 托管方显式接入后，所有者的新对话可在复核授权后引用相关记忆。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.7/docs/handoffs/v1.2.7-owner-memory-recall.md)
+**[v1.2.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.8) · 日报 Worker 回退与记忆召回容错。** 回退后保留原报告，同日不重跑、不重投；记忆观测异常不影响普通对话。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.8/docs/handoffs/v1.2.8-daily-worker-rollback.md)
+
+**[v1.2.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.7) · 经授权的工作台记忆召回。** 托管方显式接入后，所有者的新对话可在复核授权后引用相关记忆。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.7/docs/handoffs/v1.2.7-owner-memory-recall.md)
+
 **[v1.2.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.6) · 日报执行替换与 Runtime 认领边界。** 保持现有入口，日报可经明确配置换用有界执行循环。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.6/docs/handoffs/v1.2.6-daily-harness-governance.md)
 
 **[v1.2.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.5) · 运行时契约与工作台构建产物。** 运行时采用明确契约，旧内部别名退场；工作台从构建目录加载浏览器脚本。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.5/docs/handoffs/v1.2.5-runtime-boundaries.md)

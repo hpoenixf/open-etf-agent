@@ -152,8 +152,10 @@ GitHub releases cover the open-source CLI/API; hosted environments roll out sepa
 <details>
 <summary>Earlier versions</summary>
 
-- **[v1.2.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.8) · Daily Brief worker rollback and memory recall resilience.** Keep the original report on rollback without same-day replay; isolate optional memory diagnostics. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.8/docs/handoffs/v1.2.8-daily-worker-rollback.md)
-- **[v1.2.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.7) · Authorized Workspace memory recall.** New Owner conversations can use relevant memories when the host enables recall and rechecks authorization. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.7/docs/handoffs/v1.2.7-owner-memory-recall.md)
+**[v1.2.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.8) · Daily Brief worker rollback and memory recall resilience.** Keep the original report on rollback without same-day replay; isolate optional memory diagnostics. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.8/docs/handoffs/v1.2.8-daily-worker-rollback.md)
+
+**[v1.2.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.7) · Authorized Workspace memory recall.** New Owner conversations can use relevant memories when the host enables recall and rechecks authorization. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.7/docs/handoffs/v1.2.7-owner-memory-recall.md)
+
 **[v1.2.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.6) · Daily Harness and Runtime claim boundaries.** Keep public commands and offer an explicit bounded Daily Brief execution loop. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.6/docs/handoffs/v1.2.6-daily-harness-governance.md)
 
 **[v1.2.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.5) · Runtime boundaries and Workspace build output.** Explicit Runtime contracts, retired internal aliases, and generated Workspace browser assets. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.5/docs/handoffs/v1.2.5-runtime-boundaries.md)
