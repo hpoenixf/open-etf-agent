@@ -33,6 +33,7 @@ import {
   bindRootCancellation,
   type ClaimWorkEffects
 } from './claim-work-effects.mts';
+import { bindResponseEffects, bindResponseReader } from './claim-response.mts';
 import { bindClaimHeartbeat, type ClaimHeartbeat } from './claim-heartbeat.mts';
 import {
   hasPrimaryResponsesBinding,
@@ -302,6 +303,7 @@ async function drive(
       claim: Claim | undefined,
       modelClaim: ModelClaimEffects | undefined,
       claimWork: ClaimWorkEffects | undefined,
+      response: ReturnType<typeof bindResponseEffects> | undefined,
       rootCancellation: ReturnType<typeof bindRootCancellation> | undefined,
       claimHeartbeat: ClaimHeartbeat | undefined,
       directory: string,
@@ -587,12 +589,7 @@ async function drive(
               documentCatalog,
               pdfInput,
               ordinaryResponse: ordinaryResponse
-                ? {
-                    confirm: (call, result) =>
-                      asyncCheckpoint
-                        ? session().store.confirmResponseAsync(runId, call, result)
-                        : durable.store.confirmResponse(runId, call, result)
-                  }
+                ? bindResponseReader(durable.store, runId, claimMode)
                 : undefined,
               extensions,
               hooks,
@@ -694,17 +691,14 @@ async function drive(
         claimHeartbeat = bindClaimHeartbeat(claim, claimMode);
         if (
           asyncCheckpoint &&
-          ((protectedMode &&
-            (typeof claim.bindProtectedSourceAsync !== 'function' ||
-              typeof claim.queryProtectedPagesAsync !== 'function' ||
-              typeof claim.registerProtectedOutputAsync !== 'function')) ||
-            (ordinaryResponse &&
-              (typeof claim.askResponseAsync !== 'function' ||
-                typeof claim.adoptResponseAsync !== 'function' ||
-                typeof session().store.responseHistoryAsync !== 'function' ||
-                typeof session().store.confirmResponseAsync !== 'function')))
+          protectedMode &&
+          (typeof claim.bindProtectedSourceAsync !== 'function' ||
+            typeof claim.queryProtectedPagesAsync !== 'function' ||
+            typeof claim.registerProtectedOutputAsync !== 'function')
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
+        if (ordinaryResponse)
+          response = bindResponseEffects(session().store, runId, claimMode, claim, multiResponse);
         const current = await claimWork.read();
         boundToOriginal(current);
         if (current.runId !== runId) throw failure('RUN_BINDINGS_MISMATCH');
@@ -755,6 +749,10 @@ async function drive(
     function activeClaimWork() {
       if (!claimWork) throw failure('SESSION_CONTRACT_UNSUPPORTED');
       return claimWork;
+    }
+    function activeResponse() {
+      if (!response) throw failure('ORDINARY_PROFILE_REQUIRED');
+      return response;
     }
     function activeClaim() {
       if (!claim) throw failure('SESSION_CONTRACT_UNSUPPORTED');
@@ -1140,14 +1138,7 @@ async function drive(
                 }
               : undefined,
             documentCatalog,
-            ordinaryResponse: ordinaryResponse
-              ? {
-                  confirm: (call, result) =>
-                    asyncCheckpoint
-                      ? session().store.confirmResponseAsync(runId, call, result)
-                      : session().store.confirmResponse(runId, call, result)
-                }
-              : undefined,
+            ordinaryResponse: response?.reader,
             extensions,
             hooks,
             allowedTools,
@@ -2151,14 +2142,7 @@ async function drive(
                   throw failure('INVALID_ORDINARY_RESPONSE');
                 validateResponseCall(proposal.calls[0]);
                 const questionLimit = multiResponse ? interaction!.maxQuestions : 1;
-                if (
-                  asyncCheckpoint
-                    ? (await session().store.responseHistoryAsync(runId)).length >= questionLimit
-                    : multiResponse
-                      ? session().store.responseHistory(runId).length >= questionLimit
-                      : session().store.responseStatus(runId)
-                )
-                  throw failure('QUESTION_LIMIT');
+                if (await activeResponse().atLimit(questionLimit)) throw failure('QUESTION_LIMIT');
               }
               const ids = new Set();
               for (const c of proposal.calls) {
@@ -2465,9 +2449,7 @@ async function drive(
           while (true) {
             if (state.failureCode) throw failure(state.failureCode);
             if (state.phase === 'awaiting-response') {
-              const adopted = asyncCheckpoint
-                ? await activeClaim().adoptResponseAsync(state)
-                : activeClaim().adoptResponse(state);
+              const adopted = await activeResponse().adopt(state);
               if (!adopted) {
                 awaitingResponse = true;
                 break;
@@ -2613,9 +2595,7 @@ async function drive(
             if (call.name === 'ask_response' && state.phase !== 'result-committed') {
               if (!ordinaryResponse || !host.definitions.some((t) => t.name === 'ask_response'))
                 throw failure('ORDINARY_PROFILE_REQUIRED');
-              const asked = asyncCheckpoint
-                ? await activeClaim().askResponseAsync(state)
-                : activeClaim().askResponse(state);
+              const asked = await activeResponse().ask(state);
               state = structuredClone(asked.snapshot);
               if (session().onCheckpoint)
                 await bounded(
