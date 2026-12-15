@@ -28,7 +28,11 @@ import {
   releaseUnboundClaim,
   type ModelClaimEffects
 } from './model-claim-effects.mts';
-import { bindClaimWorkEffects, type ClaimWorkEffects } from './claim-work-effects.mts';
+import {
+  bindClaimWorkEffects,
+  bindRootCancellation,
+  type ClaimWorkEffects
+} from './claim-work-effects.mts';
 import { bindClaimHeartbeat, type ClaimHeartbeat } from './claim-heartbeat.mts';
 import {
   hasPrimaryResponsesBinding,
@@ -298,6 +302,7 @@ async function drive(
       claim: Claim | undefined,
       modelClaim: ModelClaimEffects | undefined,
       claimWork: ClaimWorkEffects | undefined,
+      rootCancellation: ReturnType<typeof bindRootCancellation> | undefined,
       claimHeartbeat: ClaimHeartbeat | undefined,
       directory: string,
       runId: string,
@@ -697,8 +702,7 @@ async function drive(
               (typeof claim.askResponseAsync !== 'function' ||
                 typeof claim.adoptResponseAsync !== 'function' ||
                 typeof session().store.responseHistoryAsync !== 'function' ||
-                typeof session().store.confirmResponseAsync !== 'function' ||
-                typeof session().store.cancelAsync !== 'function')))
+                typeof session().store.confirmResponseAsync !== 'function')))
         )
           throw failure('ASYNC_CHECKPOINT_UNAVAILABLE');
         const current = await claimWork.read();
@@ -708,6 +712,8 @@ async function drive(
         directory = current.directory;
         deadlineAt = current.definition.deadlineAt;
         boundChild = current.parentRunId !== null;
+        if (!boundChild && (signal || ordinaryResponse))
+          rootCancellation = bindRootCancellation(session().store, runId, claimMode);
       } catch (error) {
         try {
           if (modelClaim) await modelClaim.release();
@@ -806,22 +812,18 @@ async function drive(
       };
       // Close the local dispatch gate immediately. The original fenced write
       // and its outcome are drained before any finalization/lease release.
-      if (
-        claim &&
-        !boundChild &&
-        asyncCheckpoint &&
-        typeof session().store.cancelAsync === 'function'
-      ) {
+      if (rootCancellation?.mode === 'postgres') {
+        const cancelOriginal = rootCancellation.cancel;
         controller.abort(failure('CANCELLED'));
         pendingCancellation ??= (async () => {
           if (qualifiesForProof) {
             try {
-              retainReservation(await claim.readAsync());
+              retainReservation(await activeClaimWork().read());
             } catch {
               /* A failed read cannot establish cancellation proof. */
             }
           }
-          await session().store.cancelAsync(runId);
+          await cancelOriginal();
         })().catch(() => {});
         return;
       }
@@ -832,9 +834,9 @@ async function drive(
           /* A failed read cannot establish cancellation proof. */
         }
       }
-      if (claim && !boundChild) {
+      if (rootCancellation) {
         try {
-          session().store.cancel(runId);
+          rootCancellation.cancel();
         } catch {}
       }
       controller.abort(
