@@ -278,3 +278,79 @@ for (const cancellation of ['external signal', 'durable session'])
       assert.equal(f.renewals(), count);
     }
   );
+
+for (const race of ['busy', 'expired', 'reclaimed']) {
+  test(`local checkpoint renewal respects the original fence: ${race}`, async (t) => {
+    await mkdir('test-output', { recursive: true });
+    const directory = await mkdtemp(resolve('test-output/checkpoint-fence-'));
+    // Move Session and monotonic time together inside the checkpoint callback.
+    // No sleep, timer, or load-dependent process scheduling decides this race.
+    const start = Date.now();
+    let elapsed = 0;
+    t.mock.method(performance, 'now', () => elapsed);
+    const options = { directory, clock: () => start + elapsed, leaseMs: 9000 };
+    const store = await openSession(options);
+    const contender = await openSession(options);
+    t.after(async () => {
+      contender.close();
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    });
+
+    let first,
+      replacement,
+      calls = 0;
+    const result = await run({
+      question: 'Publish once under the original claim.',
+      outputRoot: join(directory, 'runs'),
+      limits: { maxRounds: 2, maxTools: 2, timeoutMs: 30000 },
+      publication: true,
+      durable: {
+        store,
+        bindings: { ...bindings, adapters: [{ id: 'publication', version: 'publication@1' }] },
+        grantId: 'checkpoint-fence',
+        onClaim(claim) {
+          first = claim;
+        },
+        onCheckpoint({ phase }) {
+          if (phase !== 'model-reserved') return;
+          elapsed = race === 'busy' ? 3600 : 9000;
+          if (race === 'reclaimed') {
+            // Reusing the owner name must not authorize the previous fence.
+            replacement = contender.claim(first.runId, first.owner);
+          }
+        }
+      },
+      gateway: {
+        mode: 'fixture',
+        async next() {
+          calls++;
+          // Beyond the first lease but inside the renewal from the checkpoint.
+          elapsed = 9300;
+          assert.throws(() => contender.claim(first.runId, 'competitor'), { code: 'LEASE_BUSY' });
+          return { kind: 'final', text: 'Only the original writer published.' };
+        }
+      }
+    });
+    const saved = contender.inspect(first.runId);
+    const revisions = contender.publicationRevisions(first.runId);
+    assert.deepEqual(saved.rootUsage, { model: 1, tool: 0 });
+    if (race === 'busy') {
+      assert.equal(result.status, 'completed', result.code);
+      assert.equal(calls, 1);
+      assert.equal(saved.fence, first.fence);
+      assert.equal(saved.owner, null);
+      assert.equal(revisions.length, 1);
+      assert.deepEqual(contender.publication(first.runId).receipt, result.publication);
+    } else {
+      assert.equal(result.code, 'STALE_WRITER');
+      assert.equal(calls, 0);
+      assert.equal(saved.status, 'active');
+      assert.equal(saved.owner, first.owner);
+      assert.equal(saved.fence, first.fence + Number(race === 'reclaimed'));
+      assert.equal(saved.leaseUntil, start + (replacement ? 18000 : 9000));
+      assert.equal(revisions.length, 0);
+      if (replacement) assert.equal(replacement.read().fence, replacement.fence);
+    }
+  });
+}

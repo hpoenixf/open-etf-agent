@@ -30,10 +30,14 @@ import {
   validateProtectedSourcePayload,
   validateProtectedArtifactDescriptor
 } from '../artifacts/store.mts';
-import { saveReport, renderReportContent, REPORT_TEXT_MAX_BYTES } from '../artifacts/report.mts';
+import {
+  saveReport,
+  verifyRecoveredReport,
+  verifyReportProjection,
+  REPORT_TEXT_MAX_BYTES
+} from '../artifacts/report.mts';
 import { projectMemoryEffect } from '../memory/effects.mts';
-import { readFile, open, constants } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import {
   createResultStore,
   derivedDescriptor,
@@ -306,6 +310,15 @@ export async function createToolHost({
   }
   let receipt: Receipt | null = null;
   let saveAttempted = false;
+  function reportAttachments(args: ReportInput, selected: readonly Source[]) {
+    return [
+      ...new Set([
+        ...(args.attachmentIds || []),
+        ...selected.filter((s) => s.pdf).map((s) => s.pdf!.originalArtifactId),
+        ...selected.filter((s) => s.web).map((s) => webOriginalArtifactId(s.web))
+      ])
+    ];
+  }
   async function assessReport(args: ReportInput, callId = 'assessment') {
     const basis = await results.referenceBasis();
     const originals = [];
@@ -719,13 +732,7 @@ export async function createToolHost({
           resultRefs,
           calculations,
           methods: [...methods.values()],
-          attachmentIds: [
-            ...new Set([
-              ...(args.attachmentIds || []),
-              ...selected.filter((s) => s.pdf).map((s) => s.pdf!.originalArtifactId),
-              ...selected.filter((s) => s.web).map((s) => webOriginalArtifactId(s.web))
-            ])
-          ],
+          attachmentIds: reportAttachments(args, selected),
           callId,
           signal,
           ...(protection
@@ -1069,39 +1076,7 @@ export async function createToolHost({
       if (!output || !isDeepStrictEqual(output.reportReceipt, value))
         recoveryFail('Protected report registration mismatch');
     }
-    const artifact = await artifacts.read(value.artifactId);
-    const revision = await artifacts.readRevision(value.revisionId);
-    if (
-      value.path !== 'report.md' ||
-      value.sha256 !== sha256(artifact.bytes) ||
-      value.bytes !== artifact.bytes.length ||
-      value.fileId !== 'sha256:' + value.sha256 ||
-      value.mediaType !== artifact.mediaType ||
-      revision.reportId !== value.artifactId ||
-      JSON.stringify(revision.attachmentIds) !== JSON.stringify(value.attachmentIds)
-    )
-      recoveryFail('Recovered report receipt mismatch');
-    for (const [filename, max] of [
-      ['report.md', 1048576],
-      ['manifest.json', 5 * 1048576]
-    ] as const) {
-      const file = await open(join(directory, filename), constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        const stat = await file.stat();
-        if (!stat.isFile() || stat.size > max) fail('Unsafe recovered report');
-        const bytes = await file.readFile();
-        if (bytes.length > max) recoveryFail('Recovered report size limit');
-        if (filename === 'report.md') {
-          if (!bytes.equals(artifact.bytes)) recoveryFail('Recovered report bytes mismatch');
-        } else {
-          const manifest = JSON.parse(bytes.toString());
-          if (JSON.stringify(manifest.receipt) !== JSON.stringify(value))
-            recoveryFail('Recovered manifest receipt mismatch');
-        }
-      } finally {
-        await file.close();
-      }
-    }
+    await verifyRecoveredReport(directory, artifacts, value, recoveryFail);
   }
   function hasMethodFields(value: unknown): value is Method {
     return (
@@ -1826,58 +1801,19 @@ export async function createToolHost({
         call.arguments.sourceIds.map((id) => results.resolve(id))
       );
       const selected = await Promise.all(resultRefs.map((ref) => readSource(ref.resultRef)));
-      // The saved manifest is the immutable effect-time basis, not the later
-      // growing Result inventory. Revalidate every referenced calculation.
-      const file = await open(
-        join(directory, 'manifest.json'),
-        constants.O_RDONLY | constants.O_NOFOLLOW
-      );
-      let manifest;
-      try {
-        const stat = await file.stat();
-        if (!stat.isFile() || stat.size > 5 * 1048576)
-          recoveryFail('Unsafe report projection manifest');
-        const raw = await file.readFile();
-        if (raw.length > 5 * 1048576) recoveryFail('Report projection manifest size');
-        manifest = JSON.parse(raw.toString());
-      } finally {
-        await file.close();
-      }
-      if (
-        !isDeepStrictEqual(manifest.receipt, saved) ||
-        !isDeepStrictEqual(manifest.sources, selected) ||
-        !isDeepStrictEqual(manifest.resultRefs, resultRefs) ||
-        !Array.isArray(manifest.calculations)
-      )
-        recoveryFail('Report projection basis mismatch');
-      const calculations = manifest.calculations;
-      for (const entry of calculations)
-        if (!isDeepStrictEqual(await results.readCalculation(entry.ref.resultRef), entry.value))
-          recoveryFail('Report projection calculation mismatch');
-      const attachments = [
-        ...new Set([
-          ...(call.arguments.attachmentIds || []),
-          ...selected.filter((s) => s.pdf).map((s) => s.pdf!.originalArtifactId),
-          ...selected.filter((s) => s.web).map((s) => webOriginalArtifactId(s.web))
-        ])
-      ];
-      if (!isDeepStrictEqual(attachments, saved.attachmentIds))
-        recoveryFail('Report attachment identity mismatch');
-      const bytes = Buffer.from(
-        renderReportContent({
+      await verifyReportProjection(
+        {
+          directory,
+          receipt: saved,
+          originalBytes: artifact.bytes,
+          readCalculation: results.readCalculation,
           text: call.arguments.text,
           selected,
           resultRefs,
-          calculations,
-          attachmentIds: attachments
-        })
+          attachmentIds: reportAttachments(call.arguments, selected)
+        },
+        recoveryFail
       );
-      if (
-        !bytes.equals(artifact.bytes) ||
-        bytes.length !== saved.bytes ||
-        sha256(bytes) !== saved.sha256
-      )
-        recoveryFail('Report call text identity mismatch');
       return {
         ...structuredClone(call),
         arguments: {

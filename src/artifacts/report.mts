@@ -1,6 +1,7 @@
 import { webOriginalArtifactId } from './web-source.mts';
 import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { publishImmutable, safeDirectory } from '../storage/files.mts';
 import { sha256 } from './source.mts';
 import type {
@@ -44,6 +45,7 @@ type ReportRequest = ReportBody & {
   protectedOutput?: { dependencies: readonly Dependency[]; register(proof: OutputProof): unknown };
 };
 export const REPORT_TEXT_MAX_BYTES = 256 * 1024;
+const reportFileLimits = { 'report.md': 1048576, 'manifest.json': 5 * 1048576 } as const;
 export function validateProtectedReportReceipt(input: unknown): ReportReceipt {
   const value = input as Record<string, unknown> | null;
   const keys = [
@@ -72,7 +74,7 @@ export function validateProtectedReportReceipt(input: unknown): ReportReceipt {
     typeof value.bytes !== 'number' ||
     !Number.isSafeInteger(value.bytes) ||
     value.bytes < 1 ||
-    value.bytes > 1048576 ||
+    value.bytes > reportFileLimits['report.md'] ||
     value.mediaType !== 'text/markdown; charset=utf-8' ||
     typeof value.artifactId !== 'string' ||
     typeof value.revisionId !== 'string' ||
@@ -95,6 +97,106 @@ export function validateProtectedReportReceipt(input: unknown): ReportReceipt {
     });
   return structuredClone(value as ReportReceipt);
 }
+
+// The caller supplies the checkpoint error contract, never a decision to accept.
+type RejectMismatch = (message: string) => never;
+
+async function readExportFile(
+  directory: string,
+  name: keyof typeof reportFileLimits,
+  reject: (reason: 'unsafe' | 'oversized') => never
+) {
+  const limit = reportFileLimits[name];
+  const file = await open(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > limit) reject('unsafe');
+    const bytes = await file.readFile();
+    if (bytes.length > limit) reject('oversized');
+    return bytes;
+  } finally {
+    await file.close();
+  }
+}
+
+// Prove the stored report and both immutable exports, not permission or registration.
+export async function verifyRecoveredReport(
+  directory: string,
+  store: Pick<ArtifactStore, 'read' | 'readRevision'>,
+  receipt: ReportReceipt,
+  mismatch: RejectMismatch
+) {
+  const artifact = await store.read(receipt.artifactId);
+  const revision = await store.readRevision(receipt.revisionId);
+  if (
+    receipt.path !== 'report.md' ||
+    receipt.sha256 !== sha256(artifact.bytes) ||
+    receipt.bytes !== artifact.bytes.length ||
+    receipt.fileId !== 'sha256:' + receipt.sha256 ||
+    receipt.mediaType !== artifact.mediaType ||
+    revision.reportId !== receipt.artifactId ||
+    JSON.stringify(revision.attachmentIds) !== JSON.stringify(receipt.attachmentIds)
+  )
+    mismatch('Recovered report receipt mismatch');
+
+  function refuseFile(reason: 'unsafe' | 'oversized'): never {
+    if (reason === 'unsafe') throw new Error('Unsafe recovered report');
+    mismatch('Recovered report size limit');
+  }
+  const bytes = await readExportFile(directory, 'report.md', refuseFile);
+  if (!bytes.equals(artifact.bytes)) mismatch('Recovered report bytes mismatch');
+  const manifest = JSON.parse(
+    (await readExportFile(directory, 'manifest.json', refuseFile)).toString()
+  );
+  if (JSON.stringify(manifest.receipt) !== JSON.stringify(receipt))
+    mismatch('Recovered manifest receipt mismatch');
+}
+
+// A projection must reproduce the exact saved body. Its calculations are frozen at
+// save time, not selected from the later (possibly larger) Result inventory.
+export async function verifyReportProjection(
+  {
+    directory,
+    receipt,
+    originalBytes,
+    readCalculation,
+    ...body
+  }: Required<Omit<ReportBody, 'calculations'>> & {
+    directory: string;
+    receipt: ReportReceipt;
+    originalBytes: Buffer;
+    readCalculation: (ref: string) => Promise<CalculationFact>;
+  },
+  mismatch: RejectMismatch
+) {
+  const raw = await readExportFile(directory, 'manifest.json', (reason) =>
+    mismatch(
+      reason === 'unsafe' ? 'Unsafe report projection manifest' : 'Report projection manifest size'
+    )
+  );
+  const manifest = JSON.parse(raw.toString());
+  if (
+    !isDeepStrictEqual(manifest.receipt, receipt) ||
+    !isDeepStrictEqual(manifest.sources, body.selected) ||
+    !isDeepStrictEqual(manifest.resultRefs, body.resultRefs) ||
+    !Array.isArray(manifest.calculations)
+  )
+    mismatch('Report projection basis mismatch');
+  const calculations = manifest.calculations;
+  for (const entry of calculations)
+    if (!isDeepStrictEqual(await readCalculation(entry.ref.resultRef), entry.value))
+      mismatch('Report projection calculation mismatch');
+  if (!isDeepStrictEqual(body.attachmentIds, receipt.attachmentIds))
+    mismatch('Report attachment identity mismatch');
+  const bytes = Buffer.from(renderReportContent({ ...body, calculations }));
+  if (
+    !bytes.equals(originalBytes) ||
+    bytes.length !== receipt.bytes ||
+    sha256(bytes) !== receipt.sha256
+  )
+    mismatch('Report call text identity mismatch');
+}
+
 async function verifySavedFile(directory: string, name: string, expected: Buffer) {
   await safeDirectory(directory);
   const file = await open(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW);

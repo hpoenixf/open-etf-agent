@@ -3,6 +3,7 @@ import type { Claim } from './contracts.mts';
 type OnFailure = (error: unknown) => void;
 export type ClaimHeartbeat = Readonly<{
   tick(signal: AbortSignal, onFailure: OnFailure): void;
+  beforeLocalRead?(intervalMs: number): void;
   pending(): Promise<void> | undefined;
 }>;
 
@@ -14,13 +15,24 @@ export function bindClaimHeartbeat(
 ): ClaimHeartbeat {
   if (mode === 'local') {
     const renew = claim.renew.bind(claim);
+    let lastRenewal = performance.now();
+    function renewOriginal() {
+      lastRenewal = performance.now();
+      renew();
+    }
     return {
       tick(_signal, onFailure) {
         try {
-          renew();
+          renewOriginal();
         } catch (error) {
           onFailure(error);
         }
+      },
+      // Large local checkpoints can keep the timer queued behind synchronous
+      // encodes and reads. Service a due tick before the next read, using the
+      // original fenced renewal: it must reject an expired or cancelled writer.
+      beforeLocalRead(intervalMs) {
+        if (performance.now() - lastRenewal >= intervalMs) renewOriginal();
       },
       pending: () => undefined
     };
