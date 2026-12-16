@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.3.9 · Saved Research storage failures are retryable](../handoffs/v1.3.9-saved-research-read-errors.md)
 - [v1.3.8 · Independent Daily Brief copy](../handoffs/v1.3.8-independent-brief-copy.md)
 - [v1.3.7 · Research evidence and follow-ups](../handoffs/v1.3.7-research-evidence-follow-ups.md)
 - [v1.3.6 · Exact read-only report recovery](../handoffs/v1.3.6-exact-report-recovery.md)

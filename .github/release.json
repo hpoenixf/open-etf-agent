@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.8",
-  "notes": "## Independent Daily Brief copy\n\nAn explicitly opted-in copy can send the original saved brief once if the bound primary was accepted or definitely not dispatched. Unknown or inconsistent outcomes remain held. The copy never retries the primary or regenerates the brief. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.8/docs/handoffs/v1.3.8-independent-brief-copy.md).\n\n## 中文\n\n独立授权的早晚报副本，可在主投递已接受或明确未发出时发送原简报一次。结果未知或凭证不一致时不发。不补发主投递、不重跑研究、不改实际收件配置。仅发布 GitHub。\n"
+  "version": "1.3.9",
+  "notes": "## Saved Research storage failures are retryable\n\nAuthenticated Saved Research no longer treats a database or storage read failure as a missing report. It returns a sanitized 503 so you can retry; a missing or inaccessible reference stays 404, and a confirmed report whose original evidence is missing or corrupt stays 410. Similarly named routes are unaffected. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.9/docs/handoffs/v1.3.9-saved-research-read-errors.md).\n\n## 中文\n\n已保存研究遇到数据库或存储读取故障时返回 503，可重试，不再误报为报告不存在。未知或无权读取的引用仍返回 404，已确认的报告因原件缺失或损坏无法打开仍返回 410。不会拦截同前缀的其他路由。仅发布 GitHub，不涉及托管部署。\n"
 }

@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.3.9 · 已保存研究：区分读取故障和原件缺失](../handoffs/v1.3.9-saved-research-read-errors.md)
 - [v1.3.8 · 早晚报副本独立投递](../handoffs/v1.3.8-independent-brief-copy.md)
 - [v1.3.7 · 原始证据核对与研究跟进](../handoffs/v1.3.7-research-evidence-follow-ups.md)
 - [v1.3.6 · 原报告离线核验与恢复](../handoffs/v1.3.6-exact-report-recovery.md)
