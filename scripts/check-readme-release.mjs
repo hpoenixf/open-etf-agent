@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const stable = /^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/;
-const row = /^- \*\*\[(v[0-9.]+)\]\(https:\/\/github\.com\/hpoenixf\/open-etf-agent\/releases\/tag\/(v[0-9.]+)\)/;
+const row = /^- \*\*\[(v[0-9.]+)\]\(https:\/\/github\.com\/hpoenixf\/fundlix\/releases\/tag\/(v[0-9.]+)\)/;
 const files = [
   ['README.md', '**Three recent GitHub releases**'],
   ['README.zh-CN.md', '**最近三个 GitHub 正式发布**']
