@@ -81,7 +81,7 @@ permissions:
 jobs:
   postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +97,16 @@ jobs:
       - name: Build native ESM artifacts
         run: npm run build
       - name: Qualify isolated PostgreSQL 17 with an unprivileged application role
-        run: bash scripts/acceptance/v118-postgres.sh
+        run: |
+          support="$RUNNER_TEMP/owner-timeline-browser"
+          npm install --prefix "$support" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+          entry="$support/node_modules/playwright-core"
+          export PLAYWRIGHT_BROWSERS_PATH="$support/browsers"
+          node "$entry/cli.js" install --no-shell chromium
+          export GUI_PDF_PLAYWRIGHT="$entry/index.mjs"
+          export GUI_PDF_CHROMIUM=$(node --input-type=module -e 'const {chromium} = await import(process.argv[1]); console.log(chromium.executablePath())' "$GUI_PDF_PLAYWRIGHT")
+          test -x "$GUI_PDF_CHROMIUM"
+          bash scripts/acceptance/v118-postgres.sh
       - name: Read the paired project after a clean PostgreSQL restore
         run: bash scripts/acceptance/v118-postgres.sh --restore-project
 
