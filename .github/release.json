@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.6",
-  "notes": "## Exact read-only report recovery\n\nExport one explicitly reviewed completed report, then recover the original Markdown, verified evidence and eligible attachments offline. The receiving workspace must verify the independently saved transfer digest and original revision. No Run replay, whole-Project export, login or delivery state. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.6/docs/handoffs/v1.3.6-exact-report-recovery.md).\n\n## 中文\n\n显式审核后，可导出一份已交付报告，在另一工作区离线核对并读回原文、证据和合格附件。接收方需核对独立保存的传输摘要与原修订，不会重跑、不复制项目或投递状态。仅发布 GitHub。\n"
+  "version": "1.3.7",
+  "notes": "## Research evidence and follow-ups\n\nCompare retained plain-text claims with exact decimals. Keep conflicting originals unresolved unless a pinned publisher verifies the correction. Explicitly confirm and manage follow-ups for a published report in the local Project CLI. Use the list cursor to reach later items even after a page of older closed items. Follow-ups require an optional PostgreSQL migration; Daily Brief due metadata is opt-in only. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md).\n\n## 中文\n\n原始证据有冲突时保留双方，只有经核实的发布方签名更正才能确认替代关系。项目负责人可对报告实际引用的原证建立跟进项，列表支持游标分页，不会被旧关闭项截断。跟进项需单独安装 PostgreSQL 增量表。早晚报默认不读取跟进项。仅发布 GitHub。\n"
 }

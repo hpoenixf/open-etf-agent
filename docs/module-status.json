@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.6",
-  "reviewedSource": "22aa29b75f21a08634f12e5e51c42b1869753b26",
+  "reviewedVersion": "1.3.7",
+  "reviewedSource": "ca90422a9703f21bf35ef9d835ea819ace40d3de",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.6-exact-report-recovery.md",
+  "evidence": "docs/handoffs/v1.3.7-research-evidence-follow-ups.md",
   "layers": [
     {
       "id": "L1",
@@ -155,14 +155,14 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "en": "Research templates and saved results",
-        "zh": "研究模板与已交付结果"
+        "en": "Compare evidence and track follow-ups",
+        "zh": "核对原始证据，跟进已确认事项"
       },
       "boundary": {
-        "zh": "固定输入；本地 CLI 管理",
-        "en": "Frozen inputs; local CLI organization"
+        "en": "Local CLI; follow-ups require PG",
+        "zh": "本地命令行；跟进项需 PostgreSQL"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/research-project/project.mts",
       "kind": "module",
       "article": {
@@ -1112,7 +1112,7 @@
         "en": "Read-only; authenticated Owner only",
         "zh": "限已登录的 Owner，只读"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {

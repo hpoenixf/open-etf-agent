@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.3.7 · 原始证据核对与研究跟进](../handoffs/v1.3.7-research-evidence-follow-ups.md)
 - [v1.3.6 · 原报告离线核验与恢复](../handoffs/v1.3.6-exact-report-recovery.md)
 - [v1.3.5 · 研究成果只读回看](../handoffs/v1.3.5-read-only-saved-research.md)
 - [v1.3.4 · 投研资料预览与冻结](../handoffs/v1.3.4-workspace-material-preflight.md)

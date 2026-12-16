@@ -32,6 +32,40 @@ node src/research-cli.mjs source acquisition --project ./research-project \
 
 这是证据传递合同，不保证模型推理、引用选择或研究完整性。内容质量观察必须与 Runtime 合同结果分开报告。
 
+## 对照已保存的声明，核验发布方更正
+
+```sh
+npm run research -- source compare --project ./research-project --selection ./compare.json
+```
+
+在同一个项目内选两份已经成功采集的 UTF-8 纯文本。每侧用 acquisition ID、当初请求的原始 URL、原件行号（从 1 开始）定位；可选的 `notice` 同样定位，但必须选第 1 行。例如：
+
+```json
+{
+  "left": {"acquisitionId":"release-original","url":"https://publisher.example/original","line":2},
+  "right": {"acquisitionId":"release-corrected","url":"https://publisher.example/corrected","line":2}
+}
+```
+
+声明必须是原件里发布的一行紧凑 JSON，不能用操作者或模型转写的值替代。例如：
+
+```json
+{"schemaVersion":"open-etf-source-claim@1","subject":"fund-a","field":"net-assets","period":"2026-Q1","basis":"end-of-period","market":"XNAS","asOf":"2026-03-31T20:00:00.000Z","currency":"USD","unit":"million","value":"9007199254740992.00000000000000000001"}
+```
+
+主体、指标、期间、计量口径、市场、UTC 观察时刻、币种和单位都一致才比较。期间用 `YYYY`、`YYYY-Qn` 或 `YYYY-MM-DD/YYYY-MM-DD`；币种用三个大写字母或 `none`。获取时间不替代观察时刻。不推断换汇、口径和单位换算，也不用浮点逼近：小数点两侧各最多 64 位，无指数，尾随小数零不改变比较结果。读回会给出双方引用及经核验的原件、逻辑页和原文行的摘要。不可比是 `incomparable`，数值一致是 `equal`，同口径冲突但没有可核验更正是 `unresolved`。缺失、已知失败、结果未知、原件校验失败和格式不支持会分别标记。
+
+**发布方证明按需启用。** 仅本地操作者可先通过独立可信渠道核对一个发布方的既有 Ed25519 公钥和精确 HTTPS origin，再设置进程变量 `OPEN_ETF_SOURCE_REVISION_AUTHORITY`：JSON 仅含 `issuer`、`origin`、`publicKeySpki`，origin 不带尾斜杠，公钥为无填充的 base64url DER SPKI。不为发布方自行签名，不信任原件、更正正文、对照输入或模型给出的新公钥。默认没有受信公钥。
+
+唯一支持的更正通知为不超过 8 KiB 的两行 UTF-8 纯文本，两行都以 LF 结尾：
+
+1. 第一行是紧凑 JSON，含 `schemaVersion: "open-etf-source-correction@1"`、固定的 `issuer`、`scope`（仅含上述 8 个比较字段，不含数值）、`previous` 和 `replacement`。两个引用各只含 `url`、原始字节摘要 `sha256`、原件行号 `line`。
+2. 第二行是发布方的 Ed25519 签名（无填充的 base64url）。签名输入为 UTF-8 前缀 `open-etf-source-correction@1\n` 加第一行原样字节（不含尾部换行）。
+
+三份原件都必须从受信 origin 分别通过单页采集取得，每次只包含一份文档响应和一份 robots 响应（无重定向），且签名所指的两份原件、行号和完整口径一致。通过才返回 `officially-corrected`、更正引用和公钥指纹，原件不改，也不声称所选更正是全网最新。只用 HTTPS、转载、同一 URL 两版内容、无签名说明或者模型的 `supersedes` 都不算证明。本阶段不解释普通 HTML、PDF、未签名披露或其他发布方格式。
+
+命令只冷读已保存证据，不重新获取来源、不跑模型、不建 Run 或报告、不改回执。同一原件和信任设置可读回相同结果。
+
 ## 显式平台 profile（开发增量）
 
 默认 `system-direct@1` 路线及其旧记录不变。操作者可以事前明确选择 `--network-profile platform-doh-pinned@1`，失败后绝不自动切换。这个独立 profile 已实现并正在离线核验，还没有通过实际公网采集。

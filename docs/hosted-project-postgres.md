@@ -55,3 +55,5 @@ A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch def
 6. If a previously used copy outbox (`scheduled-brief-copy-email/`) is missing or cannot be reconciled, leave the optional copy Worker configuration disabled. An empty replacement folder does not establish that earlier copies were unsent. Keep the primary and digest decisions separate. Start at most one Worker on the recovered project, and resume optional copying only for a confirmed future eligible slot after verifying the original committed occurrence, accepted primary receipt, preserved copy ledger and current recipient authorization. Never backfill accepted or unknown slots.
 
 Rollback before new writes: stop both roles, restore the paired checkpoint and original launcher. After any new state, first reconcile newer claims, debits, publications and outboxes; never restart an old timer against a stale SQLite copy. An unknown attempt remains held.
+
+For the opt-in follow-up ledger in the same restricted runtime database, see [Owner-confirmed research follow-ups](research-follow-ups.md). The extra migration is not needed for ordinary chats, scheduling or mail.
