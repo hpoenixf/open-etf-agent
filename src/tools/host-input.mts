@@ -1,50 +1,9 @@
-import { REPORT_TEXT_MAX_BYTES } from '../artifacts/report.mts';
-
 const safeInteger = (value: unknown): value is number => Number.isSafeInteger(value);
 export const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 export function fail(message: string): never {
   throw new Error(message);
 }
-export type ReportInput = { text: string; sourceIds: string[]; attachmentIds?: unknown[] };
-
-// The caller keeps the private failure brand. No other module may mint repair proofs.
-export function validateReportShape(
-  args: unknown,
-  reportInputFail: (code: string) => never
-): asserts args is ReportInput {
-  const names = Object.hasOwn(args || {}, 'attachmentIds')
-    ? ['text', 'sourceIds', 'attachmentIds']
-    : ['text', 'sourceIds'];
-  if (
-    !object(args) ||
-    Object.keys(args).length !== names.length ||
-    names.some((k) => !Object.hasOwn(args, k))
-  )
-    reportInputFail('REPORT_ARGUMENT_FIELDS');
-  if (
-    typeof args.text !== 'string' ||
-    !args.text.trim() ||
-    Buffer.byteLength(args.text) > REPORT_TEXT_MAX_BYTES
-  )
-    reportInputFail('REPORT_TEXT_INVALID');
-  if (
-    !Array.isArray(args.sourceIds) ||
-    !args.sourceIds.length ||
-    args.sourceIds.length > 64 ||
-    new Set(args.sourceIds).size !== args.sourceIds.length ||
-    args.sourceIds.some((id) => typeof id !== 'string')
-  )
-    reportInputFail('REPORT_SOURCE_IDS_INVALID');
-  if (
-    args.attachmentIds !== undefined &&
-    (!Array.isArray(args.attachmentIds) ||
-      args.attachmentIds.length > 16 ||
-      new Set(args.attachmentIds).size !== args.attachmentIds.length)
-  )
-    reportInputFail('REPORT_ATTACHMENT_IDS_INVALID');
-}
-
 export const unitPattern = '^[A-Za-z][A-Za-z0-9 /%_-]{0,39}(?![\\s\\S])';
 // These two builtin unions have disjoint property names. Root types repeat, never replace, their exact oneOf constraints.
 export const explicitRootTypes = <S extends { oneOf: { properties: object }[] }>(schema: S) => ({
