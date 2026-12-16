@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { sha256 } from '../src/artifacts/source.mts';
 import { readOwnerWebSources } from '../src/conversation/owner-read-sources.mts';
 import { readResearchOutput, inspectResearchTask } from '../src/research-project/project.mts';
 import {
@@ -147,6 +151,85 @@ dailyHttpCase(
     );
     assert.equal(saved.status, 200);
     assert.equal((await saved.json()).body.text, output.answer.text);
+    await cold.close();
+    const isolated = await mkdtemp(resolve('test-output/daily-portable-'));
+    t.after(() => rm(isolated, { recursive: true, force: true }));
+    const cli = resolve('src/report-bundle-cli.mjs'),
+      bundle = join(isolated, 'brief.json');
+    const exportArgs = [
+      'export-recovery',
+      '--project',
+      projectDir,
+      '--run',
+      run.runId,
+      '--conversation',
+      entry.conversationId,
+      '--message',
+      entry.messageId,
+      '--review-body',
+      output.answer.sha256,
+      '--revision',
+      'publication:' + output.answer.sha256,
+      '--out',
+      bundle
+    ];
+    const exportFromOwner = (args) =>
+      execFileSync(process.execPath, [cli, ...args], {
+        cwd: isolated,
+        env: Object.fromEntries(
+          ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'].map((key) => [
+            key,
+            process.env[key]
+          ])
+        ),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    const wrong = [...exportArgs];
+    wrong[wrong.indexOf('--message') + 1] = 'day-2030-01-04';
+    assert.throws(() => exportFromOwner(wrong), { status: 1 });
+    const transfer = JSON.parse(exportFromOwner(exportArgs));
+    const original = await readFile(bundle, 'utf8');
+    assert.doesNotMatch(
+      original,
+      /synthetic-no-external-provider-key|onDailyCompleted|destination|toAddress|receiptId|publication-receipt|bindingHash/
+    );
+    // A new checkout has no origin Project, accounts, plans, or credentials.
+    await writeFile(join(isolated, 'project.json'), '{"config":{"gateway":"unrelated"}}\n');
+    const recover = () =>
+      execFileSync(
+        process.execPath,
+        [
+          '--permission',
+          '--allow-fs-read=*',
+          cli,
+          'recover',
+          '--bundle',
+          bundle,
+          '--expect-manifest',
+          transfer.manifestSha256,
+          '--revision',
+          transfer.revisionId
+        ],
+        { cwd: isolated, env: {}, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+    const a = recover(),
+      recovered = JSON.parse(a);
+    assert.equal(recover(), a);
+    assert.equal(recovered.body.text, output.answer.text);
+    assert.equal(recovered.body.sha256, sha256(output.answer.text));
+    assert.equal(recovered.revisionId, 'publication:' + output.answer.sha256);
+    assert.deepEqual(recovered.artifacts, []);
+    assert.deepEqual(recovered.citations, [
+      {
+        reference: source.citationRef,
+        url: good,
+        page: source.page,
+        sha256: source.sha256,
+        text: source.text
+      }
+    ]);
+    assert.deepEqual((await readdir(isolated)).sort(), ['brief.json', 'project.json']);
     assert.equal(mail, 0);
     assert.equal(evidenceSeen, true);
     assert.equal(n, 3);
