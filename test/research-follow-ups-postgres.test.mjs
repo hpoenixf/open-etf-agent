@@ -25,6 +25,7 @@ import {
   OPENCODE_GO_OWNER_PROVIDER
 } from '../src/providers/chat.mts';
 import { postgresOwnerScope } from '../src/postgres/owner-scope.mts';
+import { withPostgresRuntimeScope } from '../src/postgres/async-transaction.mts';
 
 const url = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const isolated = {
@@ -337,6 +338,74 @@ test(
       (await readdir(a.projectDir, { recursive: true })).join('\n'),
       /continuity\.json|continuity-lock|follow-up.*\.(?:db|sqlite)/
     );
+  }
+);
+
+test(
+  'owner CLI pages all current follow-ups, including open ones after 32 older closed items',
+  isolated,
+  async (t) => {
+    const root = await work(t);
+    const owner = await project(root, 'paged');
+    const other = await project(root, 'isolated');
+    const at = '2030-01-01T00:00:00.000Z';
+    const later = '2030-02-01T00:00:00.000Z';
+    const id = (n) => 'fu-' + n.toString(16).padStart(48, '0');
+    const scope = (p) =>
+      postgresOwnerScope({ workspace: p.projectId, namespace: 'owner' }, 'research-follow-ups');
+    // Synthetic rows represent events after admission; the lifecycle test above
+    // separately exercises verified report admission, replay and revocation.
+    async function seed(p, events) {
+      return withPostgresRuntimeScope(url, { scope: scope(p) }, (tx) =>
+        tx.query(
+          'INSERT INTO research_follow_up_events ' +
+            '(id,revision,operation_id,request_sha256,state,title,due_at,daily,run_id,report_revision,report_sha256,source_id,source_sha256) ' +
+            "SELECT id,revision,concat('page-', id, '-', revision),repeat('a',64),state,'Synthetic',due,false," +
+            "'fixture','revision:sha256:' || repeat('b',64),repeat('c',64),'fixture',repeat('d',64) " +
+            'FROM jsonb_to_recordset($1::jsonb) AS e(id text, revision int, state text, due text)',
+          [JSON.stringify(events)]
+        )
+      );
+    }
+    const event = (n, revision, state, due) => ({ id: id(n), revision, state, due });
+    await seed(owner, [
+      ...Array.from({ length: 32 }, (_, i) => [
+        event(i + 1, 1, 'open', at),
+        event(i + 1, 2, 'closed', at)
+      ]).flat(),
+      event(33, 1, 'closed', at),
+      event(34, 1, 'open', later),
+      event(35, 1, 'open', later),
+      event(36, 1, 'open', later),
+      event(36, 2, 'revoked', later)
+    ]);
+    await seed(other, [event(37, 1, 'open', later)]);
+    const page1 = cold(owner, 'list', []);
+    assert.equal(page1.items.length, 32);
+    assert.ok(page1.items.every((item) => item.state === 'closed'));
+    assert.equal(page1.items.at(-1).id, id(32));
+    assert.equal(typeof page1.nextCursor, 'string', 'full page must disclose a continuation');
+    const page2 = cold(owner, 'list', ['--after', page1.nextCursor]);
+    assert.deepEqual(
+      page2.items.map(({ id, state }) => [id, state]),
+      [
+        [id(33), 'closed'],
+        [id(34), 'open'],
+        [id(35), 'open']
+      ]
+    );
+    assert.equal(Object.hasOwn(page2, 'nextCursor'), false);
+    assert.deepEqual(
+      cold(other, 'list', ['--after', page1.nextCursor]).items.map((x) => x.id),
+      [id(37)]
+    );
+    await assert.rejects(listFollowUps(owner, undefined, 'invalid'), {
+      code: 'FOLLOW_UP_REQUEST_INVALID'
+    });
+    await assert.rejects(listFollowUps(owner, id(34), page1.nextCursor), {
+      code: 'FOLLOW_UP_REQUEST_INVALID'
+    });
+    assert.equal(cold(owner, 'list', ['--id', id(36)]).item.state, 'revoked');
   }
 );
 

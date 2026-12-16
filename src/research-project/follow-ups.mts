@@ -17,7 +17,7 @@ const events = 'research_follow_up_events';
 const columns =
   'id,revision,state,title,due_at,daily,run_id,report_revision,report_sha256,source_id,source_sha256';
 const head = `SELECT DISTINCT ON (id) ${columns} FROM ${events} ORDER BY id,revision DESC`;
-const maxItems = 32;
+const listPageSize = 32;
 const maxEvents = 8192;
 type Binding = { projectDir: string; projectId: string };
 type State = 'open' | 'closed' | 'revoked';
@@ -294,8 +294,19 @@ export async function changeFollowUp(binding: Binding, request: unknown, approve
     return { replayed: false, item: view(row) };
   });
 }
-export async function listFollowUps(binding: Binding, id?: string) {
-  if (id !== undefined && !token(id, FOLLOW_UP_ID)) return fail('FOLLOW_UP_REQUEST_INVALID');
+function cursor(value: unknown) {
+  // Canonical UTC instant (24) + "~" + canonical follow-up ID (51).
+  if (typeof value !== 'string' || value.length !== 76) return fail('FOLLOW_UP_REQUEST_INVALID');
+  const fields = value.split('~');
+  if (fields.length !== 2 || !iso(fields[0]) || !token(fields[1], FOLLOW_UP_ID))
+    return fail('FOLLOW_UP_REQUEST_INVALID');
+  return fields;
+}
+
+export async function listFollowUps(binding: Binding, id?: string, after?: string) {
+  if (id !== undefined && (after !== undefined || !token(id, FOLLOW_UP_ID)))
+    return fail('FOLLOW_UP_REQUEST_INVALID');
+  const position = after === undefined ? undefined : cursor(after);
   const scoped = await projectScope(binding);
   return scoped(true, async (tx) => {
     if (id) {
@@ -303,12 +314,21 @@ export async function listFollowUps(binding: Binding, id?: string) {
       if (!item) return fail('FOLLOW_UP_NOT_FOUND');
       return { item: view(item) };
     }
+    // Read current heads within the same Project scope; a cursor is only a sort
+    // position. One look-ahead row tells the CLI whether there is another page.
     const items = (
       await tx.query<Row>(
-        `SELECT * FROM (${head}) AS h WHERE state <> 'revoked' ORDER BY due_at,id LIMIT ${maxItems}`
+        `SELECT * FROM (${head}) AS h WHERE state <> 'revoked'
+        ${position ? 'AND (due_at,id) > ($1,$2)' : ''}
+        ORDER BY due_at,id LIMIT ${listPageSize + 1}`,
+        position
       )
     ).rows;
-    return { items: items.map(view) };
+    const next = items.length > listPageSize ? items[listPageSize - 1] : undefined;
+    return {
+      items: items.slice(0, listPageSize).map(view),
+      ...(next ? { nextCursor: next.due_at + '~' + next.id } : {})
+    };
   });
 }
 export async function readDueFollowUps(binding: Binding, asOf: unknown, approved: unknown) {

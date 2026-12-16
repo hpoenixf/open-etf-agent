@@ -143,7 +143,7 @@ Open [http://127.0.0.1:19876](http://127.0.0.1:19876). Compose starts its own Po
 
 **Three recent GitHub releases**
 
-- **[v1.3.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.7) · Research evidence and follow-ups.** Compare retained claims without guessing a winner. Track a published source with explicit Owner confirmation in PostgreSQL. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md)
+- **[v1.3.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.7) · Research evidence and follow-ups.** Compare retained claims without guessing a winner. Track a published source in PostgreSQL with Owner confirmation and a paginated follow-up list. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md)
 - **[v1.3.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.6) · Exact read-only report recovery.** Export one explicitly reviewed report; recover the original Markdown and qualifying evidence offline without replay. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.6/docs/handoffs/v1.3.6-exact-report-recovery.md)
 - **[v1.3.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.5) · Read-only saved research.** Filter completed reports by title, then open the original report and citations in the authenticated Owner Workspace. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.5/docs/handoffs/v1.3.5-read-only-saved-research.md)
 

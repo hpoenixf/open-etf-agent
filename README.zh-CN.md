@@ -140,7 +140,7 @@ docker compose up --build --wait
 
 **最近三个 GitHub 正式发布**
 
-- **[v1.3.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.7) · 原始证据核对与研究跟进.** 核对两份已留存的原文，冲突未核实就保留双方。项目负责人可在 PostgreSQL 中确认、更新和撤销与原报告证据关联的跟进项。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md)
+- **[v1.3.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.7) · 原始证据核对与研究跟进.** 核对两份已留存的原文，冲突未核实就保留双方。项目负责人可在 PostgreSQL 中确认、更新和撤销与原报告证据关联的跟进项，并分页查看。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md)
 - **[v1.3.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.6) · 原报告离线核验与恢复.** 显式审核后，导出一份确定报告，在新工作区离线核验、读回原文和合格证据。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.6/docs/handoffs/v1.3.6-exact-report-recovery.md)
 - **[v1.3.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.5) · 研究成果只读回看.** 已登录的 Owner 工作台可按标题筛选已交付报告，从固定链接打开原报告和引用。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.5/docs/handoffs/v1.3.5-read-only-saved-research.md)
 
