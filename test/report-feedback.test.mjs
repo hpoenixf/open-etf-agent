@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { projectControlProofs, projectContext } from '../src/runtime/context.mts';
 import { createToolHost } from '../src/tools/host.mts';
@@ -145,6 +145,90 @@ test('report definitions explain literal markers and sourceId without weakening 
   } finally {
     await host.close();
   }
+});
+
+test('the report owner cannot write before the Host confirms its dispatch reservation', async (t) => {
+  const dir = await directory(t);
+  const host = await createToolHost({ directory: dir, allowedTools: ['read_page', 'save_report'] });
+  t.after(() => host.close());
+  const source = (
+    await host.execute(call('read', 'read_page', { documentId: 'atlas-a', page: 1 }).calls[0])
+  ).value;
+  const request = call('save', 'save_report', {
+    text: 'Verified source [1].',
+    sourceIds: [source.sourceId]
+  }).calls[0];
+  const entered = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  const attempt = host.execute(request, {
+    async onDispatch({ original, effective }) {
+      assert.deepEqual(original, request);
+      assert.deepEqual(effective, request);
+      entered.resolve();
+      await release.promise;
+      throw Error('DISPATCH_RESERVATION_REFUSED');
+    }
+  });
+  let result;
+  try {
+    await Promise.race([
+      entered.promise,
+      attempt.then(() => assert.fail('dispatch reservation was not requested'))
+    ]);
+    assert.deepEqual(
+      { attempted: host.snapshot().saveAttempted, receipt: host.receipt },
+      { attempted: false, receipt: null }
+    );
+    await assert.rejects(readFile(join(dir, 'report.md')), { code: 'ENOENT' });
+    await assert.rejects(readFile(join(dir, 'manifest.json')), { code: 'ENOENT' });
+  } finally {
+    release.resolve();
+    result = await attempt;
+  }
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.dispatched, false);
+  assert.equal(result.error, 'DISPATCH_RESERVATION_REFUSED');
+  assert.equal(result.validation, undefined);
+  assert.equal(result.deliveryAssessment, undefined);
+});
+
+test('a partial report export remains unacknowledged and cannot write again after reopening the Host', async (t) => {
+  const dir = await directory(t);
+  const config = { directory: dir, allowedTools: ['read_page', 'save_report'] };
+  const host = await createToolHost(config);
+  t.after(() => host.close());
+  const source = (
+    await host.execute(call('read', 'read_page', { documentId: 'atlas-a', page: 1 }).calls[0])
+  ).value;
+  const args = { text: 'Original source [1].', sourceIds: [source.sourceId] };
+  const manifest = join(dir, 'manifest.json');
+  await writeFile(manifest, 'conflicting local export');
+  const result = await host.execute(call('save', 'save_report', args).calls[0]);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.dispatched, true);
+  assert.deepEqual(result.partialPaths, ['report.md']);
+  assert.deepEqual(
+    result.artifactEffects.map((effect) => effect.kind),
+    ['artifact', 'revision']
+  );
+  const snapshot = host.snapshot();
+  assert.equal(snapshot.saveAttempted, true);
+  assert.equal(snapshot.receipt, null);
+  const report = await readFile(join(dir, 'report.md'));
+  const reopened = await createToolHost({ ...config, restore: snapshot });
+  t.after(() => reopened.close());
+  const repeat = await reopened.execute(
+    call('repeat', 'save_report', { ...args, text: 'Do not overwrite source [1].' }).calls[0],
+    { onDispatch: () => assert.fail('an attempted save must not be dispatched again') }
+  );
+  assert.equal(repeat.status, 'rejected');
+  assert.equal(repeat.dispatched, false);
+  assert.match(repeat.error, /Save already attempted/);
+  assert.equal(repeat.validation, undefined);
+  assert.equal(repeat.deliveryAssessment, undefined);
+  assert.equal(reopened.receipt, null);
+  assert.deepEqual(await readFile(join(dir, 'report.md')), report);
+  assert.equal(await readFile(manifest, 'utf8'), 'conflicting local export');
 });
 
 for (const mode of ['correct', 'wrong-source', 'repeat-citation'])

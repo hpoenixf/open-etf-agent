@@ -18,6 +18,7 @@ import {
 } from '../src/artifacts/web-source.mts';
 import { createResultStore } from '../src/artifacts/result-store.mts';
 import { createToolHost } from '../src/tools/host.mts';
+import { preparePdfSnapshot } from '../src/pdf/input.mts';
 import { openArtifactStore } from '../src/artifacts/store.mts';
 import { startReader } from '../src/reader/server.mts';
 import { run } from '../src/composition/runtime.mts';
@@ -170,6 +171,51 @@ test('Result identity separates Web provenance from an identical legacy seven-fi
   await writeFile(recordPath, JSON.stringify(record) + '\n');
   await assert.rejects(left.read(webRef.resultRef), /Corrupt record snapshot hash/);
 });
+test('mixed report retains explicit, PDF, then Web attachment identity independently of citation order', async (t) => {
+  const directory = await owned(t),
+    d = document();
+  const options = {
+    directory,
+    documentCatalog: catalog(d),
+    pdfInput: { snapshot: await preparePdfSnapshot() },
+    allowedTools: ['read_page', 'read_pdf_page', 'create_csv', 'save_report']
+  };
+  const host = await createToolHost(options);
+  t.after(() => host.close());
+  const web = await call(host, 'read-web', 'read_page', { documentId: d.id, page: 1 });
+  const pdf = await call(host, 'read-pdf', 'read_pdf_page', { page: 3 });
+  const csv = await call(host, 'csv', 'create_csv', { rows: [['synthetic notes']] });
+  for (const source of [web, pdf, csv]) assert.equal(source.status, 'succeeded', source.error);
+  const request = {
+    id: 'report',
+    name: 'save_report',
+    arguments: {
+      text: 'Web source [1] followed by PDF [2].',
+      sourceIds: [web.value.sourceId, pdf.value.sourceId],
+      attachmentIds: [csv.value.artifactId]
+    }
+  };
+  const saved = await host.execute(request);
+  assert.equal(saved.status, 'succeeded', saved.error);
+  const expected = [
+    csv.value.artifactId,
+    pdf.value.pdf.originalArtifactId,
+    webOriginalArtifactId(d.web)
+  ];
+  assert.deepEqual(saved.value.attachmentIds, expected);
+  const artifacts = await openArtifactStore({ directory, readOnly: true });
+  assert.deepEqual((await artifacts.readRevision(saved.value.revisionId)).attachmentIds, expected);
+  const manifest = JSON.parse(await readFile(join(directory, 'manifest.json')));
+  assert.deepEqual(
+    manifest.sources.map((source) => source.sourceId),
+    request.arguments.sourceIds
+  );
+  const cold = await createToolHost({ ...options, restore: host.snapshot() });
+  t.after(() => cold.close());
+  await cold.verifyResult(request, saved);
+  assert.deepEqual(cold.receipt, saved.value);
+});
+
 test('Real Host, Result, Report and Artifact retain Web identity and attach inert original bytes', async (t) => {
   const directory = await owned(t),
     d = document(),
