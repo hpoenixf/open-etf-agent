@@ -1,5 +1,6 @@
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readBrowserAsset } from './browser-assets.mts';
+import { readOwnerTimeline } from './owner-timeline.mts';
 import { readOwnerSavedResearch } from './owner-saved-research.mts';
 import {
   permitsDailyOpenAIOccurrence,
@@ -645,7 +646,9 @@ async function openWorkspace(
     expectedExistingProjectId
   );
   const projectDir = demo.projectDir;
-  const savedResearch = expectedExistingProjectId === demo.projectId && processRole === 'web';
+  const authenticatedMount =
+    scope === 'mount' && expectedExistingProjectId === demo.projectId && processRole === 'web';
+  const savedResearch = authenticatedMount;
   const savedAssets: [string, [string, string]][] = savedResearch
     ? [
         ['/saved-research', ['saved-research.html', 'text/html']],
@@ -1624,6 +1627,19 @@ async function openWorkspace(
         reject(403, 'GUI_ORIGIN_REQUIRED');
       const target = req.url!;
       const pathname = target.split('?', 1)[0];
+      if (pathname === '/api/owner-timeline') {
+        if (!authenticatedMount) reject(404, 'NOT_FOUND');
+        if (req.method !== 'GET' && req.method !== 'HEAD') reject(405, 'METHOD_NOT_ALLOWED');
+        const result = await readOwnerTimeline(target, {
+          projectDir,
+          projectId: demo.projectId,
+          isWorking: (conversationId, messageId) => working.has(workKey(conversationId, messageId))
+        });
+        return send(result.status, result.body, undefined, {
+          'cache-control': 'private, no-store',
+          vary: 'Cookie'
+        });
+      }
       if (pathname === '/api/saved-research' || pathname.startsWith('/api/saved-research/')) {
         if (!savedResearch) reject(404, 'NOT_FOUND');
         if (req.method !== 'GET' && req.method !== 'HEAD') reject(405, 'METHOD_NOT_ALLOWED');
