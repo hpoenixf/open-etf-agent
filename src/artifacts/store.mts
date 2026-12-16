@@ -94,8 +94,18 @@ type ArtifactInput<F extends ArtifactFormat> = {
   format: F;
   content: F extends 'pdf' | 'web-original' ? Buffer : F extends 'csv' ? unknown : string;
 };
+export class ArtifactStoreValidationError extends Error {}
+
 function fail(message: string): never {
-  throw new Error(message);
+  throw new ArtifactStoreValidationError(message);
+}
+function parseStoredRecord(bytes: Buffer, invalid: string): unknown {
+  try {
+    return JSON.parse(bytes.toString('utf8'));
+  } catch (error) {
+    if (error instanceof SyntaxError) fail(invalid);
+    throw error;
+  }
 }
 const safeInteger = (v: unknown): v is number => Number.isSafeInteger(v);
 const bytesOf = (value: unknown) => Buffer.from(JSON.stringify(value) + '\n');
@@ -596,8 +606,9 @@ export async function openArtifactStore({
     await checkMarker();
     const match = typeof id === 'string' && artifactPattern.exec(id);
     if (!match) fail('Invalid artifact ID');
-    const record: unknown = JSON.parse(
-      (await boundedRead(records, match[1] + '.json', 4096)).toString('utf8')
+    const record = parseStoredRecord(
+      await boundedRead(records, match[1] + '.json', 4096),
+      'Invalid artifact record'
     );
     if (
       !object(record) ||
@@ -624,8 +635,9 @@ export async function openArtifactStore({
     await checkMarker();
     const match = typeof id === 'string' && revisionPattern.exec(id);
     if (!match) fail('Invalid revision ID');
-    const record: unknown = JSON.parse(
-      (await boundedRead(revisions, match[1] + '.json', 5 * 1048576)).toString('utf8')
+    const record = parseStoredRecord(
+      await boundedRead(revisions, match[1] + '.json', 5 * 1048576),
+      'Invalid revision record'
     );
     if (
       !object(record) ||

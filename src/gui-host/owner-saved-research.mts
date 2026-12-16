@@ -4,6 +4,7 @@ import { lstat, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sha256 } from '../artifacts/source.mts';
 import { validateProtectedReportReceipt } from '../artifacts/report.mts';
+import { ArtifactStoreValidationError } from '../artifacts/store.mts';
 import { titleForConversationInput } from '../conversation/service.mts';
 import { inspectResearchTask, readResearchReport } from '../research-project/project.mts';
 import { scheduleRunId } from '../schedule/schedule.mts';
@@ -23,8 +24,26 @@ const absent = (): Failure => ({ status: 404, body: { error: 'NOT_FOUND' } });
 const unavailable = (): Failure => ({ status: 410, body: { error: 'SAVED_REPORT_UNAVAILABLE' } });
 const invalid = (): Failure => ({ status: 400, body: { error: 'SAVED_RESEARCH_FILTER_INVALID' } });
 const guardLimit = (): Failure => ({ status: 503, body: { error: 'SAVED_RESEARCH_SCAN_LIMIT' } });
+const storageUnavailable = (): Failure => ({
+  status: 503,
+  body: { error: 'SAVED_RESEARCH_UNAVAILABLE' }
+});
+function isOwnerSavedResearchPath(pathname: string) {
+  return pathname === listPath || pathname.startsWith(listPath + '/');
+}
 const codeOf = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+const absentReceipt = new Set(['ENOENT', 'UNKNOWN_RUN', 'INVALID_PROTECTED_REPORT_RECEIPT']);
+const invalidEvidence = new Set([
+  'ENOENT',
+  'UNKNOWN_RUN',
+  'PROJECT_REPORT_NOT_READY',
+  'INVALID_PROTECTED_OUTPUT',
+  'PROJECT_PDF_CELL_READBACK',
+  'PROJECT_SOURCE_INVALID_MANIFEST',
+  'PROJECT_SOURCE_HASH_MISMATCH',
+  'PROJECT_SOURCE_BINDING_MISMATCH'
+]);
 const hash = (values: unknown[]) => sha256(JSON.stringify(values));
 const normalize = (v: string) => v.normalize('NFKC').toLocaleLowerCase('zh-CN').trim();
 const compare = (a: TaskKey, b: TaskKey) =>
@@ -156,12 +175,7 @@ async function list(owner: Owner, search: URLSearchParams) {
     } catch (error) {
       // A removed task or invalid old receipt is not a report; a storage
       // outage, however, must not masquerade as an empty filtered page.
-      if (
-        ['ENOENT', 'UNKNOWN_RUN', 'INVALID_PROTECTED_REPORT_RECEIPT'].includes(
-          String(codeOf(error))
-        )
-      )
-        continue;
+      if (absentReceipt.has(String(codeOf(error)))) continue;
       throw error;
     }
     if (!original || (query && !normalize(original.title).includes(query))) continue;
@@ -191,8 +205,8 @@ async function detail(owner: Owner, runId: string, refHash: string) {
   let original;
   try {
     original = await originalReceipt(owner, runId);
-  } catch {
-    return absent();
+  } catch (error) {
+    return absentReceipt.has(String(codeOf(error))) ? absent() : storageUnavailable();
   }
   if (!original || original.refHash !== refHash) return absent();
   try {
@@ -223,23 +237,30 @@ async function detail(owner: Owner, runId: string, refHash: string) {
         }))
       }
     };
-  } catch {
-    // Leave missing or inconsistent original evidence visibly unavailable.
-    return unavailable();
+  } catch (error) {
+    // A verified report can be permanently missing or corrupt. A failed
+    // storage read is retryable and must not be presented as that conclusion.
+    return error instanceof ArtifactStoreValidationError ||
+      invalidEvidence.has(String(codeOf(error)))
+      ? unavailable()
+      : storageUnavailable();
   }
 }
 
 export async function readOwnerSavedResearch(target: string, owner: Owner) {
-  if (!target.startsWith(listPath)) return undefined;
+  // Match the same raw path boundary as the HTTP router. Do not allow URL
+  // normalization to transform an unrecognized path into a report reference.
+  const queryAt = target.indexOf('?');
+  const pathname = queryAt < 0 ? target : target.slice(0, queryAt);
+  if (!isOwnerSavedResearchPath(pathname)) return undefined;
   if (target.length > 1200) return invalid();
-  const url = new URL(target, 'http://workspace.invalid');
-  if (url.pathname === listPath) {
+  if (pathname === listPath) {
     try {
-      return await list(owner, url.searchParams);
+      return await list(owner, new URLSearchParams(queryAt < 0 ? '' : target.slice(queryAt + 1)));
     } catch {
-      return { status: 503, body: { error: 'SAVED_RESEARCH_UNAVAILABLE' } };
+      return storageUnavailable();
     }
   }
-  const route = detailPattern.exec(url.pathname);
-  return route && !url.search ? detail(owner, route[1], route[2]) : absent();
+  const route = detailPattern.exec(pathname);
+  return route && queryAt < 0 ? detail(owner, route[1], route[2]) : absent();
 }
