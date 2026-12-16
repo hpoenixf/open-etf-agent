@@ -6,7 +6,8 @@ import {
   webOriginalBytes,
   webProvenanceSha256
 } from '../artifacts/web-source.mts';
-import { prepareReportAssessment, assessmentHash } from '../artifacts/assessment.mts';
+import { assessmentHash } from '../artifacts/assessment.mts';
+import { createReportTool, isReportRejection } from './report-tool.mts';
 import { verifyKnowledgeResult } from '../knowledge/index.mts';
 import { bindChildRefusals } from './child-refusals.mts';
 import { RESPONSE_TOOL, RESPONSE_PROFILE, validateResponseCall } from '../human/response.mts';
@@ -20,19 +21,9 @@ import {
   validateProtectedSourcePayload,
   validateProtectedArtifactDescriptor
 } from '../artifacts/store.mts';
-import {
-  saveReport,
-  verifyRecoveredReport,
-  verifyReportProjection,
-  REPORT_TEXT_MAX_BYTES
-} from '../artifacts/report.mts';
 import { projectMemoryEffect } from '../memory/effects.mts';
 import { readFile } from 'node:fs/promises';
-import {
-  createResultStore,
-  derivedDescriptor,
-  reportReferenceIssue
-} from '../artifacts/result-store.mts';
+import { createResultStore, derivedDescriptor } from '../artifacts/result-store.mts';
 import { calculateChange } from '../core/calculation.mts';
 import { isDeepStrictEqual } from 'node:util';
 import { safeDirectory } from '../storage/files.mts';
@@ -66,17 +57,11 @@ import {
   object,
   originalReadWithSelection,
   unitPattern,
-  validateCalculationInput,
-  validateReportShape
+  validateCalculationInput
 } from './host-input.mts';
 export { assertWorkingInputToolSelection } from './host-input.mts';
-import type { ReportInput } from './host-input.mts';
 import type { CalculationFact, CalculationInputs } from '../core/calculation.mts';
-import type {
-  DerivedResult,
-  ResultReferenceBasis,
-  SourceDescriptor
-} from '../artifacts/result-contract.mts';
+import type { DerivedResult, SourceDescriptor } from '../artifacts/result-contract.mts';
 import type { RuntimeToolCall as Call } from '../runtime/proposal.mts';
 import type {
   CatalogItem,
@@ -85,7 +70,6 @@ import type {
   HostSnapshot,
   HostVerdict,
   Method,
-  Receipt,
   ReplayMessage,
   ReplayResult,
   Source,
@@ -119,36 +103,17 @@ const finite = (value: unknown): value is number => Number.isFinite(value);
 // Only this original builtin validator can mint a correction-eligible rejection.
 const validationBrand = Symbol('builtin-calculation-validation');
 const originalReadSelectionBrand = Symbol('builtin-original-read-selection');
-const reportValidationBrand = Symbol('builtin-report-input-validation');
-const reportReferenceBrand = Symbol('builtin-report-reference-validation');
 const csvValidationBrand = Symbol('builtin-csv-input-validation');
-const reportDeliveryBrand = Symbol('builtin-report-delivery');
 type HostError = Error & {
   [validationBrand]?: true;
   [originalReadSelectionBrand]?: true;
-  [reportValidationBrand]?: true;
-  [reportReferenceBrand]?: true;
   [csvValidationBrand]?: true;
-  [reportDeliveryBrand]?: {
-    basis: readonly import('../artifacts/result-store.mts').ResultIndexEntry[];
-    scopeHash: string;
-  };
   validationCode?: string;
-  basis?: readonly ResultReferenceBasis[];
   code?: string;
   partialPaths?: string[];
   artifactEffects?: unknown[];
   memoryEffect?: unknown;
 };
-const reportInputFail = (code: string): never => {
-  const error: HostError = new Error(code);
-  error[reportValidationBrand] = true;
-  error.validationCode = code;
-  throw error;
-};
-function validateReportInputShape(args: unknown): asserts args is ReportInput {
-  validateReportShape(args, reportInputFail);
-}
 const correctionCodes = new Set([
   'CALC_REQUIRED_FIELD_MISSING',
   'CALC_NUMBER_TYPE',
@@ -277,7 +242,7 @@ export async function createToolHost({
   if (pdfInput !== undefined && !pdfInput?.snapshot && restore !== undefined)
     fail('PDF_ACTIVE_RECOVERY_UNSUPPORTED');
   const pdf = pdfInput === undefined ? null : openPdfInput({ input: pdfInput, store: artifacts });
-  async function verifyPdf(source: Source) {
+  async function verifyOriginalSource(source: Source) {
     if (source.web) {
       const original = await artifacts.read(webOriginalArtifactId(source.web));
       if (
@@ -297,38 +262,21 @@ export async function createToolHost({
     )
       fail('PDF original artifact mismatch');
   }
-  let receipt: Receipt | null = null;
-  let saveAttempted = false;
-  function reportAttachments(args: ReportInput, selected: readonly Source[]) {
-    return [
-      ...new Set([
-        ...(args.attachmentIds || []),
-        ...selected.filter((s) => s.pdf).map((s) => s.pdf!.originalArtifactId),
-        ...selected.filter((s) => s.web).map((s) => webOriginalArtifactId(s.web))
-      ])
-    ];
-  }
-  async function assessReport(args: ReportInput, callId = 'assessment') {
-    const basis = await results.referenceBasis();
-    const originals = [];
-    for (const ref of basis.filter((r) => r.kind === 'source')) {
-      const source = await readSource(ref.resultRef);
-      await verifyPdf(source);
-      if (args.sourceIds.includes(source.sourceId)) {
-        if (source.pdf) originals.push(source.pdf.originalArtifactId);
-        if (source.web) originals.push(webOriginalArtifactId(source.web));
-      }
-    }
-    for (const id of args.attachmentIds ?? []) await artifacts.read(id);
-    if (new Set([...(args.attachmentIds ?? []), ...originals]).size > 16)
-      fail('Too many original attachments');
-    return prepareReportAssessment({
-      call: { id: callId, name: 'save_report', arguments: args },
-      basis,
-      ...runIdentity!,
-      scopeHash: assessmentHash({ definitionsHash, allowedDocuments: allowedDocuments ?? null })
-    });
-  }
+  const report = createReportTool({
+    directory,
+    results,
+    artifacts,
+    readSource,
+    verifyOriginal: verifyOriginalSource,
+    readMethods: () => [...methods.values()],
+    scopeHash: () =>
+      assessmentHash({ definitionsHash, allowedDocuments: allowedDocuments ?? null }),
+    hooks: Boolean(hooks),
+    protectedAccess: protection ? documentAccess : undefined,
+    answerDelivery,
+    runIdentity,
+    canOfferReferenceCorrection
+  });
   async function calculationValue(
     args: object
   ): Promise<(CalculationFact & { available?: never }) | UnavailableComparison> {
@@ -582,160 +530,7 @@ export async function createToolHost({
         return artifacts.put({ format: 'csv', content: selected.rows }, { signal });
       }
     },
-    save_report: {
-      artifactEffects: true,
-      description:
-        'Save evidence-backed Markdown. sourceIds must be exact original sourceId values acquired in this Run (including original text, PDF, or Child-returned sources). A documentId is not a sourceId: copy the acquired sourceId unchanged, including its version and page suffix. Never put resultRef, calculation:sha256, or artifact:sha256 references in sourceIds. Only Host-registered calculate_change results carrying a calculation:sha256 resultRef are attached automatically and may be cited as [C1], [C2] in their acquisition order. A generic plugin result is not a registered calculation: describe it as a derived tool result without a [Cn] marker and cite its acquired original input sources. Cite original sources as [1], [2] in sourceIds order. Every literal numbered citation is validated, even in examples or a sentence saying it was not used. Do not write an unregistered calculation marker merely to say there were no calculations. Path is Host-owned. Only one dispatched save is allowed; a not-dispatched rejection may receive one Host-authorized parameter correction. Never retry an executed or unknown save.',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          text: {
-            type: 'string',
-            minLength: 1,
-            maxLength: REPORT_TEXT_MAX_BYTES,
-            description: 'Complete Markdown, at most 256 KiB of UTF-8 text.'
-          },
-          sourceIds: {
-            type: 'array',
-            minItems: 1,
-            uniqueItems: true,
-            description:
-              'Exact acquired original sourceId values only, not calculation/result/artifact references. Keep the source IDs returned by source-reading tools unchanged, including their version/page suffix. A documentId is not a sourceId. Fix citation text without changing already-valid sourceIds. Only registered calculate_change results with calculation:sha256 resultRefs are included automatically and cited as [C1], [C2]; generic plugin outputs do not create these numbered citations.',
-            items: { type: 'string' }
-          },
-          attachmentIds: {
-            type: 'array',
-            maxItems: 16,
-            uniqueItems: true,
-            items: { type: 'string', pattern: '^artifact:sha256:[a-f0-9]{64}$' }
-          }
-        },
-        required: ['text', 'sourceIds']
-      },
-      async validate(args) {
-        validateReportInputShape(args);
-        if (args.attachmentIds !== undefined) {
-          if (
-            !Array.isArray(args.attachmentIds) ||
-            args.attachmentIds.length > 16 ||
-            new Set(args.attachmentIds).size !== args.attachmentIds.length
-          )
-            fail('Invalid attachments');
-          for (const id of args.attachmentIds) {
-            const item = await artifacts.read(id);
-            if (protection && item.format !== 'csv') fail('PROTECTED_CSV_SCOPE');
-          }
-        }
-        if (
-          typeof args.text !== 'string' ||
-          !args.text.trim() ||
-          Buffer.byteLength(args.text) > REPORT_TEXT_MAX_BYTES
-        )
-          fail('Report text missing or too large');
-        if (
-          !Array.isArray(args.sourceIds) ||
-          !args.sourceIds.length ||
-          args.sourceIds.length > 64 ||
-          new Set(args.sourceIds).size !== args.sourceIds.length ||
-          args.sourceIds.some((id) => typeof id !== 'string')
-        )
-          fail('Report needs unique sources actually read in this run');
-        if (
-          answerDelivery &&
-          runIdentity &&
-          !hooks &&
-          !protection &&
-          !saveAttempted &&
-          !receipt &&
-          (await canOfferReferenceCorrection?.()) === true
-        ) {
-          const assessment = await assessReport(args);
-          if (assessment) {
-            const error: HostError = new Error('REPORT_CITATIONS_DEGRADED');
-            error[reportDeliveryBrand] = assessment;
-            throw error;
-          }
-        }
-        const referenceBasis =
-          runIdentity &&
-          !hooks &&
-          !protection &&
-          !saveAttempted &&
-          !receipt &&
-          (await canOfferReferenceCorrection?.()) === true
-            ? await results.referenceBasis()
-            : null;
-        const originals = [];
-        for (const id of args.sourceIds) {
-          // Exact acquired source identity wins. Only a positively owned typed
-          // ref may skip source resolution, never an unknown or denied source.
-          const typed =
-            referenceBasis && !referenceBasis.some((x) => x.kind === 'source' && x.sourceId === id)
-              ? referenceBasis.find((x) => x.resultRef === id)
-              : null;
-          if (typed && typed.kind !== 'source') continue;
-          const ref = typed ?? (await results.resolve(id));
-          const source = await readSource(ref.resultRef);
-          await verifyPdf(source);
-          if (source.pdf) originals.push(source.pdf.originalArtifactId);
-          if (source.web) originals.push(webOriginalArtifactId(source.web));
-        }
-        if (new Set([...(args.attachmentIds || []), ...originals]).size > 16)
-          fail('Too many original attachments');
-        if (referenceBasis) {
-          const code = reportReferenceIssue(args, referenceBasis);
-          if (code) {
-            for (const item of referenceBasis)
-              if (item.kind === 'source') await verifyPdf(await readSource(item.resultRef));
-            const error: HostError = new Error(code);
-            error[reportReferenceBrand] = true;
-            error.validationCode = code;
-            error.basis = referenceBasis;
-            throw error;
-          }
-        }
-        const calculations = await results.listCalculations();
-        for (const marker of args.text.matchAll(/\[(C?)([0-9]+)\]/g)) {
-          const n = Number(marker[2]);
-          if (n < 1 || n > (marker[1] ? calculations.length : args.sourceIds.length))
-            fail('Unknown numbered acquired-result citation');
-        }
-        if (saveAttempted) fail('Save already attempted; inspect existing artifacts, do not retry');
-      },
-      async execute(args: ReportInput, { callId, signal }) {
-        saveAttempted = true;
-        const resultRefs = await Promise.all(args.sourceIds.map((id) => results.resolve(id)));
-        const selected = await Promise.all(resultRefs.map((ref) => readSource(ref.resultRef)));
-        const calculations = await Promise.all(
-          (await results.listCalculations()).map(async (ref) => ({
-            ref,
-            value: await results.readCalculation(ref.resultRef)
-          }))
-        );
-        receipt = await saveReport({
-          directory,
-          store: artifacts,
-          text: args.text,
-          selected,
-          resultRefs,
-          calculations,
-          methods: [...methods.values()],
-          attachmentIds: reportAttachments(args, selected),
-          callId,
-          signal,
-          ...(protection
-            ? {
-                protectedOutput: {
-                  dependencies: await documentAccess!.dependencies(),
-                  register: (proof) => documentAccess!.register!(proof)
-                }
-              }
-            : {})
-        });
-        return structuredClone(receipt);
-      }
-    }
+    save_report: report.binding
   };
   if (protection)
     bindings.create_csv.parameters = structuredClone(
@@ -1059,14 +854,6 @@ export async function createToolHost({
         )
       }
     : null;
-  async function validateReceipt(value: Receipt) {
-    if (protection) {
-      const output = await documentAccess!.output();
-      if (!output || !isDeepStrictEqual(output.reportReceipt, value))
-        recoveryFail('Protected report registration mismatch');
-    }
-    await verifyRecoveredReport(directory, artifacts, value, recoveryFail);
-  }
   function hasMethodFields(value: unknown): value is Method {
     return (
       object(value) &&
@@ -1104,12 +891,7 @@ export async function createToolHost({
         fail('Invalid recovered method');
       methods.set(method.id, structuredClone(method));
     }
-    saveAttempted = restore.saveAttempted || Boolean(protection && documentAccess!.pendingSave);
-    receipt = structuredClone(restore.receipt);
-    if (receipt) {
-      if (!saveAttempted) recoveryFail('Recovered receipt without save attempt');
-      await validateReceipt(receipt);
-    }
+    await report.restore(restore);
   }
   async function rememberValue(
     binding: ToolBinding,
@@ -1133,7 +915,7 @@ export async function createToolHost({
         if (stored.artifactId !== webOriginalArtifactId(current.web))
           fail('Web original artifact mismatch');
       }
-      await verifyPdf(current);
+      await verifyOriginalSource(current);
       try {
         const ref = await results.add(current, { signal });
         if (protection) await documentAccess!.bind!(current, ref.resultRef);
@@ -1344,94 +1126,6 @@ export async function createToolHost({
     }
     recoveryFail('Calculation rejection validator mismatch');
   }
-  function verifyReportRejection(call: Call, result: ReplayResult) {
-    if (hooks || protection || !Object.hasOwn(bindings, 'save_report'))
-      recoveryFail('Report correction scope mismatch');
-    try {
-      fields(call, ['id', 'name', 'arguments']);
-      fields(result, ['callId', 'status', 'dispatched', 'error', 'validation', 'durationMs']);
-      fields(result.validation, ['schemaVersion', 'code', 'repairable', 'requestHash']);
-    } catch {
-      recoveryFail('Report correction shape mismatch');
-    }
-    const v = result.validation;
-    if (
-      !checkpointJsonStable(call) ||
-      call.name !== 'save_report' ||
-      typeof call.id !== 'string' ||
-      !call.id ||
-      call.id.length > 200 ||
-      /[\u0000-\u001f]/.test(call.id) ||
-      result.callId !== call.id ||
-      result.status !== 'rejected' ||
-      result.dispatched !== false ||
-      !finite(result.durationMs) ||
-      result.durationMs < 0 ||
-      v.schemaVersion !== 'builtin-report-input-validation@1' ||
-      v.repairable !== true ||
-      result.error !== v.code ||
-      v.requestHash !== sha256(canonical(call))
-    )
-      recoveryFail('Report correction identity mismatch');
-    try {
-      validateReportInputShape(call.arguments);
-    } catch (caught) {
-      const error = caught as HostError;
-      if (error?.[reportValidationBrand] === true && error.validationCode === v.code) return true;
-    }
-    recoveryFail('Report correction validator mismatch');
-  }
-  function verifyReferenceRejection(call: Call, result: ReplayResult) {
-    const v = result.validation;
-    if (
-      !runIdentity ||
-      hooks ||
-      protection ||
-      call.name !== 'save_report' ||
-      !checkpointJsonStable(call)
-    )
-      recoveryFail('Reference correction scope mismatch');
-    try {
-      fields(result, ['callId', 'status', 'dispatched', 'error', 'validation', 'durationMs']);
-      fields(v, [
-        'schemaVersion',
-        'code',
-        'repairable',
-        'requestHash',
-        'runId',
-        'grantId',
-        'scopeHash',
-        'basis',
-        'basisHash'
-      ]);
-    } catch {
-      recoveryFail('Reference correction shape mismatch');
-    }
-    if (
-      v.schemaVersion !== 'builtin-report-reference-validation@1' ||
-      v.runId !== runIdentity.runId ||
-      v.grantId !== runIdentity.grantId ||
-      v.scopeHash !==
-        sha256(canonical({ definitionsHash, allowedDocuments: allowedDocuments ?? null })) ||
-      v.repairable !== true ||
-      result.callId !== call.id ||
-      result.status !== 'rejected' ||
-      result.dispatched !== false ||
-      result.error !== v.code ||
-      !finite(result.durationMs) ||
-      result.durationMs < 0 ||
-      v.requestHash !== sha256(canonical(call)) ||
-      !Array.isArray(v.basis) ||
-      v.basis.length > 64 ||
-      v.basisHash !== sha256(canonical(v.basis)) ||
-      canonical(v.basis) !== canonical(results.snapshot().slice(0, v.basis.length))
-    )
-      recoveryFail('Reference correction identity mismatch');
-    validateReportInputShape(call.arguments);
-    if (reportReferenceIssue(call.arguments, v.basis) !== v.code)
-      recoveryFail('Reference correction fact mismatch');
-    return true;
-  }
   function verifyCsvRejection(call: Call, result: ReplayResult) {
     if (hooks || protection || !Object.hasOwn(bindings, 'create_csv'))
       recoveryFail('CSV correction scope mismatch');
@@ -1489,48 +1183,12 @@ export async function createToolHost({
         ? childRefusals.verifyInput(call, result)
         : result.validation?.schemaVersion === 'builtin-csv-input-validation@1'
           ? verifyCsvRejection(call, result)
-          : result.validation?.schemaVersion === 'builtin-report-reference-validation@1'
-            ? verifyReferenceRejection(call, result)
-            : result.validation?.schemaVersion === 'builtin-report-input-validation@1'
-              ? verifyReportRejection(call, result)
-              : verifyCalculationRejection(call, result);
+          : isReportRejection(result)
+            ? report.verifyRefusal(call, result, Object.hasOwn(bindings, 'save_report'))
+            : verifyCalculationRejection(call, result);
   const host = {
     ...childRefusals.groups,
-    async answerCandidate(call: Call, result: ReplayResult) {
-      if (!result?.deliveryAssessment) return null;
-      if (
-        !answerDelivery ||
-        !runIdentity ||
-        hooks ||
-        protection ||
-        saveAttempted ||
-        receipt ||
-        call?.name !== 'save_report' ||
-        result.status !== 'rejected' ||
-        result.dispatched !== false ||
-        result.callId !== call.id ||
-        result.error !== 'REPORT_CITATIONS_DEGRADED' ||
-        !finite(result.durationMs) ||
-        result.durationMs < 0 ||
-        Object.keys(result).some(
-          (k) =>
-            ![
-              'callId',
-              'status',
-              'dispatched',
-              'error',
-              'durationMs',
-              'deliveryAssessment'
-            ].includes(k)
-        )
-      )
-        recoveryFail('Report delivery scope mismatch');
-      validateReportInputShape(call.arguments);
-      const expected = await assessReport(call.arguments, call.id);
-      if (!expected || !isDeepStrictEqual(expected, result.deliveryAssessment))
-        recoveryFail('Report delivery assessment mismatch');
-      return { text: call.arguments.text, assessment: expected };
-    },
+    answerCandidate: report.answerCandidate,
     correctionEligible(call: Call, result: ReplayResult) {
       return result?.validation === undefined ||
         result.validation.schemaVersion === 'specialist-group-refusal@1'
@@ -1653,46 +1311,7 @@ export async function createToolHost({
       )
         return null;
       await host.verifyResult(call, result);
-      const saved = result.value as Receipt;
-      if (result.callId !== call.id || saved.operationId !== call.id)
-        recoveryFail('Report call identity mismatch');
-      validateReportInputShape(call.arguments);
-      const artifact = await artifacts.read(saved.artifactId);
-      const resultRefs = await Promise.all(
-        call.arguments.sourceIds.map((id) => results.resolve(id))
-      );
-      const selected = await Promise.all(resultRefs.map((ref) => readSource(ref.resultRef)));
-      await verifyReportProjection(
-        {
-          directory,
-          receipt: saved,
-          originalBytes: artifact.bytes,
-          readCalculation: results.readCalculation,
-          text: call.arguments.text,
-          selected,
-          resultRefs,
-          attachmentIds: reportAttachments(call.arguments, selected)
-        },
-        recoveryFail
-      );
-      return {
-        ...structuredClone(call),
-        arguments: {
-          ...structuredClone(call.arguments),
-          text: {
-            kind: 'persisted-report-text-ref',
-            artifactId: saved.artifactId,
-            revisionId: saved.revisionId,
-            sha256: saved.sha256,
-            bytes: saved.bytes,
-            requestHash: sha256(canonical(call)),
-            textSha256: sha256(call.arguments.text),
-            textBytes: Buffer.byteLength(call.arguments.text),
-            meaning:
-              'Complete report text remains in the original call and persisted artifact; this is a history projection, not a new tool request or proof of task completion.'
-          }
-        }
-      };
+      return report.projectCall(call, result);
     },
     snapshot: (): HostSnapshot => ({
       schemaVersion: protection ? 'tool-host-protected@1' : 'tool-host@2',
@@ -1701,8 +1320,7 @@ export async function createToolHost({
       ...(historyCompaction ? { historyCompaction: structuredClone(historyCompaction) } : {}),
       results: results.snapshot(),
       methods: structuredClone([...methods.values()]),
-      saveAttempted,
-      receipt: structuredClone(receipt)
+      ...report.snapshot()
     }),
     async verifyWorkingInput(working: WorkingInput, originalMessages?: readonly ReplayMessage[]) {
       if (hostProjection === 'host-results@3') {
@@ -1834,8 +1452,7 @@ export async function createToolHost({
         )
           await verifyLocalRejection(call, result);
         else verifyLocalRejection(call, result);
-        if (result.validation.schemaVersion === 'builtin-report-reference-validation@1')
-          await results.verifyReferenceBasis(result.validation.basis);
+        if (isReportRejection(result)) await report.verifyRefusalOriginals(result);
         if (result.validation.schemaVersion === ORIGINAL_READ_CORRECTION)
           await results.read(result.validation.resultRef as string);
       }
@@ -1899,7 +1516,7 @@ export async function createToolHost({
           recoveryFail('PDF source provenance mismatch');
         if (!isDeepStrictEqual(stored.web, current.web))
           recoveryFail('Web source provenance mismatch');
-        await verifyPdf(stored);
+        await verifyOriginalSource(stored);
       }
       if (
         binding.sourceResult ||
@@ -1962,11 +1579,7 @@ export async function createToolHost({
         if (JSON.stringify(stored) !== JSON.stringify(payload))
           recoveryFail('Recovered typed payload mismatch');
       }
-      if (name === 'save_report') {
-        await validateReceipt(value as Receipt);
-        if (JSON.stringify(value) !== JSON.stringify(receipt))
-          recoveryFail('Recovered report acknowledgement mismatch');
-      }
+      if (name === 'save_report') await report.verifyAcknowledgement(value);
       if (name === 'create_csv') {
         if (protection) validateProtectedCsvResult(call, result, protection);
         const args = (result.effective?.arguments || call.arguments) as Fields;
@@ -2043,7 +1656,7 @@ export async function createToolHost({
     },
     definitions,
     get receipt() {
-      return receipt && structuredClone(receipt);
+      return report.receipt;
     },
     async execute(
       call: Call,
@@ -2101,21 +1714,14 @@ export async function createToolHost({
         }
       } catch (caught) {
         const error = caught as HostError;
-        if (error?.[reportDeliveryBrand]) {
-          const deliveryAssessment = prepareReportAssessment({
-            call,
-            basis: error[reportDeliveryBrand].basis,
-            ...runIdentity!,
-            scopeHash: error[reportDeliveryBrand].scopeHash
-          });
+        const reportRefusal = report.refusal(call, caught);
+        if (reportRefusal)
           return finish({
             callId,
             status: 'rejected',
             dispatched: false,
-            error: 'REPORT_CITATIONS_DEGRADED',
-            deliveryAssessment
+            ...reportRefusal
           });
-        }
         const originalReadProof =
           error?.[originalReadSelectionBrand] === true &&
           (await canOfferReferenceCorrection?.()) === true
@@ -2136,47 +1742,14 @@ export async function createToolHost({
                 repairable: true,
                 requestHash: sha256(canonical(call))
               }
-            : runIdentity &&
-                !hooks &&
-                !protection &&
-                !saveAttempted &&
-                !receipt &&
-                call?.name === 'save_report' &&
-                checkpointJsonStable(call) &&
-                error?.[reportReferenceBrand] === true
+            : !hooks && call?.name === 'calculate_change' && error?.[validationBrand] === true
               ? {
-                  schemaVersion: 'builtin-report-reference-validation@1',
+                  schemaVersion: 'builtin-calculation-validation@2',
                   code: error.validationCode!,
-                  repairable: true,
-                  requestHash: sha256(canonical(call)),
-                  ...runIdentity!,
-                  scopeHash: sha256(
-                    canonical({ definitionsHash, allowedDocuments: allowedDocuments ?? null })
-                  ),
-                  basis: error.basis,
-                  basisHash: sha256(canonical(error.basis))
+                  repairable: correctionCodes.has(error.validationCode!),
+                  requestHash: sha256(canonical(call))
                 }
-              : !hooks && call?.name === 'calculate_change' && error?.[validationBrand] === true
-                ? {
-                    schemaVersion: 'builtin-calculation-validation@2',
-                    code: error.validationCode!,
-                    repairable: correctionCodes.has(error.validationCode!),
-                    requestHash: sha256(canonical(call))
-                  }
-                : !hooks &&
-                    !protection &&
-                    !saveAttempted &&
-                    !receipt &&
-                    call?.name === 'save_report' &&
-                    checkpointJsonStable(call) &&
-                    error?.[reportValidationBrand] === true
-                  ? {
-                      schemaVersion: 'builtin-report-input-validation@1',
-                      code: error.validationCode!,
-                      repairable: true,
-                      requestHash: sha256(canonical(call))
-                    }
-                  : null);
+              : null);
         return finish({
           callId,
           status: 'rejected',
