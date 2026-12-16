@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.3.7 · Research evidence and follow-ups](../handoffs/v1.3.7-research-evidence-follow-ups.md)
 - [v1.3.6 · Exact read-only report recovery](../handoffs/v1.3.6-exact-report-recovery.md)
 - [v1.3.5 · Read-only saved research](../handoffs/v1.3.5-read-only-saved-research.md)
 - [v1.3.4 · Workspace material preflight](../handoffs/v1.3.4-workspace-material-preflight.md)
