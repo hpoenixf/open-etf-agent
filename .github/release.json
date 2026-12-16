@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.5",
-  "notes": "## Read-only saved research\n\nIn an authenticated PostgreSQL Owner Workspace, use Research results to filter completed reports by title, reopen the original report and citations from a stable link, and see when the original is unavailable. Reading never creates a new Run. This release does not enable guest access, editing, export, template reuse, or a hosted rollout. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.5/docs/handoffs/v1.3.5-read-only-saved-research.md).\n\n## 中文\n\n已登录的 PostgreSQL Owner 工作台可从「研究成果」按标题筛选已交付报告，用固定链接读回原报告及引用。原件缺失时明确提示，不会重跑。不开放游客、编辑、导出、模板复用或托管部署。仅发布 GitHub。\n"
+  "version": "1.3.6",
+  "notes": "## Exact read-only report recovery\n\nExport one explicitly reviewed completed report, then recover the original Markdown, verified evidence and eligible attachments offline. The receiving workspace must verify the independently saved transfer digest and original revision. No Run replay, whole-Project export, login or delivery state. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.6/docs/handoffs/v1.3.6-exact-report-recovery.md).\n\n## 中文\n\n显式审核后，可导出一份已交付报告，在另一工作区离线核对并读回原文、证据和合格附件。接收方需核对独立保存的传输摘要与原修订，不会重跑、不复制项目或投递状态。仅发布 GitHub。\n"
 }

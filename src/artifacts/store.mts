@@ -225,6 +225,20 @@ function descriptor<F extends ArtifactFormat>(format: F, bytes: Buffer): Artifac
     contentPath: 'artifacts/objects/' + hash + '.' + extension
   };
 }
+// Portable recovery validates but never writes descriptors or parses an attachment.
+export function verifyPortableArtifact(id: string, format: ArtifactFormat, bytes: Buffer) {
+  const maximum = format === 'web-original' ? WEB_ORIGINAL_MAX_BYTES : 1048576;
+  if (
+    !Object.hasOwn(formats, format) ||
+    !Buffer.isBuffer(bytes) ||
+    !bytes.length ||
+    bytes.length > maximum
+  )
+    fail('Invalid portable artifact bytes');
+  const result = descriptor(format, bytes);
+  if (result.artifactId !== id) fail('Portable artifact identity mismatch');
+  return result;
+}
 function sourceSnapshot(input: unknown): StoredSource {
   const source = input as Record<string, unknown> | null;
   if (
