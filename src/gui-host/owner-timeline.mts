@@ -9,6 +9,13 @@ const invalidQuery = { status: 400, body: { error: 'OWNER_TIMELINE_QUERY_INVALID
 const notFound = { status: 404, body: { error: 'NOT_FOUND' } };
 const unavailable = { status: 503, body: { error: 'OWNER_TIMELINE_UNAVAILABLE' } };
 
+export const ownerTimelineScopeHeader = 'x-owner-timeline-workspace';
+// A UI consistency binding, never authorization. Only the authenticated
+// Project can be the server's expected scope for a timeline read.
+export function ownerTimelineScope(projectId: string) {
+  return sha256(JSON.stringify(['owner-timeline@1', projectId]));
+}
+
 function encode(scope: string, key: Key) {
   return Buffer.from(
     JSON.stringify([1, scope, String(key.written), key.conversationId, key.messageId])
@@ -57,7 +64,7 @@ export async function readOwnerTimeline(target: string, owner: OwnerScope) {
   if (rawLimit !== null && !/^(?:[1-9]|[1-4][0-9]|50)$/u.test(rawLimit)) return invalidQuery;
   const raw = query.get('cursor');
   const limit = rawLimit === null ? 20 : Number(rawLimit);
-  const scope = sha256(JSON.stringify(['owner-timeline@1', owner.projectId]));
+  const scope = ownerTimelineScope(owner.projectId);
   const cursor = raw === null ? null : decode(raw);
   if (raw !== null && !cursor) return invalid;
   if (cursor && cursor.scope !== scope) return notFound;

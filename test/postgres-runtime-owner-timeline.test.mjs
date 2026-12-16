@@ -15,8 +15,10 @@ import { inspectResearchProject, inspectResearchTask } from '../src/research-pro
 import { importProjectSources } from '../src/research-project/sources.mts';
 
 const postgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+const playwright = process.env.GUI_PDF_PLAYWRIGHT;
 const origin = 'https://owner-timeline.example.test';
 const timelinePath = '/api/owner-timeline';
+const scopeHeader = 'x-owner-timeline-workspace';
 const cookie = (subject) => '__Secure-open-etf-account.session_token=' + subject;
 const subjects = ['fixture-owner-a', 'fixture-owner-b'];
 const approval = { providerApproved: true, dataApproved: true, costApproved: true };
@@ -43,8 +45,12 @@ function http(app, path, { subject, method = 'GET', body, headers = {} } = {}) {
         res.on('data', (part) => chunks.push(part));
         res.on('error', reject);
         res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
-          accept({ status: res.statusCode, headers: res.headers, body: text && JSON.parse(text) });
+          const raw = Buffer.concat(chunks);
+          const body =
+            raw.length && res.headers['content-type']?.startsWith('application/json')
+              ? JSON.parse(raw.toString('utf8'))
+              : null;
+          accept({ status: res.statusCode, headers: res.headers, body, raw });
         });
       }
     );
@@ -133,10 +139,17 @@ async function fixture(t) {
             { error: { message: 'Synthetic transport rejection' } },
             { status: 400 }
           );
+        const mentions = (text) =>
+          messages.some((m) => typeof m.content === 'string' && m.content.includes(text));
+        const answer = mentions('Browser original fixture')
+          ? 'Canonical **answer** for the browser fixture.'
+          : mentions('Sibling browser fixture.')
+            ? 'Sibling canonical answer.'
+            : 'Original answer fixture.';
         return Response.json({
           choices: [
             {
-              message: { role: 'assistant', content: 'Original answer fixture.' },
+              message: { role: 'assistant', content: answer },
               finish_reason: 'stop'
             }
           ]
@@ -349,6 +362,12 @@ test(
     assert.equal(guest.status, 401);
     const forged = await f.request(timelinePath, { headers: { 'X-Owner': a } });
     assert.equal(forged.status, 401);
+    for (const path of ['/timeline', '/owner-timeline.css', '/owner-timeline.mjs']) {
+      assert.equal((await f.request(path)).status, 401);
+      assert.equal((await f.read(path, a)).status, 200);
+    }
+    const workspace = await f.read('/api/workspace', a);
+    assert.ok(workspace.body.capabilities.includes('owner-timeline'));
     const loopback = await startLocalGui({
       ...options(join(f.root, 'loopback')),
       origin: undefined
@@ -360,7 +379,12 @@ test(
     assert.deepEqual(empty.body, { items: [], nextCursor: null });
     assert.equal(empty.status, 200);
     assert.equal(empty.headers['cache-control'], 'private, no-store');
-    assert.equal(empty.headers.vary, 'Cookie');
+    assert.equal(empty.headers.vary, 'Cookie, X-Owner-Timeline-Workspace');
+    const aScope = empty.headers[scopeHeader];
+    const bScope = (await f.read(timelinePath, b)).headers[scopeHeader];
+    assert.match(aScope, /^[a-f0-9]{64}$/);
+    assert.match(bScope, /^[a-f0-9]{64}$/);
+    assert.notEqual(aScope, bScope);
     const conversationId = 'ordinal-fixture';
     await createConversation({ projectDir, conversationId });
     await submit(projectDir, conversationId, 'one', 'First plain input.');
@@ -369,6 +393,12 @@ test(
     const { body } = await f.read(timelinePath + '?limit=1');
     assert.ok(body.nextCursor);
     assert.equal((await f.read(timelinePath + '?cursor=' + body.nextCursor, b)).status, 404);
+    const bound = await f.request(timelinePath + '?cursor=' + body.nextCursor, {
+      subject: a,
+      headers: { [scopeHeader]: aScope }
+    });
+    assert.equal(bound.status, 200);
+    assert.equal(bound.headers[scopeHeader], aScope);
     const malformed = await f.read(timelinePath + '?cursor=' + body.nextCursor + '?invalid');
     assert.deepEqual(
       [malformed.status, malformed.body.error],
@@ -399,6 +429,21 @@ test(
         [unavailable.status, unavailable.body],
         [503, { error: 'OWNER_TIMELINE_UNAVAILABLE' }]
       );
+      // A stale view must be blocked by the server-resolved new account
+      // before attempting to read even an unavailable database or original.
+      for (const deniedPath of [
+        timelinePath + '?cursor=' + body.nextCursor,
+        '/api/conversations/' + conversationId + '/messages/two/body'
+      ]) {
+        const denied = await f.request(deniedPath, {
+          subject: b,
+          headers: { [scopeHeader]: aScope }
+        });
+        assert.deepEqual(
+          [denied.status, denied.body, denied.headers[scopeHeader]],
+          [412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, undefined]
+        );
+      }
     } finally {
       process.env[databaseEnv] = postgres;
     }
@@ -427,5 +472,390 @@ test(
     }
     assert.deepEqual(await readFile(messagePath(projectDir, conversationId, 'two')), before);
     assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'signed-in Owner timeline is paged and lazily reads the canonical pair in mobile and desktop Chromium',
+  {
+    skip: (!postgres || !playwright) && 'requires disposable PostgreSQL and Chromium/Playwright',
+    timeout: 90_000
+  },
+  async (t) => {
+    const f = await fixture(t);
+    const [owner, sibling] = subjects;
+    const ownerDir = f.projectDir(owner);
+    const first = 'browsertimeline-a';
+    const second = 'browsertimeline-z';
+    const sameMessage = 'same-id';
+    const bodyPath = (c, m) => '/api/conversations/' + c + '/messages/' + m + '/body';
+    const tieTime = new Date('2026-02-04T08:00:00.000Z');
+    const question = 'Browser original fixture: <img src="https://untrusted.example.test/a"> 🧪';
+    await createConversation({ projectDir: ownerDir, conversationId: first });
+    await createConversation({ projectDir: ownerDir, conversationId: second });
+    await createConversation({ projectDir: f.projectDir(sibling), conversationId: first });
+    f.allowFixtureModel();
+    const createSibling = await f.request('/api/conversations/' + first + '/messages', {
+      subject: sibling,
+      method: 'POST',
+      body: { question: 'Sibling browser fixture.', messageId: sameMessage }
+    });
+    assert.equal(createSibling.status, 202);
+    const createOriginal = await f.request('/api/conversations/' + first + '/messages', {
+      subject: owner,
+      method: 'POST',
+      body: { question, messageId: sameMessage }
+    });
+    assert.equal(createOriginal.status, 202);
+    let published;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const result = await f.read(bodyPath(first, sameMessage));
+      if (result.status === 200) {
+        published = result.body;
+        break;
+      }
+      await new Promise((resume) => setTimeout(resume, 25));
+    }
+    assert.equal(published?.body.text, 'Canonical **answer** for the browser fixture.');
+    let siblingPublished;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const result = await f.read(bodyPath(first, sameMessage), sibling);
+      if (result.status === 200) {
+        siblingPublished = result.body;
+        break;
+      }
+      await new Promise((resume) => setTimeout(resume, 25));
+    }
+    assert.equal(siblingPublished?.body.text, 'Sibling canonical answer.');
+    assert.equal(siblingPublished.conversationId, published.conversationId);
+    assert.equal(siblingPublished.messageId, published.messageId);
+    const ownerBinding = (await f.read(timelinePath)).headers[scopeHeader];
+    const siblingBinding = (await f.read(timelinePath, sibling)).headers[scopeHeader];
+    const originalDocument = '/?timelineOriginal=' + ownerBinding;
+    const originalHref = originalDocument + '#' + first + '~' + sameMessage;
+    const detailPath = '/api/conversations/' + first + '?turns=50&through=' + sameMessage;
+    const reportPath =
+      '/api/conversations/' +
+      first +
+      '/messages/' +
+      sameMessage +
+      '/report.md?timelineOriginal=' +
+      ownerBinding;
+    assert.equal((await f.read(originalDocument)).status, 200);
+    assert.equal((await f.read(originalDocument, sibling)).status, 412);
+    assert.equal((await f.request(originalDocument)).status, 401);
+    assert.equal((await f.read('/', sibling)).status, 200, 'legacy document unchanged');
+    const siblingDetail = await f.read(detailPath, sibling);
+    assert.equal(siblingDetail.status, 200);
+    assert.equal(siblingDetail.body.messages.at(-1).question, 'Sibling browser fixture.');
+    const staleDetail = await f.request(detailPath, {
+      subject: sibling,
+      headers: { [scopeHeader]: ownerBinding }
+    });
+    assert.deepEqual(
+      [staleDetail.status, staleDetail.body],
+      [412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }]
+    );
+    assert.equal((await f.read(reportPath, sibling)).status, 412);
+
+    for (const [subject, scope, expected] of [
+      [owner, ownerBinding, published.body.text],
+      [sibling, siblingBinding, siblingPublished.body.text]
+    ]) {
+      const bound = await f.request(bodyPath(first, sameMessage), {
+        subject,
+        headers: { [scopeHeader]: scope }
+      });
+      assert.equal(bound.status, 200);
+      assert.equal(bound.headers[scopeHeader], scope);
+      assert.equal(bound.body.body.text, expected);
+    }
+    const cross = await f.request(bodyPath(first, sameMessage), {
+      subject: sibling,
+      headers: { [scopeHeader]: ownerBinding }
+    });
+    assert.deepEqual(
+      [cross.status, cross.body, cross.headers[scopeHeader]],
+      [412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, undefined]
+    );
+    assert.doesNotMatch(
+      cross.raw.toString('utf8'),
+      /Sibling canonical answer|Browser original fixture/
+    );
+    f.disableModel();
+    assert.equal(f.modelCalls(), 2);
+    await submit(ownerDir, second, sameMessage, 'Other conversation, same turn identifier.');
+    await Promise.all(
+      [first, second].map((c) => utimes(messagePath(ownerDir, c, sameMessage), tieTime, tieTime))
+    );
+    for (let n = 1; n <= 19; n++) {
+      const id = 'filler-' + String(n).padStart(2, '0');
+      await submit(ownerDir, second, id, 'Plain fixture ' + n + '.');
+      const when = new Date(tieTime.valueOf() + n * 60000);
+      await utimes(messagePath(ownerDir, second, id), when, when);
+    }
+    for (const c of [first, second])
+      await utimes(join(ownerDir, 'conversations', c, 'messages'), new Date(), new Date());
+    const { chromium } = await import(playwright);
+    const browser = await chromium.launch({
+      executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
+      headless: true
+    });
+    t.after(() => browser.close());
+
+    // The synthetic HTTPS origin is fulfilled by the actual loopback HTTP
+    // AccountSite. Chromium supplies the cookie; all application routes,
+    // status, bytes, headers and PG reads are real. No outbound requests.
+    for (const width of [390, 1280]) {
+      const browserContext = await browser.newContext({
+        viewport: { width, height: 680 },
+        isMobile: width === 390,
+        serviceWorkers: 'block'
+      });
+      try {
+        const switchAccount = (value) =>
+          browserContext.addCookies([
+            {
+              name: '__Secure-open-etf-account.session_token',
+              value,
+              url: origin,
+              secure: true,
+              httpOnly: true
+            }
+          ]);
+        await switchAccount(owner);
+        const page = await browserContext.newPage();
+        page.setDefaultTimeout(6500);
+        const requests = [];
+        const external = [];
+        const errors = [];
+        let switchAfterDocument = false;
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.route('**/*', async (route) => {
+          const req = route.request();
+          const url = new URL(req.url());
+          if (url.origin !== origin) {
+            external.push(url.origin);
+            return route.abort();
+          }
+          const path = url.pathname + url.search;
+          const forwarded = await req.allHeaders();
+          const recorded = { path, method: req.method(), binding: forwarded[scopeHeader] };
+          requests.push(recorded);
+          const headers = {};
+          if (forwarded.cookie) headers.Cookie = forwarded.cookie;
+          if (forwarded.origin) headers.Origin = forwarded.origin;
+          if (forwarded[scopeHeader]) headers[scopeHeader] = forwarded[scopeHeader];
+          const real = await f.request(path, { method: req.method(), headers });
+          recorded.status = real.status;
+          if (real.status === 412 && real.body?.error) recorded.error = real.body.error;
+          if (switchAfterDocument && path === originalDocument && real.status === 200) {
+            switchAfterDocument = false;
+            await switchAccount(sibling);
+          }
+          return route.fulfill({ status: real.status, headers: real.headers, body: real.raw });
+        });
+
+        await page.goto(origin + '/');
+        if (width === 390 && !(await page.locator('#owner-timeline-link').isVisible()))
+          await page.locator('#history-toggle').click();
+        await page.locator('#owner-timeline-link').click();
+        await page.waitForURL(origin + '/timeline');
+        await page.locator('#timeline-items > li').nth(19).waitFor();
+        const calls = () => requests.filter((req) => req.path.startsWith('/api/owner-timeline'));
+        const bodyCalls = () =>
+          requests.filter((req) => req.path.endsWith('/body')).map((req) => req.path);
+        assert.equal(calls().length, 1, 'one initial list');
+        assert.equal(calls()[0].binding, undefined, 'the initial marker is server-issued');
+        assert.deepEqual(bodyCalls(), [], 'no eager body reads');
+        assert.equal(await page.locator('#timeline-items > li').count(), 20);
+        assert.equal(await page.getByText('Sibling browser fixture.', { exact: true }).count(), 0);
+        assert.match(
+          await page.locator('#timeline-items > li').last().innerText(),
+          /Other conversation/
+        );
+
+        const active = page.locator('#timeline-items > li').last();
+        await active.locator('summary').click();
+        await active.getByText('原回答尚未发布。', { exact: true }).waitFor();
+        assert.deepEqual(bodyCalls(), [bodyPath(second, sameMessage)]);
+        await active.locator('summary').click();
+
+        await page.getByRole('button', { name: '加载更早的对话' }).click();
+        const original = page
+          .locator('#timeline-items > li')
+          .filter({ hasText: 'Browser original fixture:' });
+        await original.waitFor();
+        assert.equal(await page.locator('#timeline-items > li').count(), 21);
+        assert.equal(calls().length, 2);
+        assert.equal(calls()[1].binding, ownerBinding);
+        assert.match(calls()[1].path, /^\/api\/owner-timeline\?limit=20&cursor=/);
+        assert.equal(await original.locator('.timeline-question').textContent(), question);
+        assert.equal(await original.locator('img').count(), 0);
+        assert.equal(
+          await original.getByRole('link', { name: '打开原会话' }).getAttribute('href'),
+          originalHref
+        );
+        await original.locator('summary').click();
+        await original
+          .locator('.markdown-body strong')
+          .getByText('answer', { exact: true })
+          .waitFor();
+        assert.deepEqual(bodyCalls(), [
+          bodyPath(second, sameMessage),
+          bodyPath(first, sameMessage)
+        ]);
+        assert.equal(
+          await original.locator('.markdown-body').innerText(),
+          'Canonical answer for the browser fixture.'
+        );
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          true
+        );
+        assert.equal(requests.filter((req) => req.path.includes('?turns=50&through=')).length, 0);
+
+        const pinned = original.getByRole('link', { name: '打开原会话' });
+        await pinned.click();
+        await page.waitForURL(origin + originalHref);
+        const originalTurn = page.locator('[data-turn-id="' + sameMessage + '"]');
+        await originalTurn.waitFor();
+        await originalTurn.getByText('Browser original fixture:', { exact: false }).waitFor();
+        assert.equal(
+          await page.locator('#composer').count(),
+          1,
+          'same Owner gets original controls'
+        );
+        assert.ok(
+          requests.some(
+            (req) => req.path === detailPath && req.binding === ownerBinding && req.status === 200
+          )
+        );
+        assert.equal(await page.getByText('Sibling browser fixture.', { exact: true }).count(), 0);
+
+        if (width === 1280) {
+          const switchNotice = page.getByText('工作台已切换，原时间线已清除。', { exact: true });
+          const reset = page.getByRole('button', { name: '刷新到最新', exact: true });
+          const older = page.getByRole('button', { name: '加载更早的对话' });
+
+          await page.goto(origin + '/timeline');
+          await older.click();
+          await pinned.waitFor();
+          await switchAccount(sibling);
+          const staleStart = requests.length;
+          await pinned.click();
+          await page.getByRole('heading', { name: '工作台已切换，未打开原会话。' }).waitFor();
+          assert.equal(await page.locator('#composer').count(), 0, 'no controls from sibling');
+          assert.equal(
+            await page.getByText('Sibling browser fixture.', { exact: true }).count(),
+            0
+          );
+          assert.ok(
+            requests
+              .slice(staleStart)
+              .some((req) => req.path === originalDocument && req.status === 412)
+          );
+          assert.equal(
+            requests.slice(staleStart).some((req) => req.path === detailPath),
+            false
+          );
+
+          // Also change the active account after A’s shell is authorized but
+          // before its first JS read. The binding survives into that read.
+          await switchAccount(owner);
+          await page.goto(origin + '/timeline');
+          await older.click();
+          await pinned.waitFor();
+          const bootstrapStart = requests.length;
+          switchAfterDocument = true;
+          await pinned.click();
+          await page.waitForURL(origin + '/timeline#workspace-changed');
+          await switchNotice.waitFor();
+          assert.equal(await page.locator('#composer').count(), 0);
+          assert.equal(await page.locator('#timeline-items > li').count(), 0);
+          assert.ok(
+            requests
+              .slice(bootstrapStart)
+              .some(
+                (req) =>
+                  req.path === '/api/workspace' &&
+                  req.binding === ownerBinding &&
+                  req.status === 412
+              )
+          );
+          assert.equal(
+            requests.slice(bootstrapStart).some((req) => req.path === detailPath),
+            false
+          );
+
+          // An account change in another tab updates the shared HttpOnly cookie
+          // while this tab still holds A's original question and address.
+          await switchAccount(owner);
+          await page.goto(origin + '/timeline');
+          await page.getByRole('button', { name: '加载更早的对话' }).click();
+          await original.waitFor();
+          await switchAccount(sibling);
+          await original.locator('summary').click();
+          await switchNotice.waitFor();
+          assert.equal(await page.locator('#timeline-items > li').count(), 0);
+          assert.equal(
+            await page.getByText('Sibling canonical answer.', { exact: true }).count(),
+            0
+          );
+          assert.deepEqual(requests.at(-1), {
+            path: bodyPath(first, sameMessage),
+            method: 'GET',
+            binding: ownerBinding,
+            status: 412,
+            error: 'OWNER_TIMELINE_WORKSPACE_CHANGED'
+          });
+          await reset.click();
+          const newOwner = page
+            .locator('#timeline-items > li')
+            .filter({ hasText: 'Sibling browser fixture.' });
+          await newOwner.locator('summary').click();
+          await newOwner.getByText('Sibling canonical answer.', { exact: true }).waitFor();
+          assert.equal(requests.at(-1).binding, siblingBinding);
+
+          // The same switch while paging must also clear A rather than retain
+          // the old rows as it would for an ordinary, same-scope stale cursor.
+          await switchAccount(owner);
+          await page.goto(origin + '/timeline');
+          await older.waitFor();
+          await switchAccount(sibling);
+          await older.click();
+          await switchNotice.waitFor();
+          assert.equal(await page.locator('#timeline-items > li').count(), 0);
+          assert.equal(calls().at(-1).status, 412);
+          assert.equal(calls().at(-1).binding, ownerBinding);
+
+          await switchAccount(owner);
+          const directory = join(ownerDir, 'conversations', first, 'messages');
+          await rename(directory, directory + '-unavailable');
+          try {
+            await page.goto(origin + '/timeline');
+            await page.getByText('暂时无法读取对话，已有内容不受影响。', { exact: true }).waitFor();
+            assert.equal(await page.getByText('还没有普通对话。', { exact: true }).count(), 0);
+          } finally {
+            await rename(directory + '-unavailable', directory);
+          }
+          await page.getByRole('button', { name: '重试读取', exact: true }).click();
+          await page.locator('#timeline-items > li').nth(19).waitFor();
+          await browserContext.clearCookies();
+          await page.getByRole('button', { name: '加载更早的对话' }).click();
+          await page.getByText('请返回工作台登录后查看。', { exact: true }).waitFor();
+          assert.equal(await page.locator('#timeline-items > li').count(), 0);
+        }
+        assert.deepEqual(errors, []);
+        assert.deepEqual(external, []);
+        assert.deepEqual(
+          requests.filter((req) => !['GET', 'HEAD'].includes(req.method)),
+          []
+        );
+      } finally {
+        await browserContext.close();
+      }
+    }
+    assert.equal(f.modelCalls(), 2, 'reads never reran either seeded provider fixture');
   }
 );

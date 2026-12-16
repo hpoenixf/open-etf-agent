@@ -34,6 +34,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'home-recommendations.mts',
     'login.mts',
     'owner-memory.mts',
+    'owner-timeline.mts',
     'public-pdf-navigation.mts',
     'saved-research.mts',
     'schedule-management-page.mts'
@@ -48,6 +49,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'login',
     'markdown',
     'owner-memory',
+    'owner-timeline',
     'saved-research',
     'schedule-management-page',
     'public-pdf-navigation'
@@ -107,7 +109,15 @@ test('Workspace serves exact built GUI and financial chart bytes over their norm
   t.after(() => rm(projectDir, { recursive: true, force: true }));
   const workspace = await startLocalGui({ projectDir });
   t.after(() => workspace.close());
-  for (const path of ['/saved-research', '/saved-research.mjs', '/api/saved-research'])
+  for (const path of [
+    '/saved-research',
+    '/saved-research.mjs',
+    '/api/saved-research',
+    '/timeline',
+    '/owner-timeline.css',
+    '/owner-timeline.mjs',
+    '/api/owner-timeline'
+  ])
     assert.equal((await fetch(workspace.origin + path)).status, 404, path);
   for (const file of ['gui.mjs', 'financial-chart-view.mjs', 'vendor/marked-16.4.2.mjs']) {
     const response = await fetch(workspace.origin + '/' + file);
