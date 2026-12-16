@@ -6,6 +6,7 @@ import { createToolHost, readFixturePage } from '../src/tools/host.mts';
 import { createHookChain } from '../src/tools/hooks.mts';
 import { createRootBudget } from '../src/runtime/cooperation.mts';
 import { run } from '../src/composition/runtime.mts';
+import { readTimeline } from '../src/runtime/observe.mts';
 import { runReadOnlyChild } from '../src/child/runner.mts';
 async function directory() {
   await mkdir('test-output', { recursive: true });
@@ -212,6 +213,69 @@ test('3.3 exact save alias records the effective file effect, not just the propo
   assert.equal(dispatched.name, 'save_report');
   assert.equal(dispatched.original.name, 'legacy_save');
 });
+test('routine tool diagnostics retain safe identities and hook failure stages only', async () => {
+  const originalMarker = 'synthetic-original-input-marker';
+  const observerMarker = 'synthetic-unavailable-observer-marker';
+  let round = 0;
+  const result = await run({
+    question: 'Read a fixture page without including tool arguments in diagnostics.',
+    outputRoot: await directory(),
+    requireReport: false,
+    hooks: createHookChain({
+      aliases: { legacy_read: 'read_page' },
+      mutableFields: ['documentId', 'page'],
+      before: [() => ({ name: 'read_page', arguments: { documentId: 'atlas-a', page: 2 } })],
+      after: [
+        () => {
+          throw new Error(observerMarker);
+        }
+      ]
+    }),
+    gateway: {
+      next: async ({ messages }) => {
+        if (round++ === 0)
+          return {
+            kind: 'calls',
+            calls: [
+              {
+                id: 'read',
+                name: 'legacy_read',
+                arguments: { documentId: originalMarker, page: 1 }
+              }
+            ]
+          };
+        assert.equal(messages.at(-1).result.value.page, 2);
+        assert.equal(messages.at(-1).result.effective.arguments.documentId, 'atlas-a');
+        return { kind: 'final', text: 'Read the expected fixture page.' };
+      }
+    }
+  });
+  assert.equal(result.status, 'completed');
+  assert.equal(result.toolsDispatched, 1);
+  const raw = await readFile(join(result.directory, 'run.jsonl'), 'utf8');
+  assert.equal(raw.includes(originalMarker), false);
+  assert.equal(raw.includes(observerMarker), false);
+  const tool = raw
+    .trim()
+    .split('\n')
+    .map(JSON.parse)
+    .find((event) => event.type === 'tool_result' && event.callId === 'read');
+  assert.equal(tool.name, 'read_page');
+  assert.equal(tool.status, 'succeeded');
+  assert.equal(tool.dispatched, true);
+  assert.equal(typeof tool.durationMs, 'number');
+  assert.deepEqual(tool.original, { name: 'legacy_read' });
+  assert.deepEqual(tool.effective, { name: 'read_page' });
+  assert.deepEqual(tool.hookErrors, [{ phase: 'after', code: 'HOOK_OBSERVATION_FAILED' }]);
+  const exported = (await readTimeline(result.directory)).entries.find(
+    (event) => event.type === 'tool_result'
+  );
+  assert.equal(exported.callId, 'read');
+  assert.deepEqual(exported.hookErrors, tool.hookErrors);
+  assert.equal(JSON.stringify(exported).includes(observerMarker), false);
+  assert.equal(JSON.stringify(exported).includes(originalMarker), false);
+});
+
 test('3.3 release observes Runtime finalization attempt rather than a premature terminal', async () => {
   const outputRoot = await directory();
   let observed = false;
