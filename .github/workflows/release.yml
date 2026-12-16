@@ -99,8 +99,19 @@ jobs:
           };
           must(publish === true && Object.keys(request).length === 3 &&
             typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
-          must(rank(version) > rank((await getFile('package.json', before)).version) &&
-            (await getFile('package.json', sha)).version === version, 'Expected matching version bump');
+          const previousVersion = (await getFile('package.json', before)).version;
+          must(rank(version) >= rank(previousVersion) &&
+            (await getFile('package.json', sha)).version === version, 'Expected matching release version');
+          if (version === previousVersion) {
+            // A prior approved release request may have merged its version bump
+            // without publishing (for example, after cancelled CI). The new
+            // intent still needs a distinct owner-approved merge. Downstream
+            // checks still enforce increasing published versions and fixed tags.
+            must(hash(old[intent]), 'Expected a prior release request for recovery');
+            const previousRequest = await getFile('.github/' + intent, before);
+            must(previousRequest.publish === true && previousRequest.version === version,
+              'Prior release request does not match the recovery version');
+          }
           const lock = await getFile('package-lock.json', sha);
           must(lock.version === version && lock.packages?.['']?.version === version,
             'Expected both package-lock.json root versions to match');
