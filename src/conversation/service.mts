@@ -659,6 +659,7 @@ export async function submitConversationMessage({
     (!daily ||
       !dailyBriefLabel(text) ||
       daily.baseline !== null ||
+      daily.followUps !== undefined ||
       sourceManifestSha256 !== null ||
       parent !== null ||
       review !== null ||

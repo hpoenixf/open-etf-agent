@@ -10,6 +10,7 @@ import {
 
 export const DAILY_OPENAI_TRIAL_FILE = 'daily-watch-openai-approval.json';
 const profile = 'isolated-daily-openai-primary@1' as const;
+export const SCHEDULED_DAILY_OPENAI = 'scheduled-daily-openai-primary@1' as const;
 const cap = 8192;
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const hash = (value: unknown): value is string =>
@@ -46,11 +47,18 @@ type RouteBudget = {
 export type DailyOpenAIBinding = Readonly<
   Scope &
     RouteBudget & {
-      profile: typeof profile;
       approvalSha256: string;
       confirmedAtMs: number;
       expiresAtMs: number;
-    }
+    } & (
+      | { profile: typeof profile }
+      | {
+          profile: typeof SCHEDULED_DAILY_OPENAI;
+          scheduleSha256: string;
+          approvedData: 'watch-request-no-owner-sources@1';
+          approvedCost: 'one-bounded-model-call@1';
+        }
+    )
 >;
 export type ScopedDailyOccurrence = Omit<Scope, 'questionSha256'> & { question: string };
 

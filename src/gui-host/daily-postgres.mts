@@ -1,5 +1,12 @@
 // A project-level ledger shared by Web, Worker and combined. A scheduler's
 // advisory lease is NOT evidence of an occurrence or of mail delivery.
+import {
+  bindScheduledDailyOpenAI,
+  originateScheduledDailyOpenAI,
+  REVOKED_DAILY_OPENAI,
+  watchProviderRevision
+} from './daily-openai-schedule.mts';
+import type { DailyOpenAIBinding } from './daily-openai-permit.mts';
 import { watchSnapshot, type WatchGuard, type WatchDefinition } from '../schedule/daily-watch.mts';
 import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
@@ -219,7 +226,84 @@ export async function openPostgresDailyWatch(
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(SELECT COALESCE(max(position),0)+1 FROM daily_watch)) RETURNING *`,
           values
         );
+        if (
+          old?.provider_revision !== undefined &&
+          (changed || old.email_enabled !== mail || old.digest_version !== digest)
+        )
+          await tx.query(
+            `UPDATE daily_watch SET provider_revision=provider_revision+1,
+            provider_approval=CASE WHEN provider_approval IS NULL THEN NULL ELSE $2 END WHERE id=$1`,
+            [old.id, REVOKED_DAILY_OPENAI]
+          );
         return show(rows[0]);
+      }),
+    // Trusted operator surface; no browser parameter can grant provider or cost authority.
+    async requireProviderGrantSchema() {
+      try {
+        await perform(true, async (tx) => {
+          await tx.query('SELECT provider_revision,provider_approval FROM daily_watch LIMIT 0');
+          await tx.query('SELECT provider_binding FROM daily_occurrence LIMIT 0');
+        });
+      } catch (error) {
+        if (
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === '42703'
+        )
+          reject(503, 'DAILY_OPENAI_SCHEDULE_SCHEMA_REQUIRED');
+        throw error;
+      }
+    },
+    providerWatchRevision: (watchId: string) =>
+      perform(true, async (tx) => {
+        const [watch] = (
+          await tx.query<WatchRow>('SELECT * FROM daily_watch WHERE id=$1', [watchId])
+        ).rows;
+        if (!watch) reject(404, 'DAILY_OPENAI_WATCH_NOT_FOUND');
+        return watchProviderRevision(watch);
+      }),
+    approveOpenAI: (
+      watchId: string,
+      expectedRevision: string,
+      authority: { projectId: string; configSha256: string },
+      grant: unknown,
+      maxOutputTokens: number
+    ) =>
+      perform(false, async (tx) => {
+        const [watch] = (
+          await tx.query<WatchRow>('SELECT * FROM daily_watch WHERE id=$1', [watchId])
+        ).rows;
+        if (!watch) reject(404, 'DAILY_OPENAI_WATCH_NOT_FOUND');
+        const approval = originateScheduledDailyOpenAI(
+          authority,
+          watch,
+          expectedRevision,
+          grant,
+          Number(now()),
+          maxOutputTokens
+        );
+        if (!approval) reject(409, 'DAILY_OPENAI_SCHEDULE_APPROVAL_INVALID');
+        await tx.query('UPDATE daily_watch SET provider_approval=$2 WHERE id=$1', [
+          watchId,
+          approval
+        ]);
+      }),
+    removeOpenAI: (watchId: string, expectedRevision: string, defaultGo: boolean) =>
+      perform(false, async (tx) => {
+        const [watch] = (
+          await tx.query<WatchRow>('SELECT * FROM daily_watch WHERE id=$1', [watchId])
+        ).rows;
+        if (!watch) reject(404, 'DAILY_OPENAI_WATCH_NOT_FOUND');
+        if (watchProviderRevision(watch) !== expectedRevision)
+          reject(409, 'DAILY_OPENAI_SCHEDULE_REVISION_CHANGED');
+        if (watch.provider_approval == null) return;
+        // Opting back into Go is distinct from revoking provider consent.
+        // It sets a new forward-only activation boundary and never alters history.
+        await tx.query(
+          'UPDATE daily_watch SET provider_approval=$2,after_ms=$3,provider_revision=provider_revision+1 WHERE id=$1',
+          [watchId, defaultGo ? null : REVOKED_DAILY_OPENAI, Number(now()) + 1]
+        );
       }),
     claim: (configVersion: string | null = null, options: ClaimOptions = {}) =>
       perform(false, async (tx) => {
@@ -242,20 +326,36 @@ export async function openPostgresDailyWatch(
             question: row.question
           };
           if (options.allowTrial && !options.allowTrial(trial)) continue;
+          const provider =
+            row.provider_approval != null && options.recurringOpenAIProjectId && configVersion
+              ? bindScheduledDailyOpenAI(
+                  { projectId: options.recurringOpenAIProjectId, configSha256: configVersion },
+                  row,
+                  row.provider_approval,
+                  instant,
+                  time
+                )
+              : null;
+          // A revoked/missing/expired binding on an opted-in Watch never falls back to Go.
+          if (row.provider_approval != null && !provider) continue;
+          const base = [
+            row.id,
+            date,
+            instant,
+            row.question,
+            conversationId,
+            messageId,
+            emailAllowed && !provider ? 'pending' : 'off',
+            row.email_version,
+            row.question_revision
+          ];
           const result = await tx.query(
-            `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision)
-         VALUES($1,$2,$3,$4,$5,$6,'claimed',$7,$8,$9) ON CONFLICT(scope,watch_id,day) DO NOTHING`,
-            [
-              row.id,
-              date,
-              instant,
-              row.question,
-              conversationId,
-              messageId,
-              emailAllowed ? 'pending' : 'off',
-              row.email_version,
-              row.question_revision
-            ]
+            provider
+              ? `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision,provider_binding)
+                 VALUES($1,$2,$3,$4,$5,$6,'claimed',$7,$8,$9,$10) ON CONFLICT(scope,watch_id,day) DO NOTHING`
+              : `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision)
+                 VALUES($1,$2,$3,$4,$5,$6,'claimed',$7,$8,$9) ON CONFLICT(scope,watch_id,day) DO NOTHING`,
+            provider ? [...base, JSON.stringify(provider)] : base
           );
           if (result.rowCount === 1)
             return {
@@ -265,7 +365,8 @@ export async function openPostgresDailyWatch(
               revision: row.question_revision,
               scheduledAt: new Date(instant).toISOString(),
               conversationId,
-              messageId
+              messageId,
+              ...(provider ? { provider } : {})
             };
         }
         return null;
@@ -289,6 +390,33 @@ export async function openPostgresDailyWatch(
           ]
         );
         return current.rowCount === 1;
+      }),
+    currentScheduledProvider: (claim: TrialWatchClaim, frozen: DailyOpenAIBinding, runId: string) =>
+      perform(true, async (tx) => {
+        const { rows } = await tx.query<WatchRow>(
+          `SELECT w.* FROM daily_watch w JOIN daily_occurrence o ON o.watch_id=w.id
+           WHERE w.id=$1 AND o.day=$2 AND o.question_revision=$3 AND o.instant=$4
+             AND o.status='submitted' AND NOT o.imported AND o.run_id=$5
+             AND o.provider_binding::jsonb=$6::jsonb AND w.after_ms<=o.instant AND o.question=w.question`,
+          [
+            claim.watchId,
+            claim.date,
+            claim.revision,
+            claim.scheduledAtMs,
+            runId,
+            JSON.stringify(frozen)
+          ]
+        );
+        const [watch] = rows;
+        if (watch?.provider_approval == null) return false;
+        const current = bindScheduledDailyOpenAI(
+          frozen,
+          watch,
+          watch.provider_approval,
+          claim.scheduledAtMs,
+          Number(now())
+        );
+        return current?.approvalSha256 === frozen.approvalSha256;
       }),
     baselineCandidates: ({ watchId, date, revision }: Binding & { revision: number }) =>
       perform(
