@@ -160,10 +160,10 @@ import {
   type ExtendedWindow
 } from './daily-context.mts';
 import { readConversationCalculations } from './history.mts';
-import { publishIndexedTurn, readTurnIndex } from './turn-index.mts';
+import { publishIndexedTurn, readTurnIndex, scanConversationTurnKeys } from './turn-index.mts';
 import { projectPostgres } from '../research-project/persistence.mts';
 import { join } from 'node:path';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, opendir, readdir } from 'node:fs/promises';
 import {
   buildOwnerFollowupQuestion,
   MAX_OWNER_HISTORY_CANDIDATES,
@@ -231,7 +231,17 @@ async function immutable(dir: string, name: string, value: unknown) {
 async function location(projectDir: string, rawConversationId: unknown): Promise<Location> {
   projectDir = await safeDirectory(projectDir);
   const conversationId = id(rawConversationId);
-  const project = await inspectResearchProject({ projectDir });
+  return locationInProject(
+    projectDir,
+    await inspectResearchProject({ projectDir }),
+    conversationId
+  );
+}
+async function locationInProject(
+  projectDir: string,
+  project: Awaited<ReturnType<typeof inspectResearchProject>>,
+  conversationId: string
+): Promise<Location> {
   const directory = await safeDirectory(join(projectDir, 'conversations', conversationId));
   const meta = (await readProjectJson(join(directory, 'conversation.json'))) as Meta;
   if (
@@ -418,6 +428,130 @@ export async function readConversationDisplayPage({
     examined,
     turns: projectDisplayTurns(loc, rows, isWorking)
   };
+}
+
+// This display key keeps ordering separate from Run/authorization identity.
+type TimelineKey = { written: bigint; conversationId: string; messageId: string };
+function compareTimelineKeys(a: TimelineKey, b: TimelineKey) {
+  if (a.written !== b.written) return a.written > b.written ? -1 : 1;
+  if (a.conversationId !== b.conversationId) return a.conversationId > b.conversationId ? -1 : 1;
+  return a.messageId > b.messageId ? -1 : a.messageId < b.messageId ? 1 : 0;
+}
+type TimelinePage = {
+  projectDir: string;
+  projectId: string;
+  limit: number;
+  before?: TimelineKey;
+  isWorking(conversationId: string, messageId: string): boolean;
+};
+
+export async function readOwnerTimelinePage({
+  projectDir,
+  projectId,
+  limit,
+  before,
+  isWorking
+}: TimelinePage) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) fail('OWNER_TIMELINE_LIMIT');
+  projectDir = await safeDirectory(projectDir);
+  const project = await inspectResearchProject({ projectDir });
+  if (project.projectId !== projectId || project.persistence !== 'postgres@1')
+    fail('OWNER_TIMELINE_SCOPE');
+
+  let directory;
+  try {
+    directory = await opendir(await safeDirectory(join(projectDir, 'conversations')));
+  } catch (error) {
+    if (fileCode(error) !== 'ENOENT') throw error;
+    if (before) fail('OWNER_TIMELINE_CURSOR_NOT_FOUND');
+    return { items: [], next: null };
+  }
+  const locations = new Map<string, Location>();
+  const keys: TimelineKey[] = [];
+  let conversations = 0,
+    entries = 0,
+    foundAnchor = false;
+  for await (const entry of directory) {
+    if (++conversations > 128) fail('OWNER_TIMELINE_SCAN_LIMIT');
+    if (!entry.isDirectory() || !/^[A-Za-z0-9_-]{1,48}$/.test(entry.name)) continue;
+    const loc = await locationInProject(projectDir, project, entry.name);
+    locations.set(entry.name, loc);
+    await scanConversationTurnKeys(
+      orderScope(loc),
+      () => {
+        if (++entries > 4096) fail('OWNER_TIMELINE_SCAN_LIMIT');
+      },
+      ({ name, written }) => {
+        const key = { written, conversationId: entry.name, messageId: name.slice(0, -5) };
+        const comparison = before ? compareTimelineKeys(key, before) : 1;
+        if (comparison === 0) foundAnchor = true;
+        if (comparison > 0) keys.push(key);
+      }
+    );
+  }
+  if (before && !foundAnchor) fail('OWNER_TIMELINE_CURSOR_NOT_FOUND');
+
+  const display: { key: TimelineKey; loc: Location; record: MessageRecord }[] = [];
+  let visited = 0;
+  let next: TimelineKey | null = null;
+  for (const key of keys.sort(compareTimelineKeys)) {
+    // Rather than sending a missing/partial page when the work bound cannot
+    // establish the next eligible turn, explicitly report a service limit.
+    if (++visited > 256) fail('OWNER_TIMELINE_SCAN_LIMIT');
+    const loc = locations.get(key.conversationId)!;
+    const record = await intent(loc, key.messageId);
+    if (record.messageId !== key.messageId) fail('CONVERSATION_MESSAGE_CHANGED');
+    const { input } = record;
+    if (
+      input.sourceManifestSha256 !== null ||
+      input.materialSelectionId !== undefined ||
+      input.dailyResearch !== undefined ||
+      input.dailyOpenAIApprovalSha256 !== undefined ||
+      input.parent !== null ||
+      input.review !== null ||
+      input.continuationOfMessageId !== undefined
+    )
+      continue;
+    if (display.length === limit) {
+      next = display.at(-1)!.key;
+      break;
+    }
+    if (
+      typeof input.text !== 'string' ||
+      !input.text.trim() ||
+      input.text.includes('\0') ||
+      Buffer.byteLength(input.text) > 12000 ||
+      Buffer.from(input.text).toString('utf8') !== input.text
+    )
+      fail('CONVERSATION_MESSAGE_CHANGED');
+    display.push({ key, loc, record });
+  }
+  // Load only the visible turns' durable status (never report bodies), with
+  // bounded parallel PG reads; keep the strict tuple order when emitting.
+  const items = [];
+  for (let index = 0; index < display.length; index += 4)
+    items.push(
+      ...(await Promise.all(
+        display.slice(index, index + 4).map(async ({ key, loc, record }) => {
+          const running = isWorking(key.conversationId, key.messageId);
+          const task = await findAdmittedTask(loc, record);
+          const status = task?.run.status ?? 'admission-pending';
+          const detail = '/api/conversations/' + key.conversationId;
+          return {
+            conversationId: key.conversationId,
+            messageId: key.messageId,
+            submittedAt: new Date(Number(key.written / 1_000_000n)).toISOString(),
+            question: record.input.text,
+            status,
+            working:
+              isWorking(key.conversationId, key.messageId) || (status === 'active' && running),
+            detailHref: detail + '?turns=50&through=' + key.messageId,
+            answerHref: detail + '/messages/' + key.messageId + '/body'
+          };
+        })
+      ))
+    );
+  return { items, next };
 }
 
 // Share the already verified conversation, intent and Run within this one GET.

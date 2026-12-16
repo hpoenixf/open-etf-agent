@@ -54,7 +54,7 @@ GitHub treats embedded SVG as one image, so its cards are not individually click
 | L5 Publication & delivery | [Main → Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) |
 | L6 User interfaces | [Loopback Reader](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) |
 
-**Current map: v1.3.10** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+**Current map: v1.3.11** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
 
 Article links are reading navigation, not implementation parity or coverage qualification. This maps public implementation, not completion percentages. Live-model evidence qualifies only the paths in [version records](docs/verification/README.md), not financial accuracy, production or browser experience.
 <!-- module-map:end -->
@@ -143,9 +143,9 @@ Open [http://127.0.0.1:19876](http://127.0.0.1:19876). Compose starts its own Po
 
 **Three recent GitHub releases**
 
+- **[v1.3.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.11) · Read-only Owner conversation timeline.** Signed-in owners can page through ordinary turns across conversations in their own Workspace and reopen the original answer without sending another request. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.11/docs/handoffs/v1.3.11-owner-timeline.md)
 - **[v1.3.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.10) · Report lifecycle inside Tool Host.** The report tool now owns its internal save and readback logic. Permissions, outputs, and recovery behavior stay the same. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.10/docs/handoffs/v1.3.10-report-tool-ownership.md)
 - **[v1.3.9](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.9) · Saved Research storage failures are retryable.** A temporary read failure now returns an unavailable response instead of saying a saved report is missing. Nearby API routes are left alone. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.9/docs/handoffs/v1.3.9-saved-research-read-errors.md)
-- **[v1.3.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.8) · Independent Daily Brief copy.** An opted-in copy can send the saved brief once even if the primary was definitely not dispatched. An unknown primary stays on hold. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.8/docs/handoffs/v1.3.8-independent-brief-copy.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
@@ -153,6 +153,8 @@ GitHub releases cover the open-source project; hosted environments roll out sepa
 
 <details>
 <summary>Earlier versions</summary>
+
+**[v1.3.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.8) · Independent Daily Brief copy.** An opted-in copy can send the saved brief once even if the primary was definitely not dispatched. An unknown primary stays on hold. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.8/docs/handoffs/v1.3.8-independent-brief-copy.md)
 
 **[v1.3.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.7) · Research evidence and follow-ups.** Compare retained claims without guessing a winner. Track a published source in PostgreSQL with Owner confirmation and a paginated follow-up list. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md)
 

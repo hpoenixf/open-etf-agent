@@ -80,8 +80,9 @@ permissions:
 
 jobs:
   postgres:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Keep the browser and native PostgreSQL gate on a supported runner image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +98,17 @@ jobs:
       - name: Build native ESM artifacts
         run: npm run build
       - name: Qualify isolated PostgreSQL 17 with an unprivileged application role
-        run: bash scripts/acceptance/v118-postgres.sh
+        run: |
+          support="$RUNNER_TEMP/owner-timeline-browser"
+          npm install --prefix "$support" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+          entry="$support/node_modules/playwright-core"
+          export GUI_PDF_PLAYWRIGHT="$entry/index.mjs"
+          # Use the runner image browser, avoiding a redundant runtime download.
+          GUI_PDF_CHROMIUM="$(command -v google-chrome)"
+          test -x "$GUI_PDF_CHROMIUM"
+          "$GUI_PDF_CHROMIUM" --version
+          export GUI_PDF_CHROMIUM
+          bash scripts/acceptance/v118-postgres.sh
       - name: Read the paired project after a clean PostgreSQL restore
         run: bash scripts/acceptance/v118-postgres.sh --restore-project
 

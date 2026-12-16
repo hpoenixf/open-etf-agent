@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>对话时间线 · Open ETF Agent</title>
+    <link rel="stylesheet" href="/gui.css" />
+    <link rel="stylesheet" href="/owner-timeline.css" />
+    <script type="module" src="/owner-timeline.mjs"></script>
+  </head>
+  <body class="owner-timeline">
+    <header class="timeline-header">
+      <a href="/">← 返回工作台</a>
+      <span>Open ETF Agent</span>
+    </header>
+    <main class="timeline-frame">
+      <h1>对话时间线</h1>
+      <p class="muted">从最新到最早查看普通对话。展开读取原回答，不会重新发送。</p>
+      <p id="timeline-status" class="muted" role="status"></p>
+      <ol id="timeline-items" aria-label="普通对话"></ol>
+      <nav class="timeline-actions" aria-label="时间线导航">
+        <button id="timeline-more" type="button" hidden>加载更早的对话</button>
+        <button id="timeline-retry" type="button" class="secondary" hidden>重试读取</button>
+        <button id="timeline-reset" type="button" class="secondary" hidden>刷新到最新</button>
+      </nav>
+      <noscript>需要启用 JavaScript 才能读取时间线。</noscript>
+    </main>
+  </body>
+</html>

@@ -49,11 +49,13 @@ async function readNativeTurn(directory: string, name: string): Promise<Turn | u
 async function scanTurns(
   directory: string,
   initial: string,
-  receive: (turn: Turn) => void
+  receive: (turn: Turn) => void,
+  visit?: () => void
 ): Promise<number> {
   const directoryEntries = await opendir(directory);
   let enumerated = 0;
   for await (const entry of directoryEntries) {
+    visit?.();
     enumerated++;
     if (!entry.isFile() || !messageFilename.test(entry.name)) continue;
     const turn = await readNativeTurn(directory, entry.name);
@@ -272,6 +274,17 @@ export async function readTurnIndex(scope: Scope, options: WindowOptions): Promi
       if (codeOf(error) !== 'CONVERSATION_INDEX_SOURCE_CHANGED' || attempt >= 2) throw error;
     }
   }
+}
+
+// A cross-conversation projection supplies one shared entry budget; it does
+// not allocate another persisted index or turn an ordering key into authority.
+export async function scanConversationTurnKeys(
+  scope: Scope,
+  visit: () => void,
+  receive: (turn: Turn) => void
+) {
+  const { directory } = await memoryLocation(scope);
+  await scanTurns(directory, await directoryStamp(directory), receive, visit);
 }
 
 // Durable truth is the immutable intent write. PostgreSQL writers may update a

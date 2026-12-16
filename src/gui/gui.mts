@@ -8,7 +8,7 @@ import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
 import { publicPdfNavigationQuery } from './public-pdf-navigation.mts';
 import { dailyBriefMarkdown, renderMarkdown } from './markdown.mts';
-import { mountOwnerMemory } from './owner-memory.mts';
+import { mountOwnerMemory, requestOwnerMemory } from './owner-memory.mts';
 import { mountHomeRecommendations, homeActionId } from './home-recommendations.mts';
 import type { Card, RecommendationRef } from '../home-recommendations/engine.mts';
 type Draft = {
@@ -308,6 +308,23 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?
   if (cls) e.className = cls;
   return e;
 }
+// A URL opened from the timeline retains the server-issued precondition
+// for every workbench read/action, including after another tab signs in.
+const timelineOriginalScope = /^\?timelineOriginal=([a-f0-9]{64})$/u.exec(location.search)?.[1];
+let timelineOriginalRejected = false;
+async function workspaceFetch(path: string, options?: RequestInit): Promise<Response> {
+  if (!timelineOriginalScope) return fetch(path, options);
+  if (timelineOriginalRejected) throw Error('OWNER_TIMELINE_WORKSPACE_CHANGED');
+  const headers = new Headers(options?.headers);
+  headers.set('x-owner-timeline-workspace', timelineOriginalScope);
+  const result = await fetch(path, { ...options, headers, redirect: 'error' });
+  if (result.status === 412 || result.status === 401) {
+    timelineOriginalRejected = true;
+    location.replace('/timeline#workspace-changed');
+    throw Error('OWNER_TIMELINE_WORKSPACE_CHANGED');
+  }
+  return result;
+}
 async function api<T = unknown>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
   const post = body !== undefined;
   const options: RequestInit = post
@@ -318,7 +335,7 @@ async function api<T = unknown>(path: string, body?: unknown, timeoutMs?: number
       }
     : {};
   if (timeoutMs) options.signal = AbortSignal.timeout(timeoutMs);
-  const result = await fetch(path, options);
+  const result = await workspaceFetch(path, options);
   const data = await result.json();
   if (!result.ok) throw Error(data.error ?? 'HTTP_' + result.status);
   return data;
@@ -766,6 +783,12 @@ const memoryLink = byId('owner-memory-link');
 let memoryScrollTop = 0;
 const memoryView = mountOwnerMemory({
   root: byId('owner-memory-page'),
+  ...(timelineOriginalScope
+    ? {
+        request: (method, path, payload) =>
+          requestOwnerMemory(method, path, payload, workspaceFetch)
+      }
+    : {}),
   navigate(open) {
     const main = byId('main'),
       pane = byId('reading-pane');
@@ -1720,7 +1743,8 @@ function renderTurn(m: Turn, settleCharts = false) {
       encodeURIComponent(state.conversation!) +
       '/messages/' +
       encodeURIComponent(m.id) +
-      '/report.md';
+      '/report.md' +
+      (timelineOriginalScope ? '?timelineOriginal=' + timelineOriginalScope : '');
     download.download = 'etf-report-' + m.id + '.md';
     actions.append(copy, download);
   }
@@ -2033,6 +2057,7 @@ async function load() {
   if (workspace.projectId !== state.workspace?.projectId) state.readSources.clear();
   state.workspace = workspace;
   byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
+  byId('owner-timeline-link').hidden = !workspace.capabilities.includes('owner-timeline');
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
   byId('material-preflight').hidden = !materialsAvailable();
   configureEffortPicker();
@@ -2114,6 +2139,7 @@ function failed(e: unknown) {
           '无法核对原提交的资料，请从会话历史核对，未再次发送。',
         GUI_RESEARCH_SKILL_UNAVAILABLE: '此 Skill 当前不可用。',
         GUI_ORIGIN_REQUIRED: '请从启动命令显示的本机地址打开。',
+        OWNER_TIMELINE_WORKSPACE_CHANGED: '工作台已切换，未打开原会话。',
         CONVERSATION_ID_CONFLICT: '原提交内容已不同，请先确认原会话状态。',
         PDF_UPLOAD_LIMIT: 'PDF 不能超过 1 MiB 或 16 页。',
         PDF_LIMIT_PAGES: 'PDF 不能超过 16 页。',
@@ -2667,7 +2693,7 @@ byId('composer').addEventListener('submit', async (e) => {
     let attachment;
     if (file) {
       if (file.size > 1048576) throw new Error('PDF_UPLOAD_LIMIT');
-      const response = await fetch('/api/conversations/' + state.conversation + '/pdf', {
+      const response = await workspaceFetch('/api/conversations/' + state.conversation + '/pdf', {
         method: 'POST',
         headers: { 'content-type': 'application/pdf', 'x-pdf-name': encodeURIComponent(file.name) },
         body: file
@@ -2749,37 +2775,49 @@ byId('composer').addEventListener('submit', async (e) => {
 try {
   initWorkbench();
   await load();
-  const stored = sessionStorage.getItem(pendingKey());
-  const legacy =
-    sessionStorage.getItem('local-gui-pending@1') ||
-    (ownerMode() && sessionStorage.getItem('local-gui-pending@2:' + activeWorkspace().projectId));
-  const pending: PendingTurn | null = stored ? JSON.parse(stored) : null;
-  const anchor = conversationHash();
-  const wanted = pending?.conversationId ?? anchor.conversationId;
-  const existing =
-    activeWorkspace().conversations.find((c) => c.id === wanted) ??
-    (homeEnabled() && !wanted ? undefined : activeWorkspace().conversations[0]);
-  if (existing) {
-    if (pending?.conversationId === existing.id) state.pending = pending;
-    await select(
-      existing.id,
-      !pending && anchor.conversationId === existing.id ? anchor.messageId : undefined
-    );
-    if (pending && state.pending === pending) {
-      const admitted = state.detail?.messages.find(
-        (m) => m.id === pending.input.messageId && m.status !== 'admission-pending'
+  if (timelineOriginalScope) {
+    // Never fall back to the first available conversation, or override the
+    // exact timeline address with an unrelated pending local draft.
+    const { conversationId, messageId } = conversationHash();
+    const opened =
+      conversationId &&
+      messageId &&
+      activeWorkspace().conversations.some((c) => c.id === conversationId) &&
+      (await select(conversationId, messageId));
+    if (!opened && !timelineOriginalRejected) location.replace('/timeline#original-unavailable');
+  } else {
+    const stored = sessionStorage.getItem(pendingKey());
+    const legacy =
+      sessionStorage.getItem('local-gui-pending@1') ||
+      (ownerMode() && sessionStorage.getItem('local-gui-pending@2:' + activeWorkspace().projectId));
+    const pending: PendingTurn | null = stored ? JSON.parse(stored) : null;
+    const anchor = conversationHash();
+    const wanted = pending?.conversationId ?? anchor.conversationId;
+    const existing =
+      activeWorkspace().conversations.find((c) => c.id === wanted) ??
+      (homeEnabled() && !wanted ? undefined : activeWorkspace().conversations[0]);
+    if (existing) {
+      if (pending?.conversationId === existing.id) state.pending = pending;
+      await select(
+        existing.id,
+        !pending && anchor.conversationId === existing.id ? anchor.messageId : undefined
       );
-      if (admitted) {
-        confirmHomeChat(pending, admitted);
-        clearMatchingDraft(pending);
-        sessionStorage.removeItem(pendingKey());
-        state.pending = null;
-        restoreDraft();
-      } else message('上一笔提交仍待确认。重试将使用原消息编号。');
-    }
-  } else restoreDraft();
-  if (!state.pending && !stored && legacy)
-    message('发现旧版未确认提交，未重发。请先核对会话历史。');
+      if (pending && state.pending === pending) {
+        const admitted = state.detail?.messages.find(
+          (m) => m.id === pending.input.messageId && m.status !== 'admission-pending'
+        );
+        if (admitted) {
+          confirmHomeChat(pending, admitted);
+          clearMatchingDraft(pending);
+          sessionStorage.removeItem(pendingKey());
+          state.pending = null;
+          restoreDraft();
+        } else message('上一笔提交仍待确认。重试将使用原消息编号。');
+      }
+    } else restoreDraft();
+    if (!state.pending && !stored && legacy)
+      message('发现旧版未确认提交，未重发。请先核对会话历史。');
+  }
   controls();
 } catch (error) {
   failed(error);
