@@ -10,3 +10,7 @@ Set `ETF_LANGFUSE_ENABLED=1`, `ETF_LANGFUSE_REGION` (`us`, `eu`, or `jp`; defaul
 - **Privacy:** only fixed categories, bounded numeric fields, configured model identifier and dispatched tool names, timings and keyed pseudonymous trace identifiers. No prompts, responses, sources, URLs, tool arguments or results, raw IDs, credentials or user identity in exported event bodies.
 
 The exporter uses the [Langfuse OTLP v4 endpoint](https://api.reference.langfuse.com/), and records only an immutable intent and settlement category under `langfuse-export/` in the owner Project. Intent without a settlement is indeterminate. A transport acceptance is not proof that an operator can query every span. Rejections, partial intake, timeouts and ambiguous outcomes do not retry the telemetry or the research. Worker-local events that were never collected before process loss are not reconstructed from History. Sink validation must use synthetic data before any production project is enabled.
+
+## Local tool diagnostics
+
+After a tool settles, new `run.jsonl` tool-result events retain the call identity, proposed and effective tool names when available, status, dispatch flag and duration. They do not copy either call's arguments. An observer failure retains its `after` or `failure` stage with the fixed `HOOK_OBSERVATION_FAILED` code, not its exception text. The local timeline applies the same rule to older entries that are read; existing files are not rewritten. This does not change authorized execution checkpoints, report receipts or published answers.

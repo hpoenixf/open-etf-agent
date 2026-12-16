@@ -88,6 +88,7 @@ import { runSingleCallLoop } from './single-call-loop.mts';
 import { assertSameRecoveredRun, createModelReservationAuthority } from './recovery-proof.mts';
 import { admitRecoveredHistory, hasConsumedDerived } from './recovered-history.mts';
 import { bounded } from './observation.mts';
+import { diagnosticHookFailures, diagnosticToolIdentity } from './tool-diagnostics.mts';
 import {
   assertPublicationReady,
   bindClaimPublication,
@@ -2326,9 +2327,9 @@ async function drive(
                   modelCallId: result.value.mcp.modelCallId
                 }
               : undefined,
-            original: result.original,
-            effective: result.effective,
-            hookErrors: result.hookErrors || []
+            original: diagnosticToolIdentity(result.original),
+            effective: diagnosticToolIdentity(result.effective),
+            hookErrors: diagnosticHookFailures(result.hookErrors)
           });
           if (effectiveName === 'save_report' && result.status === 'succeeded')
             await record('file_saved', { receipt: result.value });
