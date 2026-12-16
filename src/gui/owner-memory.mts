@@ -75,9 +75,10 @@ const markup = `
 export async function requestOwnerMemory(
   method: MemoryMethod,
   path: string,
-  payload?: MemoryPayload
+  payload?: MemoryPayload,
+  transport: (path: string, options: RequestInit) => Promise<Response> = fetch
 ): Promise<unknown> {
-  const response = await fetch(path, {
+  const response = await transport(path, {
     method,
     signal: AbortSignal.timeout(15000),
     cache: 'no-store',

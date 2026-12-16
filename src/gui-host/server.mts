@@ -1,5 +1,10 @@
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readBrowserAsset } from './browser-assets.mts';
+import {
+  ownerTimelineScope,
+  ownerTimelineScopeHeader,
+  readOwnerTimeline
+} from './owner-timeline.mts';
 import { readOwnerSavedResearch } from './owner-saved-research.mts';
 import {
   permitsDailyOpenAIOccurrence,
@@ -645,7 +650,14 @@ async function openWorkspace(
     expectedExistingProjectId
   );
   const projectDir = demo.projectDir;
-  const savedResearch = expectedExistingProjectId === demo.projectId && processRole === 'web';
+  const authenticatedMount =
+    scope === 'mount' && expectedExistingProjectId === demo.projectId && processRole === 'web';
+  const timelineScope = authenticatedMount ? ownerTimelineScope(demo.projectId) : undefined;
+  const timelineHeaders = {
+    'cache-control': 'private, no-store',
+    vary: 'Cookie, X-Owner-Timeline-Workspace'
+  };
+  const savedResearch = authenticatedMount;
   const savedAssets: [string, [string, string]][] = savedResearch
     ? [
         ['/saved-research', ['saved-research.html', 'text/html']],
@@ -653,9 +665,16 @@ async function openWorkspace(
         ['/saved-research.mjs', ['saved-research.mjs', 'text/javascript']]
       ]
     : [];
+  const timelineAssets: [string, [string, string]][] = authenticatedMount
+    ? [
+        ['/timeline', ['owner-timeline.html', 'text/html']],
+        ['/owner-timeline.css', ['owner-timeline.css', 'text/css']],
+        ['/owner-timeline.mjs', ['owner-timeline.mjs', 'text/javascript']]
+      ]
+    : [];
   const assetsByPath = new Map(
     await Promise.all(
-      [...assets, ...savedAssets].map(
+      [...assets, ...savedAssets, ...timelineAssets].map(
         async ([route, [name, type]]) =>
           [
             route,
@@ -1622,8 +1641,47 @@ async function openWorkspace(
         (req.headers.origin && req.headers.origin !== origin)
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
-      const target = req.url!;
+      let target = req.url!;
+      const timelineNavigation = /\?timelineOriginal=([a-f0-9]{64})$/u.exec(target);
+      if (timelineNavigation) {
+        const original = target.slice(0, timelineNavigation.index);
+        if (original === '/' || reportPath.test(original)) {
+          if (req.method !== 'GET' && req.method !== 'HEAD') reject(405, 'METHOD_NOT_ALLOWED');
+          if (timelineNavigation[1] !== timelineScope) {
+            if (original !== '/') reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+            return send(
+              412,
+              Buffer.from(
+                '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
+                  '<title>未打开原会话</title><h1>工作台已切换，未打开原会话。</h1>' +
+                  '<a href="/timeline">返回对话时间线</a></html>'
+              ),
+              'text/html; charset=utf-8',
+              timelineHeaders
+            );
+          }
+          target = original;
+        }
+      }
       const pathname = target.split('?', 1)[0];
+      const requestedTimelineScope = req.headers[ownerTimelineScopeHeader];
+      // A scoped page keeps this optional precondition on its existing routes.
+      // Only the authenticated mount's own Project can satisfy it.
+      if (requestedTimelineScope !== undefined && requestedTimelineScope !== timelineScope)
+        return send(412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, undefined, timelineHeaders);
+      if (pathname === '/api/owner-timeline') {
+        if (!timelineScope) reject(404, 'NOT_FOUND');
+        if (req.method !== 'GET' && req.method !== 'HEAD') reject(405, 'METHOD_NOT_ALLOWED');
+        const result = await readOwnerTimeline(target, {
+          projectDir,
+          projectId: demo.projectId,
+          isWorking: (conversationId, messageId) => working.has(workKey(conversationId, messageId))
+        });
+        return send(result.status, result.body, undefined, {
+          ...timelineHeaders,
+          [ownerTimelineScopeHeader]: timelineScope
+        });
+      }
       if (pathname === '/api/saved-research' || pathname.startsWith('/api/saved-research/')) {
         if (!savedResearch) reject(404, 'NOT_FOUND');
         if (req.method !== 'GET' && req.method !== 'HEAD') reject(405, 'METHOD_NOT_ALLOWED');
@@ -1805,6 +1863,7 @@ async function openWorkspace(
               'sources',
               'read-web-sources',
               ...(savedResearch ? ['owner-saved-research'] : []),
+              ...(authenticatedMount ? ['owner-timeline'] : []),
               ...((await home?.available(req, origin))
                 ? ['home-recommendations', 'home-recommendations-schedule']
                 : []),
@@ -1890,6 +1949,10 @@ async function openWorkspace(
         }
         const bodyMatch = bodyPath.exec(target);
         if (bodyMatch) {
+          const bodyHeaders =
+            requestedTimelineScope !== undefined && timelineScope
+              ? { ...timelineHeaders, [ownerTimelineScopeHeader]: timelineScope }
+              : undefined;
           const [, conversationId, messageId] = bodyMatch;
           let result;
           try {
@@ -1898,12 +1961,17 @@ async function openWorkspace(
             if (
               ['ENOENT', 'UNKNOWN_RUN', 'CONVERSATION_PROJECT_MISMATCH'].includes(errorCode(error))
             )
-              return send(404, { error: 'NOT_FOUND' });
-            return send(503, { error: 'BODY_READ_UNAVAILABLE' });
+              return send(404, { error: 'NOT_FOUND' }, undefined, bodyHeaders);
+            return send(503, { error: 'BODY_READ_UNAVAILABLE' }, undefined, bodyHeaders);
           }
           if (!result.body)
-            return send(409, { error: 'BODY_NOT_PUBLISHED', status: result.status });
-          return send(200, result);
+            return send(
+              409,
+              { error: 'BODY_NOT_PUBLISHED', status: result.status },
+              undefined,
+              bodyHeaders
+            );
+          return send(200, result, undefined, bodyHeaders);
         }
         const sourcesMatch = sourcesPath.exec(target);
         if (sourcesMatch) {
