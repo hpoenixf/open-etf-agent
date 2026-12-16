@@ -241,6 +241,9 @@ test(
     const ref = filtered.json.items[0].ref;
     assert.equal(filtered.json.items[0].href, '/saved-research#' + ref);
     const route = rootPath + '/' + ref;
+    const aliased = await send(app, rootPath + '/unexpected/../' + ref, { cookie: a });
+    assert.equal(aliased.status, 400);
+    assert.deepEqual(aliased.json, { error: 'ACCOUNT_PATH' });
     const sibling = (await send(app, rootPath, { cookie: b })).json;
     assert.equal(sibling.items.length, 1);
     assert.notEqual(sibling.items[0].ref, ref);
@@ -282,7 +285,42 @@ test(
     await assert.rejects(access(join(aProject, 'research-workbench')), { code: 'ENOENT' });
     assert.equal((await send(app, route, { cookie: a, method: 'HEAD' })).text, '');
 
+    const query = pg.Client.prototype.query;
+    // Reject the Session read once during reference resolution and once while
+    // reading the independently verified original. Neither is an absent report.
+    for (const faultAt of [1, 2]) {
+      let selected = 0;
+      const mock = t.mock.method(pg.Client.prototype, 'query', function (sql, ...args) {
+        if (
+          typeof sql === 'string' &&
+          /SELECT .* FROM runs WHERE run_id=\$1/i.test(sql) &&
+          args[0]?.[0] === 'same-result' &&
+          ++selected === faultAt
+        )
+          throw Object.assign(new Error('synthetic private storage error'), { code: 'EIO' });
+        return query.call(this, sql, ...args);
+      });
+      try {
+        const failure = await send(app, route, { cookie: a });
+        assert.equal(selected, faultAt, 'fault must run at the intended storage read');
+        assert.equal(failure.status, 503, 'temporary store fault cannot look missing or gone');
+        assert.deepEqual(failure.json, { error: 'SAVED_RESEARCH_UNAVAILABLE' });
+        assert.equal(failure.headers['cache-control'], 'no-store');
+      } finally {
+        mock.mock.restore();
+      }
+      assert.deepEqual((await send(app, route, { cookie: a })).json, opened.json);
+    }
+    assert.deepEqual(
+      (await send(app, rootPath + '/missing~' + '0'.repeat(64), { cookie: a })).json,
+      { error: 'NOT_FOUND' }
+    );
+
     const originalBytes = join(own.directory, 'artifacts', 'objects', own.report.sha256 + '.md');
+    await writeFile(originalBytes, 'corrupt synthetic bytes');
+    const corrupt = await send(app, route, { cookie: a });
+    assert.equal(corrupt.status, 410);
+    assert.deepEqual(corrupt.json, { error: 'SAVED_REPORT_UNAVAILABLE' });
     await rm(originalBytes);
     const missing = await send(app, route, { cookie: a });
     assert.equal(missing.status, 410);
