@@ -88,6 +88,15 @@ export const PROJECT_SOURCE_LIMITS = Object.freeze({
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }
+
+// Keep the existing source error code for other consumers. Only a read of an
+// already retained evidence file can establish this narrower absence.
+export class ProjectSourceEvidenceMissingError extends Error {
+  readonly code = 'PROJECT_SOURCE_UNAVAILABLE';
+  constructor() {
+    super('PROJECT_SOURCE_UNAVAILABLE');
+  }
+}
 const hash = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const exact = (value: unknown, keys: string) =>
@@ -122,7 +131,12 @@ async function safeDirectory(path: string, create = false) {
     fail('PROJECT_SOURCE_UNAVAILABLE');
   }
 }
-async function readBounded(path: string, limit: number, signal?: AbortSignal) {
+async function readBounded(
+  path: string,
+  limit: number,
+  signal?: AbortSignal,
+  provenance?: 'retained-evidence'
+) {
   let handle;
   try {
     cancel(signal);
@@ -154,12 +168,11 @@ async function readBounded(path: string, limit: number, signal?: AbortSignal) {
     cancel(signal);
     return bytes.subarray(0, offset);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code?.startsWith('PROJECT_SOURCE_')) throw e;
-    fail(
-      (e as NodeJS.ErrnoException).code === 'ELOOP'
-        ? 'PROJECT_SOURCE_UNSAFE_PATH'
-        : 'PROJECT_SOURCE_UNAVAILABLE'
-    );
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code?.startsWith('PROJECT_SOURCE_')) throw e;
+    if (code === 'ENOENT' && provenance === 'retained-evidence')
+      throw new ProjectSourceEvidenceMissingError();
+    fail(code === 'ELOOP' ? 'PROJECT_SOURCE_UNSAFE_PATH' : 'PROJECT_SOURCE_UNAVAILABLE');
   } finally {
     await handle?.close();
   }
@@ -468,7 +481,8 @@ export async function loadProjectSources({
   const manifestBytes = await readBounded(
     join(dirs.manifests, `${manifestSha256}.json`),
     65536,
-    signal
+    signal,
+    'retained-evidence'
   );
   if (sha256(manifestBytes) !== manifestSha256) fail('PROJECT_SOURCE_HASH_MISMATCH');
   let rawManifest: unknown;
@@ -485,7 +499,8 @@ export async function loadProjectSources({
     const bytes = await readBounded(
       join(dirs.objects, `${f.originalSha256}.${f.kind === 'pdf' ? 'pdf' : 'bin'}`),
       1048576,
-      signal
+      signal,
+      'retained-evidence'
     );
     if (bytes.length !== f.originalBytes || sha256(bytes) !== f.originalSha256)
       fail('PROJECT_SOURCE_HASH_MISMATCH');
@@ -498,7 +513,8 @@ export async function loadProjectSources({
       const snapshotBytes = await readBounded(
         join(dirs.objects, `${f.snapshotSha256}.json`),
         3145728,
-        signal
+        signal,
+        'retained-evidence'
       );
       if (sha256(snapshotBytes) !== f.snapshotSha256) fail('PROJECT_SOURCE_HASH_MISMATCH');
       try {

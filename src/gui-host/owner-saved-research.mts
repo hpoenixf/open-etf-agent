@@ -7,6 +7,7 @@ import { validateProtectedReportReceipt } from '../artifacts/report.mts';
 import { ArtifactStoreValidationError } from '../artifacts/store.mts';
 import { titleForConversationInput } from '../conversation/service.mts';
 import { inspectResearchTask, readResearchReport } from '../research-project/project.mts';
+import { ProjectSourceEvidenceMissingError } from '../research-project/sources.mts';
 import { scheduleRunId } from '../schedule/schedule.mts';
 import { safeDirectory } from '../storage/files.mts';
 
@@ -41,6 +42,7 @@ const invalidEvidence = new Set([
   'INVALID_PROTECTED_OUTPUT',
   'PROJECT_PDF_CELL_READBACK',
   'PROJECT_SOURCE_INVALID_MANIFEST',
+  'PROJECT_SOURCE_INVALID_SNAPSHOT',
   'PROJECT_SOURCE_HASH_MISMATCH',
   'PROJECT_SOURCE_BINDING_MISMATCH'
 ]);
@@ -241,6 +243,7 @@ async function detail(owner: Owner, runId: string, refHash: string) {
     // A verified report can be permanently missing or corrupt. A failed
     // storage read is retryable and must not be presented as that conclusion.
     return error instanceof ArtifactStoreValidationError ||
+      error instanceof ProjectSourceEvidenceMissingError ||
       invalidEvidence.has(String(codeOf(error)))
       ? unavailable()
       : storageUnavailable();
