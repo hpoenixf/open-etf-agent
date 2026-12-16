@@ -114,7 +114,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   source acquisition --project DIR --acquisition ID
   source compare --project DIR --selection JSON_FILE (retained plain-text evidence only)
   follow-up change --project DIR --project-id UUID --request JSON_FILE --confirm-owner
-  follow-up list --project DIR --project-id UUID [--id ID]
+  follow-up list --project DIR --project-id UUID [--id ID | --after CURSOR]
   follow-up due --project DIR --project-id UUID --as-of ISO_INSTANT --approve-due-read
   run submit --project DIR --run ID --question TEXT_FILE (--manifest SHA256 | --approve-public-fetch) [--skill ID]
       [--approve-provider --approve-data --approve-cost]
@@ -271,7 +271,7 @@ const specifications = {
   'source acquisition': ['project', 'acquisition'],
   'source compare': ['project', 'selection'],
   'follow-up change': ['project', 'project-id', 'request', 'confirm-owner'],
-  'follow-up list': ['project', 'project-id', 'id?'],
+  'follow-up list': ['project', 'project-id', 'id?', 'after?'],
   'follow-up due': ['project', 'project-id', 'as-of', 'approve-due-read'],
   'run submit': [
     'project',
@@ -860,7 +860,7 @@ export async function runResearchCli(
     }
     if (command === 'follow-up list') {
       const { listFollowUps } = await import('./follow-ups.mts');
-      emit(await listFollowUps({ projectDir, projectId: o['project-id'] }, o.id));
+      emit(await listFollowUps({ projectDir, projectId: o['project-id'] }, o.id, o.after));
       return 0;
     }
     if (command === 'follow-up due') {

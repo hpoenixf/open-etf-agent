@@ -13,6 +13,13 @@ The local Project operator SHALL identify the existing PostgreSQL Project and ex
 
 The follow-up owner SHALL append revisions in native PostgreSQL, require the current revision on update/close/revoke, and make identical operation IDs and exact inputs idempotent without changing committed facts. A reuse with different inputs or a competing stale revision SHALL fail. Revocation is terminal; an ordinary listing excludes that item and an explicit lookup or accepted-operation replay reveals only a tombstone. Reconfirming the same original is not a shortcut around revocation.
 
+#### Scenario: Older closed items fill the first list page
+
+- GIVEN more than 32 non-revoked follow-ups in the same Project
+- WHEN the local operator requests the ordinary list
+- THEN the current items are ordered by due time and ID and a bounded page includes a continuation cursor when more items exist
+- AND following the cursor keeps the same Project read authorization and can reach newer open items
+
 ### Requirement: Two explicit Daily Brief opt-ins
 
 Only a locally operated, opted-in Daily worker SHALL read the bounded due projection for a freshly admitted labeled brief, and only from open items individually approved for Daily use. At most eight IDs, revisions and UTC due instants at or before the scheduled occurrence cross this boundary. There is no access to titles, prior report or conversation text, recipients, original report pointers or model/tool credentials. The existing conversation owner freezes the metadata for that distinct Run. A missing optional ledger omits the projection without replaying the watch or falling back to history. New reads do not surface a revoked/closed item; already accepted original Runs are not rewritten.

@@ -9,9 +9,12 @@ First read the original using `npm run research -- run report --project DIR --ru
 ```text
 npm run research -- follow-up change --project DIR --project-id UUID --request change.json --confirm-owner
 npm run research -- follow-up list --project DIR --project-id UUID
+npm run research -- follow-up list --project DIR --project-id UUID --after "$CURSOR"
 npm run research -- follow-up list --project DIR --project-id UUID --id fu-...
 npm run research -- follow-up due --project DIR --project-id UUID --as-of 2030-01-03T01:00:00.000Z --approve-due-read
 ```
+
+The list returns up to 32 current non-revoked follow-ups in due-time and then ID order. If the response has a `nextCursor`, pass it unchanged as `--after` to read the next page for the same Project. No cursor means the list is exhausted. Use `--id` alone for an individual item, including a revoked item's tombstone. Each page reads live state, not a frozen export. If due times change while paging, restart from the first page to see the new order.
 
 For the first confirmation, `change.json` takes this shape (replace the example identities with the checked original):
 
