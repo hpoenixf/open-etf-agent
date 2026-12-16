@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.7",
-  "reviewedSource": "ca90422a9703f21bf35ef9d835ea819ace40d3de",
+  "reviewedVersion": "1.3.8",
+  "reviewedSource": "5acfee1f8e0723581a5a29664d3f7655eabc4032",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.7-research-evidence-follow-ups.md",
+  "evidence": "docs/handoffs/v1.3.8-independent-brief-copy.md",
   "layers": [
     {
       "id": "L1",
@@ -162,7 +162,7 @@
         "en": "Local CLI; follow-ups require PG",
         "zh": "本地命令行；跟进项需 PostgreSQL"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/research-project/project.mts",
       "kind": "module",
       "article": {
@@ -230,14 +230,14 @@
       "group": "task",
       "name": "Daily Research Watch",
       "summary": {
-        "en": "Independent brief evidence windows",
-        "zh": "早晚报独立新闻窗口"
+        "en": "Independent brief copy",
+        "zh": "独立简报窗口与可选副本"
       },
       "boundary": {
-        "en": "Synthetic sources; no live mail",
-        "zh": "合成来源，不作真实投递"
+        "en": "Copy opt-in; fake-mail qualification",
+        "zh": "需显式启用副本，仅模拟邮件验收"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {

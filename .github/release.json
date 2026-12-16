@@ -1,5 +1,5 @@
 {
   "publish": true,
-  "version": "1.3.7",
-  "notes": "## Research evidence and follow-ups\n\nCompare retained plain-text claims with exact decimals. Keep conflicting originals unresolved unless a pinned publisher verifies the correction. Explicitly confirm and manage follow-ups for a published report in the local Project CLI. Use the list cursor to reach later items even after a page of older closed items. Follow-ups require an optional PostgreSQL migration; Daily Brief due metadata is opt-in only. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md).\n\n## 中文\n\n原始证据有冲突时保留双方，只有经核实的发布方签名更正才能确认替代关系。项目负责人可对报告实际引用的原证建立跟进项，列表支持游标分页，不会被旧关闭项截断。跟进项需单独安装 PostgreSQL 增量表。早晚报默认不读取跟进项。仅发布 GitHub。\n"
+  "version": "1.3.8",
+  "notes": "## Independent Daily Brief copy\n\nAn explicitly opted-in copy can send the original saved brief once if the bound primary was accepted or definitely not dispatched. Unknown or inconsistent outcomes remain held. The copy never retries the primary or regenerates the brief. [Scope and checks](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.8/docs/handoffs/v1.3.8-independent-brief-copy.md).\n\n## 中文\n\n独立授权的早晚报副本，可在主投递已接受或明确未发出时发送原简报一次。结果未知或凭证不一致时不发。不补发主投递、不重跑研究、不改实际收件配置。仅发布 GitHub。\n"
 }
