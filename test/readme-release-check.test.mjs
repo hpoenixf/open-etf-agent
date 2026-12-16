@@ -29,8 +29,14 @@ test('rejects a stale or mismatched latest release', () => {
 
 test('requires the canonical Fundlix release repository', () => {
   for (const slug of ['open-etf-agent', 'unrelated-fundlix']) {
-    const oldLink = readme(english, recent).replaceAll('/hpoenixf/fundlix/', '/hpoenixf/' + slug + '/');
-    assert.throws(() => checkReadmeRelease(request, () => oldLink), /invalid official release link/);
+    const oldLink = readme(english, recent).replaceAll(
+      '/hpoenixf/fundlix/',
+      '/hpoenixf/' + slug + '/'
+    );
+    assert.throws(
+      () => checkReadmeRelease(request, () => oldLink),
+      /invalid official release link/
+    );
   }
 });
 
