@@ -9,7 +9,7 @@ const chinese = '**最近三个 GitHub 正式发布**';
 
 function readme(heading, tags) {
   const rows = tags.map(
-    (tag) => `- **[${tag}](https://github.com/hpoenixf/open-etf-agent/releases/tag/${tag}) · Note**`
+    (tag) => `- **[${tag}](https://github.com/hpoenixf/fundlix/releases/tag/${tag}) · Note**`
   );
   return [heading, '', ...rows, '', 'Older archive'].join('\n');
 }
@@ -25,6 +25,13 @@ test('rejects a stale or mismatched latest release', () => {
   );
   const badLink = readme(english, recent).replace('/tag/v1.2.7', '/tag/v1.2.8');
   assert.throws(() => checkReadmeRelease(request, () => badLink), /invalid official release link/);
+});
+
+test('requires the canonical Fundlix release repository', () => {
+  for (const slug of ['open-etf-agent', 'unrelated-fundlix']) {
+    const oldLink = readme(english, recent).replaceAll('/hpoenixf/fundlix/', '/hpoenixf/' + slug + '/');
+    assert.throws(() => checkReadmeRelease(request, () => oldLink), /invalid official release link/);
+  }
 });
 
 test('rejects divergent bilingual history and duplicate releases', () => {

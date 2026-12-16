@@ -1,27 +1,29 @@
 <p align="center"><a href="README.md">English</a> | <strong>简体中文</strong></p>
 
-# Open ETF Agent
+<a id="open-etf-agent"></a>
+
+# Fundlix
 
 <p align="center">
-  <a href="https://github.com/hpoenixf/open-etf-agent/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/open-etf-agent/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
-  <a href="https://github.com/hpoenixf/open-etf-agent/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/open-etf-agent?label=release" alt="Latest release" height="20" /></a>
-  <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/open-etf-agent" alt="MIT license" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/fundlix?label=release" alt="Latest release" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
   <br />
-  <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
-  <a href="https://github.com/hpoenixf/open-etf-agent/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
-  <a href="https://github.com/hpoenixf/open-etf-agent/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/open-etf-agent?style=flat" alt="GitHub stars" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/fundlix?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
 
-**Open ETF Agent 是一套可自部署的 ETF 与基金投研工作台，也提供独立的 Agent CLI，用来运行和检视 Agent 任务。** 按你的目标选一条路，两条路共用同一套代码。
+**Fundlix（原 Open ETF Agent）是一套面向财富管理与投资研究的可自部署工作台，也提供独立的 Agent CLI。** 从问题出发，沿资料和证据走到一份可复核的报告。可以先试 ETF 对比、财报复算或持仓账本。
+
+**先看[技术文章系列](https://hpoenixf.com/eff-agent-article/open-etf-agent)**：[从第一次提问到重新打开一份研究](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research)，或[沿六层架构追踪一条请求](https://hpoenixf.com/eff-agent-article/articles/017-prompt-to-answer-six-layer-panorama-v3)。
 
 | 先选一条 | 第一步 | 你会看到什么 |
 | --- | --- | --- |
-| **[Agent CLI](#quickstart)** | `npm run agent` | 无需模型密钥，跑文档比较，查看报告、证据和执行轨迹。 |
+| **[Agent CLI](#quickstart)** | `npm run agent -- --case document-compare` | 无需模型密钥，跑文档比较，查看报告、证据和执行轨迹。 |
 | **[试用投研工作台](#try-workspace)** | `npm run workspace` 或本地 Compose | 需要 PostgreSQL，不需要模型密钥。用浏览器体验对话、研究进度、报告和来源。 |
 
 只想做一次计算？直接用 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)或[持仓账本](docs/portfolio-ledger.md)，不用先开工作台。
-
-[架构教学系列](https://hpoenixf.com/eff-agent-article/open-etf-agent) · [最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest)
 
 **实际产物预览。** 这是 CLI 用合成财报生成的 HTML 报告截图。报告里的证据链接可以打开包内原始 PDF 页。[复现这份报告](docs/financial-report.md#先跑完整用户路径)。
 
@@ -86,8 +88,8 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
-git clone https://github.com/hpoenixf/open-etf-agent.git
-cd open-etf-agent
+git clone https://github.com/hpoenixf/fundlix.git
+cd fundlix
 
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
@@ -140,168 +142,168 @@ docker compose up --build --wait
 
 **最近三个 GitHub 正式发布**
 
-- **[v1.3.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.12) · Runtime 与早晚报诊断。** 日志不写原始工具输入或异常原文；可区分报告与邮件状态，不改派发逻辑。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.12/docs/handoffs/v1.3.12-run-diagnostics.md)
-- **[v1.3.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.11) · Owner 对话时间线（只读）。** 已登录的用户可在自己的工作台跨会话翻看普通对话，打开原回答时不会发起新请求。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.11/docs/handoffs/v1.3.11-owner-timeline.md)
-- **[v1.3.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.10) · 报告工具职责收拢。** 保存与回读逻辑归到同一个报告工具模块；权限、产物和恢复行为不变。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.10/docs/handoffs/v1.3.10-report-tool-ownership.md)
+- **[v1.3.12](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.12) · Runtime 与早晚报诊断。** 日志不写原始工具输入或异常原文；可区分报告与邮件状态，不改派发逻辑。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.12/docs/handoffs/v1.3.12-run-diagnostics.md)
+- **[v1.3.11](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.11) · Owner 对话时间线（只读）。** 已登录的用户可在自己的工作台跨会话翻看普通对话，打开原回答时不会发起新请求。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.11/docs/handoffs/v1.3.11-owner-timeline.md)
+- **[v1.3.10](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.10) · 报告工具职责收拢。** 保存与回读逻辑归到同一个报告工具模块；权限、产物和恢复行为不变。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.10/docs/handoffs/v1.3.10-report-tool-ownership.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
-[最新正式发布](https://github.com/hpoenixf/open-etf-agent/releases/latest) · [完整发布历史](https://github.com/hpoenixf/open-etf-agent/releases) · [各版验证范围](docs/verification/README.zh-CN.md) · [版本谱系](versions.json) · [固定版本与命令](docs/module-guide.zh-CN.md#versions)
+[最新正式发布](https://github.com/hpoenixf/fundlix/releases/latest) · [完整发布历史](https://github.com/hpoenixf/fundlix/releases) · [各版验证范围](docs/verification/README.zh-CN.md) · [版本谱系](versions.json) · [固定版本与命令](docs/module-guide.zh-CN.md#versions)
 
 <details>
 <summary>历史版本</summary>
 
-**[v1.3.9](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.9) · 已保存研究：区分读取故障和原件缺失。** 底层暂时读不到时，不再把已保存报告误报成不存在；路径相近的接口不受影响。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.9/docs/handoffs/v1.3.9-saved-research-read-errors.md)
+**[v1.3.9](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.9) · 已保存研究：区分读取故障和原件缺失。** 底层暂时读不到时，不再把已保存报告误报成不存在；路径相近的接口不受影响。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.9/docs/handoffs/v1.3.9-saved-research-read-errors.md)
 
-**[v1.3.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.8) · 早晚报副本独立投递.** 主投递明确未发出时，已授权的副本仍可独立发送原简报一次。主投递结果未知时暂不发送。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.8/docs/handoffs/v1.3.8-independent-brief-copy.md)
+**[v1.3.8](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.8) · 早晚报副本独立投递.** 主投递明确未发出时，已授权的副本仍可独立发送原简报一次。主投递结果未知时暂不发送。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.8/docs/handoffs/v1.3.8-independent-brief-copy.md)
 
-**[v1.3.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.7) · 原始证据核对与研究跟进.** 核对两份已留存的原文，冲突未核实就保留双方。项目负责人可在 PostgreSQL 中确认、更新和撤销与原报告证据关联的跟进项，并分页查看。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md)
+**[v1.3.7](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.7) · 原始证据核对与研究跟进.** 核对两份已留存的原文，冲突未核实就保留双方。项目负责人可在 PostgreSQL 中确认、更新和撤销与原报告证据关联的跟进项，并分页查看。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.7/docs/handoffs/v1.3.7-research-evidence-follow-ups.md)
 
-**[v1.3.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.6) · 原报告离线核验与恢复.** 显式审核后，导出一份确定报告，在新工作区离线核验、读回原文和合格证据。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.6/docs/handoffs/v1.3.6-exact-report-recovery.md)
+**[v1.3.6](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.6) · 原报告离线核验与恢复.** 显式审核后，导出一份确定报告，在新工作区离线核验、读回原文和合格证据。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.6/docs/handoffs/v1.3.6-exact-report-recovery.md)
 
-**[v1.3.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.5) · 研究成果只读回看.** 已登录的 Owner 工作台可按标题筛选已交付报告，从固定链接打开原报告和引用。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.5/docs/handoffs/v1.3.5-read-only-saved-research.md)
+**[v1.3.5](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.5) · 研究成果只读回看.** 已登录的 Owner 工作台可按标题筛选已交付报告，从固定链接打开原报告和引用。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.5/docs/handoffs/v1.3.5-read-only-saved-research.md)
 
-**[v1.3.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.4) · 投研资料预览与冻结.** 在显式启用的本地工作台先核对并冻结 PDF 与文本/CSV，再单独确认发起投研。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.4/docs/handoffs/v1.3.4-workspace-material-preflight.md)
+**[v1.3.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.4) · 投研资料预览与冻结.** 在显式启用的本地工作台先核对并冻结 PDF 与文本/CSV，再单独确认发起投研。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.4/docs/handoffs/v1.3.4-workspace-material-preflight.md)
 
-**[v1.3.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.3) · 验收诊断脱敏.** PDF 和 Daily Watch 验收可区分未派发和结果未知，不记录正文、账号或密钥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.3/docs/handoffs/v1.3.3-sanitized-acceptance-diagnostics.md)
+**[v1.3.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.3) · 验收诊断脱敏.** PDF 和 Daily Watch 验收可区分未派发和结果未知，不记录正文、账号或密钥。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.3/docs/handoffs/v1.3.3-sanitized-acceptance-diagnostics.md)
 
-**[v1.3.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.2) · 普通对话可显式选首跳.** 可选 OpenAI Responses 优先，不依赖故障切换；结果未知仍不重发。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.2/docs/handoffs/v1.3.2-explicit-owner-chat-route.md)
+**[v1.3.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.2) · 普通对话可显式选首跳.** 可选 OpenAI Responses 优先，不依赖故障切换；结果未知仍不重发。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.2/docs/handoffs/v1.3.2-explicit-owner-chat-route.md)
 
-**[v1.3.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.1) · 早晚报独立取证.** 独立配置新闻窗口，不改发报时间和收件人；呈现可核对的原文链接，保留原始报告回读。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.1/docs/handoffs/v1.3.1-independent-daily-briefs.md)
+**[v1.3.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.1) · 早晚报独立取证.** 独立配置新闻窗口，不改发报时间和收件人；呈现可核对的原文链接，保留原始报告回读。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.1/docs/handoffs/v1.3.1-independent-daily-briefs.md)
 
-**[v1.3.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.3.0) · 三个核心职责收口。** Session 保留落库权，Runtime 复核原历史，Tool Host 只核验证据、不凭拒绝证明执行。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.3.0/docs/handoffs/v1.3.0-core-owner-boundaries.md)
+**[v1.3.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.0) · 三个核心职责收口。** Session 保留落库权，Runtime 复核原历史，Tool Host 只核验证据、不凭拒绝证明执行。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.0/docs/handoffs/v1.3.0-core-owner-boundaries.md)
 
-**[v1.2.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.10) · 报告归属与受保护回读.** 报告模块负责核对原件、清单及原回执；Tool Host 保留授权和拒绝重放的判断。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.10/docs/handoffs/v1.2.10-report-owner-readback.md)
+**[v1.2.10](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.10) · 报告归属与受保护回读.** 报告模块负责核对原件、清单及原回执；Tool Host 保留授权和拒绝重放的判断。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.10/docs/handoffs/v1.2.10-report-owner-readback.md)
 
-**[v1.2.9](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.9) · Runtime 与 Session 的发布边界。** 结果未确定就不发布；确认丢失只读原回执，不重跑。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.9/docs/handoffs/v1.2.9-publication-ownership.md)
+**[v1.2.9](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.9) · Runtime 与 Session 的发布边界。** 结果未确定就不发布；确认丢失只读原回执，不重跑。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.9/docs/handoffs/v1.2.9-publication-ownership.md)
 
-**[v1.2.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.8) · 日报 Worker 回退与记忆召回容错。** 回退后保留原报告，同日不重跑、不重投；记忆观测异常不影响普通对话。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.8/docs/handoffs/v1.2.8-daily-worker-rollback.md)
+**[v1.2.8](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.8) · 日报 Worker 回退与记忆召回容错。** 回退后保留原报告，同日不重跑、不重投；记忆观测异常不影响普通对话。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.8/docs/handoffs/v1.2.8-daily-worker-rollback.md)
 
-**[v1.2.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.7) · 经授权的工作台记忆召回。** 托管方显式接入后，所有者的新对话可在复核授权后引用相关记忆。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.7/docs/handoffs/v1.2.7-owner-memory-recall.md)
+**[v1.2.7](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.7) · 经授权的工作台记忆召回。** 托管方显式接入后，所有者的新对话可在复核授权后引用相关记忆。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.7/docs/handoffs/v1.2.7-owner-memory-recall.md)
 
-**[v1.2.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.6) · 日报执行替换与 Runtime 认领边界。** 保持现有入口，日报可经明确配置换用有界执行循环。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.6/docs/handoffs/v1.2.6-daily-harness-governance.md)
+**[v1.2.6](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.6) · 日报执行替换与 Runtime 认领边界。** 保持现有入口，日报可经明确配置换用有界执行循环。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.6/docs/handoffs/v1.2.6-daily-harness-governance.md)
 
-**[v1.2.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.5) · 运行时契约与工作台构建产物。** 运行时采用明确契约，旧内部别名退场；工作台从构建目录加载浏览器脚本。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.5/docs/handoffs/v1.2.5-runtime-boundaries.md)
+**[v1.2.5](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.5) · 运行时契约与工作台构建产物。** 运行时采用明确契约，旧内部别名退场；工作台从构建目录加载浏览器脚本。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.5/docs/handoffs/v1.2.5-runtime-boundaries.md)
 
-**[v1.2.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.4) · 工作台和调度统一走 PostgreSQL。** 不再回退 SQLite；纯 Agent CLI 不需要数据库，Compose 可在本机用合成材料试用。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.4/docs/handoffs/v1.2.4-postgres-workspace.md)
+**[v1.2.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.4) · 工作台和调度统一走 PostgreSQL。** 不再回退 SQLite；纯 Agent CLI 不需要数据库，Compose 可在本机用合成材料试用。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.4/docs/handoffs/v1.2.4-postgres-workspace.md)
 
-**[v1.2.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.3) · 日报任务归属与 TypeScript 目录治理。** Schedule 管理日报任务的定义和指纹，TypeScript 实现按职责归位。Agent CLI 和投研工作台的启动命令不变。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
+**[v1.2.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.3) · 日报任务归属与 TypeScript 目录治理。** Schedule 管理日报任务的定义和指纹，TypeScript 实现按职责归位。Agent CLI 和投研工作台的启动命令不变。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.3/docs/handoffs/v1.2.3-daily-watch-boundary.md)
 
-**[v1.2.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.2) · 运行进度恢复与 MCP 重连。** 工作台和会话 CLI 断线后可读回原任务；MCP 重连只刷新受影响的连接，不重发结果未知的调用。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
+**[v1.2.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.2) · 运行进度恢复与 MCP 重连。** 工作台和会话 CLI 断线后可读回原任务；MCP 重连只刷新受影响的连接，不重发结果未知的调用。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.2/docs/handoffs/v1.2.2-run-recovery.md)
 
-**[v1.2.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.1) · 补强 TypeScript 检查与依赖维护。** 恢复 TypeScript 实现的未使用声明检查，并升级共用的 cross-spawn 依赖。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
+**[v1.2.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.1) · 补强 TypeScript 检查与依赖维护。** 恢复 TypeScript 实现的未使用声明检查，并升级共用的 cross-spawn 依赖。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.1/docs/handoffs/v1.2.1-typescript-checks.md)
 
-**[v1.2.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
+**[v1.2.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.2.0) · 工作台取证与恢复。** 本地文字 PDF 可按页溯源；近期对话参考和首页推荐均为可选。PostgreSQL 早晚报恢复不会重发已接受或结果未知的投递。本次不升级托管环境。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.2.0/docs/handoffs/v1.2.0-workspace-governance.md)
 
-**[v1.1.17](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.17) · 严格 TypeScript 与原生异步 PostgreSQL。** 生产实现迁移到严格 TypeScript，支持范围内的核心持久化不再走同步 PostgreSQL 桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
+**[v1.1.17](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.17) · 严格 TypeScript 与原生异步 PostgreSQL。** 生产实现迁移到严格 TypeScript，支持范围内的核心持久化不再走同步 PostgreSQL 桥。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.17/docs/handoffs/v1.1.17-typescript-postgres.md)
 
-**[v1.1.16](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.16) · 研究工具与结果引用类型化。** 为研究工具、输出契约和已保存的结果引用增加 TypeScript 检查。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
+**[v1.1.16](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.16) · 研究工具与结果引用类型化。** 为研究工具、输出契约和已保存的结果引用增加 TypeScript 检查。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.16/docs/handoffs/v1.1.16-typed-research-contracts.md)
 
-**[v1.1.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.15) · 工作台渲染和图片导出 TypeScript 化。** Markdown、回答图片导出和品牌标识三个模块改用 TypeScript 编写，浏览器入口仍是 JavaScript，离线产物不变。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
+**[v1.1.15](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.15) · 工作台渲染和图片导出 TypeScript 化。** Markdown、回答图片导出和品牌标识三个模块改用 TypeScript 编写，浏览器入口仍是 JavaScript，离线产物不变。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.15/docs/handoffs/v1.1.15-workspace-browser-typescript.md)
 
-**[v1.1.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.14) · 解包后可直接启动。** `npm run agent` 和 `npm run workspace` 都可直接运行，无需源码目录或模型密钥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.14/docs/handoffs/v1.1.14-deployment-entrypoints.md)
+**[v1.1.14](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.14) · 解包后可直接启动。** `npm run agent` 和 `npm run workspace` 都可直接运行，无需源码目录或模型密钥。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.14/docs/handoffs/v1.1.14-deployment-entrypoints.md)
 
-**[v1.1.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.13) · 默认 Owner 会话使用原生异步 PostgreSQL。** 支持范围内的发布、澄清、取消和回读走异步事务；其他兼容路径仍保留同步桥。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.13/docs/handoffs/v1.1.13-native-owner-postgres.md)
+**[v1.1.13](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.13) · 默认 Owner 会话使用原生异步 PostgreSQL。** 支持范围内的发布、澄清、取消和回读走异步事务；其他兼容路径仍保留同步桥。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.13/docs/handoffs/v1.1.13-native-owner-postgres.md)
 
-**[v1.1.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.12) · 运行时上下文与恢复 TypeScript 化。** 上下文投影、压缩检查点、工作笔记和恢复证据纳入严格类型检查。保留原有存储格式，不重放结果未知的模型调用。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.12/docs/handoffs/v1.1.12-runtime-typescript.md)
+**[v1.1.12](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.12) · 运行时上下文与恢复 TypeScript 化。** 上下文投影、压缩检查点、工作笔记和恢复证据纳入严格类型检查。保留原有存储格式，不重放结果未知的模型调用。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.12/docs/handoffs/v1.1.12-runtime-typescript.md)
 
-**[v1.1.11](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.11) · 运行恢复契约 TypeScript 化。** 检查点日志和取消结果纳入严格类型检查，保留已有检查点格式。恢复时不重放结果未知的模型调用，也不重复扣账。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.11/docs/handoffs/v1.1.11-recovery-contracts.md)
+**[v1.1.11](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.11) · 运行恢复契约 TypeScript 化。** 检查点日志和取消结果纳入严格类型检查，保留已有检查点格式。恢复时不重放结果未知的模型调用，也不重复扣账。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.11/docs/handoffs/v1.1.11-recovery-contracts.md)
 
-**[v1.1.10](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.10) · 长对话分页。** 每次加载 50 条，向上翻页不丢阅读位置，旧链接可直达原消息。续问只读取当前会话内的有限历史。PostgreSQL 不额外创建本地 SQLite 索引，也无需迁移库表。本次只发布开源代码，不启用跨会话上下文，不升级托管环境。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.10/docs/handoffs/v1.1.10-conversation-paging.md)
+**[v1.1.10](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.10) · 长对话分页。** 每次加载 50 条，向上翻页不丢阅读位置，旧链接可直达原消息。续问只读取当前会话内的有限历史。PostgreSQL 不额外创建本地 SQLite 索引，也无需迁移库表。本次只发布开源代码，不启用跨会话上下文，不升级托管环境。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.10/docs/handoffs/v1.1.10-conversation-paging.md)
 
-**[v1.1.9](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.9) · 运行终态回执与运行控制类型化。** 启用 PostgreSQL 原生终态写入时，回执丢失后只回读已提交结果，不重复写入。运行控制迁至严格 TypeScript，默认 PostgreSQL 同步桥仍保留。 [范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.9/docs/handoffs/v1.1.9-run-finalization.md)
+**[v1.1.9](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.9) · 运行终态回执与运行控制类型化。** 启用 PostgreSQL 原生终态写入时，回执丢失后只回读已提交结果，不重复写入。运行控制迁至严格 TypeScript，默认 PostgreSQL 同步桥仍保留。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.9/docs/handoffs/v1.1.9-run-finalization.md)
 
-**[v1.1.8](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.8) · PostgreSQL 回读与核心契约 TypeScript 化。** 部分回读和暂停态写入改走 PostgreSQL 原生路径；工具宿主与计算契约纳入 TypeScript 检查，同步桥仍保留。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.8/docs/handoffs/v1.1.8-core-boundaries.md)
+**[v1.1.8](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.8) · PostgreSQL 回读与核心契约 TypeScript 化。** 部分回读和暂停态写入改走 PostgreSQL 原生路径；工具宿主与计算契约纳入 TypeScript 检查，同步桥仍保留。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.8/docs/handoffs/v1.1.8-core-boundaries.md)
 
-**[v1.1.7](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.7) · 独立 Agent CLI。** 用 `npm run agent` 体验运行循环、工具与本地 MCP，或用 `npm run workspace` 打开投研工作台。[范围与验收](https://github.com/hpoenixf/open-etf-agent/blob/v1.1.7/docs/handoffs/v1.1.7-agent-cli.md)
+**[v1.1.7](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.7) · 独立 Agent CLI。** 用 `npm run agent` 体验运行循环、工具与本地 MCP，或用 `npm run workspace` 打开投研工作台。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.1.7/docs/handoffs/v1.1.7-agent-cli.md)
 
-**[v1.1.6](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.6) · 记忆与定时任务管理。** 逐条新增、编辑、启停和删除记忆；在独立页面管理定时任务。[范围与验收](docs/handoffs/v1.1.6-owner-workspace.md)
+**[v1.1.6](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.6) · 记忆与定时任务管理。** 逐条新增、编辑、启停和删除记忆；在独立页面管理定时任务。[范围与验收](docs/handoffs/v1.1.6-owner-workspace.md)
 
-**[v1.1.5](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.5) · 本地投研工作流。** 在 CLI 使用项目内研究模板、回读已保存结果和运行离线持仓情景。[范围与验收](docs/handoffs/v1.1.5-local-research-workflow.md)
+**[v1.1.5](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.5) · 本地投研工作流。** 在 CLI 使用项目内研究模板、回读已保存结果和运行离线持仓情景。[范围与验收](docs/handoffs/v1.1.5-local-research-workflow.md)
 
-**[v1.1.4](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.4) · Runtime 与 Session 治理。** 拆分运行准入和执行，并将检查点校验与序列化分离。
+**[v1.1.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.4) · Runtime 与 Session 治理。** 拆分运行准入和执行，并将检查点校验与序列化分离。
 
-**[v1.1.3](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
+**[v1.1.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.3) · 核心契约类型化与更快上手。** 配置、会话、运行时和研究的部分契约启用严格 TypeScript 检查；Ubuntu 与 macOS 无密钥上手路径通过验证。[迁移范围](docs/handoffs/v1.1.3-typescript-scope.md)
 
-**[v1.1.2](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.2) · PostgreSQL 并发与恢复。** 准入写入改用异步事务；派发持锁时，其他会话仍可读历史。
+**[v1.1.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.2) · PostgreSQL 并发与恢复。** 准入写入改用异步事务；派发持锁时，其他会话仍可读历史。
 
-**[v1.1.1](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.1) · 独立日报进程。** 早晚报可与 Web 分进程运行，重启 Web 不必重启日报进程。
+**[v1.1.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.1) · 独立日报进程。** 早晚报可与 Web 分进程运行，重启 Web 不必重启日报进程。
 
-**[v1.1.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.1.0) · 可复算的 ETF 对比。** 用两份已保存的发行人网页生成对比与来源回执，不补造持仓和收益。
+**[v1.1.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.1.0) · 可复算的 ETF 对比。** 用两份已保存的发行人网页生成对比与来源回执，不补造持仓和收益。
 
-**[v1.0.27](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.27) · 可确认、可恢复的定时研究。** 先预览并确认，再执行；执行后可回查原回答和来源对话。[CLI/API 指南](docs/schedule-delivery.md) · [定时研究实战](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research)
+**[v1.0.27](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.27) · 可确认、可恢复的定时研究。** 先预览并确认，再执行；执行后可回查原回答和来源对话。[CLI/API 指南](docs/schedule-delivery.md) · [定时研究实战](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research)
 
-**[v1.0.26](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.26) · 本地持仓账本。** 确认持仓快照，比较不同日期的持仓并做穿透分析。[用法](docs/portfolio-ledger.md)
+**[v1.0.26](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.26) · 本地持仓账本。** 确认持仓快照，比较不同日期的持仓并做穿透分析。[用法](docs/portfolio-ledger.md)
 
-**[v1.0.25](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.25) · 可复算财报。** 从已归档原文复算指标，保留来源页和计算口径。[用法](docs/financial-report.md)
+**[v1.0.25](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.25) · 可复算财报。** 从已归档原文复算指标，保留来源页和计算口径。[用法](docs/financial-report.md)
 
-**[v1.0.24](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.24) · 长研究分段交付与恢复。** 正文、证据和图表一起提交；可从中断处续跑，不重发结果未知的请求。需要按项目启用。[使用说明](docs/research-recovery.md)
+**[v1.0.24](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.24) · 长研究分段交付与恢复。** 正文、证据和图表一起提交；可从中断处续跑，不重发结果未知的请求。需要按项目启用。[使用说明](docs/research-recovery.md)
 
-**[v1.0.23](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.23) · 模型调用诊断。** 区分未发出、供应商明确拒绝、结果未知。新增的自动回退试验默认关闭。[设计与范围](docs/provider-failover-design.md)
+**[v1.0.23](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.23) · 模型调用诊断。** 区分未发出、供应商明确拒绝、结果未知。新增的自动回退试验默认关闭。[设计与范围](docs/provider-failover-design.md)
 
-**[v1.0.22](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.22) · CLI 离线测评回放。** 不用调用模型，就能对比已保存的正文、图表、引用和工具结果。[CLI 用法](docs/evaluation-cli.md)
+**[v1.0.22](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.22) · CLI 离线测评回放。** 不用调用模型，就能对比已保存的正文、图表、引用和工具结果。[CLI 用法](docs/evaluation-cli.md)
 
-**[v1.0.21](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.21) · 网页与 PDF 取证。** 区分已读原文、部分读取和仅有链接。某条证据回读失败，不影响查看已保存的回答。
+**[v1.0.21](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.21) · 网页与 PDF 取证。** 区分已读原文、部分读取和仅有链接。某条证据回读失败，不影响查看已保存的回答。
 
-**[v1.0.20](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.20) · 本地知识库版本管理。** 支持导入、更新和删除本地资料，PDF 搜索结果可以定位到原文件页。
+**[v1.0.20](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.20) · 本地知识库版本管理。** 支持导入、更新和删除本地资料，PDF 搜索结果可以定位到原文件页。
 
-**[v1.0.15](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.15) · 定时任务管理接口。** 统一查看一次性任务、每日追踪和摘要设置，并确认一次性任务草稿。[接口范围和验证](docs/verification/v115-release-candidate.md)。
+**[v1.0.15](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.15) · 定时任务管理接口。** 统一查看一次性任务、每日追踪和摘要设置，并确认一次性任务草稿。[接口范围和验证](docs/verification/v115-release-candidate.md)。
 
-**[v1.0.14](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.14) · 本地持仓配置与穿透。** 用自备 JSON 查看配置权重及估值日期；可选成分披露文件，不上传个人持仓，也不调用模型。[用法与验证](docs/verification/v114-release-candidate.md)
+**[v1.0.14](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.14) · 本地持仓配置与穿透。** 用自备 JSON 查看配置权重及估值日期；可选成分披露文件，不上传个人持仓，也不调用模型。[用法与验证](docs/verification/v114-release-candidate.md)
 
-**[v1.0.13](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.13) · ETF 快照计算和离线报告。** 从已校验的 JSON/CSV 输入生成可复算的独立 HTML；JSON 默认输出不变。会话读取复用同一请求的历史结果。[范围与验证](docs/verification/v113-release-candidate.md)
+**[v1.0.13](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.13) · ETF 快照计算和离线报告。** 从已校验的 JSON/CSV 输入生成可复算的独立 HTML；JSON 默认输出不变。会话读取复用同一请求的历史结果。[范围与验证](docs/verification/v113-release-candidate.md)
 
-**[v1.0.12](https://github.com/hpoenixf/open-etf-agent/releases/tag/v1.0.12) · 金融图表事件和双轴。** 时间序列图可在事件真实日期标注有证据的事件，不补造观测值；不同单位的序列可用独立纵轴。 [范围与验证](docs/verification/v112-release-candidate.md)
+**[v1.0.12](https://github.com/hpoenixf/fundlix/releases/tag/v1.0.12) · 金融图表事件和双轴。** 时间序列图可在事件真实日期标注有证据的事件，不补造观测值；不同单位的序列可用独立纵轴。 [范围与验证](docs/verification/v112-release-candidate.md)
 
-**[v0.70.0 · 自部署故障诊断](https://github.com/hpoenixf/open-etf-agent/commit/7b7e3a586c8bae962359654247680a2fe3db3e54).** 分别检查依赖、运行版本、配置、目录权限与本地服务。 [范围与验证](docs/verification/v070-self-host-diagnostics.zh-CN.md)
+**[v0.70.0 · 自部署故障诊断](https://github.com/hpoenixf/fundlix/commit/7b7e3a586c8bae962359654247680a2fe3db3e54).** 分别检查依赖、运行版本、配置、目录权限与本地服务。 [范围与验证](docs/verification/v070-self-host-diagnostics.zh-CN.md)
 
-**[v0.69.0 · Skill 开发与预检](https://github.com/hpoenixf/open-etf-agent/commit/1e9f4d300b6dbef5df5ea2262891020acb4bb193).** 校验、预览 Skill，并运行合成测试样例。 [范围与验证](docs/verification/v069-skill-author-preflight.zh-CN.md)
+**[v0.69.0 · Skill 开发与预检](https://github.com/hpoenixf/fundlix/commit/1e9f4d300b6dbef5df5ea2262891020acb4bb193).** 校验、预览 Skill，并运行合成测试样例。 [范围与验证](docs/verification/v069-skill-author-preflight.zh-CN.md)
 
-**[v0.68.0 · ETF 快照对比与复算](https://github.com/hpoenixf/open-etf-agent/commit/0d46ab558e64328cc860319e8bc2b995ae5ea4e8).** 用本地快照复算费率差、持仓与行业重叠以及同口径收益。 [范围与验证](docs/verification/v068-etf-snapshot-comparison.zh-CN.md)
+**[v0.68.0 · ETF 快照对比与复算](https://github.com/hpoenixf/fundlix/commit/0d46ab558e64328cc860319e8bc2b995ae5ea4e8).** 用本地快照复算费率差、持仓与行业重叠以及同口径收益。 [范围与验证](docs/verification/v068-etf-snapshot-comparison.zh-CN.md)
 
-**[v0.67.0 · 离线研究交付包](https://github.com/hpoenixf/open-etf-agent/commit/3e3fa36832f721957c811f111f87d1b50d2918f7).** 导出已发布报告，保留公开引用定位，断网核验全部文件。 [范围与验证](docs/verification/v067-offline-report-bundle.zh-CN.md)
+**[v0.67.0 · 离线研究交付包](https://github.com/hpoenixf/fundlix/commit/3e3fa36832f721957c811f111f87d1b50d2918f7).** 导出已发布报告，保留公开引用定位，断网核验全部文件。 [范围与验证](docs/verification/v067-offline-report-bundle.zh-CN.md)
 
-**[v0.51.0 · CLI 离线交付测评](https://github.com/hpoenixf/open-etf-agent/commit/599c512e5220a7d474ad1a021faa87897157ff36).** 四个合成用例核对正文和来源 HTTP 回读，并逐题关联本地 Runtime 时间线。不调用模型、不改 GUI。 [范围与验证](docs/verification/v051-offline-delivery-evaluation.zh-CN.md)
+**[v0.51.0 · CLI 离线交付测评](https://github.com/hpoenixf/fundlix/commit/599c512e5220a7d474ad1a021faa87897157ff36).** 四个合成用例核对正文和来源 HTTP 回读，并逐题关联本地 Runtime 时间线。不调用模型、不改 GUI。 [范围与验证](docs/verification/v051-offline-delivery-evaluation.zh-CN.md)
 
-**[v0.50.0 · 每日研究与完整定时邮件](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.50.0).** 每日追踪按北京时间划分新闻窗口。Owner 可单独确认完整每日摘要或逐条发送早晚报告，邮件不会重复发起研究。邮件默认关闭。 [范围与验证](docs/verification/v050-daily-brief-and-complete-email.md)
+**[v0.50.0 · 每日研究与完整定时邮件](https://github.com/hpoenixf/fundlix/releases/tag/v0.50.0).** 每日追踪按北京时间划分新闻窗口。Owner 可单独确认完整每日摘要或逐条发送早晚报告，邮件不会重复发起研究。邮件默认关闭。 [范围与验证](docs/verification/v050-daily-brief-and-complete-email.md)
 
-**[v0.49.0 · 研究运行时可靠性](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.49.0).** 深度研究可维护本轮工作需求。经证实的本地 URL 拒绝和已结算的可选网页超时，不必抹掉已经取得的研究材料；URL 许可规则保持不变。工作台观测为可选，默认关闭。 [范围与验证](docs/verification/v049-research-runtime-reliability.md)
+**[v0.49.0 · 研究运行时可靠性](https://github.com/hpoenixf/fundlix/releases/tag/v0.49.0).** 深度研究可维护本轮工作需求。经证实的本地 URL 拒绝和已结算的可选网页超时，不必抹掉已经取得的研究材料；URL 许可规则保持不变。工作台观测为可选，默认关闭。 [范围与验证](docs/verification/v049-research-runtime-reliability.md)
 
-**[v0.48.0 · 回看已保存回答的已读网页](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.48.0)。** 打开已保存回答旁的「已读网页」，可回看本轮实际读取的原文链接和已核验的留存摘录。缺失或无法核验的来源不展示，已保存正文不变。隔离预发验证了刷新后的回读，未重新发起模型请求。 [范围与验证](docs/verification/v048-verified-web-sources.md)
+**[v0.48.0 · 回看已保存回答的已读网页](https://github.com/hpoenixf/fundlix/releases/tag/v0.48.0)。** 打开已保存回答旁的「已读网页」，可回看本轮实际读取的原文链接和已核验的留存摘录。缺失或无法核验的来源不展示，已保存正文不变。隔离预发验证了刷新后的回读，未重新发起模型请求。 [范围与验证](docs/verification/v048-verified-web-sources.md)
 
-**[v0.46.1 · 紧凑研究工作台](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.46.1)。** 输入固定在底部，会话与来源分别折叠，每日追踪默认收成胶囊，停止研究移到发送位置。预发检查覆盖桌面和窄视口，本版未重跑付费十题。 [范围与验证](docs/verification/v0461-compact-workbench.zh-CN.md)
+**[v0.46.1 · 紧凑研究工作台](https://github.com/hpoenixf/fundlix/releases/tag/v0.46.1)。** 输入固定在底部，会话与来源分别折叠，每日追踪默认收成胶囊，停止研究移到发送位置。预发检查覆盖桌面和窄视口，本版未重跑付费十题。 [范围与验证](docs/verification/v0461-compact-workbench.zh-CN.md)
 
-**[v0.46.0 · 深度研究证据进度](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.46.0)。** 深度研究会区分读到原文、检查后未取得可读来源，以及正文已保存并可读回。隔离预发的十个固定任务均完成，正文均原样读回；浏览器验证覆盖一轮显式深度研究。这不代表结论已独立核验，托管正式环境也未变更。 [范围与验证](docs/verification/v046-deep-evidence-milestones.md) · [PR #26](https://github.com/hpoenixf/open-etf-agent/pull/26)
+**[v0.46.0 · 深度研究证据进度](https://github.com/hpoenixf/fundlix/releases/tag/v0.46.0)。** 深度研究会区分读到原文、检查后未取得可读来源，以及正文已保存并可读回。隔离预发的十个固定任务均完成，正文均原样读回；浏览器验证覆盖一轮显式深度研究。这不代表结论已独立核验，托管正式环境也未变更。 [范围与验证](docs/verification/v046-deep-evidence-milestones.md) · [PR #26](https://github.com/hpoenixf/fundlix/pull/26)
 
-**[v0.45.0 · 研究模式与紧凑输入区](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.45.0)。** 在同一个输入区选择自动、标准或深度模式，也可点「选工具」指定金融图表 Skill。思考强度独立设置，仅对明确启用的 OpenCode Go GLM-5.3-Flash 路线提供预览；使用默认项不发送覆盖值。隔离预发固定十题运行交付与历史回读均为 10/10，按更严格的发布条件为 9/10。未部署托管正式环境。 [范围与验证](docs/verification/v045-research-intent.md)
+**[v0.45.0 · 研究模式与紧凑输入区](https://github.com/hpoenixf/fundlix/releases/tag/v0.45.0)。** 在同一个输入区选择自动、标准或深度模式，也可点「选工具」指定金融图表 Skill。思考强度独立设置，仅对明确启用的 OpenCode Go GLM-5.3-Flash 路线提供预览；使用默认项不发送覆盖值。隔离预发固定十题运行交付与历史回读均为 10/10，按更严格的发布条件为 9/10。未部署托管正式环境。 [范围与验证](docs/verification/v045-research-intent.md)
 
-**[v0.44.0 · 研究工作台界面](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.44.0)。** 历史报告以 Markdown 显示，金融图表 Skill 只呈现同一轮研究中经过核验的数据，缺值不填补。默认本地启动仍离线；隔离预发通过桌面和窄视口检查，未验收浏览器 PDF 或真机手机，未部署托管正式环境。[范围与验证](docs/verification/v044-gui-candidate.md)
+**[v0.44.0 · 研究工作台界面](https://github.com/hpoenixf/fundlix/releases/tag/v0.44.0)。** 历史报告以 Markdown 显示，金融图表 Skill 只呈现同一轮研究中经过核验的数据，缺值不填补。默认本地启动仍离线；隔离预发通过桌面和窄视口检查，未验收浏览器 PDF 或真机手机，未部署托管正式环境。[范围与验证](docs/verification/v044-gui-candidate.md)
 
-**[v0.43.0 · 隔离账户工作台](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.43.0)。** 按需启用受邀账户登录，每个账户使用独立项目，原默认离线工作台不变。正式安装器已通过隔离验收，公网 TLS 和真实数据迁移未验收。[设置与范围](docs/verification/v043-account-site.md)
+**[v0.43.0 · 隔离账户工作台](https://github.com/hpoenixf/fundlix/releases/tag/v0.43.0)。** 按需启用受邀账户登录，每个账户使用独立项目，原默认离线工作台不变。正式安装器已通过隔离验收，公网 TLS 和真实数据迁移未验收。[设置与范围](docs/verification/v043-account-site.md)
 
-**[v0.42.0 · 每日研究与可选的持有人摘要](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.42.0).** 同一问题续用上一份已核实的回答，修改问题后重建基线。邮件需另行启用，未完成外部投递验收。[使用说明](docs/local-gui-daily-watch.md) · [运行验收](docs/verification/v042-runtime-qualification.md)
+**[v0.42.0 · 每日研究与可选的持有人摘要](https://github.com/hpoenixf/fundlix/releases/tag/v0.42.0).** 同一问题续用上一份已核实的回答，修改问题后重建基线。邮件需另行启用，未完成外部投递验收。[使用说明](docs/local-gui-daily-watch.md) · [运行验收](docs/verification/v042-runtime-qualification.md)
 
-**[v0.41.0 · 持有人研究工作台](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.41.0).** 支持同会话有限追问、查看实际研究进度，以及可选公开检索及 Wind 基金日收盘价。默认仍是离线演练。已实现按轮附带文字 PDF，但浏览器 PDF 验收延期。[持有人用法](docs/local-gui-live.md) · [范围与验证](docs/verification/v041-release-candidate.md)
+**[v0.41.0 · 持有人研究工作台](https://github.com/hpoenixf/fundlix/releases/tag/v0.41.0).** 支持同会话有限追问、查看实际研究进度，以及可选公开检索及 Wind 基金日收盘价。默认仍是离线演练。已实现按轮附带文字 PDF，但浏览器 PDF 验收延期。[持有人用法](docs/local-gui-live.md) · [范围与验证](docs/verification/v041-release-candidate.md)
 
-**[v0.39.0 · 本地研究界面预览](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.39.0)。** 用 `npm run gui -- --project ./test-output/local-gui` 打开浏览器工作台。界面使用内置的两份 ETF 模拟资料，会话、报告和引用保存在本机。[启动方式和适用范围](docs/local-gui.md) · [验收证据](docs/verification/v039-release.md)
+**[v0.39.0 · 本地研究界面预览](https://github.com/hpoenixf/fundlix/releases/tag/v0.39.0)。** 用 `npm run gui -- --project ./test-output/local-gui` 打开浏览器工作台。界面使用内置的两份 ETF 模拟资料，会话、报告和引用保存在本机。[启动方式和适用范围](docs/local-gui.md) · [验收证据](docs/verification/v039-release.md)
 
-**[v0.38.0 · Wind 基金日收盘价](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.38.0):** 显式查询一只场内基金的未复权日收盘价。默认研究流程不接入 Wind。 [用法](docs/wind-fund-mcp.zh-CN.md) · [证据与边界](docs/verification/v038-release.md).
+**[v0.38.0 · Wind 基金日收盘价](https://github.com/hpoenixf/fundlix/releases/tag/v0.38.0):** 显式查询一只场内基金的未复权日收盘价。默认研究流程不接入 Wind。 [用法](docs/wind-fund-mcp.zh-CN.md) · [证据与边界](docs/verification/v038-release.md).
 
-**[v0.37.0 · Main 上下文压缩](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.37.0)：** 按完整 Gateway 请求判断压缩；无缩减不重复摘要，最后一个模型调用留给交付。[用法](docs/project-context.zh-CN.md) · [证据与边界](docs/verification/v037-release.md).
+**[v0.37.0 · Main 上下文压缩](https://github.com/hpoenixf/fundlix/releases/tag/v0.37.0)：** 按完整 Gateway 请求判断压缩；无缩减不重复摘要，最后一个模型调用留给交付。[用法](docs/project-context.zh-CN.md) · [证据与边界](docs/verification/v037-release.md).
 
-**[v0.36.1 维护修复](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.36.1)。** Main 上下文压缩会把含有结构化项目记忆的已完成工具调用组排除在新摘要和复用摘要之外。原始结构化数据仍走原有的派发前资格核验。[验证与边界](docs/verification/v0361-maintenance.md)
+**[v0.36.1 维护修复](https://github.com/hpoenixf/fundlix/releases/tag/v0.36.1)。** Main 上下文压缩会把含有结构化项目记忆的已完成工具调用组排除在新摘要和复用摘要之外。原始结构化数据仍走原有的派发前资格核验。[验证与边界](docs/verification/v0361-maintenance.md)
 
-**[v0.36.0 · 项目记忆生命周期](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.36.0)：** 项目记忆可显式固定、暂停、恢复与遗忘。任务可限定修订或临时禁用记忆；排队后、派发前重新核对资格。固定合成任务真实验收 10/10。[证据与边界](docs/verification/v036-release.md)。
+**[v0.36.0 · 项目记忆生命周期](https://github.com/hpoenixf/fundlix/releases/tag/v0.36.0)：** 项目记忆可显式固定、暂停、恢复与遗忘。任务可限定修订或临时禁用记忆；排队后、派发前重新核对资格。固定合成任务真实验收 10/10。[证据与边界](docs/verification/v036-release.md)。
 
-**[v0.35.0 · 原生 PDF 表格证据](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.35.0)：** 从可识别的原生 PDF 表格按行列引用确切单元格，并从保存的报告回读原页。歧义版面保留纯文本，不猜单元格。冻结真实验收 10/10。[证据与限制](docs/verification/v035-release.md)。
+**[v0.35.0 · 原生 PDF 表格证据](https://github.com/hpoenixf/fundlix/releases/tag/v0.35.0)：** 从可识别的原生 PDF 表格按行列引用确切单元格，并从保存的报告回读原页。歧义版面保留纯文本，不猜单元格。冻结真实验收 10/10。[证据与限制](docs/verification/v035-release.md)。
 
-**[v0.34.0 · A14 上下文投影](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.34.0)：** 可选窗口策略将符合条件的较旧工具结果投影为引用，仍可按同一引用授权回读原文。原始独立测评保持 9/10；针对 Q09 和投影回读的后续验证不改分母。[用法](docs/context-fitting.md) · [证据与限制](docs/verification/v034-release.md)。
+**[v0.34.0 · A14 上下文投影](https://github.com/hpoenixf/fundlix/releases/tag/v0.34.0)：** 可选窗口策略将符合条件的较旧工具结果投影为引用，仍可按同一引用授权回读原文。原始独立测评保持 9/10；针对 Q09 和投影回读的后续验证不改分母。[用法](docs/context-fitting.md) · [证据与限制](docs/verification/v034-release.md)。
 
-**[v0.33.0 · 资料资产生命周期](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.33.0)：** A17 提供项目内资料版本、幂等导入、替换、移除与显式恢复；历史任务固定原始来源。真实测评首批 8/10 保留，第二批由执行者复核为 9/10，非独立内容验收；两批共 2 条请求费用未知。[证据与限制](docs/verification/v033-release.md)。
+**[v0.33.0 · 资料资产生命周期](https://github.com/hpoenixf/fundlix/releases/tag/v0.33.0)：** A17 提供项目内资料版本、幂等导入、替换、移除与显式恢复；历史任务固定原始来源。真实测评首批 8/10 保留，第二批由执行者复核为 9/10，非独立内容验收；两批共 2 条请求费用未知。[证据与限制](docs/verification/v033-release.md)。
 
-**[v0.32.0 · 本地动态 Knowledge](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.32.0)：** Knowledge 已支持显式本地 E5 动态查询、原子查询与操作预算，以及不重放不确定操作的持久恢复。固定 DeepSeek 4.1 Flash 批次通过 10/10 运行交付和 10/10 严格原文复核；此前内容 8/10 的批次保留。候选召回、证据充分性和最终回答仍分别评估。[动态 Knowledge 用法](docs/dynamic-knowledge.zh-CN.md) · [资格、消耗与边界](docs/verification/v032-release-readiness.zh-CN.md)。
+**[v0.32.0 · 本地动态 Knowledge](https://github.com/hpoenixf/fundlix/releases/tag/v0.32.0)：** Knowledge 已支持显式本地 E5 动态查询、原子查询与操作预算，以及不重放不确定操作的持久恢复。固定 DeepSeek 4.1 Flash 批次通过 10/10 运行交付和 10/10 严格原文复核；此前内容 8/10 的批次保留。候选召回、证据充分性和最终回答仍分别评估。[动态 Knowledge 用法](docs/dynamic-knowledge.zh-CN.md) · [资格、消耗与边界](docs/verification/v032-release-readiness.zh-CN.md)。
 
-**[v0.31.0 · 本地知识](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.31.0)** 提供显式文本导入、BM25 自由查询与原始来源回读。独立冻结的真实模型批次完成 9/10 Runtime 工作流；模型指令与正文质量另评。[证据与边界](docs/verification/v031-release.zh-CN.md)。
+**[v0.31.0 · 本地知识](https://github.com/hpoenixf/fundlix/releases/tag/v0.31.0)** 提供显式文本导入、BM25 自由查询与原始来源回读。独立冻结的真实模型批次完成 9/10 Runtime 工作流；模型指令与正文质量另评。[证据与边界](docs/verification/v031-release.zh-CN.md)。
 
 </details>
 
@@ -379,7 +381,7 @@ docker compose up --build --wait
 
 参见[仓库维护验收要求](docs/verification/README.zh-CN.md#repository-maintenance)。
 
-欢迎通过 [Issues](https://github.com/hpoenixf/open-etf-agent/issues) 提交问题或讨论。可复现问题请附**阶段/提交、Node 版本、最小步骤、预期与实际结果**；请勿提交密钥、私人资料、数据库、真实持仓或未经清理的原始日志。改进建议优先说明它解决的具体问题，以及如何验证。
+欢迎通过 [Issues](https://github.com/hpoenixf/fundlix/issues) 提交问题或讨论。可复现问题请附**阶段/提交、Node 版本、最小步骤、预期与实际结果**；请勿提交密钥、私人资料、数据库、真实持仓或未经清理的原始日志。改进建议优先说明它解决的具体问题，以及如何验证。
 
 
 <details>
