@@ -631,9 +631,10 @@ export type DailyBriefCopyPolicy = Pick<
   } | null>;
 };
 export const DAILY_BRIEF_COPY_OUTBOX = 'scheduled-brief-copy-email';
+type PrimaryDisposition = 'accepted' | 'not-dispatched';
 
 export async function deliverDailyBriefCopy(
-  job: HookInput,
+  job: HookInput & { emailStatus: PrimaryDisposition },
   policy: DailyBriefCopyPolicy,
   stillEligible: () => Promise<boolean>
 ) {
@@ -649,7 +650,14 @@ export async function deliverDailyBriefCopy(
   if ((await inspectScheduledEmailDelivery(delivery)).status !== 'not-started') return;
   const original = await locate(join(projectDir, 'scheduled-email'), occurrenceId, false);
   const previous = await journal(original.path, original.key);
-  if (previous.status !== 'accepted' || !previous.intent) return;
+  // The PostgreSQL occurrence and immutable primary attempt must agree. A
+  // blank, uncertain, or damaged primary ledger is not a failed delivery.
+  if (
+    (previous.status !== 'accepted' && previous.status !== 'not-dispatched') ||
+    previous.status !== job.emailStatus ||
+    !previous.intent
+  )
+    return;
   const resolve = async () => {
     const approval = await policy.resolveConfirmedCopy({ projectDir, watchId, date });
     if (
@@ -662,7 +670,11 @@ export async function deliverDailyBriefCopy(
     const primary = destinationBinding(approval.primary);
     const copy = destinationBinding(approval.destination);
     if (primary.address.toLowerCase() === copy.address.toLowerCase()) return;
-    return { primary, destination: { ...copy, enabled: true, verified: true } };
+    return {
+      primary,
+      destination: { ...copy, enabled: true, verified: true },
+      confirmedAtMs: approval.confirmedAtMs
+    };
   };
   const approval = await resolve();
   if (!approval) return;
@@ -676,8 +688,9 @@ export async function deliverDailyBriefCopy(
     ? { ownerOrigin: policy.fullReportOrigin, date, scheduledAt, briefLabel }
     : undefined;
   const template = fullReport ? fullReportDetails(fullReport, ref) : null;
-  // Match the exact accepted primary binding, including the saved revision,
-  // destination version and template. A missing or changed receipt never authorizes mail.
+  // Match the exact primary binding regardless of its known disposition:
+  // same original report, destination, consent version, and envelope.
+  // A missing or changed receipt never authorizes mail.
   const expected = emailIntent(
     original.key,
     approval.primary,
@@ -694,11 +707,18 @@ export async function deliverDailyBriefCopy(
     readCompletedReport: read,
     transport: policy.transport,
     recheckDestination: async () => {
+      const saved = await read();
+      if (
+        !matches(reportBinding(saved), reportBinding(ref)) ||
+        typeof saved.text !== 'string' ||
+        hash(saved.text) !== ref.sha256
+      )
+        return null;
       const current = await resolve();
-      return current &&
-        matches(current.primary, approval.primary) &&
-        (await stillEligible()) &&
-        !signal?.aborted
+      if (!current || !matches(current, approval)) return null;
+      const actual = await locate(join(projectDir, 'scheduled-email'), occurrenceId, false);
+      const primary = await journal(actual.path, actual.key);
+      return matches(primary, previous) && (await stillEligible()) && !signal?.aborted
         ? current.destination
         : null;
     }
