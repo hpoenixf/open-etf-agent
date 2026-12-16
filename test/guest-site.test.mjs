@@ -287,6 +287,7 @@ test('two independent guests cannot read one another or the functioning owner, e
     const headers = { [guestHeader]: token };
     for (const path of [
       '/api/workspace',
+      '/api/owner-timeline',
       '/api/conversations/' + ownerId,
       '/api/conversations/' + ownerId + '/messages/owner-sensitive-fixture/progress',
       '/api/conversations/' + ownerId + '/messages/owner-sensitive-fixture/report.md',
@@ -367,6 +368,10 @@ test('two independent guests cannot read one another or the functioning owner, e
   );
   assert.equal(
     (await call(owner, '/api/conversations/' + ownerId, { headers: { [guestHeader]: a } })).status,
+    401
+  );
+  assert.equal(
+    (await call(owner, '/api/owner-timeline', { headers: { [guestHeader]: a } })).status,
     401
   );
 

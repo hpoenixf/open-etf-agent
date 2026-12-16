@@ -10,6 +10,7 @@ const browserAssets = new Map(
     'answer-image',
     'markdown',
     'owner-memory',
+    'owner-timeline',
     'home-recommendations',
     'schedule-management-page',
     'saved-research',
