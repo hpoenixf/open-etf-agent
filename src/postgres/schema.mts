@@ -62,6 +62,7 @@ export const mutableTables = Object.freeze([
 // projects usable; a feature owner must refuse a Run requiring its table.
 export const optionalTables = Object.freeze([
   'research_delivery_parts',
+  'research_follow_up_events',
   ...dailyTables,
   ...jaegerReceiptTables
 ] as const);

@@ -263,6 +263,7 @@ export async function openPostgresDailyWatch(
               date,
               question: row.question,
               revision: row.question_revision,
+              scheduledAt: new Date(instant).toISOString(),
               conversationId,
               messageId
             };
