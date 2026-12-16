@@ -52,6 +52,26 @@ test('only main intent pushes, all four successful same-commit workflows, isolat
   assert.doesNotMatch(writer.split('run: |')[1], /\$\{\{/);
 });
 
+test('native macOS verifies the same release-intent push independently', () => {
+  const portable = workflow('quickstart');
+  const macos = workflow('macos-release-verification');
+  const pushTrigger = "  push:\n    branches: [main]\n    paths: ['.github/release.json']";
+  assert.ok(yaml.includes(pushTrigger));
+  assert.ok(macos.includes(pushTrigger));
+  assert.doesNotMatch(yaml, /macos-release-verification|macos-latest|macos-15/);
+  assert.doesNotMatch(portable, /macos-latest|macos-15|macos-storage-root/);
+  assert.equal(portable.match(/os: ubuntu-latest/g).length, 2);
+  assert.match(portable, /Build and extract the real release archive/);
+  assert.match(macos, /runs-on: macos-15/);
+  assert.match(macos, /github\.sha == github\.event\.after/);
+  assert.match(macos, /startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(macos, /git rev-parse HEAD[^\n]+GITHUB_SHA/);
+  assert.match(macos, /test\/macos-storage-root\.test\.mjs/);
+  assert.match(macos, /node scripts\/ci\/quickstart-smoke\.mjs/);
+  assert.doesNotMatch(macos, /contents: write|secrets\.|continue-on-error|workflow_run/);
+  for (const [, ref] of macos.matchAll(/uses: ([^\s]+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
+});
+
 // Execute the inline writer itself, not a second implementation of the policy.
 const source = yaml
   .split("<<'NODE'\n")[1]

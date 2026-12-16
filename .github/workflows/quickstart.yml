@@ -14,7 +14,6 @@ on:
       - scripts/browser-assets.mjs
       - package*.json
       - src/**/*.mts
-      - test/macos-storage-root.test.mjs
   workflow_dispatch:
 
 permissions:
@@ -31,8 +30,6 @@ jobs:
         include:
           - os: ubuntu-latest
             node: '26.8.1'
-          - os: macos-latest
-            node: '26.11.1'
           - os: ubuntu-latest
             node: '26.11.1'
             release: true
@@ -56,9 +53,6 @@ jobs:
           build=$((SECONDS - start_build))
           node scripts/ci/quickstart-smoke.mjs
           echo "quickstart_install_s=$install quickstart_build_s=$build quickstart_total_s=$((SECONDS - start))"
-      - name: Verify macOS storage aliases and symlink rejection
-        if: runner.os == 'macOS'
-        run: node --test test/macos-storage-root.test.mjs
       - name: Build and extract the real release archive without dev dependencies
         if: matrix.release == true
         shell: bash
