@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.8",
-  "reviewedSource": "5acfee1f8e0723581a5a29664d3f7655eabc4032",
+  "reviewedVersion": "1.3.9",
+  "reviewedSource": "95acfd3d6da54423a6564d3beb1c16a66b4b0025",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.8-independent-brief-copy.md",
+  "evidence": "docs/handoffs/v1.3.9-saved-research-read-errors.md",
   "layers": [
     {
       "id": "L1",
@@ -237,7 +237,7 @@
         "en": "Copy opt-in; fake-mail qualification",
         "zh": "需显式启用副本，仅模拟邮件验收"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {
@@ -1105,15 +1105,15 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "Browse original saved reports",
-        "zh": "按标题查找并回读原报告和引用"
+        "en": "Saved research cold readback",
+        "zh": "原始研究报告冷读"
       },
       "boundary": {
-        "en": "Read-only; authenticated Owner only",
-        "zh": "限已登录的 Owner，只读"
+        "en": "Storage errors distinct from absence",
+        "zh": "底层故障不误报缺失"
       },
-      "status": "bounded",
-      "source": "src/gui-host/server.mts",
+      "status": "enhanced",
+      "source": "src/gui-host/owner-saved-research.mts",
       "kind": "call-site",
       "article": {
         "slug": "agent-conversation-admission-task-continuation",
