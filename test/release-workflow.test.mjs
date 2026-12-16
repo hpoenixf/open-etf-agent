@@ -128,7 +128,11 @@ function fixture(options = {}) {
     if (path.startsWith('contents/.github?ref=')) {
       const rev = path.split('=')[1];
       const digest =
-        rev === before ? options.previous : rev === head ? (options.approved ?? sha) : sha;
+        rev === before
+          ? (options.previous ?? (options.previousIntent ? before : undefined))
+          : rev === head
+            ? (options.approved ?? sha)
+            : sha;
       return ok([
         { name: 'workflows', sha: rev === before && options.workflowChange ? before : head },
         { name: 'release.json', sha: digest }
@@ -143,6 +147,8 @@ function fixture(options = {}) {
         return ok(event);
       case 'contents/.github/release.json?ref=' + sha:
         return file({ publish: true, version: '1.1.18', notes, ...options.intent });
+      case 'contents/.github/release.json?ref=' + before:
+        return file(options.previousIntent);
       case 'contents/package.json?ref=' + sha:
         return file({ version: '1.1.18' });
       case 'contents/package.json?ref=' + before:
@@ -224,6 +230,34 @@ test('reject direct push, changed approval, fork, wrong owner, bad version, stal
   ]) {
     const f = fixture(options);
     await assert.rejects(f.run(), { name: 'AssertionError' });
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+test('recover an unpublished version from a fresh approved intent without rebumping', async () => {
+  const approvedEarlier = {
+    oldVersion: '1.1.18',
+    previousIntent: { publish: true, version: '1.1.18' }
+  };
+  const valid = fixture(approvedEarlier);
+  await valid.run();
+  await valid.run();
+  assert.deepEqual(valid.posts, ['git/refs', 'releases']);
+  for (const change of [
+    { previous: sha },
+    { previousIntent: { publish: false, version: '1.1.18' } },
+    { previousIntent: { publish: true, version: '1.1.17' } },
+    { latest: 'v1.1.18' },
+    { latest: 'v1.1.19' },
+    { tag: { type: 'commit', sha: head } },
+    { releases: [release] },
+    { lockRoot: '1.1.17' },
+    { approved: before },
+    { workflowChange: true }
+  ]) {
+    const f = fixture({ ...approvedEarlier, ...change });
+    if (change.previous === sha) await f.run();
+    else await assert.rejects(f.run(), { name: 'AssertionError' });
     assert.deepEqual(f.posts, []);
   }
 });
