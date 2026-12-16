@@ -108,6 +108,7 @@ import {
 } from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
+import { dailyBriefDiagnostics } from './daily-brief-diagnostics.mts';
 import { createSkillCatalog } from '../skills/catalog.mts';
 import { offerReasoningEffort } from '../providers/chat.mts';
 import { readConversationProgress } from '../conversation/progress.mts';
@@ -169,7 +170,7 @@ type Outlook = {
     }[];
   } | null;
 };
-type MailReceipt = { status: string };
+type MailReceipt = { status: string; attempts?: number };
 type MailJob = {
   projectDir: string;
   watchId: string;
@@ -1115,7 +1116,8 @@ async function openWorkspace(
     attachment?: { id: string } | null,
     attachedContext?: OwnerRecentContextGrant,
     memoryRecall?: Awaited<ReturnType<typeof bindOwnerMemoryRecall>>,
-    confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>
+    confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>,
+    observeDailyTransport?: (fact: unknown) => void
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -1151,7 +1153,12 @@ async function openWorkspace(
               ownerRecentContext: attachedContext,
               ownerMemoryRecall: memoryRecall,
               confirmDailyOpenAI,
-              observeGuiRun: trace?.observe
+              observeGuiRun: observeDailyTransport
+                ? (fact: unknown) => {
+                    observeDailyTransport(fact);
+                    trace?.observe(fact as Parameters<NonNullable<typeof trace>['observe']>[0]);
+                  }
+                : trace?.observe
             }
           : {
               gateway: demoGateway(source),
@@ -1218,23 +1225,32 @@ async function openWorkspace(
       // Rechecks and durable provider-attempt identity belong to the email
       // outbox. Running this projection again cannot restart research.
       if (hostSignal.signal.aborted) return;
+      const diagnostic = dailyBriefDiagnostics(
+        previous,
+        previous.briefLabel,
+        processRole === 'scheduled-worker' ? 'scheduled-worker' : 'combined'
+      );
+      const settle = async (state: string, attempts?: number) => {
+        await daily.emailSettlement(previous, state);
+        diagnostic?.primaryDelivery(state, attempts);
+      };
       try {
         const delivery = await inspectScheduledEmailDelivery({
           directory: join(projectDir, 'scheduled-email'),
           occurrenceId: previous.watchId + ':' + previous.date
         });
         if (['accepted', 'unknown', 'not-dispatched'].includes(delivery.status)) {
-          await daily.emailSettlement(previous, delivery.status);
+          await settle(delivery.status, delivery.attempts);
           continue;
         }
         // A migrated pending attempt with no verifiable receipt is ambiguous.
         // Never interpret a missing filesystem outbox as permission to resend.
         if ('holdDelivery' in previous && previous.holdDelivery) {
-          await daily.emailSettlement(previous, 'unknown');
+          await settle('unknown');
           continue;
         }
         if (digestProfile) {
-          await daily.emailSettlement(previous, 'not-dispatched');
+          await settle('not-dispatched');
           continue;
         }
         if (
@@ -1242,7 +1258,7 @@ async function openWorkspace(
             fullWatchEmail: !!fullWatch
           }))
         ) {
-          await daily.emailSettlement(previous, 'not-dispatched');
+          await settle('not-dispatched');
           continue;
         }
         if (!(await holdsDailyFence()) || hostSignal.signal.aborted) return;
@@ -1256,15 +1272,13 @@ async function openWorkspace(
           signal: hostSignal.signal
         });
         if (result?.status === 'not-started') continue;
-        await daily.emailSettlement(
-          previous,
-          result?.status === 'not-configured' ? 'not-dispatched' : (result?.status ?? 'unknown')
+        await settle(
+          result?.status === 'not-configured' ? 'not-dispatched' : (result?.status ?? 'unknown'),
+          result?.attempts
         );
       } catch (error) {
-        if (errorCode(error) === 'EMAIL_REPORT_NOT_VERIFIED')
-          await daily.emailSettlement(previous, 'unavailable');
-        if (errorCode(error) === 'EMAIL_OCCURRENCE_BINDING_CHANGED')
-          await daily.emailSettlement(previous, 'unknown');
+        if (errorCode(error) === 'EMAIL_REPORT_NOT_VERIFIED') await settle('unavailable');
+        if (errorCode(error) === 'EMAIL_OCCURRENCE_BINDING_CHANGED') await settle('unknown');
         // Other storage failures retain the same pending outbox identity.
       }
     }
@@ -1450,6 +1464,22 @@ async function openWorkspace(
       }
       if (!occurrence) return;
       const { conversationId, messageId, question } = occurrence;
+      const slot = dailyBriefLabel(question);
+      const configuredModel = trial?.model ?? expectedConfig.gateway.model;
+      const containsKey = [live?.apiKey, live?.openAIKey, live?.geminiFreeKey].some(
+        (key) => key && configuredModel.includes(key)
+      );
+      const diagnostic = dailyBriefDiagnostics(
+        occurrence,
+        slot,
+        processRole === 'scheduled-worker' ? 'scheduled-worker' : 'combined',
+        containsKey ? undefined : configuredModel
+      );
+      diagnostic?.claimed();
+      const settleUnknown = async (runId?: string) => {
+        await daily.settlement(occurrence, 'unknown', runId);
+        diagnostic?.generation('unknown', 'unknown');
+      };
       const dailyKey = workKey(conversationId, messageId);
       reserve(dailyKey);
       let runId: string | undefined, runWork;
@@ -1482,10 +1512,9 @@ async function openWorkspace(
         }
         await daily.freezeBaseline(occurrence, baseline);
         if (!(await holdsDailyFence()) || hostSignal.signal.aborted) {
-          await daily.settlement(occurrence, 'unknown');
+          await settleUnknown();
           return;
         }
-        const slot = dailyBriefLabel(question);
         let followUps: DueFollowUp[] | undefined;
         if (slot && dailyFollowUpRead && !trial && dailyDatabase) {
           try {
@@ -1500,7 +1529,7 @@ async function openWorkspace(
             // No fallback to report text, conversation history, or local storage.
           }
           if (!(await holdsDailyFence()) || hostSignal.signal.aborted) {
-            await daily.settlement(occurrence, 'unknown');
+            await settleUnknown();
             return;
           }
         }
@@ -1570,10 +1599,11 @@ async function openWorkspace(
                     reject(409, 'DAILY_OPENAI_TRIAL_SCOPE_CHANGED');
                   await requireCurrentDailyOpenAIApproval(projectDir, frozen, trialNow, ordinal);
                 }
-              : undefined
+              : undefined,
+            diagnostic?.observeTransport
           );
       } catch {
-        await daily.settlement(occurrence, 'unknown', runId);
+        await settleUnknown(runId);
         return;
       } finally {
         submitting.delete(dailyKey);
@@ -1581,10 +1611,24 @@ async function openWorkspace(
       await runWork;
       const { run } = await inspectResearchTask({ projectDir, runId });
       if (!run || !['completed', 'failed', 'cancelled'].includes(run.status)) {
-        await daily.settlement(occurrence, 'unknown', runId);
+        await settleUnknown(runId);
         return;
       }
       await daily.settlement(occurrence, run.status, runId);
+      if (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled') {
+        diagnostic?.generation(
+          run.status,
+          run.snapshot.host?.receipt ||
+            run.snapshot.publication ||
+            run.snapshot.outcome?.publication
+            ? 'receipt-present'
+            : 'no-canonical-report'
+        );
+        if (run.status !== 'completed') diagnostic?.notAttempted('generation-not-completed');
+        else if (!occurrence.emailPending) diagnostic?.notAttempted('primary-email-off');
+        else if (!deliveryHook && !digestProfile)
+          diagnostic?.notAttempted('primary-email-unconfigured');
+      }
       await sweepDailyEmail();
     })();
     dailyFlight = work;
