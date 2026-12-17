@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { compareEtfSnapshots, parseEtfSnapshot } from './etf-compare.mts';
 
 const usage =
-  'Usage: node src/etf-compare-cli.mjs --left FILE --right FILE --start YYYY-MM-DD --end YYYY-MM-DD [--format json|html]\n';
+  'Usage: node src/etf-compare-cli.mjs --left FILE --right FILE --start YYYY-MM-DD --end YYYY-MM-DD [--format json|html|csv]\n';
 async function load(path: string) {
   const max = 2 * 1024 * 1024;
   const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
@@ -36,6 +36,22 @@ async function load(path: string) {
     await handle.close();
   }
 }
+function renderCsv({ holdings, sectors, fees, returns }: ReturnType<typeof compareEtfSnapshots>) {
+  const rows = [
+    ['metric', 'value', 'unit', 'status'],
+    ['holdings_overlap', holdings.status === 'ok' ? holdings.value : '', 'bps', holdings.status],
+    ['sector_overlap', sectors.status === 'ok' ? sectors.value : '', 'bps', sectors.status],
+    ['annual_fee_difference', fees.status === 'ok' ? fees.value : '', 'bps', fees.status],
+    [
+      'interval_return_difference',
+      returns.status === 'ok' ? returns.difference : '',
+      'decimal-return',
+      returns.status
+    ]
+  ];
+  return rows.map((row) => row.join(',')).join('\r\n') + '\r\n';
+}
+
 if (process.argv.length === 3 && process.argv[2] === '--help') process.stdout.write(usage);
 else
   try {
@@ -56,7 +72,7 @@ else
       !values.right ||
       !values.start ||
       !values.end ||
-      !['json', 'html'].includes(format)
+      !['json', 'html', 'csv'].includes(format)
     )
       throw new Error('INVALID_OPTIONS');
     const [left, right] = await Promise.all([load(values.left), load(values.right)]);
@@ -67,7 +83,9 @@ else
     process.stdout.write(
       format === 'html'
         ? renderEtfComparisonReport(comparison, [left.digest, right.digest])
-        : JSON.stringify(comparison, null, 2) + '\n'
+        : format === 'csv'
+          ? renderCsv(comparison)
+          : JSON.stringify(comparison, null, 2) + '\n'
     );
   } catch (error) {
     process.stderr.write(
