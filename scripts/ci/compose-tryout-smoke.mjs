@@ -12,13 +12,21 @@ const [phase, receiptPath, socketMode] = process.argv.slice(2);
 assert.ok(socketMode === undefined || socketMode === 'direct-relay');
 const socketOrigin = socketMode ? 'http://127.0.0.1:19877' : origin;
 const browserHost = new URL(origin).host;
-assert.ok(['config', 'warm', 'cold'].includes(phase));
-if (phase === 'config') {
+assert.ok(['config', 'preview-config', 'warm', 'cold'].includes(phase));
+if (phase === 'config' || phase === 'preview-config') {
   let input = '';
   for await (const bytes of process.stdin) input += bytes;
   const config = JSON.parse(input);
   const { postgres, workspace } = config.services;
   assert.deepEqual(Object.keys(config.services).sort(), ['postgres', 'workspace']);
+  assert.match(postgres.image, /^postgres:17\.12-bookworm@sha256:[0-9a-f]{64}$/);
+  if (phase === 'preview-config') {
+    assert.equal(workspace.build, undefined, 'A preview must have no build configuration');
+    assert.ok(process.env.FUNDLIX_PREVIEW_IMAGE, 'Set the verified image reference');
+    assert.equal(workspace.image, process.env.FUNDLIX_PREVIEW_IMAGE);
+  } else {
+    assert.equal(workspace.build.dockerfile, 'scripts/compose/Dockerfile');
+  }
   assert.deepEqual(postgres.ports ?? [], []);
   assert.deepEqual(Object.keys(postgres.networks), ['database']);
   assert.equal(config.networks.database.internal, true);
