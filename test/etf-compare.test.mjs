@@ -25,6 +25,22 @@ test('hand calculation preserves share classes and all inputs', () => {
   assert.equal(result.returns.inputs.left.start, 100);
   assert.equal(result.returns.inputs.right.end, 206);
 });
+test('overlap survives swapping snapshots and reordering holdings rows', () => {
+  const swapped = compareEtfSnapshots(right, left, window);
+  assert.equal(swapped.holdings.value, 8000);
+  assert.equal(swapped.sectors.value, 9000);
+  assert.equal(swapped.fees.value, -10);
+  assert.equal(swapped.returns.difference, -0.05);
+
+  const reorderedLeft = structuredClone(left);
+  reorderedLeft.holdings.weights.reverse();
+  assert.notDeepEqual(reorderedLeft.holdings.weights, left.holdings.weights);
+  const reordered = compareEtfSnapshots(reorderedLeft, right, window);
+  assert.equal(reordered.holdings.value, 8000);
+  assert.equal(reordered.sectors.value, 9000);
+  assert.equal(reordered.fees.value, 10);
+  assert.equal(reordered.returns.difference, 0.05);
+});
 test('missing differs from zero and comparison never crosses incompatible metadata', () => {
   const missing = structuredClone(right);
   missing.feeBps = null;
