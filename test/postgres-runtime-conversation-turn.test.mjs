@@ -267,7 +267,7 @@ test(
     const progress = await expect(await request(target + '/progress'), 200);
     assert.equal(progress.status, 'available');
     assert.ok(progress.steps.some(({ code }) => code === 'started'));
-    await expect(await request(target + '/work', {}), 202);
+    await expect(await request(target + '/work', {}), 409, 'GUI_WORKER_BUSY');
     await expect(
       await request(target + '/cancel', {}, { origin: 'https://wrong.example' }),
       403,

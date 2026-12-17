@@ -1,3 +1,4 @@
+import { wireToolDefinitions } from './tool-encoding.mts';
 import type { RecentContextProjector } from '../recent-context/dispatch.mts';
 import {
   CHAT_REQUEST_MAX_BYTES,
@@ -6,6 +7,7 @@ import {
   isProviderIdleTransport,
   runProviderIdleTransport
 } from './chat.mts';
+import { captureProviderUsage } from './request-usage.mts';
 import { failoverRouteDescriptor } from './failover-plan.mts';
 import type {
   Fields,
@@ -179,7 +181,7 @@ function encode(
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
     ...(finalOnly ? { tool_choice: 'none' } : {}),
-    tools: (finalOnly ? [] : tools).map(({ name, description, parameters }) => ({
+    tools: wireToolDefinitions(finalOnly ? [] : tools).map(({ name, description, parameters }) => ({
       type: 'function',
       name,
       description,
@@ -349,6 +351,11 @@ export function createOpenAIResponsesGateway({
       reasoningByCall,
       finalOnly
     }: GatewayRequest): Promise<Proposal> {
+      callerSignal?.throwIfAborted();
+      // Local encoding failures precede transport; do not classify them as
+      // unknown provider outcomes or read optional private context first.
+      const input = { messages, tools, reasoningByCall, finalOnly };
+      let body = encode(input, maxOutputTokens, standardTier);
       const at = Date.now();
       let response: Response | undefined;
       try {
@@ -356,7 +363,6 @@ export function createOpenAIResponsesGateway({
           async (signal, progress) => {
             signal?.throwIfAborted();
             const limit = finalOnly === true ? finalOnlyMaxInputBytes : maxInputBytes;
-            const input = { messages, tools, reasoningByCall, finalOnly };
             const prefix =
               privateReference &&
               (await privateReference({
@@ -370,7 +376,6 @@ export function createOpenAIResponsesGateway({
               }));
             signal?.throwIfAborted();
             const projected = ownerRecentContext?.({ ...input, signal, reservation });
-            let body = encode(input, maxOutputTokens, standardTier);
             let accepted = messages;
             if (projected?.current()) {
               const enriched = encode(
@@ -451,6 +456,13 @@ export function createOpenAIResponsesGateway({
               reply,
               apiKey,
               requireExactUsage ? maxOutputTokens : undefined
+            );
+            captureProviderUsage(
+              proposal,
+              reservation,
+              'responses',
+              OPENAI_RESPONSES_MODEL,
+              proposal.usage
             );
             try {
               observeTransport?.({

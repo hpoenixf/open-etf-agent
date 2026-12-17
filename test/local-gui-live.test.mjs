@@ -509,6 +509,10 @@ test('historical sourced Go conversation remains readable but its pending run do
   assert.equal(history.status, 'completed');
   assert.match(history.output.report.text, /0\.20%/);
   assert.equal((await g.get(path + '/messages/historical-report/report.md')).status, 200);
+  assert.equal(
+    result.messages.find((m) => m.id === 'historical-pending').recoveryAction,
+    undefined
+  );
   const blocked = await g.post(path + '/messages/historical-pending/work', {});
   assert.equal(blocked.status, 409);
   assert.equal((await blocked.json()).error, 'GUI_LIVE_LEGACY_RETRY_DISABLED');

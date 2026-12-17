@@ -11,6 +11,7 @@ const browserAssets = new Map(
     'markdown',
     'owner-memory',
     'owner-timeline',
+    'request-usage',
     'home-recommendations',
     'schedule-management-page',
     'saved-research',

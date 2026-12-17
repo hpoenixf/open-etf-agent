@@ -1,4 +1,5 @@
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
+import { readOwnerRequestUsage } from './owner-request-usage.mts';
 import { readBrowserAsset } from './browser-assets.mts';
 import {
   ownerTimelineScope,
@@ -111,7 +112,7 @@ import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
 import { dailyBriefDiagnostics } from './daily-brief-diagnostics.mts';
 import { createSkillCatalog } from '../skills/catalog.mts';
 import { offerReasoningEffort } from '../providers/chat.mts';
-import { readConversationProgress } from '../conversation/progress.mts';
+import { readConversationProgress, readConversationRecovery } from '../conversation/progress.mts';
 import { readGuiResearchProgress, readGuiReasoningEffort } from './progress.mts';
 import { createGoHealth } from '../providers/go-health.mts';
 import { prepareGuiLiveConfig } from './live-config.mts';
@@ -298,6 +299,9 @@ const eventsPath = new RegExp(
 const reportPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/report[.]md$'
 );
+const usagePath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/usage$'
+);
 const bodyPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/body$'
 );
@@ -336,6 +340,7 @@ const assets = new Map([
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
+  ['/request-usage.mjs', ['request-usage.mjs', 'text/javascript']],
   ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']],
   ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']],
   ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']],
@@ -512,6 +517,7 @@ async function guiProject(
     projectDir,
     sources,
     projectId: project.projectId,
+    configSha256: project.configSha256,
     persistence: project.persistence
   };
 }
@@ -1007,6 +1013,37 @@ async function openWorkspace(
       return undefined;
     }
   }
+  // Re-open only the accepted material. Never substitute a fresh selection.
+  async function recoverySource(input: ConversationInput, attachment?: { id: string } | null) {
+    const sourceId = input.sourceManifestSha256;
+    if (materialPreflight && input.materialSelectionId) {
+      try {
+        return {
+          id: await resolveMaterialSelectionForSubmit({
+            projectDir,
+            id: input.materialSelectionId,
+            acceptedSource: sourceId,
+            signal: hostSignal.signal
+          })
+        };
+      } catch (e) {
+        if (
+          !['MATERIAL_SELECTION_NOT_FOUND', 'MATERIAL_SELECTION_UNRESOLVED'].includes(
+            errorCode(e) ?? ''
+          )
+        )
+          throw e;
+        return false;
+      }
+    }
+    if (
+      freeform
+        ? sourceId !== null && !attachment
+        : !sourceFor(sourceId) && !(localPdf && attachment?.id === sourceId)
+    )
+      return false;
+    return attachment;
+  }
   async function detail(conversationId: string, req: IncomingMessage, paging?: Paging) {
     const messages = [];
     const isWorking = (messageId?: string) =>
@@ -1050,6 +1087,29 @@ async function openWorkspace(
             );
         } catch {}
       }
+      const attachment =
+        acceptsPdf && input.sourceManifestSha256 && !sourceFor(input.sourceManifestSha256)
+          ? await pdfAttachment(conversationId, input.sourceManifestSha256)
+          : undefined;
+      const busy = isWorking(m.messageId) || (status === 'active' && workerWasRunning);
+      // Project only the action, not checkpoints, receipts, lease details or credentials.
+      let recoveryAction;
+      if (
+        run?.status === 'active' &&
+        !busy &&
+        m.configSha256 === demo.configSha256 &&
+        !input.dailyResearch
+      ) {
+        const decision = await readConversationRecovery(projectDir, run);
+        if (
+          decision.canResume &&
+          (await recoverySource(input, attachment)) !== false &&
+          (!input.ownerMemoryCaptureBinding ||
+            ownerCaptureBinding(await captureAuthority(req, conversationId, m.messageId, input)) ===
+              input.ownerMemoryCaptureBinding)
+        )
+          recoveryAction = decision.action;
+      }
       messages.push({
         ...(memoryCapture ? { memoryCapture } : {}),
         id: m.messageId,
@@ -1059,7 +1119,8 @@ async function openWorkspace(
         // Durable output may already be readable while the worker still owns
         // this conversation's submission slot. Keep the composer waiting for that slot.
         code: run?.snapshot?.code ?? null,
-        working: isWorking(m.messageId) || (status === 'active' && workerWasRunning),
+        working: busy,
+        ...(recoveryAction ? { recoveryAction } : {}),
         question: input.text,
         ...(input.dailyResearch && dailyBriefLabel(input.text)
           ? { brief: { window: m.briefWindow } }
@@ -1074,9 +1135,7 @@ async function openWorkspace(
         ...((effectiveResearchIntent === 'research' || effectiveResearchIntent === 'deep') && output
           ? { evidenceAssessment: 'unreviewed' }
           : {}),
-        ...(acceptsPdf && input.sourceManifestSha256 && !sourceFor(input.sourceManifestSha256)
-          ? { attachment: await pdfAttachment(conversationId, input.sourceManifestSha256) }
-          : {}),
+        ...(attachment === undefined ? {} : { attachment }),
         output,
         error
       });
@@ -1943,6 +2002,7 @@ async function openWorkspace(
               ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])
             ],
             projectId: demo.projectId,
+            ...(timelineScope ? { usageScope: timelineScope } : {}),
             conversations: await list({ titles: true }),
             sources: publicSources
           });
@@ -2012,6 +2072,33 @@ async function openWorkspace(
             ...(researchIntent && researchIntent !== 'direct' ? { researchIntent } : {}),
             ...(deepProgress ? { deepProgress } : {})
           });
+        }
+        const usageMatch = usagePath.exec(target);
+        if (usageMatch) {
+          if (!timelineScope) reject(404, 'NOT_FOUND');
+          if (requestedTimelineScope !== timelineScope)
+            return send(
+              412,
+              { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' },
+              undefined,
+              timelineHeaders
+            );
+          const [, conversationId, messageId] = usageMatch;
+          try {
+            const view = await readOwnerRequestUsage(
+              projectDir,
+              demo.projectId,
+              conversationId,
+              messageId
+            );
+            if (view) return send(200, view, undefined, timelineHeaders);
+          } catch (error) {
+            if (
+              !['ENOENT', 'UNKNOWN_RUN', 'CONVERSATION_PROJECT_MISMATCH'].includes(errorCode(error))
+            )
+              return send(503, { error: 'REQUEST_USAGE_UNAVAILABLE' }, undefined, timelineHeaders);
+          }
+          return send(404, { error: 'NOT_FOUND' }, undefined, timelineHeaders);
         }
         const bodyMatch = bodyPath.exec(target);
         if (bodyMatch) {
@@ -2496,7 +2583,17 @@ async function openWorkspace(
       const actionInput = await inputFor(req);
       if (needsConsent && action === 'work' && actionInput?.approveLive !== true)
         reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
-      if (!exact(actionInput, needsConsent && action === 'work' ? ['approveLive'] : []))
+      // The browser echoes its displayed Run only as a precondition. Resolve
+      // authority from authenticated Project + conversation + message, never this field.
+      const bindRun =
+        action === 'work' &&
+        (authenticatedMount || Object.hasOwn(actionInput ?? {}, 'expectedRunId'));
+      if (
+        !exact(actionInput, [
+          ...(needsConsent && action === 'work' ? ['approveLive'] : []),
+          ...(bindRun ? ['expectedRunId'] : [])
+        ])
+      )
         reject(400, 'INVALID_ACTION');
       const turn = await readConversationTurn({ projectDir, conversationId, messageId });
       if (!turn?.task) reject(404, 'NOT_FOUND');
@@ -2510,36 +2607,39 @@ async function openWorkspace(
               : 'cancel-requested'
         });
       }
+      if (bindRun && actionInput.expectedRunId !== run?.runId)
+        reject(412, 'GUI_ORIGINAL_RUN_CHANGED');
       if (!run || run.status !== 'active') reject(409, 'RUN_NOT_ACTIVE');
       const retryKey = workKey(conversationId, messageId);
       reserve(retryKey);
       try {
         if (!isDeepStrictEqual(definition.config, expectedConfig)) reject(409, wrongProject);
         const sourceId = definition.sourceManifestSha256;
-        const savedInput = materialPreflight
-          ? await readConversationInput({ projectDir, conversationId, messageId })
-          : undefined;
-        const attachment = savedInput?.materialSelectionId
-          ? {
-              id: await resolveMaterialSelectionForSubmit({
-                projectDir,
-                id: savedInput.materialSelectionId,
-                acceptedSource: sourceId,
-                signal: hostSignal.signal
-              })
-            }
-          : acceptsPdf && sourceId !== null && !sourceFor(sourceId)
+        const attachment = await recoverySource(
+          turn.input,
+          acceptsPdf && sourceId !== null && !sourceFor(sourceId) && !turn.input.materialSelectionId
             ? await pdfAttachment(conversationId, sourceId)
-            : null;
-        if (freeform && sourceId !== null && !attachment)
-          reject(409, 'GUI_LIVE_LEGACY_RETRY_DISABLED');
+            : null
+        );
+        if (attachment === false)
+          reject(409, freeform ? 'GUI_LIVE_LEGACY_RETRY_DISABLED' : 'GUI_SOURCE_UNKNOWN');
         let ownerMemoryCapture;
         if (definition.ownerMemoryCaptureBinding) {
-          const input = await readConversationInput({ projectDir, conversationId, messageId });
-          ownerMemoryCapture = await captureAuthority(req, conversationId, messageId, input);
+          ownerMemoryCapture = await captureAuthority(req, conversationId, messageId, turn.input);
           if (ownerCaptureBinding(ownerMemoryCapture) !== definition.ownerMemoryCaptureBinding)
             reject(409, 'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
         }
+        // A previously displayed button is not a grant. Check the current
+        // original checkpoint after asynchronous attachment/permission reads.
+        const current = (await readConversationTurn({ projectDir, conversationId, messageId }))
+          ?.task?.run;
+        if (!current || current.runId !== run.runId) reject(412, 'GUI_ORIGINAL_RUN_CHANGED');
+        if (working.has(retryKey)) reject(409, 'GUI_WORKER_BUSY');
+        if (
+          turn.input.dailyResearch ||
+          !(await readConversationRecovery(projectDir, current)).canResume
+        )
+          reject(409, 'GUI_RECOVERY_UNAVAILABLE');
         begin(conversationId, messageId, sourceId as string | null, ownerMemoryCapture, attachment);
         return send(202, { id: messageId });
       } finally {

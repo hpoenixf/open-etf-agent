@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.3.13 · 工作台恢复、单轮工具权限与请求用量](../handoffs/v1.3.13-workspace-run-controls.md)
 - [v1.3.12 · Runtime 与早晚报诊断](../handoffs/v1.3.12-run-diagnostics.md)
 - [v1.3.11 · Owner 对话时间线（只读）](../handoffs/v1.3.11-owner-timeline.md)
 - [v1.3.10 · 报告工具职责收拢](../handoffs/v1.3.10-report-tool-ownership.md)

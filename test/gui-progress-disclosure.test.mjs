@@ -75,6 +75,7 @@ test('a disconnected disclosure keeps its cursor, applies one delta, replaces on
     page('snapshot', 'a', 'active', 'A'),
     null,
     page('delta', 'b', 'recoverable', 'B'),
+    { ...page('delta', 'b', 'recoverable', 'B'), events: [] },
     page('reset', 'c', 'cancelled', 'C'),
     steps('legacy')
   ];
@@ -109,6 +110,10 @@ test('a disconnected disclosure keeps its cursor, applies one delta, replaces on
   assert.equal(first(entry.content, 'details'), undefined);
   await poll();
   assert.deepEqual(labels(), ['A', 'B']);
+  assert.match(first(entry.content, 'p').text, /请先核对原任务状态/);
+  turn.working = false;
+  turn.recoveryAction = 'resume';
+  await poll();
   assert.match(first(entry.content, 'p').text, /可继续原任务/);
   await poll();
   assert.deepEqual(labels(), ['C']);
@@ -124,6 +129,7 @@ test('a disconnected disclosure keeps its cursor, applies one delta, replaces on
     path + '/events',
     path + '/events?after=a',
     path + '/events?after=a',
+    path + '/events?after=b',
     path + '/events?after=b',
     path,
     path

@@ -4,6 +4,7 @@ import {
   mountScheduleManagementPage,
   readScheduleManagement
 } from './schedule-management-page.mts';
+import { requestUsage } from './request-usage.mts';
 import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
 import { publicPdfNavigationQuery } from './public-pdf-navigation.mts';
@@ -27,6 +28,7 @@ type PendingTurn = {
 };
 type Workspace = {
   projectId: string;
+  usageScope?: string;
   mode: string;
   conversations: { id: string; title?: string }[];
   sources: { id: string; title: string }[];
@@ -60,6 +62,7 @@ type Turn = {
   code?: string | null;
   phase: string | null;
   working: boolean;
+  recoveryAction?: 'resume' | 'settle-expiry' | 'reconcile-receipt';
   question?: string;
   brief?: { window?: Parameters<typeof dailyBriefMarkdown>[1] };
   runId?: string;
@@ -1172,7 +1175,10 @@ async function loadProgress(conversation: string, entry: ProgressEntry, message:
       const previous = page.mode === 'delta' ? (entry.data?.steps ?? []) : [];
       value = {
         status: page.snapshot.status,
-        execution: page.snapshot.execution,
+        execution:
+          page.snapshot.execution === 'recoverable' && !message.recoveryAction
+            ? 'interrupted'
+            : page.snapshot.execution,
         steps: [...previous, ...page.events].slice(-80),
         omitted: page.snapshot.omitted,
         researchIntent: message.effectiveResearchIntent,
@@ -1724,6 +1730,25 @@ function renderTurn(m: Turn, settleCharts = false) {
       response.append(card);
     }
   }
+  const scope = state.workspace?.usageScope;
+  if (scope && m.runId && state.conversation) {
+    const path =
+      '/api/conversations/' +
+      encodeURIComponent(state.conversation) +
+      '/messages/' +
+      encodeURIComponent(m.id) +
+      '/usage';
+    response.append(
+      requestUsage(() =>
+        workspaceFetch(path, {
+          headers: { 'x-owner-timeline-workspace': scope },
+          signal: AbortSignal.timeout(12000),
+          cache: 'no-store',
+          redirect: 'error'
+        })
+      )
+    );
+  }
   const actions = make('div', undefined, 'turn-actions');
   if (m.output?.report) {
     const report = m.output.report;
@@ -1792,20 +1817,30 @@ function renderTurn(m: Turn, settleCharts = false) {
     actions.append(reuse);
   }
   if (actions.childElementCount) response.append(actions);
-  if (!m.working && canActOnRun(m)) {
+  const recoveryLabel =
+    m.recoveryAction &&
+    {
+      resume: '继续原任务',
+      'settle-expiry': '结算已到期的任务',
+      'reconcile-receipt': '核对已交付的结果并继续'
+    }[m.recoveryAction];
+  if (recoveryLabel && m.runId) {
     const conversationId = state.conversation!;
-    const b = make('button', '继续原任务', 'secondary');
+    const selection = state.selection;
+    const current = () => state.conversation === conversationId && state.selection === selection;
+    const b = make('button', recoveryLabel, 'secondary');
     b.type = 'button';
     b.addEventListener('click', async () => {
-      if (state.conversation !== conversationId) return;
+      if (!current() || b.disabled) return;
       try {
         if (liveMode() && !ownerMode() && !confirmLive(Boolean(m.attachment), m.frozenMaterials))
           return;
-        await api(
-          '/api/conversations/' + conversationId + '/messages/' + m.id + '/work',
-          liveMode() && !ownerMode() ? { approveLive: true } : {}
-        );
-        if (state.conversation === conversationId) {
+        b.disabled = true;
+        await api('/api/conversations/' + conversationId + '/messages/' + m.id + '/work', {
+          expectedRunId: m.runId,
+          ...(liveMode() && !ownerMode() ? { approveLive: true } : {})
+        });
+        if (current()) {
           if (
             activeWorkspace().turnPagination === true &&
             !state.detail?.messages.slice(-50).some((item) => item.id === m.id)
@@ -1816,7 +1851,17 @@ function renderTurn(m: Turn, settleCharts = false) {
           await refresh();
         }
       } catch (e) {
-        if (state.conversation === conversationId) failed(e);
+        if (!current()) return;
+        if (e instanceof Error && e.message === 'GUI_ORIGINAL_RUN_CHANGED') {
+          message('工作区已更改，请刷新页面后重新打开原任务。');
+          return;
+        }
+        message('未能确认继续执行，请核对原任务状态。');
+        try {
+          await refresh();
+        } catch {
+          scheduleRefresh();
+        }
       }
     });
     response.append(b);
