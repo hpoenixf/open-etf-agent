@@ -1,17 +1,36 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="在本机试用 Fundlix、跑一条无需密钥的示例，并沿证据核对研究报告。"><title>Fundlix 文档 · 快速上手</title><link rel="stylesheet" href="../docs.css"></head>
-<body><header class="top"><div class="shell head"><a class="wordmark" href="./"><span class="mark" aria-hidden="true">F</span>Fundlix<em>产品文档</em></a><nav aria-label="站点链接"><a href="../" lang="en" hreflang="en">English</a><a href="https://github.com/hpoenixf/fundlix">GitHub ↗</a></nav></div></header>
-<main><div class="hero"><div class="shell hero-grid"><div><div class="kicker">Fundlix 产品手册</div><h1>先跑一份报告，再核一条引用。</h1><p>Fundlix 是可自部署的财富管理与投资研究工作台。先拿合成材料试一次：拿到报告，点回原文，再打开同一份报告。</p><div class="actions"><a class="button primary" href="#try">无需密钥，先试试</a><a class="button" href="#verify">怎样核对报告</a></div></div><aside class="stamp"><div class="kicker">初次使用</div><ol><li>选本地工作台，或离线命令行。</li><li>用自带的合成资料跑一次任务。</li><li>打开报告，沿一条引用回查原文。</li></ol></aside></div></div>
-<div class="shell layout"><nav class="rail" aria-label="本页目录"><a href="#try">01 · 选一种试用方式</a><a href="#verify">02 · 核对结果</a><a href="#operate">03 · 部署与排查</a><a href="#limits">04 · 试用不包括什么</a></nav><div>
-<section id="try" class="docsection"><h2>选一种试用方式</h2><div class="cards">
-<article class="card"><span class="tag">浏览器 · 示例不需模型密钥</span><h3>打开本地研究工作台</h3><p>在 Fundlix 源码目录，使用 Docker Engine 28 以上与支持 <code>--wait</code> 的 Compose v2。Compose 在本机从源码构建，并启动一套独立的 PostgreSQL；不是预构建镜像，也不是公开试用站。</p><pre><code>docker compose up --build --wait</code></pre><p>用同一台电脑打开 <a href="http://127.0.0.1:19876">127.0.0.1:19876</a>，选费用或跟踪表现的合成资料提问，工作台会根据所选资料生成并保存标明是示例的报告。用 <code>docker compose down</code> 停止试用并保留试用数据。</p><p><a href="https://github.com/hpoenixf/fundlix/blob/main/README.zh-CN.md#try-workspace">工作台完整步骤 ↗</a></p></article>
-<article class="card"><span class="tag">命令行 · 不用数据库和密钥</span><h3>离线跑文档对比</h3><p>下面命令用的是 <code>main</code> 分支。先看该分支的 <a href="https://github.com/hpoenixf/fundlix/blob/main/README.zh-CN.md#quickstart">Node.js 要求</a>，在支持的主版本内选 <a href="https://nodejs.org/en/about/previous-releases">Node.js 最新补丁版</a>。装好依赖后，示例可离线运行。</p><pre><code>git clone --branch main https://github.com/hpoenixf/fundlix.git
-cd fundlix
-npm ci --ignore-scripts --no-audit --no-fund
-npm run build
-npm run agent -- --case document-compare</code></pre><p>终端会打印运行目录。如果使用正式版，先检出对应的 <a href="https://github.com/hpoenixf/fundlix/releases/latest">发布标签</a>，按该标签下的 README 选 Node.js 版本，再装依赖。它的要求可能和 <code>main</code> 不同。</p></article>
-</div></section>
-<section id="verify" class="docsection"><h2>拿到报告，先核对这三步</h2><ol class="compact"><li>在工作台里打开来源面板核对原文；用命令行时，从运行目录打开 <code>report.md</code>，挑一句有引用的结论。</li><li>通过 <code>manifest.json</code> 找到证据，用 <code>run.jsonl</code> 看过程。财报示例里，从 <code>report.html</code> 的引用可以直接打开随包 PDF 的原始页。</li><li>再次打开已保存的报告。只是重新阅读，不必重新运行研究。</li></ol><p><a href="https://github.com/hpoenixf/fundlix/blob/main/docs/financial-report.md#先跑完整用户路径">复现财报报告 ↗</a> · <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/offline-report-bundle.md">校验可携带的报告包 ↗</a></p><div class="note"><p>运行完成、证据包完整、投资结论正确，需要分别核对。</p></div></section>
-<section id="operate" class="docsection"><h2>部署与排查</h2><p><strong>已经装了 PostgreSQL？</strong> 准备独立数据库和低权限账号，按<a href="https://github.com/hpoenixf/fundlix/blob/main/docs/local-gui.md#start">本地工作台指南</a>运行 <code>npm run workspace</code>。以终端输出的访问地址为准。</p><p><strong>想用自己的资料？</strong> 先按<a href="https://github.com/hpoenixf/fundlix/blob/main/docs/local-gui-live.md">真实研究配置指南</a>设置你已获授权的模型和预算。不要给合成演示命令临时加 <code>--live</code>。</p><p><strong>部署、升级或者出错了？</strong> 看 <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/hosted-project-postgres.md">PostgreSQL 配置</a>和<a href="https://github.com/hpoenixf/fundlix/blob/main/docs/upgrade-guide.zh-CN.md">升级指南</a>。如果仍失败，可<a href="https://github.com/hpoenixf/fundlix/issues/new/choose">报告问题</a>，附版本、命令和脱敏后的报错。</p></section>
-<section id="limits" class="docsection"><h2>试用不包括什么</h2><p class="boundary">这些步骤只用合成样例，不下单、不发邮件，也不会读取线上账户的持仓。GitHub 发版不等于线上部署。路线图和工程文章提供方向与实现思路，不代表文中功能已经交付。</p><p><a href="https://github.com/hpoenixf/fundlix/releases/latest">核对正式发布 ↗</a> · <a href="https://hpoenixf.com/eff-agent-article/open-etf-agent">另读工程文章 ↗</a></p></section>
-</div></div></main><footer class="foot"><div class="shell"><span>Fundlix 产品文档</span><a href="https://github.com/hpoenixf/fundlix">源码与贡献 ↗</a></div></footer></body></html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fundlix · 首页 — 做一次研究，之后还能核对。</title>
+<meta name="description" content="Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到原文，再打开同一份结果，不必重新做一遍。">
+<link rel="canonical" href="https://hpoenixf.com/fundlix/zh-CN/">
+<link rel="alternate" hreflang="en" href="https://hpoenixf.com/fundlix/">
+<link rel="alternate" hreflang="zh-CN" href="https://hpoenixf.com/fundlix/zh-CN/">
+<link rel="alternate" hreflang="x-default" href="https://hpoenixf.com/fundlix/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fundlix">
+<meta property="og:title" content="Fundlix · 首页 — 做一次研究，之后还能核对。">
+<meta property="og:description" content="Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到原文，再打开同一份结果，不必重新做一遍。">
+<meta property="og:url" content="https://hpoenixf.com/fundlix/zh-CN/">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta property="og:image:width" content="1254">
+<meta property="og:image:height" content="1254">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="Fundlix 吉祥物小翎">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Fundlix · 首页 — 做一次研究，之后还能核对。">
+<meta name="twitter:description" content="Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到原文，再打开同一份结果，不必重新做一遍。">
+<meta name="twitter:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta name="twitter:image:alt" content="Fundlix 吉祥物小翎">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/zh-CN/","name":"Fundlix · 首页 — 做一次研究，之后还能核对。","description":"Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到原文，再打开同一份结果，不必重新做一遍。","inLanguage":"zh-CN","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
+<link rel="icon" type="image/png" href="../assets/xiaoling.png">
+<link rel="stylesheet" href="../docs.css">
+</head><body><a class="skip" href="#content">跳到正文</a>
+<header class="top"><div class="shell head"><a class="brand" href="../zh-CN/"><img src="../assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>
+<nav class="nav" aria-label="产品导航"><a href="../zh-CN/" aria-current="page">首页</a><a href="../zh-CN/product/">产品能力</a><a href="../zh-CN/try/">试用与文档</a><a href="../zh-CN/roadmap/">愿景与路线</a><a href="../zh-CN/reading/">精选阅读</a></nav>
+<div class="utilities"><a href="../" lang="en" hreflang="en">English</a><a href="https://github.com/hpoenixf/fundlix">GitHub</a></div></div></header>
+<main id="content"><div class="hero"><div class="shell hero-layout"><div><div class="eyebrow">开源投资研究工作台</div><h1>做一次研究，之后还能核对。</h1><p>Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到原文，再打开同一份结果，不必重新做一遍。</p><div class="actions"><a href="../zh-CN/try/" class="button primary">不用密钥，先试一次</a><a href="../zh-CN/product/" class="button">Fundlix 能做什么</a></div><small>使用合成资料试用 · 不需要模型密钥</small></div><aside class="art"><img src="../assets/xiaoling.png" alt="Fundlix 吉祥物小翎" width="1254" height="1254" fetchpriority="high"><span class="art-label">Fundlix 吉祥物小翎</span></aside></div></div><div class="shell sections"><section class="section" id="try"><h2>按你想做的事进入</h2><div class="cards three"><article class="card"><h3>先了解产品</h3><p>看当前支持的核对证据、报告回读，以及本机试用与可选集成的区别。</p><p><a href="../zh-CN/product/">看产品能力 →</a></p></article><article class="card"><h3>不带个人数据试一次</h3><p>用项目自带的合成例子，走一遍报告、引用和原文。</p><p><a href="../zh-CN/try/">打开试用文档 →</a></p></article><article class="card"><h3>看看后面往哪里走</h3><p>了解财富计划和人生选择为什么放在一起，以及哪些只是后续设想。</p><p><a href="../zh-CN/roadmap/">看愿景与路线 →</a></p></article></div></section><section class="section" id="verify"><h2>拿到报告，至少能做这三件事</h2><div class="split"><div><ol class="protocol"><li><span>打开一次已完成的研究报告。</span></li><li><span>沿一条引用点回支持这句结论的原文。</span></li><li><span>再打开同一份报告，不发起第二次请求。</span></li></ol><p>一次运行完成、证据完整、投资结论正确，需要分别核对。</p></div><aside class="highlight"><div class="eyebrow">规划中</div><h3>如果我有一年不存钱呢？</h3><p>未来试算的一个例子：对比两条现金流路径，指出是哪些月份改变了差额，并保持原方案不变。这项规划还不在当前试用里。</p></aside></div><p><a href="../zh-CN/try/#verify">核对这次结果 →</a></p></section><section class="section" id="operate"><h2>部署、升级和排查</h2><p><a href="../zh-CN/try/#operate">试用与文档</a> · <a href="https://github.com/hpoenixf/fundlix/releases/latest">GitHub 正式发布</a></p></section><section class="section" id="limits"><h2>试用不包括什么</h2><p>自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。</p></section></div></main>
+<footer class="foot"><div class="shell"><span>产品站 · 不提供投资建议</span><span><a href="https://hpoenixf.com/eff-agent-article/open-etf-agent">技术文章站</a> · <a href="https://github.com/hpoenixf/fundlix">GitHub</a></span></div></footer>
+</body></html>

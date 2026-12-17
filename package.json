@@ -23,7 +23,7 @@
     "research": "node src/research-cli.mjs",
     "wind:fund": "node src/wind-fund-cli.mjs",
     "docs:sync": "node scripts/sync-module-map.mjs",
-    "docs:check": "node scripts/sync-module-map.mjs --check && node scripts/check-readme-release.mjs",
+    "docs:check": "node scripts/sync-module-map.mjs --check && node scripts/check-readme-release.mjs && node docs-site/check.mjs",
     "workspace": "node src/gui-cli.mjs",
     "gui": "node src/gui-cli.mjs",
     "gui:guest": "node src/guest-cli.mjs",
