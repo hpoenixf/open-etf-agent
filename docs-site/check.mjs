@@ -70,6 +70,21 @@ for (const [page, html] of docs) {
   assert.ok(html.includes('property="og:url" content="' + label + '"'), label);
   assert.ok(html.includes('property="og:image" content="' + base + 'assets/xiaoling.png"'), label);
   assert.ok(!html.includes('noindex'), label);
+  if (route === '') {
+    const images = [...html.matchAll(/<img\s+([^>]+)>/g)];
+    const mascot = images.filter(([, attributes]) => {
+      const src = attributes.match(/(?:^|\s)src="([^"]+)"/)?.[1];
+      return src && new URL(src, label).href === base + 'assets/xiaoling.png';
+    });
+    assert.equal(mascot.length, 1, label + ' mascot image');
+    const alt = mascot[0][1].match(/(?:^|\s)alt="([^"]*)"/)?.[1];
+    const expected = (chinese ? copy.zh.mascot : copy.en.mascot).replace(
+      /[&<>"']/g,
+      (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]
+    );
+    assert.ok(alt?.trim(), label + ' mascot alt is empty or missing');
+    assert.equal(alt, expected, label + ' localized mascot alt');
+  }
   let hasPeer = false;
   for (const match of html.matchAll(/\bhref="([^"]+)"/g)) {
     const href = match[1];
@@ -114,7 +129,10 @@ function readApprovedAsset(name) {
 const png = readApprovedAsset('xiaoling.png');
 assert.equal(png.readUInt32BE(16), 1254);
 assert.equal(png.readUInt32BE(20), 1254);
-assert.match(readApprovedAsset('fundlix-logo.svg').toString('utf8'), /<title[^>]*>Fundlix<\/title>/);
+assert.match(
+  readApprovedAsset('fundlix-logo.svg').toString('utf8'),
+  /<title[^>]*>Fundlix<\/title>/
+);
 console.log(
   '10 canonical pages, 14 allowlisted files, reciprocal locales, nested links, legacy anchors, sitemap and assets verified'
 );
