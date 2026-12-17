@@ -85,6 +85,21 @@ test('1.5 default demo preserves all four cases and fresh-process file readback'
   }
   assert.equal((await readdir(root)).length, 4);
 });
+test('1.5 offline reports match their receipts under a path with spaces and Chinese characters', async () => {
+  const root = join(await output(), 'fundlix 示例', '本地结果');
+  await mkdir(root, { recursive: true });
+  const result = execute(['src/cli.mjs', '--case', 'document-compare', '--output', root]);
+  assert.equal(result.status, 0, result.stderr);
+  const summary = JSON.parse(result.stdout);
+  assert.equal(summary.denominator, 4);
+  assert.equal(summary.cases.length, 4);
+  for (const c of summary.cases) {
+    assert.equal(c.status, 'completed');
+    const bytes = await readFile(join(c.directory, 'report.md'));
+    assert.equal(hash(bytes), c.receipt.sha256);
+  }
+  assert.equal((await readdir(root)).length, 4);
+});
 test('1.5 live gate blocks before producing a run or reading credentials', async () => {
   const root = await output();
   const result = execute(['src/cli.mjs', '--live', '--output', root]);
