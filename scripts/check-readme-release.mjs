@@ -10,6 +10,15 @@ const files = [
   ['README.zh-CN.md', '**最近三个 GitHub 正式发布**']
 ];
 
+function isNewer(left, right) {
+  const a = left.slice(1).split('.').map((part) => BigInt(part));
+  const b = right.slice(1).split('.').map((part) => BigInt(part));
+  for (let index = 0; index < a.length; index++) {
+    if (a[index] !== b[index]) return a[index] > b[index];
+  }
+  return false;
+}
+
 export function checkReadmeRelease(request, read) {
   assert.ok(request?.publish === true && typeof request.version === 'string' &&
     stable.test(request.version), 'Expected an approved stable release request');
@@ -27,6 +36,8 @@ export function checkReadmeRelease(request, read) {
     });
     assert.ok(tags.length === 3 && new Set(tags).size === 3, path + ': expected three distinct releases');
     assert.equal(tags[0], expected, path + ': list the requested release first');
+    assert.ok(tags.slice(1).every((tag, index) => isNewer(tags[index], tag)),
+      path + ': expected strictly descending release versions');
     return tags;
   });
   assert.deepEqual(lists[0], lists[1], 'English and Chinese release lists must match');
