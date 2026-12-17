@@ -14,11 +14,13 @@ Tests exercise the actual Daily Watch prompt entry point, legacy and expanded bo
 
 ## Opt-in Fed snapshot operator exercise
 
-The optional Python standard-library helper uses the [Fed monetary-policy RSS](https://www.federalreserve.gov/feeds/press_monetary.xml). Install no libraries and supply no credentials. It makes one fixed-URL request, without following redirects or retrying. An operator-saved RSS file can be normalized offline instead; provide its true recorded UTC acquisition time, not today's time or a filing's publication timestamp.
+The optional Python standard-library helper defaults to [Fed monetary-policy RSS](https://www.federalreserve.gov/feeds/press_monetary.xml). Select [Fed speeches RSS](https://www.federalreserve.gov/feeds/speeches.xml) explicitly with `--channel speeches`; each invocation reads just one feed and neither covers all Federal Reserve or US market news. Install no libraries and supply no credentials. It makes one fixed-URL request, without following redirects or retrying. An operator-saved RSS file can be normalized offline instead; provide its true recorded UTC acquisition time, not today's time or a filing's publication timestamp.
 
 ```sh
 # Only on a machine allowed to read the public Fed feed.
 python3 scripts/daily-official-fed-snapshot.py --fetch > fed-snapshot.json
+# Alternatively capture speeches, not a merged snapshot.
+python3 scripts/daily-official-fed-snapshot.py --fetch --channel speeches > fed-speeches.json
 # Offline alternative; use the exact timestamp of the original acquisition.
 python3 scripts/daily-official-fed-snapshot.py --xml /path/to/press_monetary.xml --retrieved-at 2026-12-16T22:45:00Z > fed-snapshot.json
 python3 scripts/daily-official-fed-snapshot.test.py
