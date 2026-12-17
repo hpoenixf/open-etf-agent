@@ -1,6 +1,6 @@
 # Starter issue template / 新人任务发布模板
 
-Paste the appropriate Claiming block at the **top** of each new issue, above the task description. Replace every placeholder before publishing. This is a maintainer template, not a form for outside reporters.
+Paste the task type and appropriate Claiming block at the **top** of each new issue, above the task description. For easy or intermediate docs/format/test/validator work use **AI-friendly maintenance / 欢迎 AI 辅助的维护任务**. For a real feature use **Build / 实际功能**; it is open to everyone and may carry the existing `enhancement` label. The classification is about work, not contributors. Replace every placeholder before publishing. This is a maintainer template, not a form for outside reporters.
 
 ## Easy and intermediate
 
@@ -16,8 +16,13 @@ Use the planned issue publication time plus 48 hours for the timestamp. Apply `g
 >
 > **功能题**：从发布起对所有人开放，请先留言并等维护者确认；每人同时一项。
 
+## Track the claim
+
+When a maintainer confirms a claim, record its confirmation time in the issue and track the 72-hour deadline. A linked open PR keeps the claim active; substantive visible progress renews it. If neither is present at expiry, release the claim without closing an issue or rejecting a PR. Do not start a second claim while an existing confirmed claim is active. A comment like `/claim` is a request, not automatic assignment.
+
 ## Below the block
 
 - State one observable gap, scope and excluded work.
 - Provide a reproducible acceptance command, expected result and useful failure case, without credentials, paid models, production or private data.
+- Put the PR checklist in the issue: link and scope, the exact test command and result, one negative case when relevant, applicable formatting/lint/CI, and anything not exercised. Never ask anyone to paste private data or a credential.
 - Use confirmed claims and public merged-PR history to decide eligibility, not guesses about how a contributor wrote the code. Do not apply the policy to older issues or automatically reject a submitted PR.
