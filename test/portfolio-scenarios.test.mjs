@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +60,29 @@ test('raw holdings CSV → checked projection, scenario, private JSON/CSV/HTML; 
   );
   for (const file of receipt.files)
     assert.equal(digest(await readFile(join(out, file.name))), file.sha256);
-  assert.equal(run([...options, '--out', out]).status, 1);
+  const names = (await readdir(out)).sort();
+  assert.deepEqual(names, ['manifest.json', 'report.csv', 'report.html', 'report.json']);
+  const before = new Map(
+    await Promise.all(names.map(async (name) => [name, await readFile(join(out, name))]))
+  );
+  const manifest = JSON.parse(before.get('manifest.json').toString('utf8'));
+  assert.deepEqual(manifest.files, receipt.files);
+
+  const changedCsv = csv.replace('40000.00', '39000.00').replace('10000.00', '11000.00');
+  const changed = run(options, changedCsv);
+  assert.equal(changed.status, 0, changed.stderr);
+  assert.notDeepEqual(JSON.parse(changed.stdout), report);
+
+  const refused = run([...options, '--out', out], changedCsv);
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stdout, '');
+  assert.match(refused.stderr, /^EEXIST\n/);
+  assert.deepEqual((await readdir(out)).sort(), names);
+  for (const [name, bytes] of before) {
+    const after = await readFile(join(out, name));
+    assert.deepEqual(after, bytes, name);
+    assert.equal(digest(after), digest(bytes), name);
+  }
   assert.match(
     run(options, csv.replace('40000.00', '40000.01')).stderr,
     /STATEMENT_TOTAL_MISMATCH/
