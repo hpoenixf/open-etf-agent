@@ -18,7 +18,7 @@
 - **Try the product.** [Open the local research workspace](#try-workspace). Docker Compose starts the app and PostgreSQL together; the bundled example needs no model key.
 - **Learn how the Agent works.** [Run the offline CLI example](#quickstart). No database or model key needed. Inspect the resulting report, evidence manifest, and execution trace, or read [how the workspace saves and reopens a report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-verify-and-reopen-research).
 
-[Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Architecture and runnable modules](#module-map) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
+[Product guide and trial](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Architecture and runnable modules](#module-map) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
 
 <a id="quickstart"></a>
 ## Quickstart
