@@ -61,7 +61,12 @@ function http(app, path, { subject, method = 'GET', body, headers = {} } = {}) {
       }
     );
     req.setTimeout(5000, () => req.destroy(new Error('synthetic HTTP fixture timed out')));
-    req.on('error', reject);
+    req.on('error', (error) => {
+      if (error.code !== 'ECONNREFUSED') return reject(error);
+      const labelled = new Error('account HTTP fixture refused the connection', { cause: error });
+      labelled.code = 'FIXTURE_ACCOUNT_HTTP_ECONNREFUSED';
+      reject(labelled);
+    });
     req.end(bytes);
   });
 }
@@ -1088,38 +1093,68 @@ test(
       const browser = await chromium.launch({
         executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium'
       });
-      t.after(() => browser.close());
-      const page = await browser.newPage({ viewport: { width: 390, height: 780 } });
-      page.setDefaultTimeout(8000);
-      await page.route('**/*', async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin !== origin) return route.abort();
-        const headers = await request.allHeaders();
-        const result = await f.request(url.pathname + url.search, {
-          subject: owner,
-          method: request.method(),
-          ...(headers[scopeHeader] ? { headers: { [scopeHeader]: headers[scopeHeader] } } : {}),
-          ...(request.postData() ? { body: request.postDataJSON() } : {})
+      let closing = false;
+      const pendingRoutes = new Set();
+      try {
+        const page = await browser.newPage({ viewport: { width: 390, height: 780 } });
+        page.setDefaultTimeout(8000);
+        await page.route('**/*', (route) => {
+          if (closing) return route.abort().catch(() => {});
+          const forward = (async () => {
+            const request = route.request();
+            const url = new URL(request.url());
+            if (url.origin !== origin) return route.abort();
+            const headers = await request.allHeaders();
+            if (closing) return;
+            const result = await f.request(url.pathname + url.search, {
+              subject: owner,
+              method: request.method(),
+              ...(headers[scopeHeader] ? { headers: { [scopeHeader]: headers[scopeHeader] } } : {}),
+              ...(request.postData() ? { body: request.postDataJSON() } : {})
+            });
+            if (!closing) {
+              try {
+                await route.fulfill({
+                  status: result.status,
+                  headers: result.headers,
+                  body: result.raw
+                });
+              } catch (error) {
+                if (!closing) throw error;
+              }
+            }
+          })();
+          pendingRoutes.add(forward);
+          return forward.finally(() => pendingRoutes.delete(forward));
         });
-        return route.fulfill({ status: result.status, headers: result.headers, body: result.raw });
-      });
-      await page.goto(origin + '/?timelineOriginal=' + scope + '#' + conversationId + '~cancelled');
-      await page.locator('[data-turn-id="cancelled"]').waitFor();
-      const button = page.getByRole('button', { name: '继续原任务', exact: true });
-      assert.equal(await button.count(), 1);
-      assert.equal(
-        await page
-          .locator('[data-turn-id="interrupted"]')
-          .getByRole('button', { name: '继续原任务' })
-          .count(),
-        1
-      );
-      const acknowledged = page.waitForResponse((response) =>
-        response.url().endsWith('/interrupted/work')
-      );
-      await button.click();
-      assert.equal((await acknowledged).status(), 202);
+        await page.goto(
+          origin + '/?timelineOriginal=' + scope + '#' + conversationId + '~cancelled'
+        );
+        await page.locator('[data-turn-id="cancelled"]').waitFor();
+        const button = page.getByRole('button', { name: '继续原任务', exact: true });
+        assert.equal(await button.count(), 1);
+        assert.equal(
+          await page
+            .locator('[data-turn-id="interrupted"]')
+            .getByRole('button', { name: '继续原任务' })
+            .count(),
+          1
+        );
+        const acknowledged = page.waitForResponse((response) =>
+          response.url().endsWith('/interrupted/work')
+        );
+        await button.click();
+        assert.equal((await acknowledged).status(), 202);
+      } finally {
+        // Stop Playwright polling and drain callbacks while the account HTTP fixture is alive.
+        closing = true;
+        const inFlight = [...pendingRoutes];
+        try {
+          await browser.close();
+        } finally {
+          await Promise.allSettled(inFlight);
+        }
+      }
     } else {
       assert.equal((await post('interrupted', 'work', binding)).status, 202);
     }
