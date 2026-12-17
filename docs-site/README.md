@@ -14,6 +14,22 @@ This directory owns the bilingual product introduction, trial and operator paths
 
 Open http://127.0.0.1:8080/. The pages use relative links that also work below the production mount. The automated check verifies the nested path and all exact generated outputs. No new package is needed.
 
+
+To preview the production mount locally, run these commands from the repository root instead:
+
+    node docs-site/build.mjs
+    preview_dir="$(mktemp -d)"
+    mkdir "$preview_dir/fundlix"
+    cp -R docs-site/public/. "$preview_dir/fundlix/"
+    python3 -m http.server 8080 --bind 127.0.0.1 --directory "$preview_dir"
+
+If the quick-preview server is running, stop it first to free port 8080. Open
+http://127.0.0.1:8080/fundlix/ and http://127.0.0.1:8080/fundlix/zh-CN/. From the
+English home page, switch to 简体中文, then open the product tab and confirm it
+stays under /fundlix/zh-CN/. Stop the server with Ctrl+C when done; the temporary
+directory can then be removed. Canonical URLs and the sitemap still identify the
+production site. This recipe serves a local copy only; it does not publish anything.
+
 Change localized copy in content.mjs and shared layout/SEO in build.mjs, regenerate the public HTML and sitemap, then submit both sources and the outputs in the same pull request. Keep the roadmap and pilot claims distinct from release-backed product functionality. Link to the repository's current Node.js requirements rather than maintaining a second copy. Existing home section anchors remain stable.
 
 ## Publishing contract
