@@ -1,45 +1,101 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copy, slugs } from './content.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
-const en = 'index.html';
-const zh = 'zh-CN/index.html';
-const host = 'https://docs-verification.invalid';
-const mount = '/fundlix/';
-const anchors = ['try', 'verify', 'operate', 'limits'];
-const commands = ['docker compose up --build --wait', 'npm run agent -- --case document-compare'];
-const html = Object.fromEntries([en, zh].map((file) => [file, readFileSync(resolve(root, file), 'utf8')]));
-for (const [page, content] of Object.entries(html)) {
-  const locale = page === en ? 'en' : 'zh-CN';
-  const peer = page === en ? zh : en;
-  const publicPath = mount + page.replace(/index\.html$/, '');
-  assert.ok(content.includes('<html lang="' + locale + '"'));
-  assert.ok(content.includes('name="viewport"'), page + ' responsive viewport');
-  assert.match(content, /<main>/);
-  assert.equal([...content.matchAll(/<h1[ >]/g)].length, 1);
-  const ids = [...content.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(ids, anchors);
-  for (const command of commands) assert.ok(content.includes(command));
-  assert.ok(content.includes('git clone --branch main https://github.com/hpoenixf/fundlix.git'));
-  const stable = page === en ? 'README at that tag' : '该标签下的 README';
-  assert.ok(content.includes(stable), page + ' distinguishes source from a stable tag');
-  const relative = [...content.matchAll(/\bhref="([^"]+)"/g)].map((match) => match[1])
-    .filter((url) => !/^https?:/.test(url));
-  let peerLinked = false;
-  for (const href of relative) {
-    const url = new URL(href, host + publicPath);
-    assert.equal(url.origin, host, href);
-    assert.ok(url.pathname.startsWith(mount), href + ' escapes nested mount');
-    const target = url.pathname.slice(mount.length) + (url.pathname.endsWith('/') ? 'index.html' : '');
-    assert.ok(existsSync(resolve(root, target)), href + ' target exists');
-    if (url.hash) assert.ok(html[target]?.includes('id="' + url.hash.slice(1) + '"'), href);
-    if (target === peer) peerLinked = true;
-  }
-  assert.ok(peerLinked, page + ' language switch');
-  assert.ok(relative.some((href) => href.endsWith('docs.css')), page + ' style uses a relative URL');
-  assert.ok(!content.includes('<script'), page + ' preview runs without scripts');
-  assert.ok(!content.includes('>=26') && !content.includes('24.24'), page + ' links to current supported Node range');
-  console.log(page + ': locale, nested route, relative links, prerequisites and commands verified');
+const build = fileURLToPath(new URL('build.mjs', import.meta.url));
+execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
+const base = 'https://hpoenixf.com/fundlix/';
+const zh = 'zh-CN/';
+const files = ['assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml'];
+const pages = slugs.flatMap((slug) => [slug, zh + slug]);
+const expectedFiles = [...files, ...pages.map((p) => p + 'index.html')].sort();
+function actualFiles(path = '') {
+  return readdirSync(resolve(root, path), { withFileTypes: true }).flatMap((entry) => {
+    const name = path + entry.name;
+    if (entry.isDirectory()) return actualFiles(name + '/');
+    assert.ok(entry.isFile(), 'nonregular output: ' + name);
+    return [name];
+  });
 }
+assert.deepEqual(actualFiles().sort(), expectedFiles, 'Public allowlist drift');
+const docs = new Map(
+  pages.map((page) => [page, readFileSync(resolve(root, page, 'index.html'), 'utf8')])
+);
+const titleSet = new Set();
+const descriptionSet = new Set();
+for (const [page, html] of docs) {
+  const chinese = page.startsWith(zh);
+  const route = chinese ? page.slice(zh.length) : page;
+  const locale = chinese ? copy.zh.language : copy.en.language;
+  const peer = chinese ? route : zh + route;
+  const label = base + page;
+  assert.ok(html.includes('<html lang="' + locale + '"'), label);
+  assert.equal((html.match(/<h1>/g) ?? []).length, 1, label);
+  const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+  const description = html.match(/name="description" content="([^"]+)"/)?.[1];
+  assert.ok(title && !titleSet.has(title), 'distinct title: ' + label);
+  assert.ok(description && !descriptionSet.has(description), 'distinct description: ' + label);
+  titleSet.add(title);
+  descriptionSet.add(description);
+  assert.equal((html.match(/<link rel="canonical" /g) ?? []).length, 1, label);
+  assert.equal(
+    (html.match(/<link rel="alternate" hreflang="(?:en|zh-CN|x-default)"/g) ?? []).length,
+    3,
+    label
+  );
+  assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1, label);
+  assert.ok(html.includes('<link rel="canonical" href="' + label + '">'), label);
+  assert.ok(html.includes('hreflang="en" href="' + base + route + '"'), label);
+  assert.ok(html.includes('hreflang="zh-CN" href="' + base + zh + route + '"'), label);
+  assert.ok(html.includes('hreflang="x-default" href="' + base + route + '"'), label);
+  assert.ok(html.includes('property="og:url" content="' + label + '"'), label);
+  assert.ok(html.includes('property="og:image" content="' + base + 'assets/xiaoling.png"'), label);
+  assert.ok(!html.includes('noindex'), label);
+  let hasPeer = false;
+  for (const match of html.matchAll(/\bhref="([^"]+)"/g)) {
+    const href = match[1];
+    if (/^https?:\/\//.test(href) && !href.startsWith(base)) continue;
+    const next = new URL(href, label);
+    assert.ok(next.href.startsWith(base), href + ' left deployment mount');
+    const target = next.pathname.slice('/fundlix/'.length);
+    const file = target + (target.endsWith('/') || target === '' ? 'index.html' : '');
+    assert.ok(lstatSync(resolve(root, file)).isFile(), page + ' -> ' + href);
+    if (next.hash)
+      assert.ok(
+        docs.get(target)?.includes('id="' + decodeURIComponent(next.hash.slice(1)) + '"'),
+        page + ' -> ' + href
+      );
+    if (target === peer && !/^https?:\/\//.test(href)) hasPeer = true;
+  }
+  assert.ok(hasPeer, label + ' has a relative language switch');
+  if (route === '' || route === 'try/') {
+    for (const id of ['try', 'verify', 'operate', 'limits'])
+      assert.ok(html.includes('id="' + id + '"'), label);
+  }
+}
+const sitemap = readFileSync(resolve(root, 'sitemap.xml'), 'utf8');
+const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+assert.deepEqual(locs.sort(), pages.map((page) => base + page).sort());
+for (const loc of sitemap.matchAll(/<url>(.*?)<\/url>/g)) {
+  const slug = loc[1]
+    .match(/<loc>([^<]+)<\/loc>/)[1]
+    .slice(base.length)
+    .replace(/^zh-CN\//, '');
+  assert.ok(loc[1].includes('hreflang="en" href="' + base + slug + '"'));
+  assert.ok(loc[1].includes('hreflang="zh-CN" href="' + base + zh + slug + '"'));
+  assert.ok(loc[1].includes('hreflang="x-default" href="' + base + slug + '"'));
+}
+const png = readFileSync(resolve(root, 'assets/xiaoling.png'));
+assert.equal(png.readUInt32BE(16), 1254);
+assert.equal(png.readUInt32BE(20), 1254);
+assert.match(
+  readFileSync(resolve(root, 'assets/fundlix-logo.svg'), 'utf8'),
+  /<title[^>]*>Fundlix<\/title>/
+);
+console.log(
+  '10 canonical pages, 14 allowlisted files, reciprocal locales, nested links, legacy anchors, sitemap and assets verified'
+);
