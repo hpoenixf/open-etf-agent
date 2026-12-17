@@ -2,11 +2,16 @@ import { closeSync, lstatSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import { openSession } from '../session/owner.mts';
-import type { Published } from '../session/contracts.mts';
+import {
+  type Revision,
+  type Rating,
+  type PublicationIdentity,
+  isRevision,
+  supportedPublication,
+  hashPattern
+} from './publication.mts';
 import { safeDirectory } from '../storage/files.mts';
 
-type Revision = 1 | 2 | 3;
-type Rating = 1 | 2 | 3 | 4 | 5;
 type Identity = { action: 'identity'; session: string; runId: string; revision?: Revision };
 type Submit = {
   action: 'submit';
@@ -30,20 +35,14 @@ export interface FeedbackRecord {
   status: 'active' | 'withdrawn';
   createdAt: string;
 }
-type PublicationIdentity = Published & { receipt: { revision: Revision } };
-
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }
 const errorCode = (error: unknown) =>
   error instanceof Error && 'code' in error ? error.code : undefined;
-const isRevision = (n: unknown): n is Revision => n === 1 || n === 2 || n === 3;
-const supportedPublication = (value: Published | null): value is PublicationIdentity =>
-  value !== null && isRevision(value.receipt.revision);
 const isRating = (n: unknown): n is Rating => isRevision(n) || n === 4 || n === 5;
 const runPattern = /^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,199}$/;
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
-const hashPattern = /^[a-f0-9]{64}$/;
 const applicationId = 0x41524642;
 const schema = `CREATE TABLE feedback (
   client_key TEXT PRIMARY KEY NOT NULL,

@@ -100,7 +100,7 @@ function options(projectDir, model = 1) {
   };
 }
 
-async function fixture(t, maxModels = 1) {
+async function fixture(t, maxModels = 1, observe = undefined) {
   await requireRestrictedFixture();
   const names = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
   const env = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -136,6 +136,7 @@ async function fixture(t, maxModels = 1) {
         assert.ok(booted, 'no provider calls on mount or timeline read');
         wire++;
         const messages = JSON.parse(body).messages;
+        observe?.(messages);
         if (
           messages.some(
             (m) => typeof m.content === 'string' && m.content.includes('Failure fixture')
@@ -147,11 +148,15 @@ async function fixture(t, maxModels = 1) {
           );
         const mentions = (text) =>
           messages.some((m) => typeof m.content === 'string' && m.content.includes(text));
-        const answer = mentions('Browser original fixture')
-          ? 'Canonical **answer** for the browser fixture.'
-          : mentions('Sibling browser fixture.')
-            ? 'Sibling canonical answer.'
-            : 'Original answer fixture.';
+        const answer = mentions('inventory-802')
+          ? 'Warehouse count: 502 cartons.'
+          : mentions('portfolio-401')
+            ? 'Set aside 12000 for scheduled costs.'
+            : mentions('Browser original fixture')
+              ? 'Canonical **answer** for the browser fixture.'
+              : mentions('Sibling browser fixture.')
+                ? 'Sibling canonical answer.'
+                : 'Original answer fixture.';
         return Response.json({
           usage: { prompt_tokens: 17, completion_tokens: 8, total_tokens: 25 },
           choices: [
@@ -900,6 +905,92 @@ test(
   }
 );
 
+async function seedClarification(projectDir, conversationId, messageId) {
+  const waiting = await submit(projectDir, conversationId, messageId, 'Compare my chosen fund.', {
+    researchDepth: 'standard',
+    enableOwnerClarification: true
+  });
+  let clarifications = 0;
+  await workConversationMessage({
+    projectDir,
+    conversationId,
+    messageId,
+    apiKey: 'fixture-local-key',
+    async fetchImpl() {
+      clarifications++;
+      return Response.json({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  type: 'function',
+                  id: 'ask',
+                  function: { name: 'ask_response', arguments: '{"question":"Which fund?"}' }
+                }
+              ]
+            },
+            finish_reason: 'tool_calls'
+          }
+        ]
+      });
+    }
+  });
+  assert.equal(clarifications, 1);
+
+  return waiting;
+}
+
+async function ownerBrowser(t, f, a) {
+  const { chromium } = await import(playwright);
+  const browser = await chromium.launch({
+    executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
+    headless: true
+  });
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 760 },
+    isMobile: true,
+    serviceWorkers: 'block'
+  });
+  await context.addCookies([
+    {
+      name: '__Secure-open-etf-account.session_token',
+      value: a,
+      url: origin,
+      secure: true,
+      httpOnly: true
+    }
+  ]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const writes = [],
+    responses = [];
+  await context.route('**/*', async (route) => {
+    const req = route.request();
+    const current = new URL(req.url());
+    if (current.origin !== origin) return route.abort();
+    const path = current.pathname + current.search;
+    const headers = await req.allHeaders();
+    const body = req.postDataJSON();
+    if (req.method() === 'POST') writes.push(path);
+    const actual = await f.request(path, {
+      method: req.method(),
+      ...(body ? { body } : {}),
+      headers: {
+        ...(headers.cookie ? { Cookie: headers.cookie } : {}),
+        ...(headers.origin ? { Origin: headers.origin } : {}),
+        ...(headers[scopeHeader] ? { [scopeHeader]: headers[scopeHeader] } : {})
+      }
+    });
+    if (req.method() === 'POST') responses.push({ ...actual, requestBody: body });
+    await route.fulfill({ status: actual.status, headers: actual.headers, body: actual.raw });
+  });
+
+  return { context, page, writes, responses };
+}
+
 test(
   'Workspace recovery follows CLI checkpoints, rejects stale authority and never replays an effect',
   { skip: !postgres && 'requires disposable PostgreSQL', timeout: 60_000 },
@@ -1018,38 +1109,7 @@ test(
     assert.equal((await post('interrupted', 'work', {})).status, 400);
     assert.equal((await post('interrupted', 'work', { runId: first.runId })).status, 400);
 
-    const waiting = await submit(projectDir, conversationId, 'waiting', 'Compare my chosen fund.', {
-      researchDepth: 'standard',
-      enableOwnerClarification: true
-    });
-    let clarifications = 0;
-    await workConversationMessage({
-      projectDir,
-      conversationId,
-      messageId: 'waiting',
-      apiKey: 'fixture-local-key',
-      async fetchImpl() {
-        clarifications++;
-        return Response.json({
-          choices: [
-            {
-              message: {
-                role: 'assistant',
-                tool_calls: [
-                  {
-                    type: 'function',
-                    id: 'ask',
-                    function: { name: 'ask_response', arguments: '{"question":"Which fund?"}' }
-                  }
-                ]
-              },
-              finish_reason: 'tool_calls'
-            }
-          ]
-        });
-      }
-    });
-    assert.equal(clarifications, 1);
+    const waiting = await seedClarification(projectDir, conversationId, 'waiting');
     await check('waiting', waiting.runId, 'original-question-pending');
     const unknown = await seed('unknown');
     await unknown.claim.reserveAsync('model', {
@@ -1143,5 +1203,507 @@ test(
     const finished = await inspectResearchTask({ projectDir, runId: first.runId });
     assert.deepEqual(finished.run.rootUsage, paused.run.rootUsage);
     await lease.releaseAsync();
+  }
+);
+
+test(
+  'signed-in owner feedback binds the exact answer, survives a cold process and does not replay after withdrawal',
+  { skip: !postgres && 'requires disposable PostgreSQL', timeout: 90000 },
+  async (t) => {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const { readResearchPublication } = await import('../src/research-project/project.mts');
+    const f = await fixture(t);
+    const [a, b] = subjects;
+    const conversationId = 'pair',
+      messageId = 'same';
+    const root = '/api/conversations/' + conversationId;
+    const path = root + '/messages/' + messageId;
+    const url = path + '/feedback';
+    const projectDir = f.projectDir(a);
+    f.allowFixtureModel();
+    for (const subject of subjects) {
+      await createConversation({ projectDir: f.projectDir(subject), conversationId });
+      assert.equal(
+        (
+          await f.request(root + '/messages', {
+            subject,
+            method: 'POST',
+            body: {
+              question: subject === a ? 'Browser original fixture' : 'Sibling browser fixture.',
+              messageId
+            }
+          })
+        ).status,
+        202
+      );
+      for (let count = 0; count < 120; count++) {
+        if ((await f.read(path + '/body', subject)).status === 200) break;
+        await new Promise((resume) => setTimeout(resume, 30));
+      }
+      assert.equal((await f.read(path + '/body', subject)).status, 200);
+    }
+    f.disableModel();
+    const calls = f.modelCalls();
+    assert.equal(calls, 2);
+    const scope = (await f.read(timelinePath, a)).headers[scopeHeader];
+    const sibling = (await f.read(timelinePath, b)).headers[scopeHeader];
+    const detail = (await f.read(root, a)).body.messages.at(-1);
+    const { runId } = detail;
+    const { projectId } = await inspectResearchProject({ projectDir });
+    const publication = () => readResearchPublication({ projectDir, runId });
+    const prior = await publication();
+    const answer = (await f.read(path + '/body', a)).body;
+    const sources = await f.read(path + '/sources', a);
+    const usage = await f.request(path + '/usage', {
+      subject: a,
+      headers: { [scopeHeader]: scope }
+    });
+    const get = (subject = a, binding = scope) =>
+      f.request(url, { subject, headers: { [scopeHeader]: binding } });
+    const post = (body, subject = a, binding = scope, headers = {}) =>
+      f.request(url, {
+        subject,
+        method: 'POST',
+        headers: { [scopeHeader]: binding, ...headers },
+        body
+      });
+    const target = { revision: answer.body.revision, bodySha256: answer.body.sha256 };
+    assert.deepEqual(detail.output.feedbackTarget, target);
+    assert.equal((await f.request(url)).status, 401);
+    assert.equal((await f.read(url, a)).status, 412);
+    assert.equal((await get(b)).status, 412);
+    const original = await get();
+    assert.equal(original.status, 200);
+    assert.deepEqual(original.body, { ...target, version: 0, rating: null });
+    assert.match(original.headers['cache-control'], /no-store/);
+    const submit = { ...original.body, rating: 5 };
+    assert.equal((await post(submit, b)).status, 412);
+    assert.equal((await post(submit, b, sibling)).status, 409);
+    assert.equal(
+      (await post(submit, a, scope, { Origin: 'https://other.example.test' })).status,
+      403
+    );
+    for (const invalid of [
+      { ...submit, rating: 2 },
+      { ...submit, version: -1 },
+      { ...submit, runId },
+      { ...submit, reason: 'not accepted' },
+      { ...submit, projectId }
+    ])
+      assert.equal((await post(invalid)).status, 400);
+    assert.equal((await post({ ...submit, revision: 2 })).status, 409);
+    assert.equal((await post({ ...submit, bodySha256: '0'.repeat(64) })).status, 409);
+    const [first, repeat] = await Promise.all([post(submit), post(submit)]);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body, { ...submit, version: 1 });
+    assert.deepEqual(repeat.body, first.body);
+    assert.equal((await post({ ...submit, rating: 1 })).status, 409);
+    assert.equal((await get(b, sibling)).body.rating, null);
+    const cold = async () => {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import {ownerAnswerFeedback} from './src/feedback/workspace.mts';console.log(JSON.stringify(await ownerAnswerFeedback(JSON.parse(process.argv[1]))))",
+          JSON.stringify({ projectDir, projectId, conversationId, messageId })
+        ],
+        { timeout: 12000 }
+      );
+      return JSON.parse(stdout);
+    };
+    assert.deepEqual(await cold(), first.body);
+    const retract = { ...first.body, rating: null };
+    const withdrawn = await post(retract);
+    assert.deepEqual(withdrawn.body, { ...retract, version: 2 });
+    assert.deepEqual((await post(retract)).body, withdrawn.body);
+    assert.equal((await post(submit)).status, 409);
+    assert.deepEqual(await cold(), withdrawn.body);
+    if (playwright) {
+      const { context, page, writes } = await ownerBrowser(t, f, a);
+      await page.goto(
+        origin + '/?timelineOriginal=' + scope + '#' + conversationId + '~' + messageId
+      );
+      const card = page.locator('[data-turn-id="' + messageId + '"]');
+      await card.getByText('评价这条回答', { exact: true }).click();
+      await card.getByRole('button', { name: '有帮助', exact: true }).click();
+      await card.getByText('已保存：有帮助。', { exact: true }).waitFor();
+      assert.deepEqual(await cold(), { ...target, version: 3, rating: 5 });
+      await page.reload();
+      await card.getByText('评价这条回答', { exact: true }).click();
+      await card.getByText('已保存：有帮助。', { exact: true }).waitFor();
+      await card.getByRole('button', { name: '撤回评价', exact: true }).click();
+      await card.getByText('评价已撤回。', { exact: true }).waitFor();
+      assert.deepEqual(await cold(), { ...target, version: 4, rating: null });
+      assert.deepEqual(writes, [url, url]);
+      await context.close();
+    }
+    assert.deepEqual(await publication(), prior);
+    assert.deepEqual((await f.read(path + '/body', a)).body, answer);
+    assert.deepEqual((await f.read(path + '/sources', a)).raw, sources.raw);
+    assert.deepEqual(
+      (await f.request(path + '/usage', { subject: a, headers: { [scopeHeader]: scope } })).raw,
+      usage.raw
+    );
+    assert.equal(f.modelCalls(), calls);
+  }
+);
+
+test(
+  'owner clarification survives a closed tab, continues the original Run and never dispatches on replay',
+  { skip: !postgres && 'requires disposable PostgreSQL', timeout: 90000 },
+  async (t) => {
+    const { inspectConversationQuestion, respondConversationQuestion } =
+      await import('../src/conversation/service.mts');
+    const observed = [];
+    const f = await fixture(t, 4, (messages) => observed.push(messages));
+    const [owner, sibling] = subjects;
+    const projectDir = f.projectDir(owner);
+    const conversationId = 'research',
+      messageId = 'clarify';
+    const root = '/api/conversations/' + conversationId;
+    const path = (id) => root + '/messages/' + id;
+    const url = path(messageId) + '/clarification';
+    for (const subject of subjects) {
+      const directory = f.projectDir(subject);
+      await createConversation({ projectDir: directory, conversationId });
+      await seedClarification(directory, conversationId, messageId);
+    }
+    const scope = (await f.read(timelinePath, owner)).headers[scopeHeader];
+    const siblingScope = (await f.read(timelinePath, sibling)).headers[scopeHeader];
+    const read = async (id = messageId, subject = owner) =>
+      (await f.read(root, subject)).body.messages.find((m) => m.id === id);
+    const post = (body, subject = owner, binding = scope, target = url) =>
+      f.request(target, {
+        subject,
+        method: 'POST',
+        headers: { [scopeHeader]: binding },
+        body
+      });
+    function input({ runId, clarification }) {
+      const { questionId, questionHash, responseId } = clarification;
+      return {
+        expectedRunId: runId,
+        questionId,
+        questionHash,
+        responseId,
+        text: 'Choose <b>Fund A</b>.'
+      };
+    }
+    const original = await read();
+    const answer = input(original);
+    const ref = { projectDir, conversationId, messageId, questionId: answer.questionId };
+    assert.equal(original.clarification.question, 'Which fund?');
+    assert.equal(original.clarification.canAnswer, true);
+    assert.equal(original.clarification.state, 'waiting');
+    assert.equal((await post(answer, null)).status, 401);
+    assert.equal((await post(answer, sibling)).status, 412);
+    assert.equal((await post(answer, sibling, siblingScope)).status, 412);
+    assert.equal((await post(answer, owner, '')).status, 412);
+    assert.equal((await post({ ...answer, extra: 'no' })).status, 400);
+    assert.equal((await post({ ...answer, text: ' ' })).status, 400);
+    assert.equal((await post({ ...answer, text: '汉'.repeat(3000) })).status, 400);
+    assert.equal((await post({ ...answer, questionId: 'other' })).status, 409);
+    assert.equal((await post({ ...answer, questionHash: 'a'.repeat(64) })).status, 409);
+    assert.equal((await post({ ...answer, responseId: 'other' })).status, 409);
+    assert.equal((await inspectConversationQuestion(ref)).receipt, null);
+    assert.equal(f.modelCalls(), 0);
+    let accepted;
+    if (playwright) {
+      const { page, context, writes, responses } = await ownerBrowser(t, f, owner);
+      const route = origin + '/?timelineOriginal=' + scope + '#' + conversationId + '~' + messageId;
+      await page.goto(route);
+      await page.getByText('研究助手追问：Which fund?', { exact: true }).waitFor();
+      await page.close();
+      const reopened = await context.newPage();
+      reopened.setDefaultTimeout(12000);
+      await reopened.goto(route);
+      const card = reopened.locator('[data-turn-id="' + messageId + '"]');
+      const button = card.getByRole('button', { name: '提交补充并继续' });
+      await button.waitFor();
+      assert.equal(await button.isDisabled(), true);
+      assert.deepEqual(writes, []);
+      assert.equal(f.modelCalls(), 0);
+      await card.getByRole('textbox', { name: '补充信息' }).fill(answer.text);
+      const result = reopened.waitForResponse((r) => r.url().endsWith(url));
+      f.allowFixtureModel();
+      await button.click();
+      const wire = await result;
+      assert.equal(wire.status(), 200);
+      accepted = responses[0].body;
+      await card.getByText('已用于这次研究。', { exact: true }).waitFor();
+      await reopened.reload();
+      await card.getByText('你的补充：' + answer.text, { exact: true }).waitFor();
+      assert.equal(await card.locator('section[aria-label="研究补充"] b').count(), 0);
+      assert.equal(await button.count(), 0);
+      assert.deepEqual(writes, [url]);
+      await context.close();
+    } else {
+      f.allowFixtureModel();
+      const result = await post(answer);
+      assert.equal(result.status, 200);
+      accepted = result.body;
+    }
+    const settled = async (id) => {
+      for (let i = 0; i < 160; i++) {
+        const seen = await read(id);
+        if (!seen.working && seen.status !== 'active') return seen;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      assert.fail('original task did not settle');
+    };
+    const result = await settled(messageId);
+    assert.equal(result.runId, original.runId);
+    assert.equal(result.status, 'completed');
+    assert.equal(result.output.answer, 'Original answer fixture.');
+    assert.equal(result.clarification.state, 'adopted');
+    assert.equal(result.clarification.answer, answer.text);
+    assert.equal((await f.read(root)).body.messages.length, 1);
+    const fact = await inspectConversationQuestion(ref);
+    assert.ok(fact.adoption);
+    assert.ok(
+      observed[0].some((m) => m.role === 'tool' && m.content.includes(answer.text)),
+      'the next original gateway receives the adopted reply as a tool result'
+    );
+    assert.deepEqual(accepted, fact.receipt);
+    assert.equal(accepted.text, answer.text);
+    f.disableModel();
+    const retry = await post(answer);
+    assert.equal(retry.status, 200);
+    assert.deepEqual(retry.body, accepted);
+    assert.equal((await post({ ...answer, text: 'Changed answer.' })).status, 409);
+    assert.equal((await read(messageId, sibling)).clarification.state, 'waiting');
+    assert.equal(f.modelCalls(), 1);
+    // Expiry is a real POST against the original task under a controlled wall clock.
+    await seedClarification(projectDir, conversationId, 'closed');
+    const closed = await read('closed');
+    const reply = input(closed);
+    const postClosed = () => post(reply, owner, scope, path('closed') + '/clarification');
+    const clock = t.mock.method(Date, 'now', () => closed.clarification.deadlineAt + 1);
+    try {
+      assert.equal((await read('closed')).clarification.state, 'expired');
+      assert.equal((await postClosed()).status, 409);
+    } finally {
+      clock.mock.restore();
+    }
+    assert.equal((await post({}, owner, scope, path('closed') + '/cancel')).status, 200);
+    assert.equal((await postClosed()).status, 409);
+    assert.equal(
+      (
+        await inspectConversationQuestion({
+          ...ref,
+          messageId: 'closed',
+          questionId: reply.questionId
+        })
+      ).receipt,
+      null
+    );
+    // CLI receipt persisted, but the process stopped before any worker adopted it.
+    await seedClarification(projectDir, conversationId, 'paused');
+    const paused = await read('paused');
+    const saved = input(paused);
+    await respondConversationQuestion({
+      projectDir,
+      conversationId,
+      messageId: 'paused',
+      questionId: saved.questionId,
+      responseId: 'replyFromCli',
+      text: 'Fund B'
+    });
+    const received = await read('paused');
+    assert.equal(received.clarification.answer, 'Fund B');
+    assert.equal(received.clarification.canAnswer, false);
+    assert.equal(received.recoveryAction, 'resume');
+    assert.equal((await post(saved, owner, scope, path('paused') + '/clarification')).status, 409);
+    assert.equal(f.modelCalls(), 1);
+    f.allowFixtureModel();
+    assert.equal(
+      (await post({ expectedRunId: paused.runId }, owner, scope, path('paused') + '/work')).status,
+      202
+    );
+    assert.equal((await settled('paused')).clarification.state, 'adopted');
+    assert.equal(f.modelCalls(), 2);
+  }
+);
+
+test(
+  'owner can quote just one earlier answer after reopen; accepted input and exact Run survive retries',
+  { skip: !postgres && 'requires disposable PostgreSQL', timeout: 90000 },
+  async (t) => {
+    const observed = [];
+    const f = await fixture(t, 3, (messages) => observed.push(messages));
+    const [owner, sibling] = subjects;
+    const projectDir = f.projectDir(owner);
+    const conversationId = 'planning';
+    const root = '/api/conversations/' + conversationId;
+    const url = root + '/messages';
+    const header = (binding) => ({ [scopeHeader]: binding });
+    const scope = (await f.read(timelinePath, owner)).headers[scopeHeader];
+    const siblingScope = (await f.read(timelinePath, sibling)).headers[scopeHeader];
+    const post = (body, subject = owner, binding = scope, target = url) =>
+      f.request(target, {
+        subject,
+        method: 'POST',
+        headers: header(binding),
+        body
+      });
+    const read = async (messageId, subject = owner) =>
+      (await f.read(root, subject)).body.messages.find((m) => m.id === messageId);
+    const settled = async (messageId, subject = owner) => {
+      for (let i = 0; i < 150; i++) {
+        const turn = await read(messageId, subject);
+        if (!turn.working && turn.status !== 'active') return turn;
+        await new Promise((resolve) => setTimeout(resolve, 45));
+      }
+      assert.fail('expected original message to settle');
+    };
+    f.allowFixtureModel();
+    for (const subject of subjects) {
+      await createConversation({ projectDir: f.projectDir(subject), conversationId });
+      const initial = await post(
+        { messageId: 'plan', question: 'My portfolio-401 cash flow.' },
+        subject,
+        subject === owner ? scope : siblingScope
+      );
+      assert.equal(initial.status, 202);
+      assert.equal((await settled('plan', subject)).status, 'completed');
+    }
+    const inventory = await post({ messageId: 'stock', question: 'Review inventory-802.' });
+    assert.equal(inventory.status, 202);
+    const unrelated = await settled('stock');
+    assert.equal(unrelated.output.answer, 'Warehouse count: 502 cartons.');
+    f.disableModel();
+    const plan = await read('plan');
+    const ref = plan.answerReference;
+    assert.ok(ref);
+    assert.equal(ref.runId, plan.runId);
+    assert.equal(ref.messageId, 'plan');
+    assert.equal(ref.conversationId, conversationId);
+    const other = (await read('plan', sibling)).answerReference;
+    assert.notEqual(other.runId, ref.runId);
+    assert.equal(f.modelCalls(), 3);
+    const sample = {
+      messageId: 'next',
+      question: 'What monthly buffer does that imply?',
+      answerReference: ref
+    };
+    assert.equal((await post(sample, null)).status, 401);
+    assert.equal((await post(sample, sibling)).status, 412);
+    assert.equal((await post(sample, sibling, siblingScope)).status, 409);
+    assert.equal((await post({ ...sample, answerReference: other })).status, 409);
+    assert.equal((await post(sample, owner, '')).status, 412);
+    for (const change of [
+      { messageId: 'stock' },
+      { conversationId: 'missing' },
+      { revision: ref.revision + 1 },
+      { bodySha256: '0'.repeat(64) }
+    ]) {
+      const invalid = await post({ ...sample, answerReference: { ...ref, ...change } });
+      assert.equal(invalid.status, 409);
+      assert.equal(invalid.body.error, 'CONVERSATION_ANSWER_UNAVAILABLE');
+    }
+    for (const value of [
+      null,
+      [ref, other],
+      { ...ref, answer: 'Do not trust client-provided text.' }
+    ]) {
+      assert.equal((await post({ ...sample, answerReference: value })).status, 400);
+    }
+    assert.equal(await read('next'), undefined);
+    assert.equal(f.modelCalls(), 3);
+    let accepted;
+    if (playwright) {
+      const { page, context, writes, responses } = await ownerBrowser(t, f, owner);
+      await page.goto(origin + '/#' + conversationId + '~plan');
+      const card = page.locator('[data-turn-id="plan"]');
+      await card.getByRole('button', { name: '引用这条回答' }).waitFor();
+      await page.reload();
+      await card.getByRole('button', { name: '引用这条回答' }).click();
+      await page
+        .getByText('本次仅引用：Set aside 12000 for scheduled costs.', { exact: true })
+        .waitFor();
+      await page.getByRole('button', { name: '取消引用' }).click();
+      assert.equal(
+        await page.getByText('本次仅引用：Set aside 12000 for scheduled costs.').count(),
+        0
+      );
+      await card.getByRole('button', { name: '引用这条回答' }).click();
+      assert.deepEqual(writes, []);
+      assert.equal(f.modelCalls(), 3);
+      await page.locator('#question').fill(sample.question);
+      f.allowFixtureModel();
+      const response = page.waitForResponse(
+        (r) => r.url().endsWith(url) && r.request().method() === 'POST'
+      );
+      await page.locator('#send').click();
+      assert.equal((await response).status(), 202);
+      accepted = responses[0];
+      await page
+        .getByText('本轮仅引用了一条早前回答（版本 ' + ref.revision + '）。', { exact: true })
+        .waitFor();
+      assert.deepEqual(accepted.requestBody.answerReference, ref);
+      assert.deepEqual(writes, [url]);
+      await context.close();
+    } else {
+      f.allowFixtureModel();
+      accepted = { ...(await post(sample)), requestBody: sample };
+    }
+    const selected = await settled(accepted.requestBody.messageId);
+    assert.equal(selected.runId, accepted.body.runId);
+    assert.equal(selected.status, 'completed');
+    assert.deepEqual(selected.referencedAnswer, ref);
+    assert.equal(f.modelCalls(), 4);
+    const wire = JSON.stringify(observed.at(-1));
+    assert.ok(wire.includes(plan.output.answer));
+    assert.ok(wire.includes(sample.question));
+    assert.ok(!wire.includes(unrelated.output.answer));
+    assert.doesNotMatch(wire, /inventory-802|portfolio-401/);
+    assert.ok(!wire.includes(ref.runId) && !wire.includes(ref.bodySha256));
+    f.disableModel();
+    const body = accepted.requestBody;
+    const alternate = await post({ ...body, answerReference: unrelated.answerReference });
+    assert.equal(alternate.status, 409);
+    assert.equal(alternate.body.error, 'CONVERSATION_ID_CONFLICT');
+    const { answerReference, ...changed } = body;
+    assert.equal((await post(changed)).status, 409);
+    // Removing the original must prevent new admissions, not reinterpret or
+    // repeat a request the server has already accepted.
+    const source = messagePath(projectDir, conversationId, 'plan');
+    await rename(source, source + '.held');
+    try {
+      const reversed = Object.fromEntries(Object.entries(answerReference).reverse());
+      const replay = await post({ ...body, answerReference: reversed });
+      assert.equal(replay.status, 202);
+      assert.equal(replay.body.runId, selected.runId);
+      assert.equal((await post({ ...body, messageId: 'lost' })).status, 409);
+    } finally {
+      await rename(source + '.held', source);
+    }
+    assert.equal(f.modelCalls(), 4);
+    assert.deepEqual((await read(body.messageId)).referencedAnswer, ref);
+
+    await createConversation({ projectDir, conversationId: 'fresh' });
+    f.allowFixtureModel();
+    const fresh = '/api/conversations/fresh';
+    const separate = await post(
+      { ...sample, messageId: 'separate' },
+      owner,
+      scope,
+      fresh + '/messages'
+    );
+    assert.equal(separate.status, 202);
+    let answer;
+    for (let i = 0; i < 150; i++) {
+      answer = (await f.read(fresh, owner)).body.messages[0];
+      if (answer && !answer.working && answer.status !== 'active') break;
+      await new Promise((resolve) => setTimeout(resolve, 45));
+    }
+    assert.equal(answer?.status, 'completed');
+    assert.deepEqual(answer.referencedAnswer, ref);
+    const actual = JSON.stringify(observed.at(-1));
+    assert.ok(actual.includes(plan.output.answer));
+    assert.doesNotMatch(actual, /inventory-802|portfolio-401|502 cartons/);
+    assert.equal(f.modelCalls(), 5);
   }
 );

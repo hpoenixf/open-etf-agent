@@ -87,3 +87,53 @@ qualification environment. The request-usage fixture uses a single Run with a
 reported parent request, a refused child, a response without counts and an
 unknown final attempt. It compares the result in another process and checks
 scope isolation. The provider transport is synthetic, not a paid acceptance.
+
+## Feedback on one published answer
+
+Apply the optional migration once, after the base schema, with the same restricted role:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v runtime_role="$OPEN_ETF_RUNTIME_ROLE" \
+  -f scripts/deploy/postgres-answer-feedback.sql
+```
+
+Reopen the signed-in Workspace. Under a published answer choose **评价这条回答**,
+then **有帮助**, **一般**, or **没帮助**. Choose **撤回评价** to clear the current
+rating. Without this migration, existing answers remain readable and these
+controls are hidden. A lost confirmation means the outcome is unknown; use
+**重新读取** to check it before trying another change.
+
+Feedback belongs to the original Session publication and workspace, not the
+conversation as a whole. A changed answer requires a fresh review. PostgreSQL
+retains an append-only history of ratings and withdrawals keyed by the original
+Run, revision and digests, without copying answer text. A withdrawal adds a
+null rating rather than deleting history. A rating never invokes a model,
+edits a report, sends a notification, modifies memory, or changes a score.
+
+## Replying to an existing research question
+
+When an ordinary Owner task opted in to clarification and is waiting, open
+its original turn and use **补充信息 → 提交补充并继续**. The reply goes to
+that question on the same Run. Continuing can use the remaining authorized
+model budget. Opening the turn, refreshing it or retrying an acknowledged
+reply does not start work. The original question and reply stay on the turn.
+
+If the worker stopped between receipt and adoption, **继续原任务** explicitly
+continues with the stored reply. A cancelled or expired question cannot take
+a new answer. A conflicting reply is not an edit. This uses the existing
+ordinary Session interaction table, not a new topic, permission or child
+interaction. It does not enable clarification on unrelated tasks.
+
+## Quoting a previous answer
+
+Opening history does not add anything to the composer. Choose **引用这条回答**
+on an eligible, published Owner answer. Review the preview or choose **取消引用**
+before sending a new question. Only the selected answer is used as untrusted
+context (up to 1,400 UTF-8 bytes); the original question, unrelated turns and
+automatic memory do not accompany it. A quote grants no data or tool access.
+This option is for ordinary questions, not PDF attachments or scheduled runs.
+
+At admission the server rechecks the original conversation, message, Run,
+revision and answer digest. If the answer has changed or is unavailable,
+select again. Once accepted, retrying the same request reuses that decision
+and Run. Replacing the answer requires a new message. No migration is needed.
