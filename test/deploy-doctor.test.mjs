@@ -41,6 +41,39 @@ test('first-start and optional services are distinct from missing required confi
   assert.equal(live.code, 1, live.stderr);
   assert.equal(JSON.parse(live.stdout).checks.configuration.code, 'LIVE_CONFIG_REQUIRED');
 });
+test('doctor accepts only a complete union of bounded Node ranges', async (t) => {
+  const directory = await fixture(t);
+  const current = process.versions.node;
+  const major = Number(current.split('.')[0]);
+  await mkdir(join(directory, 'src'));
+  await writeFile(join(directory, 'src', 'gui-cli.mjs'), '');
+  await writeFile(
+    join(directory, 'package-lock.json'),
+    JSON.stringify({
+      lockfileVersion: 3,
+      packages: { '': { name: 'open-etf-agent', version: '1.3.13' } }
+    })
+  );
+  for (const [node, code] of [
+    [`>=1.0.0 <2 || >=${current} <${major + 1}`, 'SUPPORTED'],
+    [`>=1.0.0 <2 || >=${major + 1}.0.0 <${major + 2}`, 'NODE_UNSUPPORTED'],
+    [`>=${current} <${major + 1} || *`, 'ENGINE_RANGE_UNAVAILABLE'],
+    [`>=${current} <${major + 1} || >=2.0.0 <2`, 'ENGINE_RANGE_UNAVAILABLE']
+  ]) {
+    await writeFile(
+      join(directory, 'package.json'),
+      JSON.stringify({
+        name: 'open-etf-agent',
+        version: '1.3.13',
+        engines: { node },
+        dependencies: {}
+      })
+    );
+    const result = await cli('--json', '--root', directory, '--project', directory);
+    assert.equal(JSON.parse(result.stdout).checks.runtime.code, code, node);
+  }
+});
+
 test('version mismatch and inaccessible path are separate, with no path or config content in the report', async (t) => {
   const directory = await fixture(t);
   const path = join(directory, 'private-configuration-name');
