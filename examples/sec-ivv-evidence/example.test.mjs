@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { extractFee, inspectFiling, MAX_BYTES } from './example.mjs';
+
+const heading = '<p>iShares Core S&amp;P 500 ETF</p><p>IVV | NYSE Arca</p>' +
+  '<p>Summary Prospectus — July 31, 2026</p>';
+const row = '<tr><td>Total Annual Fund Operating Expenses</td><td>0.03</td><td>%</td></tr>';
+const html = (markup, prefix = heading) => prefix + '<table>' + markup + '</table>';
+const extract = value => extractFee(new TextEncoder().encode(value));
+
+test('extracts the one exact fee row, not the management fee', () => {
+  const management = '<tr><td>Management Fee</td><td>0.05%</td></tr>';
+  assert.deepEqual(extract(html(management + row)), { displayed: '0.03%', basisPoints: 3 });
+});
+test('rejects duplicate rows rather than choosing by order', () => {
+  assert.throws(() => extract(html(row + row)), /SEC_FEE_AMBIGUOUS/);
+});
+test('rejects a non-IVV filing', () => {
+  assert.throws(() => extract(html(row, heading.replace('IVV', 'VOO'))), /SEC_FILING_IDENTITY/);
+});
+test('rejects malformed fee instead of returning a number', () => {
+  assert.throws(() => extract(html(row.replace('0.03', 'N/A'))), /SEC_FEE_FORMAT/);
+});
+test('rejects non-filing or unavailable content', () => {
+  assert.throws(() => extract('<p>Access denied</p>'), /SEC_FEE_MISSING/);
+});
+test('rejects oversized bytes and malformed UTF-8', () => {
+  assert.throws(() => extractFee(new Uint8Array(MAX_BYTES + 1)), /SEC_INPUT_SIZE/);
+  assert.throws(() => extractFee(new Uint8Array([0xc0, 0xc1])), /SEC_INPUT_ENCODING/);
+});
+test('reads synthetic fee evidence through actual local MCP without live provider use', async () => {
+  const value = await inspectFiling();
+  assert.equal(value.mode, 'synthetic');
+  assert.equal(value.fee.basisPoints, 7);
+  assert.equal(value.networkRequests, 0);
+  assert.equal(value.evidence.mcp.serverName, 'sec-ivv-local-example');
+  assert.match(value.evidence.text, /not SEC data/);
+  assert.match(value.originalHtmlSha256, /^[a-f0-9]{64}$/);
+});
+
+test('reads only a deliberately selected local filing; input origin remains unverified', async () => {
+  const temp = await mkdtemp(resolve('test-sec-ivv-'));
+  try {
+    const file = join(temp, 'filing.html');
+    await writeFile(file, html(row));
+    const result = await inspectFiling(file);
+    assert.equal(result.mode, 'operator-local-file-unverified-origin');
+    assert.equal(result.fee.basisPoints, 3);
+    assert.equal(result.currency, null);
+    assert.equal(result.networkRequests, 0);
+    assert.doesNotMatch(JSON.stringify(result), /filing\.html|test-sec-ivv-/);
+    await writeFile(file, new Uint8Array(MAX_BYTES + 1));
+    await assert.rejects(inspectFiling(file), /SEC_INPUT_SIZE/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
