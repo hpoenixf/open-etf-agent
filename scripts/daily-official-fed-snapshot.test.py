@@ -61,6 +61,23 @@ class FedSnapshot(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse(payload, retrieved)
 
+    def test_duplicate_normalized_url_and_instant_does_not_consume_snapshot_slots(self):
+        same_instant = 'Wed, 16 Dec 2026 23:00:00 +0000'
+        older = 'Tue, 15 Dec 2026 18:00:00 -0500'
+        distinct = [item(article.replace('a.htm', f'b{i:02}.htm'), day=older) for i in range(10)]
+        data = (header + item(contents='First accepted summary.')
+                + item(article + '#official', day=same_instant, contents='Repeated summary.')
+                + item(day=older) + b''.join(distinct) + footer)
+        rows = parse(data, retrieved)
+        self.assertEqual(len(rows), 12)
+        keys = [(row['publishedAt'], row['url']) for row in rows]
+        self.assertEqual(keys, sorted(set(keys), reverse=True))
+        self.assertEqual(rows[0]['summary'], 'First accepted summary.')
+        self.assertEqual([row['publishedAt'] for row in rows if row['url'] == article],
+                         ['2026-12-16T23:00:00Z', '2026-12-15T23:00:00Z'])
+        self.assertEqual({row['url'] for row in rows},
+                         {article, *(article.replace('a.htm', f'b{i:02}.htm') for i in range(10))})
+
     def test_returns_at_most_twelve_items(self):
         rows = parse(header + b''.join(item(article.replace('a.htm', str(i) + '.htm')) for i in range(14)) + footer, retrieved)
         self.assertEqual(len(rows), 12)

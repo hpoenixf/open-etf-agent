@@ -71,6 +71,7 @@ def records(data, fetched_at):
     if root.tag != 'rss' or root.find('channel') is None:
         raise ValueError('expected RSS channel')
     results = []
+    seen = set()
     for item in root.findall('./channel/item')[:60]:
         url = (item.findtext('link') or '').strip()
         parsed = urlsplit(url)
@@ -85,7 +86,12 @@ def records(data, fetched_at):
             when = stamp(item.findtext('pubDate'))
         except (ValueError, TypeError, OverflowError):
             continue
-        results.append({'publisher': 'federal-reserve', 'url': parsed._replace(fragment='').geturl(),
+        url = parsed._replace(fragment='').geturl()
+        key = (url, when)
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append({'publisher': 'federal-reserve', 'url': url,
                         'publishedAt': when, 'retrievedAt': fetched_at, 'title': title,
                         'summary': summary})
     return sorted(results, key=lambda item: (item['publishedAt'], item['url']), reverse=True)[:12]
