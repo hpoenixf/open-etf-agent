@@ -26,3 +26,11 @@ When a maintainer confirms a claim, record its confirmation time in the issue an
 - Provide a reproducible acceptance command, expected result and useful failure case, without credentials, paid models, production or private data.
 - Put the PR checklist in the issue: link and scope, the exact test command and result, one negative case when relevant, applicable formatting/lint/CI, and anything not exercised. Never ask anyone to paste private data or a credential.
 - Use confirmed claims and public merged-PR history to decide eligibility, not guesses about how a contributor wrote the code. Do not apply the policy to older issues or automatically reject a submitted PR.
+
+## Upstream practices we borrow
+
+- [Apache Kafka contributor guide](https://kafka.apache.org/contributing/): make ownership visible before implementation, and connect the PR and its verification to the issue. Fundlix does this in GitHub rather than adding Jira or a separate review system.
+- [Kubernetes: help wanted and good first issue](https://www.kubernetes.dev/docs/guide/help-wanted/): make a first task bounded and ready to test; give returning contributors a route into useful open feature work. Fundlix keeps both routes in one queue with an explicit task-type line.
+- [Rust Reference contributor workflow](https://rust-lang.github.io/reference/dev-guide/process/index.html): a short claim comment makes intent visible. Fundlix treats `/claim` as a request pending maintainer confirmation rather than enabling an unrestricted self-assignment bot.
+
+The 48-hour priority window, 72-hour idle-claim expiry, and 3/4/3 queue mix are Fundlix choices, not requirements of those projects.
