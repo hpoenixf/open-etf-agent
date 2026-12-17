@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.3.13 · Workspace recovery, tool controls, and request usage](../handoffs/v1.3.13-workspace-run-controls.md)
 - [v1.3.12 · Runtime and Daily Brief diagnostics](../handoffs/v1.3.12-run-diagnostics.md)
 - [v1.3.11 · Read-only Owner conversation timeline](../handoffs/v1.3.11-owner-timeline.md)
 - [v1.3.10 · Report lifecycle inside Tool Host](../handoffs/v1.3.10-report-tool-ownership.md)

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.12",
-  "reviewedSource": "0940c5b85762df85a57f10eecccc7254ac30c904",
+  "reviewedVersion": "1.3.13",
+  "reviewedSource": "5674486540cb93fc5432526d32ac794342b448cc",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.12-run-diagnostics.md",
+  "evidence": "docs/handoffs/v1.3.13-workspace-run-controls.md",
   "layers": [
     {
       "id": "L1",
@@ -1105,15 +1105,15 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "Read-only Owner timeline",
-        "zh": "Owner 对话时间线"
+        "en": "Original-run recovery & usage",
+        "zh": "原任务恢复与用量"
       },
       "boundary": {
         "en": "Account-authenticated PG only",
         "zh": "仅已登录的 PostgreSQL 工作台"
       },
       "status": "enhanced",
-      "source": "src/gui-host/owner-timeline.mts",
+      "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {
         "slug": "agent-conversation-admission-task-continuation",
