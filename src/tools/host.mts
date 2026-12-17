@@ -1,3 +1,4 @@
+import { visualSourceId } from '../pdf/visual-proof.mts';
 import { projectControlProofs } from '../runtime/context.mts';
 import { ORIGINAL_READ_CORRECTION } from '../runtime/run-control.mts';
 import { validateOwnerWebPageInput } from '../web/policy.mts';
@@ -253,6 +254,8 @@ export async function createToolHost({
         fail('Web original artifact mismatch');
     }
     if (!source.pdf) return;
+    if (!isDeepStrictEqual(source.pdf.visual, pdf?.visual))
+      fail('PDF visual page differs from frozen selection');
     if (source.pdf.cell && !pdf?.verifyCell(source)) fail('PDF cell differs from frozen source');
     const original = await artifacts.read(source.pdf.originalArtifactId);
     if (
@@ -530,7 +533,27 @@ export async function createToolHost({
         return artifacts.put({ format: 'csv', content: selected.rows }, { signal });
       }
     },
-    save_report: report.binding
+    save_report: pdf?.visual
+      ? {
+          ...report.binding,
+          description:
+            'Save Markdown with [1] for the selected scanned page; mark every observation as unverified visual inference. Never describe it as native or validated text.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['text', 'sourceIds'],
+            properties: {
+              text: { type: 'string' },
+              sourceIds: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 1,
+                items: { type: 'string', enum: [visualSourceId(pdf.visual)] }
+              }
+            }
+          }
+        }
+      : report.binding
   };
   if (protection)
     bindings.create_csv.parameters = structuredClone(
@@ -543,24 +566,36 @@ export async function createToolHost({
       (pdfDocumentId !== undefined && allowedDocuments.includes(pdfDocumentId)))
   )
     bindings.read_pdf_page = {
-      description:
-        'Read one physical text-layer page from the operator-selected local PDF. No paths or URLs; extracted text is not visual inspection.',
+      description: pdf.visual
+        ? 'Get the identity of the selected scanned page. A separate visual input follows on success. Never treat this as native text.'
+        : 'Read one physical text-layer page from the operator-selected local PDF. No paths or URLs; extracted text is not visual inspection.',
       sourceResult: true,
       artifactEffects: true,
       parameters: {
         type: 'object',
         additionalProperties: false,
-        properties: { page: { type: 'integer', minimum: 1, maximum: 16 } },
+        properties: {
+          page: pdf.visual
+            ? { type: 'integer', enum: [pdf.visual.page] }
+            : { type: 'integer', minimum: 1, maximum: 16 }
+        },
         required: ['page']
       },
       validate(args) {
         fields(args, ['page']);
-        if (!safeInteger(args.page) || args.page < 1 || args.page > 16) fail('PDF_INVALID_PAGE');
+        if (
+          !safeInteger(args.page) ||
+          args.page < 1 ||
+          args.page > 16 ||
+          (pdf.visual && args.page !== pdf.visual.page)
+        )
+          fail('PDF_INVALID_PAGE');
       },
       execute: ({ page }: { page: number }, context) => pdf.readPage(page, context)
     };
   if (
     pdf &&
+    !pdf.visual &&
     pdfInput?.snapshot?.schemaVersion === 'pdf-input-snapshot@2' &&
     Object.hasOwn(bindings, 'read_pdf_page')
   ) {

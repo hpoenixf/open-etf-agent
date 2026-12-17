@@ -117,6 +117,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   follow-up list --project DIR --project-id UUID [--id ID | --after CURSOR]
   follow-up due --project DIR --project-id UUID --as-of ISO_INSTANT --approve-due-read
   run submit --project DIR --run ID --question TEXT_FILE (--manifest SHA256 | --approve-public-fetch) [--skill ID]
+      [--send-image-page N] (one scanned PDF page only; requires direct Responses and all live approvals)
       [--approve-provider --approve-data --approve-cost]
       [--knowledge-vectors JSON_FILE] [--report-delivery artifact-required@1] [--specialists JSON_FILE] [--memory-mode temporary | --memory-mode selected --memory-entries JSON_FILE | --memory-intents JSON_FILE] [--task-time JSON_FILE] [--schedule JSON_FILE]
   schedule confirm --project DIR --run ID --question TEXT_FILE --manifest SHA256 --schedule JSON_FILE --confirm-once
@@ -278,6 +279,7 @@ const specifications = {
     'run',
     'question',
     'manifest?',
+    'send-image-page?',
     'approve-public-fetch?',
     'approve-provider?',
     'approve-data?',
@@ -475,6 +477,7 @@ function taskResult(value: TaskView) {
     projectId: d.projectId,
     sourceManifestSha256: d.sourceManifestSha256,
     grantId: d.grantId,
+    ...(d.visualPdf ? { visualPdf: d.visualPdf } : {}),
     ...(d.skillId === undefined ? {} : { skillId: d.skillId }),
     ...(d.memoryMode === undefined ? {} : { memoryMode: d.memoryMode }),
     ...(d.specialistSelection ? { specialistSelection: d.specialistSelection } : {}),
@@ -935,6 +938,9 @@ export async function runResearchCli(
             'projectDir' | 'runId' | 'question' | 'sourceManifestSha256' | 'authorization'
           >
         > = {
+          ...(o['send-image-page'] === undefined
+            ? {}
+            : { sendImagePage: integer(o['send-image-page'], 1, 16) }),
           ...(o['skill'] === undefined ? {} : { skillId: o['skill'] }),
           ...(o['report-delivery'] === undefined ? {} : { reportDelivery: o['report-delivery'] })
         };

@@ -1,3 +1,9 @@
+import {
+  visualPacket,
+  visualStage,
+  checkVisualProposal,
+  type SelectedImage
+} from './visual-page-request.mts';
 import { wireToolDefinitions } from './tool-encoding.mts';
 import type { RecentContextProjector } from '../recent-context/dispatch.mts';
 import {
@@ -19,6 +25,7 @@ import type {
   TransportOptions
 } from './contracts.mts';
 type ResponsesConfig = TransportOptions & {
+  selectedImage?: SelectedImage;
   apiKey?: string;
   authorization?: GatewayGrant;
   maxOutputTokens?: number;
@@ -123,7 +130,8 @@ export function validateOpenAIReasoning(items: unknown): asserts items is readon
 function encode(
   { messages, tools, reasoningByCall = {}, finalOnly = false }: GatewayInput,
   maxOutputTokens: number,
-  standardTier?: true
+  standardTier?: true,
+  selectedImage?: SelectedImage
 ) {
   const input: InputItem[] = [];
   const seenCalls = new Set<string>(),
@@ -181,6 +189,7 @@ function encode(
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
     ...(finalOnly ? { tool_choice: 'none' } : {}),
+    ...(selectedImage ? visualPacket(selectedImage, messages, input) : {}),
     tools: wireToolDefinitions(finalOnly ? [] : tools).map(({ name, description, parameters }) => ({
       type: 'function',
       name,
@@ -300,10 +309,13 @@ export function createOpenAIResponsesGateway({
   observeTransport,
   ownerRecentContext,
   privateReference,
+  selectedImage,
   requireExactUsage,
   standardTier
 }: ResponsesConfig = {}) {
   if (
+    (selectedImage &&
+      (privateReference || ownerRecentContext || authorization?.dataApproved !== true)) ||
     authorization?.providerApproved !== true ||
     !(authorization?.syntheticDataApproved === true || authorization?.dataApproved === true) ||
     authorization?.costApproved !== true
@@ -330,7 +342,7 @@ export function createOpenAIResponsesGateway({
     inputBudget: Object.freeze({
       maxBytes: maxInputBytes,
       measure: (input: GatewayInput) =>
-        Buffer.byteLength(encode(input, maxOutputTokens, standardTier))
+        Buffer.byteLength(encode(input, maxOutputTokens, standardTier, selectedImage))
     }),
     ...(finalOnlyMaxInputBytes > maxInputBytes
       ? {
@@ -338,7 +350,7 @@ export function createOpenAIResponsesGateway({
             maxBytes: finalOnlyMaxInputBytes,
             measure: (input: GatewayInput) =>
               Buffer.byteLength(
-                encode({ ...input, finalOnly: true }, maxOutputTokens, standardTier)
+                encode({ ...input, finalOnly: true }, maxOutputTokens, standardTier, selectedImage)
               )
           })
         }
@@ -355,7 +367,16 @@ export function createOpenAIResponsesGateway({
       // Local encoding failures precede transport; do not classify them as
       // unknown provider outcomes or read optional private context first.
       const input = { messages, tools, reasoningByCall, finalOnly };
-      let body = encode(input, maxOutputTokens, standardTier);
+      if (
+        selectedImage &&
+        (!reservation ||
+          reservation.rootId !== reservation.runId ||
+          reservation.modelOrdinal !== visualStage(input, selectedImage.receipt) ||
+          (reservation.purpose && reservation.purpose !== 'main') ||
+          (finalOnly && reservation.modelOrdinal !== 3))
+      )
+        fail('PDF_VISUAL_RESERVATION');
+      let body = encode(input, maxOutputTokens, standardTier, selectedImage);
       const at = Date.now();
       let response: Response | undefined;
       try {
@@ -475,7 +496,9 @@ export function createOpenAIResponsesGateway({
                 usage: proposal.usage
               });
             } catch {}
-            return proposal;
+            return selectedImage
+              ? checkVisualProposal(selectedImage.receipt, reservation!.modelOrdinal, proposal)
+              : proposal;
           },
           callerSignal,
           ownerIdleTimeout
