@@ -481,6 +481,7 @@ function taskResult(value: TaskView) {
     sourceManifestSha256: d.sourceManifestSha256,
     grantId: d.grantId,
     ...(d.skillId === undefined ? {} : { skillId: d.skillId }),
+    ...(d.researchMethod ? { researchMethod: d.researchMethod } : {}),
     ...(d.memoryMode === undefined ? {} : { memoryMode: d.memoryMode }),
     ...(d.specialistSelection ? { specialistSelection: d.specialistSelection } : {}),
     ...(value.schedule ? { schedule: value.schedule } : {}),

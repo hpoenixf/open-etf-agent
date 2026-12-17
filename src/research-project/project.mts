@@ -1,3 +1,9 @@
+import { readProjectJson } from './project-json.mts';
+export { readProjectJson };
+import {
+  prepareResearchMethod,
+  validateFrozenResearchMethod
+} from '../research-suite/template-store.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
 import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
@@ -129,7 +135,7 @@ import {
   validateInteractionConfig
 } from '../human/interaction.mts';
 import { open, constants, rename, unlink, lstat } from 'node:fs/promises';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
@@ -994,26 +1000,6 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     fail('PROJECT_PLUGIN_CHILD_UNSUPPORTED');
   return JSON.parse(canonical({ ...input, limits, capabilities: [...caps].sort() }));
 }
-export async function readProjectJson<T = Fields>(path: string, limit = 2097152): Promise<T> {
-  await safeDirectory(dirname(resolve(path)));
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.size > limit) fail('PROJECT_UNSAFE_FILE');
-    const buffer = Buffer.alloc(limit + 1);
-    let size = 0;
-    while (size < buffer.length) {
-      const { bytesRead } = await file.read(buffer, size, buffer.length - size);
-      if (!bytesRead) break;
-      size += bytesRead;
-    }
-    const bytes = buffer.subarray(0, size);
-    if (bytes.length > limit) fail('PROJECT_UNSAFE_FILE');
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } finally {
-    await file.close();
-  }
-}
 async function immutableJson(directory: string, name: string, value: unknown) {
   await ensureSafeDirectory(directory);
   await publishImmutable(directory, name, Buffer.from(canonical(value) + '\n'));
@@ -1343,6 +1329,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   )
     fail('PROJECT_RESPONSE_NOT_ENABLED');
   validateFinancialMethods(record.definition);
+  validateFrozenResearchMethod(record.definition);
   validateResearchDepth(record.definition);
   validateOwnerWebExcerpts(record.definition);
   validateReasoningEffort(record.definition);
@@ -2735,6 +2722,7 @@ export async function submitResearchTask({
   taskTime,
   schedule,
   specialistSelection,
+  methodPreview,
   reportDelivery,
   expectedConfigSha256,
   expectedPostgresProjectId,
@@ -3124,10 +3112,19 @@ export async function submitResearchTask({
   if (ownerEvidenceReadRevision !== undefined)
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
   validateChatFirstHop(definition);
+  let confirmMethod: (() => Promise<void>) | undefined;
+  if (methodPreview !== undefined) {
+    // Only an explicit template selection enters this path. The original
+    // Project task, not the mutable template head, owns accepted work.
+    const selected = prepareResearchMethod(projectDir, definition, methodPreview);
+    definition.researchMethod = selected.binding;
+    confirmMethod = selected.confirm;
+  }
   if (prior && hash(prior) !== hash(definition)) fail('PROJECT_TASK_ALREADY_DEFINED');
   const opened = await assemble(projectDir, definition, { ownerMemoryCapture }, !prior);
   try {
     if (!prior) {
+      await confirmMethod?.();
       try {
         await immutableJson(join(projectDir, 'tasks'), runId + '.json', {
           definition,
@@ -3151,6 +3148,7 @@ export async function submitResearchTask({
           taskTime,
           schedule,
           specialistSelection,
+          methodPreview,
           reportDelivery,
           expectedConfigSha256,
           knowledgeVectorEvidence,

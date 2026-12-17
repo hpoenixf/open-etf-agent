@@ -139,8 +139,16 @@ export type SubmitTask = TaskRef &
     enableOwnerClarification?: boolean;
     ownerMemoryCapture?: unknown;
     specialistSelection?: unknown;
+    methodPreview?: unknown;
   };
 export type FrozenTask = UserSelection & {
+  researchMethod?: {
+    schemaVersion: 'research-template-method@1';
+    id: string;
+    revision: number;
+    templateSha256: string;
+    previewSha256: string;
+  };
   harness?: 'single-call@1';
   schemaVersion: string;
   runId: string;
