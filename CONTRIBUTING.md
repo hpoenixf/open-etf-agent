@@ -1,5 +1,33 @@
 # Contributing / 开发约定
 
+## First contribution / 第一次贡献
+
+Pick an [open good first issue](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Check the comments and linked PRs before starting. The issue defines the change; the checks below
+are examples, not a list of unclaimed tasks.
+
+先从上面的列表选一项，查看讨论和关联 PR，避免重复工作。改动范围看具体 Issue，下面的示例不代表任务还没人做。
+
+From a fresh checkout, use Node 26.11.1 (the CI version). Install once at the repository root:
+在新检出的仓库根目录安装一次锁定依赖：
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+```
+
+Run **one** matching check before and after your change. These checks use local fixtures only:
+no API key, database, mailbox or Workspace build. 改动前后各跑一次对应命令，无需密钥、数据库、邮箱或构建工作台。
+
+| Check / 检查项 | Command / 命令 |
+| --- | --- |
+| Missing delivery receipt / 回执缺失 | `node --test --test-name-pattern="^service retains" test/schedule-delivery-adapter-contract.test.mjs` |
+| ETF overlap / 持仓重叠度 | `node --test test/etf-compare.test.mjs` |
+| Null tool call ID / 流式调用 ID 为空 | `node --test --test-name-pattern="^null " test/stream-null-continuation.test.mjs` |
+
+Check that the intended test actually ran, with no failures or skips. Link the issue in your PR,
+describe the behavior covered, and include the command and result. Never paste secrets or private data.
+确认目标用例确实执行且无失败、无跳过。PR 请关联 Issue，写清验证的行为、命令和结果，不贴密钥或私人数据。
+
 ## Source layout and entry points / 源码与入口
 
 - Keep `npm run agent` (`src/agent/cli.mjs`) independent of product code. `npm run workspace` (`src/gui-cli.mjs`) starts the research product. Verify both with `node scripts/ci/quickstart-smoke.mjs` after a clean build.
