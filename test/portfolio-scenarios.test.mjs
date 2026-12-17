@@ -36,6 +36,14 @@ test('raw holdings CSV → checked projection, scenario, private JSON/CSV/HTML; 
   function run(args, raw = csv) {
     return spawnSync(process.execPath, [command, ...args], { input: raw, encoding: 'utf8' });
   }
+  const futureCsv = csv.replace('2030-01-31,40000.00', '2030-02-01,40000.00');
+  const rejected = run([...options, '--out', out], futureCsv);
+  assert.equal(rejected.status, 1);
+  assert.equal(rejected.stdout, '');
+  assert.match(rejected.stderr, /^INVALID_STATEMENT_ROW\n/);
+  assert.ok(!(await readdir(dir)).includes('report'));
+
+  // The same destination and a NAV on the snapshot date are valid.
   const cli = run([...options, '--out', out]);
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(cli.stderr, '');
@@ -52,6 +60,7 @@ test('raw holdings CSV → checked projection, scenario, private JSON/CSV/HTML; 
   assert.equal(report.comparisons[0].portfolioReturnBps, -1010);
   assert.equal(report.comparisons[0].postScenarioTotalCents, 8990000);
   assert.equal(report.comparisons[0].coverage.calculatedBps, 10000);
+  assert.equal(report.valuation.latestNavDate, '2030-01-31');
   assert.equal(report.valuation.mixedNavDates, true);
   const equity = report.comparisons[0].contributions.find((row) => row.assetId === 'DEMO:EQUITY');
   assert.deepEqual(
