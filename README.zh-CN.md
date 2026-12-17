@@ -5,6 +5,13 @@
 # Fundlix
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/fundlix-logo-dark.svg" />
+    <img src="docs/assets/brand/fundlix-logo.svg" alt="Fundlix" width="246" />
+  </picture>
+</p>
+
+<p align="center">
   <a href="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
   <a href="https://github.com/hpoenixf/fundlix/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/fundlix?label=release" alt="Latest release" height="20" /></a>
   <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
@@ -32,6 +39,8 @@
 本地工作台不会默认调用真实模型、开放公网或发邮件。托管环境的配置、私有数据和上线进度不随仓库提供。
 
 自行部署：[PostgreSQL](docs/hosted-project-postgres.md) · [访客服务](docs/guest-mode.md)。
+
+[品牌素材与吉祥物「小翎」](docs/brand.md#中文)
 
 [发版与模块快照](#versions) · [架构职责](#architecture) · [适用与安全边界](#scope) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [微信公众号](#wechat-public-account)
 

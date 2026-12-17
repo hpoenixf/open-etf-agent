@@ -7,6 +7,13 @@
 # Fundlix
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/fundlix-logo-dark.svg" />
+    <img src="docs/assets/brand/fundlix-logo.svg" alt="Fundlix" width="246" />
+  </picture>
+</p>
+
+<p align="center">
   <a href="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
   <a href="https://github.com/hpoenixf/fundlix/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/fundlix?label=release" alt="Latest release" height="20" /></a>
   <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
@@ -34,6 +41,8 @@ Just need a calculation? Run [ETF comparison](engineering/acceptance/ishares-etf
 The local workspace does not turn on live providers, public access, or email. The hosted deployment's configuration, private data, and rollout are separate from this repository and its releases.
 
 Self-hosting: [PostgreSQL](docs/hosted-project-postgres.md) · [Guest access](docs/guest-mode.md).
+
+[Brand assets and Xiaoling, the Fundlix mascot](docs/brand.md)
 
 [Releases and module snapshots](#versions) · [Architecture](#architecture) · [Scope and safety](#scope) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
 
