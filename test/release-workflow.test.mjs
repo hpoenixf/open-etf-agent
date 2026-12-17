@@ -75,7 +75,12 @@ test('native macOS verifies the same release-intent push independently', () => {
   assert.ok(macos.includes(pushTrigger));
   assert.doesNotMatch(yaml, /macos-release-verification|macos-latest|macos-15/);
   assert.doesNotMatch(portable, /macos-latest|macos-15|macos-storage-root/);
-  assert.equal(portable.match(/os: ubuntu-latest/g).length, 2);
+  const nodeLanes = [...portable.matchAll(/os: ubuntu-latest\n\s+node: '([0-9.]+)'/g)].map(
+    (entry) => entry[1]
+  );
+  assert.deepEqual(nodeLanes, ['22.23.2', '24.12.0', '26.8.1', '26.11.1']);
+  assert.match(portable, /node: '26\.11\.1'\n\s+release: true/);
+  assert.equal(portable.match(/release: true/g).length, 1);
   assert.match(portable, /Build and extract the real release archive/);
   assert.match(macos, /runs-on: macos-15/);
   assert.match(macos, /github\.sha == github\.event\.after/);
