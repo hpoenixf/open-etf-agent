@@ -15,10 +15,9 @@
 
 **Fundlix is a self-hosted workspace for wealth management and investment research.** Follow a citation back to its source, then reopen the original report without running the research again. Formerly Open ETF Agent.
 
-- **Try the product.** [Open the local research workspace](#try-workspace). Docker Compose starts the app and PostgreSQL together; the bundled example needs no model key.
-- **Learn how the Agent works.** [Run the offline CLI example](#quickstart). No database or model key needed. Inspect the resulting report, evidence manifest, and execution trace, or read [how the workspace saves and reopens a report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-verify-and-reopen-research).
+[Try the no-key workspace](#try-workspace) or [run the offline CLI](#quickstart).
 
-[Product guide and trial](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Architecture and runnable modules](#module-map) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
+[Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Module map](#module-map)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
@@ -41,7 +40,7 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
-**What you can verify.** This replay uses an HTML report generated from synthetic filings. In the report itself, its citations open the original PDF pages included in the bundle. [Reproduce the financial report](docs/financial-report.en.md#run-the-offline-example).
+The [synthetic report](docs/financial-report.en.md#run-the-offline-example) links back to the original sample PDF pages.
 
 <a id="try-workspace"></a>
 ## Try the research workspace
@@ -91,13 +90,13 @@ Request → authority and context → execution → original evidence → save �
 <a id="scope"></a>
 ## Scope and safety
 
-The offline demo is a fixture; live research and self-hosting are opt-in. Fundlix does not execute trades. Verify findings against original sources. Trusted plugins run local JavaScript without a sandbox; the PDF reader is not OCR or a hostile-file sandbox. Unknown dispatched requests are not automatically retried; stopping a host does not cancel a user task. [Before upgrading](docs/upgrade-guide.md), resolve or isolate incompatible active runs.
+No trade execution. Verify findings against original sources. Trusted plugins run local JavaScript without a sandbox; the PDF reader is not OCR or a hostile-file sandbox. Unknown dispatched requests are not automatically retried; stopping a host does not cancel a user task. [Before upgrading](docs/upgrade-guide.md), resolve or isolate incompatible active runs.
 
 <a id="live-evidence"></a>
-**Qualification is separate from demos:** consult the [verification index](docs/verification/README.md) for what was tested on each fixed build. Neither a completed run nor a passing fixture establishes financial accuracy or production readiness.
+[Verification records](docs/verification/README.md) specify what each build tested. Completion does not establish financial accuracy or production readiness.
 
 <a id="live-entry"></a>
-**Choose the right execution entry:** the demo CLI rejects `--live`; the project CLI can use an explicitly authorized provider. The [separate validation runner](docs/live-validation.md) is for fixed-input verification, not the default product entry. Other operators' keys, data and cost authorization are not inherited.
+Live research requires your own authorized provider. The [validation runner](docs/live-validation.md) is for fixed-input verification, not ordinary use. No inherited key, data or budget access.
 
 <a id="documentation"></a>
 ## Go deeper
@@ -121,9 +120,9 @@ Original code and accompanying original documentation are [MIT](LICENSE), Copyri
 
 [Repository layout and checks](CONTRIBUTING.md).
 
-See the [repository maintenance acceptance requirements](docs/verification/README.md#repository-maintenance).
+[Maintenance checks](docs/verification/README.md#repository-maintenance).
 
-Open an [issue](https://github.com/hpoenixf/fundlix/issues) with the **stage/commit, Node version, minimal reproduction, expected behavior and actual result**. Do not include keys, private material, databases, real holdings or unsanitized logs. For improvements, explain the concrete problem and how the change can be verified.
+Open an [issue](https://github.com/hpoenixf/fundlix/issues) with the **stage/commit, Node version, minimal reproduction, expected behavior and actual result**. Do not include keys, private material, databases, real holdings or unsanitized logs.
 
 <details>
 <summary>Older section bookmarks (expand)</summary>
