@@ -8,6 +8,14 @@ are examples, not a list of unclaimed tasks.
 
 先从上面的列表选一项，查看讨论和关联 PR，避免重复工作。改动范围看具体 Issue，下面的示例不代表任务还没人做。
 
+### Claim a starter issue / 认领新人任务
+
+Read the **Claiming** block at the top of each new starter issue before starting work, even if you use an AI tool to help. In the first 48 hours, a marked easy or intermediate issue is reserved for contributors with no previously merged Fundlix PR. Comment to claim; wait for maintainer confirmation, and hold at most one active claim at a time. After the stated deadline, an unclaimed issue opens to everyone. Starter feature tasks are open to everyone immediately. Existing claims and older issues are not changed. The same rules apply whether you work manually or with AI assistance; an already submitted PR is reviewed, not automatically rejected.
+
+先读新 Issue 首部的 **Claiming / 认领**。标记的简单或中等题前 48 小时优先未在 Fundlix 合过 PR 的贡献者；留言并等维护者确认，每人同时保留一项认领。到期还没人认领才对所有人开放。实际功能题从发布起对所有人开放。不追溯旧题和已有认领，也不以是否使用 AI 为判断依据。
+
+Maintainers: use the [starter issue template](.github/maintainer-good-first-issue.md) so the deadline and scope are visible in the issue itself.
+
 From a fresh checkout, use Node 26.11.1 (the CI version). Install once at the repository root:
 在新检出的仓库根目录安装一次锁定依赖：
 
