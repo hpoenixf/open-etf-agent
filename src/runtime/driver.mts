@@ -4,13 +4,11 @@ import type {
   Claim,
   Host,
   HostFactory,
-  Usage,
   PriorSchedule,
   Reservation,
   Saved,
   State,
   EventData,
-  Tool,
   SummaryInput,
   History,
   MemoryRef,
@@ -40,18 +38,12 @@ import {
   validateOpenAIReasoning
 } from '../providers/openai-responses.mts';
 import { RESEARCH_CONTROL } from './product-contract.mts';
-import { projectResearchToolMenu } from '../tools/research-tool-menu.mts';
+import { projectTurnTools } from './turn-tools.mts';
 import { finalizeFromOriginals } from './protected-final-originals.mts';
 import { currentOwnerRequest } from '../conversation/owner-context.mts';
-import {
-  readResearchNeeds,
-  researchNeedsInstruction,
-  RESEARCH_NEEDS_TOOL
-} from '../research-project/needs.mts';
+import { readResearchNeeds, researchNeedsInstruction } from '../research-project/needs.mts';
 import {
   canOfferMidrunIntent,
-  RESEARCH_INTENT_TOOL,
-  isDeepResearchNeedsActive,
   readDeepResearchProgress,
   deepResearchInstruction
 } from '../tools/research-intent.mts';
@@ -1198,31 +1190,16 @@ async function drive(
                     .filingPdfEvidence(currentOwnerRequest(question), state.messages)
                     .map((row) => row.sourceRef)
                 : [];
-            const phaseTools = (latestUsage: Usage) =>
+            const phaseTools = () =>
               phase === 'deliver'
                 ? []
                 : host.definitions.filter(
                     (tool) =>
-                      (tool.name !== 'propose_owner_memory' || state.rounds === 0) &&
-                      (tool.name !== RESEARCH_INTENT_TOOL ||
-                        !controlled ||
-                        state.rounds === 0 ||
-                        (phase !== 'output' &&
-                          canOfferMidrunIntent(
-                            researchProfile,
-                            state,
-                            latestUsage.model + 1,
-                            durable?.rootLimits?.model ?? budget.maxRounds,
-                            deadlineAt,
-                            budget.timeoutMs
-                          ))) &&
                       (phase !== 'output' || omitDebit(controlled, tool.name)) &&
                       (!dailyBudget ||
                         dailySearches < researchPolicy!.DAILY_SEARCH_MAX ||
                         !researchPolicy!.isDailySearchTool(tool.name)) &&
                       (phase !== 'compose' || tool.name === 'render_financial_chart') &&
-                      (tool.name !== RESEARCH_NEEDS_TOOL ||
-                        isDeepResearchNeedsActive(researchProfile, state.messages)) &&
                       (tool.name !== 'ask_response' ||
                         !ownerClarification ||
                         (slots >= 2 &&
@@ -1230,14 +1207,24 @@ async function drive(
                           !state.responseQuestion &&
                           !state.unknownEffects.length))
                   );
-            const toolsForTurn = async (): Promise<Tool[]> => {
-              const eligible = phaseTools(controlled ? await readRootUsage() : usage);
-              return toolMenu
-                ? projectResearchToolMenu(eligible, toolMenu, state.messages, {
-                    controlled,
-                    rounds: state.rounds
-                  })
-                : eligible;
+            const toolsForTurn = async () => {
+              const latestUsage = controlled ? await readRootUsage() : usage;
+              return projectTurnTools(phaseTools(), {
+                controlled,
+                state,
+                researchProfile,
+                toolMenu,
+                offerMidrunIntent: () =>
+                  phase !== 'output' &&
+                  canOfferMidrunIntent(
+                    researchProfile,
+                    state,
+                    latestUsage.model + 1,
+                    durable?.rootLimits?.model ?? budget.maxRounds,
+                    deadlineAt,
+                    budget.timeoutMs
+                  )
+              });
             };
             const stage = controlled
               ? researchPolicy!.evidenceMilestone(state.messages, budget)
@@ -1255,7 +1242,7 @@ async function drive(
               const memoryMessages = workingInput?.memoryLibrary
                 ? await projectMemory({ messages: state.messages, lookupState: lookupMemory })
                 : structuredClone(state.messages);
-              const mainTools = await toolsForTurn();
+              const { tools: mainTools } = await toolsForTurn();
               const chartFraming =
                 chartPromptRevision &&
                 ['read_supplied_chart_data', 'build_financial_chart'].every((name) =>
@@ -1654,7 +1641,7 @@ async function drive(
               });
               state.working.hash = sha256(JSON.stringify(state.working.messages));
             }
-            const mainTools = await toolsForTurn();
+            const { tools: mainTools, rejects } = await toolsForTurn();
             assertContextCapacity({
               messages: state.working.messages,
               tools: mainTools,
@@ -1959,11 +1946,7 @@ async function drive(
             validateProposal(proposal);
             if (phase === 'deliver' && proposal.kind !== 'final')
               throw failure('RESEARCH_FINAL_REQUIRED');
-            if (
-              toolMenu &&
-              proposal.kind === 'calls' &&
-              proposal.calls.some((call) => !mainTools.some((tool) => tool.name === call.name))
-            ) {
+            if (proposal.kind === 'calls' && proposal.calls.some((call) => rejects(call.name))) {
               await record('model_tool_menu_rejected', { round: state.rounds });
               throw failure('TOOL_NOT_IN_TURN_MENU');
             }

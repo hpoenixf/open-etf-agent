@@ -179,6 +179,7 @@ test('independent OpenAI route sends only after both Go denials, preserves tool 
     projectDir: directory,
     runId,
     question: 'Synthetic tool test.',
+    researchDepth: 'auto',
     expectedConfigSha256: project.configSha256,
     sourceManifestSha256: null,
     authorization: {
@@ -189,6 +190,7 @@ test('independent OpenAI route sends only after both Go denials, preserves tool 
     }
   });
   const ids = [],
+    menus = [],
     stop = new AbortController(),
     openAIKey = 'synthetic-alternate-not-a-key';
   const reasoning = {
@@ -212,6 +214,15 @@ test('independent OpenAI route sends only after both Go denials, preserves tool 
     fetchImpl: async (url, options, r) => {
       const body = JSON.parse(options.body);
       ids.push(body.model);
+      menus.push(
+        body.tools.map((wire) => {
+          assert.equal(wire.type, 'function');
+          if (wire.function) return wire.function;
+          const { name, description, parameters, strict } = wire;
+          assert.equal(strict, false);
+          return { name, description, parameters };
+        })
+      );
       if (url.href === OPENCODE_GO_CURRENT_ENDPOINT) {
         assert.equal(options.headers.authorization, 'Bearer ' + fakeKey);
         assert.ok(!JSON.stringify(body).includes(reasoning.encrypted_content));
@@ -266,6 +277,14 @@ test('independent OpenAI route sends only after both Go denials, preserves tool 
   const done = await workResearchTask(options);
   assert.equal(done.run.status, 'completed', JSON.stringify(done.run.snapshot));
   assert.equal(done.run.snapshot.answer, 'Synthetic tool answer.');
+  assert.ok(menus[0].some((tool) => tool.name === 'select_research_intent'));
+  assert.deepEqual(menus[1], menus[0]);
+  assert.deepEqual(menus[2], menus[0]);
+  assert.deepEqual(
+    menus[3],
+    menus[0].filter((tool) => tool.name !== 'select_research_intent'),
+    'an ordinary Auto continuation cannot restore the first-turn selector after a provider switch'
+  );
   assert.equal(done.run.rootUsage.model, 4);
   const tickets = await inspectResearchRequests({
     projectDir: directory,

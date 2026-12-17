@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readConversationTurn } from './service.mts';
 import { readResearchPublication, readResearchReport } from '../research-project/project.mts';
-import { classifyResearchRecovery } from '../research-project/recovery.mts';
+import {
+  classifyResearchRecovery,
+  inspectResearchRecovery
+} from '../research-project/recovery.mts';
+import { RESEARCH_DELIVERY_TOOL } from '../research-project/delivery-parts.mts';
 import { RESEARCH_CONTROL, evidenceMilestone } from '../research-project/control-policy.mts';
 import { dirname, resolve } from 'node:path';
 import { readTimeline } from '../runtime/observe.mts';
@@ -206,16 +210,28 @@ async function publicationIdentity(projectDir: string, run: Run) {
   }
 }
 
-function executionState(run: Run) {
+// Callers already resolved and checked the original conversation intent.
+// Only a local ordered delivery can need a committed receipt to classify it.
+export async function readConversationRecovery(projectDir: string, run: Run) {
+  const state = run.snapshot;
+  if (
+    state.phase === 'tool-dispatched' &&
+    state.proposal?.calls?.[state.cursor]?.name === RESEARCH_DELIVERY_TOOL
+  )
+    return (await inspectResearchRecovery({ projectDir, runId: run.runId })).recovery;
+  return classifyResearchRecovery(run);
+}
+
+async function executionState(projectDir: string, run: Run) {
   if (terminal(run.status)) return run.status;
   if (run.status !== 'active') return 'unknown';
   if (run.snapshot.phase === 'awaiting-response') return 'awaiting-response';
   // An idle, never-claimed turn isn't an interruption. An interruption never
   // grants authority to resume: the normal command rechecks the current fence.
   if (run.fence === 0) return 'active';
-  const recovery = classifyResearchRecovery(run);
+  const recovery = await readConversationRecovery(projectDir, run);
   if (recovery.action === 'wait-owner') return 'active';
-  return recovery.action === 'resume' ? 'recoverable' : 'interrupted';
+  return recovery.canResume && recovery.action !== 'settle-expiry' ? 'recoverable' : 'interrupted';
 }
 
 const schemaVersion = 'run-progress@1' as const;
@@ -247,7 +263,7 @@ export async function readConversationProgress(ref: MessageRef, after?: string) 
     cursor: events.at(-1)?.cursor ?? null,
     snapshot: {
       status: timeline.status,
-      execution: executionState(run),
+      execution: await executionState(ref.projectDir, run),
       publication: await publicationIdentity(ref.projectDir, run),
       omitted
     },

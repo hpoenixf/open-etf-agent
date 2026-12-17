@@ -1883,7 +1883,6 @@ async function assemble(
                 endpoint: config.gateway.endpoint,
                 model: config.gateway.model,
                 researchProfile: effectiveProfile(definition),
-                allowMidrunIntent: midrunIntentEnabled(definition),
                 reasoningEffort: definition.reasoningEffort,
                 reasoningEffortProfile: config.ownerReasoningEffort,
                 stream: config.gateway.stream ?? false
@@ -2014,7 +2013,6 @@ async function assemble(
             apiKey,
             authorization: definition.authorization,
             researchProfile: effectiveProfile(definition),
-            allowMidrunIntent: midrunIntentEnabled(definition),
             stream: config.gateway.stream ?? false,
             fetchImpl: fetchImpl
               ? (url, options, r) =>
@@ -3594,11 +3592,14 @@ export async function approveProjectMemoryIntent({
 }
 
 // Read original owner records; context supplied by callers is never a reservation proof.
-export async function inspectResearchRequests({
-  projectDir,
-  runId,
-  reservations
-}: TaskRef & { reservations: Pick<Reservation, 'rootId' | 'modelOrdinal'>[] }) {
+export async function inspectResearchRequests(
+  {
+    projectDir,
+    runId,
+    reservations
+  }: TaskRef & { reservations: Pick<Reservation, 'rootId' | 'modelOrdinal'>[] },
+  includeUsage = false
+) {
   const definition = await readTask(projectDir, runId),
     project = await readProjectRecord(projectDir),
     binding = projectPostgres(project) ?? null;
@@ -3658,9 +3659,9 @@ export async function inspectResearchRequests({
         fail('PROJECT_REQUEST_ROOT');
       seen.add(identity.modelOrdinal);
     }
-    const primary = await admission.inspectReservations(reservations);
-    const alternate = await directAdmission?.inspectReservations(reservations);
-    const google = await geminiAdmission?.inspectReservations(reservations);
+    const primary = await admission.inspectReservations(reservations, includeUsage);
+    const alternate = await directAdmission?.inspectReservations(reservations, includeUsage);
+    const google = await geminiAdmission?.inspectReservations(reservations, includeUsage);
     const tickets = primary.map((ticket, i) => {
       const backup = alternate?.[i],
         gemini = google?.[i];

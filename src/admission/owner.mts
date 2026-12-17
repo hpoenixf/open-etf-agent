@@ -7,6 +7,13 @@ import {
 } from '../session/owner.mts';
 import { requireDeclaredPostgresBinding } from '../postgres/runtime-selection.mts';
 import { readAdmissionReservation } from './reservation.mts';
+import { originalProviderUsage, type ProviderUsage } from '../providers/request-usage.mts';
+import {
+  attachRequestUsage,
+  expireWaiting,
+  saveRequestUsage,
+  type UsageTicket
+} from './request-usage.mts';
 import { admissionTransitionStatement } from './transition.mts';
 import { localRows } from '../runtime/local-rows.mts';
 import { assertAdmissionWorkspace } from '../postgres/owner-binding.mts';
@@ -678,7 +685,8 @@ async function openAdmissionOwner(
     requestId: string,
     reservation: Reservation,
     from: State,
-    to: State
+    to: State,
+    usage?: ProviderUsage
   ): Steps<void> {
     const original = yield* readRow<Ticket>(
       `SELECT ${ticketColumns} FROM requests WHERE request_id=$1`,
@@ -702,7 +710,10 @@ async function openAdmissionOwner(
       ...(to === 'dispatched' ? { to, deadlineCutoff: updatedAt } : { to })
     });
     const updated = yield ['change', sql, ...params];
-    if (updated === 1) return;
+    if (updated === 1) {
+      if (postgres) yield* saveRequestUsage(requestId, from, to, usage);
+      return;
+    }
     if (to === 'cancelled') {
       const row = yield* readRow<Pick<Ticket, 'state'>>(
         'SELECT state FROM requests WHERE request_id=$1',
@@ -712,18 +723,21 @@ async function openAdmissionOwner(
     }
     fail('ADMISSION_STATE_CONFLICT');
   }
-  const transition = (requestId: string, reservation: Reservation, from: State, to: State) =>
-    runQueueSteps(transitionSteps(requestId, reservation, from, to));
+  const transition = (
+    requestId: string,
+    reservation: Reservation,
+    from: State,
+    to: State,
+    usage?: ProviderUsage
+  ) => runQueueSteps(transitionSteps(requestId, reservation, from, to, usage));
   // Local and PostgreSQL use the same queue policy. Only the adapter
   // deciding how to execute each statement differs.
-  const expireWaitingSql =
-    "UPDATE requests SET state='cancelled',updated_at=$1 WHERE state IN ('queued','admitted') AND deadline_at<=$2";
   function* enqueueSteps(
     reservation: Reservation,
     modelRoute?: string
   ): Steps<{ requestId: string; deadline: number }> {
     const cutoff = Date.now();
-    yield ['change', expireWaitingSql, cutoff, cutoff];
+    yield* expireWaiting(cutoff, Boolean(postgres));
     const identity = reservationId(reservation);
     const existing = yield* readRow<RequestRow>(
       'SELECT request_id FROM requests WHERE reservation_id=$1',
@@ -810,7 +824,7 @@ async function openAdmissionOwner(
     runQueueSteps(enqueueSteps(reservation, modelRoute));
   function* acquireSteps(requestId: string): Steps<boolean> {
     const cutoff = Date.now();
-    yield ['change', expireWaitingSql, cutoff, cutoff];
+    yield* expireWaiting(cutoff, Boolean(postgres));
     if ((yield* activeCountSteps()) >= capacity) return false;
     const first = yield* readRow<RequestRow>(
       "SELECT request_id FROM requests WHERE state='queued' ORDER BY sequence LIMIT 1"
@@ -871,9 +885,13 @@ async function openAdmissionOwner(
     );
     return value ? yield* projectRowSteps(value.request_id) : null;
   }
-  function* reservationsSteps(identities: readonly ReservationKey[]): Steps<(TicketView | null)[]> {
+  function* reservationsSteps(
+    identities: readonly ReservationKey[],
+    usage: boolean
+  ): Steps<(UsageTicket | null)[]> {
     const results = [];
     for (const identity of identities) results.push(yield* reservationSteps(identity));
+    if (usage && postgres) yield* attachRequestUsage(results);
     return results;
   }
   function* snapshotSteps(): Steps<Snapshot> {
@@ -915,8 +933,8 @@ async function openAdmissionOwner(
     snapshot: () => readSteps(snapshotSteps()),
     inspect: (ticketId: string) => readSteps(projectRowSteps(ticketId)),
     inspectReservation: (identity: ReservationKey) => readSteps(reservationSteps(identity)),
-    inspectReservations: (identities: readonly ReservationKey[]) =>
-      readSteps(reservationsSteps(identities))
+    inspectReservations: (identities: readonly ReservationKey[], usage = false) =>
+      readSteps(reservationsSteps(identities, usage))
   };
   if (nativeReader)
     return Object.freeze({
@@ -2006,7 +2024,13 @@ async function openAdmissionOwner(
               false,
               postgres ? await inspectForAdmission(session, runId) : session.inspect(runId)
             );
-            await transition(requestId, reservation, 'dispatched', 'completed');
+            await transition(
+              requestId,
+              reservation,
+              'dispatched',
+              'completed',
+              originalProviderUsage(result, input.reservation)
+            );
             return result;
           } catch (error) {
             if (pendingExpiry) await pendingExpiry;

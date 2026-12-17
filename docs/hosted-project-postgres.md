@@ -57,3 +57,33 @@ A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch def
 Rollback before new writes: stop both roles, restore the paired checkpoint and original launcher. After any new state, first reconcile newer claims, debits, publications and outboxes; never restart an old timer against a stale SQLite copy. An unknown attempt remains held.
 
 For the opt-in follow-up ledger in the same restricted runtime database, see [Owner-confirmed research follow-ups](research-follow-ups.md). The extra migration is not needed for ordinary chats, scheduling or mail.
+
+## Request usage for signed-in Owners
+
+On runtime schema v1, apply the additive capability **once** as the migration
+owner before starting the Workspace and Worker. The same file is included
+under `dist/scripts/deploy/` in a build. Do not rerun the base schema.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v runtime_role="$OPEN_ETF_RUNTIME_ROLE" \
+  -f scripts/deploy/postgres-request-usage.sql
+```
+
+Open a conversation and expand **模型用量** below its answer. This performs a
+read, not a retry. Each row is an original model reservation, including child
+work. A pre-dispatch cancellation and an uncertain dispatch are different:
+only the former is marked unsent. Earlier or unmigrated Runs remain readable,
+but missing token counts are unknown, never inferred from logs or filled with
+zero. A completed request need not include a usage receipt.
+
+Groups combine only the same provider, protocol and model, showing coverage
+per field. Chat Completions and Responses use their own reported token counts;
+Gemini output includes reported thought tokens. A total is shown only when
+the provider supplied it. These are partial model counters, not a bill or a
+quota; reading them does not grant model or tool access.
+
+To verify, run `bash scripts/acceptance/v118-postgres.sh` in its disposable
+qualification environment. The request-usage fixture uses a single Run with a
+reported parent request, a refused child, a response without counts and an
+unknown final attempt. It compares the result in another process and checks
+scope isolation. The provider transport is synthetic, not a paid acceptance.

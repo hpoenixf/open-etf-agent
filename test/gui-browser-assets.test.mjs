@@ -36,6 +36,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'owner-memory.mts',
     'owner-timeline.mts',
     'public-pdf-navigation.mts',
+    'request-usage.mts',
     'saved-research.mts',
     'schedule-management-page.mts'
   ]);
@@ -50,6 +51,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'markdown',
     'owner-memory',
     'owner-timeline',
+    'request-usage',
     'saved-research',
     'schedule-management-page',
     'public-pdf-navigation'

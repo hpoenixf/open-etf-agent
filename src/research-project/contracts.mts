@@ -265,7 +265,6 @@ export type ChatOptions = ProjectTransport & {
   model: string;
   stream: boolean;
   researchProfile?: string;
-  allowMidrunIntent?: boolean;
   reasoningEffort?: string;
   reasoningEffortProfile?: string;
 };
