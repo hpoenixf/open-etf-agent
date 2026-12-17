@@ -11,84 +11,12 @@
   </picture>
 </p>
 
-<p align="center">
-  <a href="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/fundlix?label=release" alt="Latest release" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
-  <br />
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/fundlix?style=flat" alt="GitHub stars" height="20" /></a>
-</p>
+**Fundlix 是可自部署的财富管理与投资研究工作台。** 查一份资料，沿引用核对原文，再打开当时的报告，不用让模型重做。原名 Open ETF Agent。
 
-**Fundlix（原 Open ETF Agent）是一套面向财富管理与投资研究的可自部署工作台，也提供独立的 Agent CLI。** 从问题出发，沿资料和证据走到一份可复核的报告。可以先试 ETF 对比、财报复算或持仓账本。
+- **想试产品？** [打开本地研究工作台](#try-workspace)。可用 Docker Compose 同时启动应用和 PostgreSQL；合成示例不用模型密钥。
+- **想学 Agent 怎么工作？** [运行离线 CLI 示例](#quickstart)。不需要数据库或密钥，跑完可查看报告、证据索引和执行记录。也可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research)。
 
-**先看[技术文章系列](https://hpoenixf.com/eff-agent-article/open-etf-agent)**：[从第一次提问到重新打开一份研究](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research)，或[沿六层架构追踪一条请求](https://hpoenixf.com/eff-agent-article/articles/017-prompt-to-answer-six-layer-panorama-v3)。
-
-| 先选一条 | 第一步 | 你会看到什么 |
-| --- | --- | --- |
-| **[Agent CLI](#quickstart)** | `npm run agent -- --case document-compare` | 无需模型密钥，跑文档比较，查看报告、证据和执行轨迹。 |
-| **[试用投研工作台](#try-workspace)** | `npm run workspace` 或本地 Compose | 需要 PostgreSQL，不需要模型密钥。用浏览器体验对话、研究进度、报告和来源。 |
-
-只想做一次计算？直接用 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)或[持仓账本](docs/portfolio-ledger.md)，不用先开工作台。
-
-**实际产物预览。** 这是 CLI 用合成财报生成的 HTML 报告截图。报告里的证据链接可以打开包内原始 PDF 页。[复现这份报告](docs/financial-report.md#先跑完整用户路径)。
-
-![财报复算报告截图，展示跨期营收表、PDF 溯源链接和营收图](docs/assets/financial-report-demo.png)
-
-本地工作台不会默认调用真实模型、开放公网或发邮件。托管环境的配置、私有数据和上线进度不随仓库提供。
-
-自行部署：[PostgreSQL](docs/hosted-project-postgres.md) · [访客服务](docs/guest-mode.md)。
-
-[品牌素材与吉祥物「小翎」](docs/brand.md#中文)
-
-[发版与模块快照](#versions) · [架构职责](#architecture) · [适用与安全边界](#scope) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [微信公众号](#wechat-public-account)
-
-<!-- module-map:start -->
-<a id="module-map"></a>
-## 现在有哪些模块，做到哪了？
-
-[![六层地图：输入、身份上下文、决策运行、工具、交付、界面；每层列出公开模块与限制](docs/assets/module-map.zh-CN.svg)](docs/assets/module-map.zh-CN.svg)
-
-[交互模块图：逐卡打开文章](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [打开原尺寸模块矩阵（可放大）](docs/assets/module-map.zh-CN.svg) · [逐模块文字与源码索引](docs/module-status.zh-CN.md)
-
-GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表每个模块名直接打开对应文章。
-
-| 职责层 | 模块与能力 → 对应文章 |
-| --- | --- |
-| L1 任务输入与触发 | [CLI](https://hpoenixf.com/eff-agent-article/articles/agent-in-15-minutes) · [Research Project](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-research-project-workshop) · [Research Materials](https://hpoenixf.com/eff-agent-article/articles/agent-research-assets-identity-version-lifecycle) · [Schedule](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) · [Daily Research Watch](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) |
-| L2 身份、会话与上下文 | [Session](https://hpoenixf.com/eff-agent-article/articles/agent-task-session-run-worker-schedule) · [Conversation](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Temporal](https://hpoenixf.com/eff-agent-article/articles/agent-temporal-semantics-market-calendar) · [Context](https://hpoenixf.com/eff-agent-article/articles/agent-context-governance-actions) · [Compaction](https://hpoenixf.com/eff-agent-article/articles/agent-main-run-context-compaction) · [Memory](https://hpoenixf.com/eff-agent-article/articles/026-agent-memory-forget-durable-effects) · [Human Interaction](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) · [Specialist Profile](https://hpoenixf.com/eff-agent-article/articles/agent-custom-expert-from-prompt-to-recovery) · [Skill](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) |
-| L3 Agent 决策与运行 | [Worker](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Admission](https://hpoenixf.com/eff-agent-article/articles/agent-provider-admission-capacity-lease) · [Gateway](https://hpoenixf.com/eff-agent-article/articles/agent-provider-architecture-and-admission) · [Runtime](https://hpoenixf.com/eff-agent-article/articles/etf-agent-model-harness-research-loop) · [Hooks](https://hpoenixf.com/eff-agent-article/articles/agent-multi-ecosystem-hook-execution) · [Run Control](https://hpoenixf.com/eff-agent-article/articles/agent-veto-authority-and-run-termination) · [Main → Child](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) · [Child Lifecycle](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) · [Action Confirmation](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) |
-| L4 工具与领域能力 | [Tool Host](https://hpoenixf.com/eff-agent-article/articles/agent-tool-lifecycle-and-model-input) · [MCP](https://hpoenixf.com/eff-agent-article/articles/mcp-host-from-discovery-to-consumption) · [Trusted Plugin](https://hpoenixf.com/eff-agent-article/articles/020-agent-extension-host-smartphone) · [Web Acquisition](https://hpoenixf.com/eff-agent-article/articles/021-agent-web-research-from-search-to-deep-reading) · [PDF](https://hpoenixf.com/eff-agent-article/articles/024-agent-pdf-from-text-to-evidence) · [Result / ResultRef](https://hpoenixf.com/eff-agent-article/articles/tool-results-outside-model-context) · [Retrieval](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) · [Knowledge](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) · [Calculation](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Child Results](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-contribution-evidence) |
-| L5 结果发布与交付 | [Main → Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) |
-| L6 用户界面 | [Loopback Reader](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) |
-
-**当前地图: v1.3.13** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
-
-文章关联是阅读导航，不等于实现全文能力或覆盖资格。图中是公开实现范围，不是全功能完成率。真实模型验证只覆盖[各版记录](docs/verification/README.md)中的指定路径；金融语义、生产与浏览器体验不因此获得认证。
-<!-- module-map:end -->
-
-<a id="reading"></a>
-## 从问题进入，而不是从版本号开始
-
-<details>
-<summary>按问题选阅读与练手路径</summary>
-
-| 你想做什么 | 先读 / 先运行 |
-| --- | --- |
-| 看懂 Agent 的一次工作 | [十五分钟入门](https://hpoenixf.com/eff-agent-article/articles/agent-in-15-minutes) → [运行身份全景](https://hpoenixf.com/eff-agent-article/articles/agent-task-session-run-worker-schedule) |
-| 用自己的资料做研究 | [研究项目练手篇](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-research-project-workshop) → [项目 CLI](docs/research-project.zh-CN.md) |
-| 查证、分工，再复核报告 | [报告复核练手篇](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) → [专家配置](docs/v027-specialist-profiles.zh-CN.md) · [报告复核](docs/report-review.zh-CN.md) |
-| 核对文章到底实现了什么 | [固定版本覆盖记录](docs/articles-and-code.zh-CN.md) · [全部文章](https://hpoenixf.com/eff-agent-article/open-etf-agent) |
-
-文章讲解的系统可能比公开模块更完整；覆盖记录是固定版本的历史资格，不是最新 main 的能力总表。
-
-</details>
-
-**近期更新的阅读素材**
-
-<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[定时研究：会话结束后继续](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/agent-autonomous-scheduled-research.md) · [Agent 回答不见了，先别点重跑](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-missing-answer-replay-workshop.md) · [从两份财报到一张能复算的图](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-recompute-financial-chart-workshop.md)
+[最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [架构与可运行模块](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
@@ -97,13 +25,21 @@ GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表�
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
-git clone https://github.com/hpoenixf/fundlix.git
-cd fundlix
-
-npm ci --ignore-scripts --no-audit --no-fund
-npm run build
+git clone https://github.com/hpoenixf/fundlix.git && cd fundlix
+npm ci --ignore-scripts --no-audit --no-fund && npm run build
 npm run agent -- --case document-compare
 ```
+
+**看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
+  <img src="docs/assets/fundlix-report-readback.gif" alt="合成财报的三个步骤：打开报告、核对引用的原始 PDF 页、重新打开原报告" width="900" />
+</picture>
+
+想继续试？可以单独运行 [ETF 对比](engineering/acceptance/ishares-etf-comparison/README.md)、[财报复算](docs/financial-report.md)和[持仓账本](docs/portfolio-ledger.md)。[技术文章系列](https://hpoenixf.com/eff-agent-article/open-etf-agent) · [六层请求全景](https://hpoenixf.com/eff-agent-article/articles/017-prompt-to-answer-six-layer-panorama-v3)。
+
+自行部署：[PostgreSQL](docs/hosted-project-postgres.md) · [访客服务](docs/guest-mode.md)。[品牌素材与吉祥物「小翎」](docs/brand.md#中文) · [微信公众号](#wechat-public-account)。
 
 如果要修改仓库，可另跑 `npm run typecheck` 和 `npm test`。构建检查并复制原生 ESM 与示例资料。默认比较保留四题完整分母；每次 Run 在 `runs/` 下产生独立目录，包含 `report.md`、`manifest.json` 和 `run.jsonl`。CLI 输出实际运行目录；观察某次运行可使用 `node src/cli.mjs --observe runs/<run-id>`，将占位符换成实际 ID。
 
@@ -144,6 +80,62 @@ docker compose up --build --wait
 打开 [http://127.0.0.1:19876](http://127.0.0.1:19876)。Compose 自带 PostgreSQL，不对外开放数据库端口，也不读取已有数据库、模型密钥或邮件设置。用 `docker compose down` 停止并保留试用数据；确认不再需要时，用 `docker compose down --volumes` 一并删除这套试用数据。
 
 `npm run gui` 是同一入口的旧名称，也需要 PostgreSQL；源码目录中的 `npm run demo` 不变。
+
+<a id="reading"></a>
+## 从问题进入，而不是从版本号开始
+
+<details>
+<summary>按问题选阅读与练手路径</summary>
+
+| 你想做什么 | 先读 / 先运行 |
+| --- | --- |
+| 看懂 Agent 的一次工作 | [十五分钟入门](https://hpoenixf.com/eff-agent-article/articles/agent-in-15-minutes) → [运行身份全景](https://hpoenixf.com/eff-agent-article/articles/agent-task-session-run-worker-schedule) |
+| 用自己的资料做研究 | [研究项目练手篇](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-research-project-workshop) → [项目 CLI](docs/research-project.zh-CN.md) |
+| 查证、分工，再复核报告 | [报告复核练手篇](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) → [专家配置](docs/v027-specialist-profiles.zh-CN.md) · [报告复核](docs/report-review.zh-CN.md) |
+| 核对文章到底实现了什么 | [固定版本覆盖记录](docs/articles-and-code.zh-CN.md) · [全部文章](https://hpoenixf.com/eff-agent-article/open-etf-agent) |
+
+文章讲解的系统可能比公开模块更完整；覆盖记录是固定版本的历史资格，不是最新 main 的能力总表。
+
+</details>
+
+**近期更新的阅读素材**
+
+<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[定时研究：会话结束后继续](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/agent-autonomous-scheduled-research.md) · [Agent 回答不见了，先别点重跑](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-missing-answer-replay-workshop.md) · [从两份财报到一张能复算的图](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-recompute-financial-chart-workshop.md)
+
+<p align="center">
+  <a href="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/fundlix?label=release" alt="Latest release" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
+  <br />
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/fundlix?style=flat" alt="GitHub stars" height="20" /></a>
+</p>
+
+<!-- module-map:start -->
+<a id="module-map"></a>
+## 现在有哪些模块，做到哪了？
+
+[![六层地图：输入、身份上下文、决策运行、工具、交付、界面；每层列出公开模块与限制](docs/assets/module-map.zh-CN.svg)](docs/assets/module-map.zh-CN.svg)
+
+[交互模块图：逐卡打开文章](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [打开原尺寸模块矩阵（可放大）](docs/assets/module-map.zh-CN.svg) · [逐模块文字与源码索引](docs/module-status.zh-CN.md)
+
+GitHub 将 SVG 当作一张图片，不能在缩略图里逐卡点击；下表每个模块名直接打开对应文章。
+
+| 职责层 | 模块与能力 → 对应文章 |
+| --- | --- |
+| L1 任务输入与触发 | [CLI](https://hpoenixf.com/eff-agent-article/articles/agent-in-15-minutes) · [Research Project](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-research-project-workshop) · [Research Materials](https://hpoenixf.com/eff-agent-article/articles/agent-research-assets-identity-version-lifecycle) · [Schedule](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) · [Daily Research Watch](https://hpoenixf.com/eff-agent-article/articles/agent-autonomous-scheduled-research) |
+| L2 身份、会话与上下文 | [Session](https://hpoenixf.com/eff-agent-article/articles/agent-task-session-run-worker-schedule) · [Conversation](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Temporal](https://hpoenixf.com/eff-agent-article/articles/agent-temporal-semantics-market-calendar) · [Context](https://hpoenixf.com/eff-agent-article/articles/agent-context-governance-actions) · [Compaction](https://hpoenixf.com/eff-agent-article/articles/agent-main-run-context-compaction) · [Memory](https://hpoenixf.com/eff-agent-article/articles/026-agent-memory-forget-durable-effects) · [Human Interaction](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) · [Specialist Profile](https://hpoenixf.com/eff-agent-article/articles/agent-custom-expert-from-prompt-to-recovery) · [Skill](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) |
+| L3 Agent 决策与运行 | [Worker](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Admission](https://hpoenixf.com/eff-agent-article/articles/agent-provider-admission-capacity-lease) · [Gateway](https://hpoenixf.com/eff-agent-article/articles/agent-provider-architecture-and-admission) · [Runtime](https://hpoenixf.com/eff-agent-article/articles/etf-agent-model-harness-research-loop) · [Hooks](https://hpoenixf.com/eff-agent-article/articles/agent-multi-ecosystem-hook-execution) · [Run Control](https://hpoenixf.com/eff-agent-article/articles/agent-veto-authority-and-run-termination) · [Main → Child](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) · [Child Lifecycle](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-context-specialization) · [Action Confirmation](https://hpoenixf.com/eff-agent-article/articles/agent-durable-human-interaction-response-adoption) |
+| L4 工具与领域能力 | [Tool Host](https://hpoenixf.com/eff-agent-article/articles/agent-tool-lifecycle-and-model-input) · [MCP](https://hpoenixf.com/eff-agent-article/articles/mcp-host-from-discovery-to-consumption) · [Trusted Plugin](https://hpoenixf.com/eff-agent-article/articles/020-agent-extension-host-smartphone) · [Web Acquisition](https://hpoenixf.com/eff-agent-article/articles/021-agent-web-research-from-search-to-deep-reading) · [PDF](https://hpoenixf.com/eff-agent-article/articles/024-agent-pdf-from-text-to-evidence) · [Result / ResultRef](https://hpoenixf.com/eff-agent-article/articles/tool-results-outside-model-context) · [Retrieval](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) · [Knowledge](https://hpoenixf.com/eff-agent-article/articles/agent-knowledge-retrieval-end-to-end) · [Calculation](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Child Results](https://hpoenixf.com/eff-agent-article/articles/agent-subagent-contribution-evidence) |
+| L5 结果发布与交付 | [Main → Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-report-review-workshop) |
+| L6 用户界面 | [Loopback Reader](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/articles/agent-account-identity-private-scope) |
+
+**当前地图: v1.3.13** · [模块、源码与证据](docs/module-status.zh-CN.md) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+
+文章关联是阅读导航，不等于实现全文能力或覆盖资格。图中是公开实现范围，不是全功能完成率。真实模型验证只覆盖[各版记录](docs/verification/README.md)中的指定路径；金融语义、生产与浏览器体验不因此获得认证。
+<!-- module-map:end -->
 
 <a id="versions"></a>
 <a id="最近三个模块"></a>

@@ -13,84 +13,12 @@
   </picture>
 </p>
 
-<p align="center">
-  <a href="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/fundlix?label=release" alt="Latest release" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
-  <br />
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/fundlix?style=flat" alt="GitHub stars" height="20" /></a>
-</p>
+**Fundlix is a self-hosted workspace for wealth management and investment research.** Follow a citation back to its source, then reopen the original report without running the research again. Formerly Open ETF Agent.
 
-**Fundlix (formerly Open ETF Agent) is a self-hosted research workspace for wealth management and investing, with a standalone Agent CLI.** Follow a question from the source documents to a report you can verify. Start with an ETF comparison, a financial statement check, or the holdings ledger.
+- **Try the product.** [Open the local research workspace](#try-workspace). Docker Compose starts the app and PostgreSQL together; the bundled example needs no model key.
+- **Learn how the Agent works.** [Run the offline CLI example](#quickstart). No database or model key needed. Inspect the resulting report, evidence manifest, and execution trace, or read [how the workspace saves and reopens a report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-verify-and-reopen-research).
 
-**Start with the [technical article series](https://hpoenixf.com/eff-agent-article/en/open-etf-agent)**: [follow one research question through to readback](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-verify-and-reopen-research), or [trace one request through the architecture](https://hpoenixf.com/eff-agent-article/en/articles/017-prompt-to-answer-six-layer-panorama-v3).
-
-| Choose a path | First command | What you'll see |
-| --- | --- | --- |
-| **[Agent CLI](#quickstart)** | `npm run agent -- --case document-compare` | Compare documents and inspect the report, evidence, and execution trace. No model key needed. |
-| **[Try the research workspace](#try-workspace)** | `npm run workspace` or local Compose | Open a browser and try conversations, progress, reports, and sources. Requires PostgreSQL, not a model key. |
-
-Just need a calculation? Run [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.en.md), or the [holdings ledger](docs/portfolio-ledger.md) without starting the workspace.
-
-**What the output looks like.** This is a browser capture of the CLI-generated financial report using synthetic filings. Its evidence links open the source PDF pages in the generated bundle. [Reproduce this report](docs/financial-report.en.md#run-the-offline-example).
-
-![Generated financial report showing comparable periods, links to PDF evidence, and a revenue chart](docs/assets/financial-report-demo.png)
-
-The local workspace does not turn on live providers, public access, or email. The hosted deployment's configuration, private data, and rollout are separate from this repository and its releases.
-
-Self-hosting: [PostgreSQL](docs/hosted-project-postgres.md) · [Guest access](docs/guest-mode.md).
-
-[Brand assets and Xiaoling, the Fundlix mascot](docs/brand.md)
-
-[Releases and module snapshots](#versions) · [Architecture](#architecture) · [Scope and safety](#scope) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
-
-<!-- module-map:start -->
-<a id="module-map"></a>
-## What is here, and how far does it go?
-
-[![Six layers: inputs, identity/context, execution, tools, delivery and interfaces, with public modules and limits](docs/assets/module-map.svg)](docs/assets/module-map.svg)
-
-[Interactive module map: open articles by card](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Open full-size module matrix (zoomable)](docs/assets/module-map.svg) · [Per-module text and source index](docs/module-status.md)
-
-GitHub treats embedded SVG as one image, so its cards are not individually clickable here. Each module name below opens its corresponding article.
-
-| Layer | Modules and capabilities → articles |
-| --- | --- |
-| L1 Inputs & triggers | [CLI](https://hpoenixf.com/eff-agent-article/en/articles/agent-in-15-minutes) · [Research Project](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-research-project-workshop) · [Research Materials](https://hpoenixf.com/eff-agent-article/en/articles/agent-research-assets-identity-version-lifecycle) · [Schedule](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research) · [Daily Research Watch](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research) |
-| L2 Identity, session & context | [Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-task-session-run-worker-schedule) · [Conversation](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Temporal](https://hpoenixf.com/eff-agent-article/en/articles/agent-temporal-semantics-market-calendar) · [Context](https://hpoenixf.com/eff-agent-article/en/articles/agent-context-governance-actions) · [Compaction](https://hpoenixf.com/eff-agent-article/en/articles/agent-main-run-context-compaction) · [Memory](https://hpoenixf.com/eff-agent-article/en/articles/026-agent-memory-forget-durable-effects) · [Human Interaction](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) · [Specialist Profile](https://hpoenixf.com/eff-agent-article/en/articles/agent-custom-expert-from-prompt-to-recovery) · [Skill](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) |
-| L3 Agent decisions & execution | [Worker](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Admission](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-admission-capacity-lease) · [Gateway](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-architecture-and-admission) · [Runtime](https://hpoenixf.com/eff-agent-article/en/articles/etf-agent-model-harness-research-loop) · [Hooks](https://hpoenixf.com/eff-agent-article/en/articles/agent-multi-ecosystem-hook-execution) · [Run Control](https://hpoenixf.com/eff-agent-article/en/articles/agent-veto-authority-and-run-termination) · [Main → Child](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) · [Child Lifecycle](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) · [Action Confirmation](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) |
-| L4 Tools & domain capabilities | [Tool Host](https://hpoenixf.com/eff-agent-article/en/articles/agent-tool-lifecycle-and-model-input) · [MCP](https://hpoenixf.com/eff-agent-article/en/articles/mcp-host-from-discovery-to-consumption) · [Trusted Plugin](https://hpoenixf.com/eff-agent-article/en/articles/020-agent-extension-host-smartphone) · [Web Acquisition](https://hpoenixf.com/eff-agent-article/en/articles/021-agent-web-research-from-search-to-deep-reading) · [PDF](https://hpoenixf.com/eff-agent-article/en/articles/024-agent-pdf-from-text-to-evidence) · [Result / ResultRef](https://hpoenixf.com/eff-agent-article/en/articles/tool-results-outside-model-context) · [Retrieval](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) · [Knowledge](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) · [Calculation](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Child Results](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-contribution-evidence) |
-| L5 Publication & delivery | [Main → Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) |
-| L6 User interfaces | [Loopback Reader](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) |
-
-**Current map: v1.3.13** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
-
-Article links are reading navigation, not implementation parity or coverage qualification. This maps public implementation, not completion percentages. Live-model evidence qualifies only the paths in [version records](docs/verification/README.md), not financial accuracy, production or browser experience.
-<!-- module-map:end -->
-
-<a id="reading"></a>
-## Start with a question, not a version number
-
-<details>
-<summary>Choose a reading and hands-on path</summary>
-
-| What you want to do | Read / run next |
-| --- | --- |
-| Understand one Agent workflow | [Agent in fifteen minutes](https://hpoenixf.com/eff-agent-article/en/articles/agent-in-15-minutes) → [Execution identities](https://hpoenixf.com/eff-agent-article/en/articles/agent-task-session-run-worker-schedule) |
-| Research your own documents | [Research project workshop](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-research-project-workshop) → [Project CLI](docs/research-project.md) |
-| Gather evidence, delegate and review | [Report review workshop](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) → [Specialist profiles](docs/v027-specialist-profiles.md) · [Report review](docs/report-review.md) |
-| Check what an article actually implements | [Fixed-version coverage](docs/articles-and-code.md) · [All articles](https://hpoenixf.com/eff-agent-article/en/open-etf-agent) |
-
-Articles can describe a broader system than the public module. Coverage records qualify historical fixed versions, not the full capability set of latest main.
-
-</details>
-
-**Recently updated reading**
-
-<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[Scheduled Research Beyond a Conversation](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/agent-autonomous-scheduled-research.md) · [The agent’s answer disappeared. Don’t rerun it yet.](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-missing-answer-replay-workshop.md) · [From two financial filings to a chart someone can recompute](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-recompute-financial-chart-workshop.md)
+[Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Architecture and runnable modules](#module-map) · [Full documentation](#documentation) · [Contribute](#feedback-and-contributions)
 
 <a id="quickstart"></a>
 ## Quickstart
@@ -99,13 +27,21 @@ Use **Node.js 26.8.1 or newer within Node 26**, plus npm. The demo runs offline 
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version
-git clone https://github.com/hpoenixf/fundlix.git
-cd fundlix
-
-npm ci --ignore-scripts --no-audit --no-fund
-npm run build
+git clone https://github.com/hpoenixf/fundlix.git && cd fundlix
+npm ci --ignore-scripts --no-audit --no-fund && npm run build
 npm run agent -- --case document-compare
 ```
+
+**What you can verify.** This replay uses an HTML report generated from synthetic filings. In the report itself, its citations open the original PDF pages included in the bundle. [Reproduce the financial report](docs/financial-report.en.md#run-the-offline-example).
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
+  <img src="docs/assets/fundlix-report-readback.gif" alt="Three steps: open a synthetic financial report, inspect the cited PDF page, and reopen the same report" width="900" />
+</picture>
+
+Next, try [ETF comparison](engineering/acceptance/ishares-etf-comparison/README.md), [financial statement verification](docs/financial-report.en.md), or the [holdings ledger](docs/portfolio-ledger.md) on its own. [Technical article series](https://hpoenixf.com/eff-agent-article/en/open-etf-agent) · [Trace a request through six layers](https://hpoenixf.com/eff-agent-article/en/articles/017-prompt-to-answer-six-layer-panorama-v3).
+
+Self-hosting: [PostgreSQL](docs/hosted-project-postgres.md) · [Guest access](docs/guest-mode.md). [Brand assets and the Fundlix mascot](docs/brand.md).
 
 Contributors can run `npm run typecheck` and `npm test` separately. The build checks and copies native ESM and example data. The comparison keeps all four questions. Each Run creates a separate directory under `runs/` with `report.md`, `manifest.json` and `run.jsonl`. The CLI prints the actual directory. Inspect a Run with `node src/cli.mjs --observe runs/<run-id>`, replacing the placeholder with that ID.
 
@@ -147,6 +83,62 @@ docker compose up --build --wait
 Open [http://127.0.0.1:19876](http://127.0.0.1:19876). Compose starts its own PostgreSQL with no published database port; it does not use your existing database, model keys, or email. Run `docker compose down` to stop and keep the trial data, or `docker compose down --volumes` to remove the trial data.
 
 `npm run gui` is an alias with the same PostgreSQL requirement. `npm run demo` remains a source-checkout command.
+
+<a id="reading"></a>
+## Start with a question, not a version number
+
+<details>
+<summary>Choose a reading and hands-on path</summary>
+
+| What you want to do | Read / run next |
+| --- | --- |
+| Understand one Agent workflow | [Agent in fifteen minutes](https://hpoenixf.com/eff-agent-article/en/articles/agent-in-15-minutes) → [Execution identities](https://hpoenixf.com/eff-agent-article/en/articles/agent-task-session-run-worker-schedule) |
+| Research your own documents | [Research project workshop](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-research-project-workshop) → [Project CLI](docs/research-project.md) |
+| Gather evidence, delegate and review | [Report review workshop](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) → [Specialist profiles](docs/v027-specialist-profiles.md) · [Report review](docs/report-review.md) |
+| Check what an article actually implements | [Fixed-version coverage](docs/articles-and-code.md) · [All articles](https://hpoenixf.com/eff-agent-article/en/open-etf-agent) |
+
+Articles can describe a broader system than the public module. Coverage records qualify historical fixed versions, not the full capability set of latest main.
+
+</details>
+
+**Recently updated reading**
+
+<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[Scheduled Research Beyond a Conversation](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/agent-autonomous-scheduled-research.md) · [The agent’s answer disappeared. Don’t rerun it yet.](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-missing-answer-replay-workshop.md) · [From two financial filings to a chart someone can recompute](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-recompute-financial-chart-workshop.md)
+
+<p align="center">
+  <a href="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml?query=branch%3Amain"><img src="https://github.com/hpoenixf/fundlix/actions/workflows/verify.yml/badge.svg?branch=main" alt="Verify (main)" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/releases/latest"><img src="https://img.shields.io/github/v/release/hpoenixf/fundlix?label=release" alt="Latest release" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
+  <br />
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/fundlix?style=flat" alt="GitHub stars" height="20" /></a>
+</p>
+
+<!-- module-map:start -->
+<a id="module-map"></a>
+## What is here, and how far does it go?
+
+[![Six layers: inputs, identity/context, execution, tools, delivery and interfaces, with public modules and limits](docs/assets/module-map.svg)](docs/assets/module-map.svg)
+
+[Interactive module map: open articles by card](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Open full-size module matrix (zoomable)](docs/assets/module-map.svg) · [Per-module text and source index](docs/module-status.md)
+
+GitHub treats embedded SVG as one image, so its cards are not individually clickable here. Each module name below opens its corresponding article.
+
+| Layer | Modules and capabilities → articles |
+| --- | --- |
+| L1 Inputs & triggers | [CLI](https://hpoenixf.com/eff-agent-article/en/articles/agent-in-15-minutes) · [Research Project](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-research-project-workshop) · [Research Materials](https://hpoenixf.com/eff-agent-article/en/articles/agent-research-assets-identity-version-lifecycle) · [Schedule](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research) · [Daily Research Watch](https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research) |
+| L2 Identity, session & context | [Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-task-session-run-worker-schedule) · [Conversation](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Temporal](https://hpoenixf.com/eff-agent-article/en/articles/agent-temporal-semantics-market-calendar) · [Context](https://hpoenixf.com/eff-agent-article/en/articles/agent-context-governance-actions) · [Compaction](https://hpoenixf.com/eff-agent-article/en/articles/agent-main-run-context-compaction) · [Memory](https://hpoenixf.com/eff-agent-article/en/articles/026-agent-memory-forget-durable-effects) · [Human Interaction](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) · [Specialist Profile](https://hpoenixf.com/eff-agent-article/en/articles/agent-custom-expert-from-prompt-to-recovery) · [Skill](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) |
+| L3 Agent decisions & execution | [Worker](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Admission](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-admission-capacity-lease) · [Gateway](https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-architecture-and-admission) · [Runtime](https://hpoenixf.com/eff-agent-article/en/articles/etf-agent-model-harness-research-loop) · [Hooks](https://hpoenixf.com/eff-agent-article/en/articles/agent-multi-ecosystem-hook-execution) · [Run Control](https://hpoenixf.com/eff-agent-article/en/articles/agent-veto-authority-and-run-termination) · [Main → Child](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) · [Child Lifecycle](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization) · [Action Confirmation](https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption) |
+| L4 Tools & domain capabilities | [Tool Host](https://hpoenixf.com/eff-agent-article/en/articles/agent-tool-lifecycle-and-model-input) · [MCP](https://hpoenixf.com/eff-agent-article/en/articles/mcp-host-from-discovery-to-consumption) · [Trusted Plugin](https://hpoenixf.com/eff-agent-article/en/articles/020-agent-extension-host-smartphone) · [Web Acquisition](https://hpoenixf.com/eff-agent-article/en/articles/021-agent-web-research-from-search-to-deep-reading) · [PDF](https://hpoenixf.com/eff-agent-article/en/articles/024-agent-pdf-from-text-to-evidence) · [Result / ResultRef](https://hpoenixf.com/eff-agent-article/en/articles/tool-results-outside-model-context) · [Retrieval](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) · [Knowledge](https://hpoenixf.com/eff-agent-article/en/articles/agent-knowledge-retrieval-end-to-end) · [Calculation](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Child Results](https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-contribution-evidence) |
+| L5 Publication & delivery | [Main → Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Financial Report](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Artifact / Revision](https://hpoenixf.com/eff-agent-article/en/articles/agent-artifact-version-access-sharing) · [Publication](https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication) · [Report Review](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-report-review-workshop) |
+| L6 User interfaces | [Loopback Reader](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Local Research GUI](https://hpoenixf.com/eff-agent-article/en/articles/agent-conversation-admission-task-continuation) · [Account Site](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [CLI Delivery Eval](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Portable Report Bundle](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [ETF Snapshot Compare](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v01-first-readable-report) · [Skill Author Preflight](https://hpoenixf.com/eff-agent-article/en/articles/agent-skill-from-markdown-to-callable-research) · [Self-host Recovery](https://hpoenixf.com/eff-agent-article/en/articles/open-etf-agent-v010-system-design) · [Guest Session](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) · [Owner Portfolio](https://hpoenixf.com/eff-agent-article/en/articles/agent-account-identity-private-scope) |
+
+**Current map: v1.3.13** · [Modules, source & evidence](docs/module-status.md) · [Six-layer article (Chinese original)](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md)
+
+Article links are reading navigation, not implementation parity or coverage qualification. This maps public implementation, not completion percentages. Live-model evidence qualifies only the paths in [version records](docs/verification/README.md), not financial accuracy, production or browser experience.
+<!-- module-map:end -->
 
 <a id="versions"></a>
 <a id="latest-three-modules"></a>
