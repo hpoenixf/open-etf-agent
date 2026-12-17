@@ -8,6 +8,18 @@ npm run portfolio:scenario -- --example
 
 The example's CNY 100,000 portfolio changes by **−10,100** under the first stated shock and **+5,030** under the second. These are hypothetical results, not forecasts. Local equity and gold shocks, currency changes, and the first-order effect of a parallel rate shift on bonds are supplied by the caller.
 
+## Export the synthetic example as HTML
+
+From the repository root, choose an absolute output path that does not exist yet.
+For example, on a Unix-like shell:
+
+```sh
+report_parent=$(mktemp -d)
+node src/portfolio-scenario-cli.mjs --example --out "$report_parent/report"
+```
+
+Open `report.html` in the new `report` directory in your browser. The command prints a JSON receipt (including file names, sizes and SHA-256 hashes) to stdout; the directory also contains `report.json`, `report.csv` and `manifest.json`. If the destination already exists, the export refuses to overwrite it. Choose a different, unused destination rather than deleting an existing report. This example uses only the bundled synthetic fixture; no private holdings, market feed, model or database are needed.
+
 ## Use a holdings export
 
 For a CSV, map the four columns explicitly. This narrow interchange accepts UTF-8, LF or CRLF, unquoted fields and decimal CNY amounts with up to two fractional digits. Keep leading zeros in fund codes. The declared account total is supplied separately and must match the rows.
