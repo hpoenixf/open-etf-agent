@@ -17,4 +17,20 @@ Provide a fund ID, share-class ID, currency and date. Fees are integer basis poi
 
 The CSV schema uses UTF-8 `kind,key,value` rows. The fixture lists the metadata keys and demonstrates a quoted identifier. Omit a complete section or leave a fee or observation value empty to report missing data. An explicit zero fee is valid. A snapshot date or currency mismatch withholds all comparisons. An incompatible basis or classification withholds only its own metric. File or shape errors exit nonzero. A well-formed partial comparison exits zero with per-metric statuses.
 
-This command takes local read-only inputs and emits JSON without state or dependencies. Revert the change to remove it while preserving input files and previously saved calculations. Run `node --test test/etf-compare.test.mjs` to reproduce the reference results.
+## Export a spreadsheet-ready CSV
+
+```sh
+node src/etf-compare-cli.mjs --left fixtures/etf-compare/alpha.json --right fixtures/etf-compare/beta.csv --start 2026-10-01 --end 2026-10-31 --format csv > comparison.csv
+```
+
+This emits four rows under `metric,value,unit,status`. Holdings and sector
+overlap and the left-minus-right annual fee difference use basis points
+(`bps`). The left-minus-right interval return difference uses
+`decimal-return` (`0.05` is 5 percentage points). A missing or incomparable
+metric has a blank value and a corresponding status; a measured zero stays
+`0` with status `ok`. No identifiers, local paths or free-form input text
+are included.
+
+Inputs are local and read-only. JSON remains the default and the existing
+HTML format is unchanged. Run `node --test test/etf-compare.test.mjs test/etf-compare-csv.test.mjs`
+to reproduce the reference results.
