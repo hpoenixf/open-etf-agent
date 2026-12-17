@@ -615,6 +615,7 @@ async function* projectDisplayTurns(
     yield {
       messageId,
       runId: record.runId,
+      configSha256: record.configSha256,
       workerWasRunning,
       briefWindow: record.briefWindow,
       input: record.input,

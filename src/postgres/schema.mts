@@ -61,6 +61,7 @@ export const mutableTables = Object.freeze([
 // Additive, administrator-installed capabilities. Absence keeps ordinary v1
 // projects usable; a feature owner must refuse a Run requiring its table.
 export const optionalTables = Object.freeze([
+  'request_usage',
   'research_delivery_parts',
   'research_follow_up_events',
   ...dailyTables,

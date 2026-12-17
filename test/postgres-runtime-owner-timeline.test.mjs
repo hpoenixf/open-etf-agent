@@ -4,8 +4,14 @@ import { request } from 'node:http';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import pg from 'pg';
+import { openNativePostgresSession } from '../src/session/owner.mts';
+import { inspectResearchRecovery } from '../src/research-project/recovery.mts';
 import { accountProjectBasename, startAccountSite } from '../src/account/site.mts';
-import { createConversation, submitConversationMessage } from '../src/conversation/service.mts';
+import {
+  createConversation,
+  submitConversationMessage,
+  workConversationMessage
+} from '../src/conversation/service.mts';
 import { createLocalGuiWorkspace, startLocalGui } from '../src/gui-host/server.mts';
 import {
   OPENCODE_GO_CURRENT_ENDPOINT,
@@ -76,7 +82,7 @@ async function requireRestrictedFixture() {
   }
 }
 
-function options(projectDir) {
+function options(projectDir, model = 1) {
   return {
     projectDir,
     processRole: 'web',
@@ -89,12 +95,12 @@ function options(projectDir) {
         model: 'fixture-timeline',
         apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
       },
-      limits: { model: 1 }
+      limits: { model }
     }
   };
 }
 
-async function fixture(t) {
+async function fixture(t, maxModels = 1) {
   await requireRestrictedFixture();
   const names = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
   const env = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -124,7 +130,7 @@ async function fixture(t) {
     const slug = accountProjectBasename(subject);
     const projectDir = join(root, slug);
     const cfg = {
-      ...options(projectDir),
+      ...options(projectDir, maxModels),
       async fetchImpl(url, { body }) {
         assert.equal(String(url), OPENCODE_GO_CURRENT_ENDPOINT);
         assert.ok(booted, 'no provider calls on mount or timeline read');
@@ -147,6 +153,7 @@ async function fixture(t) {
             ? 'Sibling canonical answer.'
             : 'Original answer fixture.';
         return Response.json({
+          usage: { prompt_tokens: 17, completion_tokens: 8, total_tokens: 25 },
           choices: [
             {
               message: { role: 'assistant', content: answer },
@@ -531,6 +538,22 @@ test(
     assert.equal(siblingPublished.messageId, published.messageId);
     const ownerBinding = (await f.read(timelinePath)).headers[scopeHeader];
     const siblingBinding = (await f.read(timelinePath, sibling)).headers[scopeHeader];
+    const usagePath = bodyPath(first, sameMessage).replace(/body$/, 'usage');
+    const readUsage = (subject, scope) =>
+      f.request(usagePath, {
+        subject,
+        headers: { [scopeHeader]: scope }
+      });
+    assert.equal((await f.request(usagePath)).status, 401);
+    assert.equal((await f.read(usagePath, owner)).status, 412);
+    assert.equal((await readUsage(sibling, ownerBinding)).status, 412);
+    const receipt = await readUsage(owner, ownerBinding);
+    assert.equal(receipt.status, 200);
+    assert.match(receipt.headers['cache-control'], /no-store/);
+    assert.deepEqual(receipt.body.rows, [
+      { ordinal: 1, state: 'reported', group: 1, tokens: { input: 17, output: 8, total: 25 } }
+    ]);
+    assert.doesNotMatch(receipt.raw.toString(), /ticketId|modelKey|reservationId|Browser original/);
     const originalDocument = '/?timelineOriginal=' + ownerBinding;
     const originalHref = originalDocument + '#' + first + '~' + sameMessage;
     const detailPath = '/api/conversations/' + first + '?turns=50&through=' + sameMessage;
@@ -657,6 +680,9 @@ test(
         });
 
         await page.goto(origin + '/');
+        // Wait for the authenticated capability before opening mobile history.
+        // Initial conversation selection closes it during the first load.
+        await page.locator('#owner-timeline-link:not([hidden])').waitFor({ state: 'attached' });
         if (width === 390 && !(await page.locator('#owner-timeline-link').isVisible()))
           await page.locator('#history-toggle').click();
         await page.locator('#owner-timeline-link').click();
@@ -721,6 +747,20 @@ test(
         const originalTurn = page.locator('[data-turn-id="' + sameMessage + '"]');
         await originalTurn.waitFor();
         await originalTurn.getByText('Browser original fixture:', { exact: false }).waitFor();
+        assert.equal(requests.filter((req) => req.path === usagePath).length, 0);
+        await originalTurn.getByText('模型用量', { exact: true }).click();
+        await originalTurn
+          .getByText('请求 1 · 第 1 组 · 输入 17 · 输出 8 · 合计 25', { exact: true })
+          .waitFor();
+        assert.ok(
+          requests.some(
+            (req) =>
+              req.path === usagePath &&
+              req.method === 'GET' &&
+              req.status === 200 &&
+              req.binding === ownerBinding
+          )
+        );
         assert.equal(
           await page.locator('#composer').count(),
           1,
@@ -857,5 +897,251 @@ test(
       }
     }
     assert.equal(f.modelCalls(), 2, 'reads never reran either seeded provider fixture');
+  }
+);
+
+test(
+  'Workspace recovery follows CLI checkpoints, rejects stale authority and never replays an effect',
+  { skip: !postgres && 'requires disposable PostgreSQL', timeout: 60_000 },
+  async (t) => {
+    const f = await fixture(t, 4);
+    const [owner, sibling] = subjects;
+    const projectDir = f.projectDir(owner);
+    const { projectId } = await inspectResearchProject({ projectDir });
+    const conversationId = 'recovery';
+    const path = '/api/conversations/' + conversationId;
+    for (const dir of [projectDir, f.projectDir(sibling)])
+      await createConversation({ projectDir: dir, conversationId });
+    const post = (messageId, action, body, subject = owner, headers) =>
+      f.request(path + '/messages/' + messageId + '/' + action, {
+        subject,
+        method: 'POST',
+        body,
+        headers
+      });
+    const detail = async (id) => {
+      const reply = await f.read(path + '?turns=50&through=' + id);
+      assert.equal(reply.status, 200);
+      return reply.body.messages.at(-1);
+    };
+    const seed = async (id) => {
+      const { runId } = await submit(projectDir, conversationId, id, 'Original question ' + id);
+      const store = await openNativePostgresSession({
+        directory: join(projectDir, 'sessions', runId),
+        existingOnly: true,
+        postgres: { connectionString: postgres, namespace: runId, workspace: projectId },
+        leaseMs: 30000
+      });
+      t.after(() => store.close());
+      const claim = await store.claimAsync(runId, 'independent-worker');
+      const before = await store.inspectAsync(runId);
+      return { runId, claim, before, store };
+    };
+    const check = async (id, runId, reason, expected) => {
+      const { recovery } = await inspectResearchRecovery({ projectDir, runId });
+      assert.equal(
+        recovery.reason,
+        reason,
+        id + ':' + recovery.status + ':' + recovery.code + ':' + recovery.reason
+      );
+      assert.equal(recovery.canResume, expected !== undefined);
+      const turn = await detail(id);
+      assert.equal(turn.runId, runId);
+      assert.equal(turn.recoveryAction, expected);
+      const progress = await f.read(path + '/messages/' + id + '/progress/events');
+      assert.equal(progress.status, 200);
+      assert.equal(
+        progress.body.snapshot.execution,
+        {
+          'original-checkpoint-safe': 'recoverable',
+          'original-lease-active': 'active',
+          'original-question-pending': 'awaiting-response',
+          'model-outcome-unknown': 'interrupted',
+          'tool-outcome-unknown': 'interrupted',
+          'user-cancelled': 'cancelled',
+          'already-terminal': 'completed'
+        }[reason],
+        id
+      );
+      if (!expected) {
+        assert.equal((await post(id, 'work', { expectedRunId: runId })).status, 409);
+        assert.deepEqual((await inspectResearchRecovery({ projectDir, runId })).recovery, recovery);
+      }
+    };
+    const first = await submit(
+      projectDir,
+      conversationId,
+      'interrupted',
+      'Original interrupted question'
+    );
+    const binding = { expectedRunId: first.runId };
+    const stop = new AbortController();
+    let completedCalls = 0;
+    const paused = await workConversationMessage({
+      projectDir,
+      conversationId,
+      messageId: 'interrupted',
+      apiKey: 'fixture-local-key',
+      hostSignal: stop.signal,
+      onCheckpoint({ phase }) {
+        if (phase === 'proposal-sealed') stop.abort();
+      },
+      async fetchImpl() {
+        completedCalls++;
+        return Response.json({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'Sealed before interruption.' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
+      }
+    });
+    assert.equal(paused.workerStatus, 'interrupted');
+    assert.equal(paused.run.snapshot.phase, 'proposal-sealed');
+    assert.equal(completedCalls, 1);
+    await check('interrupted', first.runId, 'original-checkpoint-safe', 'resume');
+    const other = await submit(
+      f.projectDir(sibling),
+      conversationId,
+      'interrupted',
+      'Other account.'
+    );
+    assert.notEqual(other.runId, first.runId);
+    const scope = (await f.read(timelinePath)).headers[scopeHeader];
+    assert.equal(
+      (await post('interrupted', 'work', binding, sibling, { [scopeHeader]: scope })).status,
+      412
+    );
+    assert.equal((await post('interrupted', 'work', binding, sibling)).status, 412);
+    assert.equal((await post('interrupted', 'work', {})).status, 400);
+    assert.equal((await post('interrupted', 'work', { runId: first.runId })).status, 400);
+
+    const waiting = await submit(projectDir, conversationId, 'waiting', 'Compare my chosen fund.', {
+      researchDepth: 'standard',
+      enableOwnerClarification: true
+    });
+    let clarifications = 0;
+    await workConversationMessage({
+      projectDir,
+      conversationId,
+      messageId: 'waiting',
+      apiKey: 'fixture-local-key',
+      async fetchImpl() {
+        clarifications++;
+        return Response.json({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                tool_calls: [
+                  {
+                    type: 'function',
+                    id: 'ask',
+                    function: { name: 'ask_response', arguments: '{"question":"Which fund?"}' }
+                  }
+                ]
+              },
+              finish_reason: 'tool_calls'
+            }
+          ]
+        });
+      }
+    });
+    assert.equal(clarifications, 1);
+    await check('waiting', waiting.runId, 'original-question-pending');
+    const unknown = await seed('unknown');
+    await unknown.claim.reserveAsync('model', {
+      ...unknown.before.snapshot,
+      phase: 'model-reserved',
+      rounds: 1
+    });
+    await unknown.claim.releaseAsync();
+    await check('unknown', unknown.runId, 'model-outcome-unknown');
+    const tool = await seed('tool');
+    await tool.claim.reserveAsync('tool', {
+      ...tool.before.snapshot,
+      phase: 'tool-dispatched',
+      proposal: {
+        kind: 'calls',
+        calls: [{ name: 'public_web_read', id: 'pending', arguments: {} }]
+      },
+      cursor: 0
+    });
+    await tool.claim.releaseAsync();
+    await check('tool', tool.runId, 'tool-outcome-unknown');
+    const cancelled = await seed('cancelled');
+    await cancelled.claim.releaseAsync();
+    assert.equal((await post('cancelled', 'cancel', {})).status, 200);
+    await check('cancelled', cancelled.runId, 'user-cancelled');
+    // A once-valid action is stale after a different process acquires a lease.
+    const busy = await seed('lease');
+    await busy.claim.releaseAsync();
+    await check('lease', busy.runId, 'original-checkpoint-safe', 'resume');
+    const lease = await busy.store.claimAsync(busy.runId, 'other-worker');
+    await check('lease', busy.runId, 'original-lease-active');
+    assert.equal(f.modelCalls(), 0);
+    f.allowFixtureModel();
+    if (playwright) {
+      const { chromium } = await import(playwright);
+      const browser = await chromium.launch({
+        executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium'
+      });
+      t.after(() => browser.close());
+      const page = await browser.newPage({ viewport: { width: 390, height: 780 } });
+      page.setDefaultTimeout(8000);
+      await page.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin !== origin) return route.abort();
+        const headers = await request.allHeaders();
+        const result = await f.request(url.pathname + url.search, {
+          subject: owner,
+          method: request.method(),
+          ...(headers[scopeHeader] ? { headers: { [scopeHeader]: headers[scopeHeader] } } : {}),
+          ...(request.postData() ? { body: request.postDataJSON() } : {})
+        });
+        return route.fulfill({ status: result.status, headers: result.headers, body: result.raw });
+      });
+      await page.goto(origin + '/?timelineOriginal=' + scope + '#' + conversationId + '~cancelled');
+      await page.locator('[data-turn-id="cancelled"]').waitFor();
+      const button = page.getByRole('button', { name: '继续原任务', exact: true });
+      assert.equal(await button.count(), 1);
+      assert.equal(
+        await page
+          .locator('[data-turn-id="interrupted"]')
+          .getByRole('button', { name: '继续原任务' })
+          .count(),
+        1
+      );
+      const acknowledged = page.waitForResponse((response) =>
+        response.url().endsWith('/interrupted/work')
+      );
+      await button.click();
+      assert.equal((await acknowledged).status(), 202);
+    } else {
+      assert.equal((await post('interrupted', 'work', binding)).status, 202);
+    }
+    const output = path + '/messages/interrupted/body';
+    // A durable publication can precede final lease settlement.
+    let published = await f.read(output);
+    for (let i = 0; i < 100 && published.body?.status !== 'completed'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      published = await f.read(output);
+    }
+    assert.equal(published.status, 200);
+    assert.equal(published.body.status, 'completed');
+    assert.equal(published.body.body.text, 'Sealed before interruption.');
+    await check('interrupted', first.runId, 'already-terminal');
+    assert.deepEqual((await f.read(output)).body, published.body);
+    assert.equal(
+      f.modelCalls(),
+      0,
+      'completion uses the original sealed result without another dispatch'
+    );
+    const finished = await inspectResearchTask({ projectDir, runId: first.runId });
+    assert.deepEqual(finished.run.rootUsage, paused.run.rootUsage);
+    await lease.releaseAsync();
   }
 );

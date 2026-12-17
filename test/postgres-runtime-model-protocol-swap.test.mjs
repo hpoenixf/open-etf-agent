@@ -11,6 +11,7 @@ import {
   createResearchProject,
   inspectResearchCapacity,
   inspectResearchProject,
+  inspectResearchRequests,
   inspectResearchTask,
   readResearchOutput,
   submitResearchTask,
@@ -257,6 +258,21 @@ test(
         ]
       );
       assert.equal(new Set(ledger.requests.map((r) => r.inputHash)).size, 3);
+      const receipts = await inspectResearchRequests(
+        {
+          ...binding,
+          reservations: [1, 2, 3].map((modelOrdinal) => ({ rootId: runId, modelOrdinal }))
+        },
+        true
+      );
+      for (const { usageReceipt } of receipts) {
+        assert.equal(usageReceipt.protocol, gateway.protocol);
+        assert.deepEqual(
+          [usageReceipt.input, usageReceipt.output, usageReceipt.total],
+          [41, 9, 50]
+        );
+      }
+      assert.ok(ledger.requests.every((r) => !('usageReceipt' in r)));
       return { binding, report, task, ledger, requests, observedUsage };
     }
 
