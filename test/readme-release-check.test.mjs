@@ -54,7 +54,10 @@ test('rejects divergent bilingual history and duplicate releases', () => {
 test('rejects matching bilingual histories with older releases out of order', () => {
   const reversed = ['v1.2.7', 'v1.2.5', 'v1.2.6'];
   assert.throws(
-    () => checkReadmeRelease(request, (path) => readme(path === 'README.md' ? english : chinese, reversed)),
+    () =>
+      checkReadmeRelease(request, (path) =>
+        readme(path === 'README.md' ? english : chinese, reversed)
+      ),
     /strictly descending/
   );
 });
@@ -62,7 +65,10 @@ test('rejects matching bilingual histories with older releases out of order', ()
 test('rejects a newer release below the requested release', () => {
   const misplaced = ['v1.2.7', 'v1.2.8', 'v1.2.6'];
   assert.throws(
-    () => checkReadmeRelease(request, (path) => readme(path === 'README.md' ? english : chinese, misplaced)),
+    () =>
+      checkReadmeRelease(request, (path) =>
+        readme(path === 'README.md' ? english : chinese, misplaced)
+      ),
     /strictly descending/
   );
 });
@@ -73,7 +79,8 @@ test('accepts numerically descending multi-digit versions', () => {
     ['v2.0.0', 'v1.10.0', 'v1.9.99'],
     ['v1.2.9007199254740993', 'v1.2.9007199254740992', 'v1.2.9007199254740991']
   ]) {
-    checkReadmeRelease({ version: tags[0].slice(1), publish: true },
-      (path) => readme(path === 'README.md' ? english : chinese, tags));
+    checkReadmeRelease({ version: tags[0].slice(1), publish: true }, (path) =>
+      readme(path === 'README.md' ? english : chinese, tags)
+    );
   }
 });
