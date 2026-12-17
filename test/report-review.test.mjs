@@ -176,6 +176,16 @@ test('response quote uses UTF16 coordinates and must resolve evidence to this re
   assert.equal(validateReportReviewResponse(JSON.stringify(good), unicode).findings.length, 1);
   good.findings[0].start = 1;
   assert.throws(() => validateReportReviewResponse(JSON.stringify(good), unicode));
+
+  const windowsNewline = structuredClone(request);
+  windowsNewline.packet.report.text = '首行\r\n😀第二行';
+  good.findings[0] = { ...good.findings[0], quote: '第二行', start: 6, end: 9 };
+  const [finding] = validateReportReviewResponse(JSON.stringify(good), windowsNewline).findings;
+  assert.deepEqual([finding.quote, finding.start, finding.end], ['第二行', 6, 9]);
+
+  // Counting CRLF as one UTF-16 code unit shifts the quote one position left.
+  good.findings[0] = { ...good.findings[0], start: 5, end: 8 };
+  assert.throws(() => validateReportReviewResponse(JSON.stringify(good), windowsNewline));
 });
 test('bounded input rejects instead of silently trimming', async () => {
   const { request } = await setup();
