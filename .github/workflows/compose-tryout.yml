@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/compose-tryout.yml
       - compose.yaml
+      - compose.preview.yaml
+      - docs/compose-preview.md
       - scripts/compose/**
       - scripts/ci/compose-tryout-smoke.mjs
       - scripts/build*.mjs
@@ -33,22 +35,71 @@ jobs:
         with:
           node-version: '26.11.1'
           package-manager-cache: false
-      - name: Validate isolated ports and run the synthetic browser-facing HTTP flow
+      - name: Check the source Compose entry and build a pinned preview image
         shell: bash
         run: |
           set -euo pipefail
           version=$(docker version --format '{{.Server.Version}}')
           test "${version%%.*}" -ge 28  # Older engines do not guarantee loopback-only publication.
-          docker compose config --format json | node scripts/ci/compose-tryout-smoke.mjs config
-          docker compose up --build --wait --wait-timeout 90
+          docker compose --env-file /dev/null config --format json | node scripts/ci/compose-tryout-smoke.mjs config
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          image="fundlix/workspace-preview:v${version}-${GITHUB_SHA:0:12}-amd64"
+          printf 'FUNDLIX_PREVIEW_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
+
+          docker build --platform linux/amd64 --pull --file scripts/compose/Dockerfile --tag "$image" \
+            --label org.opencontainers.image.source="https://github.com/hpoenixf/fundlix" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="$version" .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" = 'linux/amd64 node'
+          test "$(docker run --rm --network none --entrypoint node "$image" --version)" = v26.11.1
+          id=$(docker image inspect --format '{{.Id}}' "$image")
+          printf 'PREVIEW_IMAGE_ID=%s\n' "$id" >> "$GITHUB_ENV"
+
+          # Prove startup after loading the artifact, not just after building.
+          bundle="$RUNNER_TEMP/fundlix-preview"
+          mkdir -p "$bundle/scripts/compose" "$bundle/scripts/deploy"
+          cp compose.yaml compose.preview.yaml "$bundle/"
+          install -m 0644 scripts/compose/init-postgres.sh "$bundle/scripts/compose/init-postgres.sh"
+          install -m 0644 scripts/deploy/postgres-runtime.sql "$bundle/scripts/deploy/postgres-runtime.sql"
+          printf 'FUNDLIX_PREVIEW_IMAGE=%s\n' "$image" > "$bundle/preview.env"
+          docker save "$image" | gzip -n > "$bundle/workspace.tar.gz"
+          (cd "$bundle" && sha256sum workspace.tar.gz compose.yaml compose.preview.yaml preview.env \
+            scripts/compose/init-postgres.sh scripts/deploy/postgres-runtime.sql > SHA256SUMS && \
+            sha256sum --check SHA256SUMS)
+          docker image rm "$image"
+          docker load --input "$bundle/workspace.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$id"
+
+      - name: Start the loaded preview without a source build and verify original report after restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/fundlix-preview"
+          compose=(docker compose --env-file "$bundle/preview.env" -f "$bundle/compose.yaml" -f "$bundle/compose.preview.yaml")
+          "${compose[@]}" config --format json | node scripts/ci/compose-tryout-smoke.mjs preview-config
+          start=$SECONDS
+          "${compose[@]}" up --no-build --wait --wait-timeout 90
+          startup=$((SECONDS-start))
+          test "$(docker inspect --format '{{.Image}}' "$("${compose[@]}" ps -q workspace)")" = "$PREVIEW_IMAGE_ID"
+          "${compose[@]}" exec -T postgres postgres --version | grep -F 'PostgreSQL) 17.12'
           receipt="$RUNNER_TEMP/open-etf-compose-receipt.json"
           node scripts/ci/compose-tryout-smoke.mjs warm "$receipt"
-          docker compose restart workspace
+          # Recreate both containers; the two disposable volumes are kept.
+          "${compose[@]}" down
+          "${compose[@]}" up --no-build --wait --wait-timeout 90
           node scripts/ci/compose-tryout-smoke.mjs cold "$receipt"
-          rm -f "$receipt"
+          printf 'preview_platform=linux/amd64 archive_bytes=%s up_wait_seconds=%s\n' \
+            "$(wc -c < "$bundle/workspace.tar.gz")" "$startup"
+
       - name: Remove only this tryout's containers and disposable volumes
         if: always()
         shell: bash
         run: |
-          docker compose down --volumes --remove-orphans
-          test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+          bundle="$RUNNER_TEMP/fundlix-preview"
+          if [[ -f "$bundle/preview.env" ]]; then
+            docker compose --env-file "$bundle/preview.env" -f "$bundle/compose.yaml" -f "$bundle/compose.preview.yaml" \
+              down --volumes --remove-orphans
+            test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+          fi
