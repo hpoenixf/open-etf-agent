@@ -104,13 +104,17 @@ for (const loc of sitemap.matchAll(/<url>(.*?)<\/url>/g)) {
   assert.ok(loc[1].includes('hreflang="zh-CN" href="' + base + zh + slug + '"'));
   assert.ok(loc[1].includes('hreflang="x-default" href="' + base + slug + '"'));
 }
-const png = readFileSync(resolve(root, 'assets/xiaoling.png'));
+const brandRoot = fileURLToPath(new URL('../docs/assets/brand/', import.meta.url));
+function readApprovedAsset(name) {
+  const output = readFileSync(resolve(root, 'assets', name));
+  const approved = readFileSync(resolve(brandRoot, name));
+  assert.ok(output.equals(approved), 'Public asset differs from approved source: ' + name);
+  return output;
+}
+const png = readApprovedAsset('xiaoling.png');
 assert.equal(png.readUInt32BE(16), 1254);
 assert.equal(png.readUInt32BE(20), 1254);
-assert.match(
-  readFileSync(resolve(root, 'assets/fundlix-logo.svg'), 'utf8'),
-  /<title[^>]*>Fundlix<\/title>/
-);
+assert.match(readApprovedAsset('fundlix-logo.svg').toString('utf8'), /<title[^>]*>Fundlix<\/title>/);
 console.log(
   '10 canonical pages, 14 allowlisted files, reciprocal locales, nested links, legacy anchors, sitemap and assets verified'
 );
