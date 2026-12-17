@@ -20,6 +20,17 @@ node src/portfolio-scenario-cli.mjs --example --out "$report_parent/report"
 
 Open `report.html` in the new `report` directory in your browser. The command prints a JSON receipt (including file names, sizes and SHA-256 hashes) to stdout; the directory also contains `report.json`, `report.csv` and `manifest.json`. If the destination already exists, the export refuses to overwrite it. Choose a different, unused destination rather than deleting an existing report. This example uses only the bundled synthetic fixture; no private holdings, market feed, model or database are needed.
 
+## Verify a copied report
+
+After exporting the synthetic example above, copy the bundle and check the copy:
+
+```sh
+cp -R "$report_parent/report" "$report_parent/copied-report"
+node src/portfolio-ledger/verify-export-cli.mjs "$report_parent/copied-report"
+```
+
+The verifier prints a status for each of `report.json`, `report.csv`, and `report.html`. It exits with status 0 only if all three byte counts and SHA-256 hashes match `manifest.json`. A missing report, changed report, or invalid manifest gives a nonzero exit. The verifier only reads the bundle; it does not rerun the scenario or contact a service. Matching the local receipt checks copy integrity, not who published the files.
+
 ## Use a holdings export
 
 For a CSV, map the four columns explicitly. This narrow interchange accepts UTF-8, LF or CRLF, unquoted fields and decimal CNY amounts with up to two fractional digits. Keep leading zeros in fund codes. The declared account total is supplied separately and must match the rows.
