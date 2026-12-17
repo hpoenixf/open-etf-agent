@@ -22,6 +22,9 @@ for (const [page, content] of Object.entries(html)) {
   const ids = [...content.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(ids, anchors);
   for (const command of commands) assert.ok(content.includes(command));
+  assert.ok(content.includes('git clone --branch main https://github.com/hpoenixf/fundlix.git'));
+  const stable = page === en ? 'README at that tag' : '该标签下的 README';
+  assert.ok(content.includes(stable), page + ' distinguishes source from a stable tag');
   const relative = [...content.matchAll(/\bhref="([^"]+)"/g)].map((match) => match[1])
     .filter((url) => !/^https?:/.test(url));
   let peerLinked = false;
