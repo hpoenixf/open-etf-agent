@@ -53,7 +53,7 @@ jobs:
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             --label org.opencontainers.image.version="$version" .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" = 'linux/amd64 node'
-          test "$(docker run --rm --network none --entrypoint node "$image" --version)" = v26.11.1
+          test "$(docker run --rm --network none --entrypoint node "$image" --version)" = v26.15.0
           id=$(docker image inspect --format '{{.Id}}' "$image")
           printf 'PREVIEW_IMAGE_ID=%s\n' "$id" >> "$GITHUB_ENV"
 
