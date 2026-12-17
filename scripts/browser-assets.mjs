@@ -7,10 +7,13 @@ const browserAssets = new Map(
   [
     'brand-mark',
     'financial-chart-view',
+    'answer-feedback',
+    'clarification',
     'answer-image',
     'markdown',
     'owner-memory',
     'owner-timeline',
+    'request-usage',
     'home-recommendations',
     'schedule-management-page',
     'saved-research',

@@ -1,3 +1,4 @@
+import { caution } from '../pdf/visual-proof.mts';
 import { webOriginalArtifactId } from './web-source.mts';
 import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -232,7 +233,7 @@ export function renderReportContent({
   const citations = selected
     .map(
       (s, i) =>
-        `- [${i + 1}] ${s.sourceId}: ${s.name}, version ${s.version}, physical page ${s.page}; SHA-256 ${s.sha256}; ResultRef ${resultRefs[i].resultRef}${s.pdf ? `; original PDF SHA-256 ${s.pdf.originalSha256}; ${s.pdf.originalBytes} bytes; ${s.pdf.originalArtifactId}; parser ${s.pdf.parser}; selected physical page ${s.page}/${s.pdf.pageCount}; text-layer only, visual inspection not performed${s.pdf.cell ? `; table ${s.pdf.cell.table} ${literal(s.pdf.cell.caption)}; row ${s.pdf.cell.row} ${literal(s.pdf.cell.rowLabel)}; column ${s.pdf.cell.column} ${literal(s.pdf.cell.header)}; value ${literal(s.text)}; unit ${literal(s.pdf.cell.unit)}; parser text origin (${s.pdf.cell.at.join(', ')})` : ''}` : ''}${s.web ? `; Web acquisition ${s.web.acquisitionId}; requested ${s.web.requestedUrl}; final ${s.web.finalUrl}; retrieved ${s.web.retrievedAt}; original ${s.web.originalMediaType} SHA-256 ${s.web.originalSha256}; ${s.web.originalBytes} bytes; ${webOriginalArtifactId(s.web)}; extraction ${s.web.extraction.profile}; ${s.web.extraction.coverage}; visual inspection not performed` : ''}`
+        `- [${i + 1}] ${s.sourceId}: ${s.name}, version ${s.version}, physical page ${s.page}; SHA-256 ${s.sha256}; ResultRef ${resultRefs[i].resultRef}${s.pdf ? `; original PDF SHA-256 ${s.pdf.originalSha256}; ${s.pdf.originalBytes} bytes; ${s.pdf.originalArtifactId}; parser ${s.pdf.parser}; selected physical page ${s.page}/${s.pdf.pageCount}; ${s.pdf.visual ? 'visual inference only, not verified native text or table; PNG SHA-256 ' + s.pdf.visual.imageSha256 : 'text-layer only, visual inspection not performed'}${s.pdf.cell ? `; table ${s.pdf.cell.table} ${literal(s.pdf.cell.caption)}; row ${s.pdf.cell.row} ${literal(s.pdf.cell.rowLabel)}; column ${s.pdf.cell.column} ${literal(s.pdf.cell.header)}; value ${literal(s.text)}; unit ${literal(s.pdf.cell.unit)}; parser text origin (${s.pdf.cell.at.join(', ')})` : ''}` : ''}${s.web ? `; Web acquisition ${s.web.acquisitionId}; requested ${s.web.requestedUrl}; final ${s.web.finalUrl}; retrieved ${s.web.retrievedAt}; original ${s.web.originalMediaType} SHA-256 ${s.web.originalSha256}; ${s.web.originalBytes} bytes; ${webOriginalArtifactId(s.web)}; extraction ${s.web.extraction.profile}; ${s.web.extraction.coverage}; visual inspection not performed` : ''}`
     )
     .join('\n');
   const numeric = calculations
@@ -248,6 +249,7 @@ export function renderReportContent({
     ? '\n\n## Registered attachments\n\n' + attachmentIds.map((id) => '- ' + id).join('\n')
     : '';
   const content =
+    (selected.some((s) => s.pdf?.visual) ? '> ' + caution + '\n\n' : '') +
     text +
     '\n\n## Acquired sources\n\n' +
     citations +

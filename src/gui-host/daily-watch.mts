@@ -42,6 +42,8 @@ export type WatchRow = WatchDefinition & {
   config_version: string | null;
   after_ms: number;
   email_confirmed_at_ms: number | null;
+  provider_revision?: bigint | number;
+  provider_approval?: string | null;
 };
 export type OccurrenceRow = {
   watch_id: string;
@@ -77,6 +79,7 @@ export type TrialWatchClaim = {
 };
 export type ClaimOptions = {
   allowTrial?: (occurrence: TrialWatchClaim) => boolean;
+  recurringOpenAIProjectId?: string;
   perWatchEmail?: boolean;
   fullWatchEmail?: boolean;
   emailVersion?: string | null;

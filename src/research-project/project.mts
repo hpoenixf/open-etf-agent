@@ -1,4 +1,13 @@
-import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import { readProjectJson } from './project-json.mts';
+export { readProjectJson };
+import {
+  prepareResearchMethod,
+  validateFrozenResearchMethod
+} from '../research-suite/template-store.mts';
+import {
+  SCHEDULED_DAILY_OPENAI,
+  type DailyOpenAIBinding
+} from '../gui-host/daily-openai-permit.mts';
 import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
 import type { ReportReceipt } from '../artifacts/report.mts';
@@ -129,12 +138,20 @@ import {
   validateInteractionConfig
 } from '../human/interaction.mts';
 import { open, constants, rename, unlink, lstat } from 'node:fs/promises';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { loadProjectSources } from './sources.mts';
+import {
+  freezeScan,
+  validateScan,
+  verifyRenderedPage,
+  visualInstructions
+} from './selected-scan.mts';
+import { visualBinding, visualSourceId } from '../pdf/visual-proof.mts';
+import { readAdmissionReservation } from '../admission/reservation.mts';
 import {
   OWNER_LINKED_PDF_REVISION,
   OWNER_LINKED_PDF_LOCAL_MISS,
@@ -994,26 +1011,6 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     fail('PROJECT_PLUGIN_CHILD_UNSUPPORTED');
   return JSON.parse(canonical({ ...input, limits, capabilities: [...caps].sort() }));
 }
-export async function readProjectJson<T = Fields>(path: string, limit = 2097152): Promise<T> {
-  await safeDirectory(dirname(resolve(path)));
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.size > limit) fail('PROJECT_UNSAFE_FILE');
-    const buffer = Buffer.alloc(limit + 1);
-    let size = 0;
-    while (size < buffer.length) {
-      const { bytesRead } = await file.read(buffer, size, buffer.length - size);
-      if (!bytesRead) break;
-      size += bytesRead;
-    }
-    const bytes = buffer.subarray(0, size);
-    if (bytes.length > limit) fail('PROJECT_UNSAFE_FILE');
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } finally {
-    await file.close();
-  }
-}
 async function immutableJson(directory: string, name: string, value: unknown) {
   await ensureSafeDirectory(directory);
   await publishImmutable(directory, name, Buffer.from(canonical(value) + '\n'));
@@ -1337,12 +1334,14 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   validateChartSkill(record.definition);
   validateDailyBriefBudget(record.definition);
   validateChatFirstHop(record.definition);
+  validateScan(record.definition);
   if (
     record.definition.ownerClarification !== undefined &&
     (!ownerClarification(record.definition) || !validOwnerClarification(record.definition))
   )
     fail('PROJECT_RESPONSE_NOT_ENABLED');
   validateFinancialMethods(record.definition);
+  validateFrozenResearchMethod(record.definition);
   validateResearchDepth(record.definition);
   validateOwnerWebExcerpts(record.definition);
   validateReasoningEffort(record.definition);
@@ -1663,6 +1662,11 @@ function validateChartSkill({
     fail('PROJECT_CHART_SKILL_UNAVAILABLE');
 }
 function frozenTaskQuestion(definition: FrozenTask, sources: Sources) {
+  if (definition.visualPdf) {
+    const request = definition.question + '\n\n' + visualInstructions(definition.visualPdf);
+    if (Buffer.byteLength(request) > 16000) fail('PROJECT_TASK_INPUT');
+    return request;
+  }
   if (definition.sourceManifestSha256 === null) {
     const c = definition.config.ownerConnectivity;
     if (!c)
@@ -1764,6 +1768,8 @@ async function assemble(
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
   const dailyPrimary: DailyOpenAIBinding | undefined = definition.authorization?.dailyOpenAIPrimary;
+  const scheduledOpenAI = dailyPrimary?.profile === SCHEDULED_DAILY_OPENAI;
+  const dailyTransport: typeof fetchImpl = fetchImpl ?? (scheduledOpenAI ? fetch : undefined);
   if (
     dailyPrimary &&
     dispatch &&
@@ -1773,7 +1779,7 @@ async function assemble(
       definition.projectId !== dailyPrimary.projectId ||
       hash(definition.config) !== dailyPrimary.configSha256 ||
       typeof confirmDailyOpenAI !== 'function' ||
-      !fetchImpl ||
+      !dailyTransport ||
       !openAIKey)
   )
     fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
@@ -1799,6 +1805,12 @@ async function assemble(
         manifestSha256: definition.sourceManifestSha256,
         signal
       });
+  const selectedImage = await verifyRenderedPage(
+    definition,
+    sources,
+    dispatch,
+    hostSignal && signal ? AbortSignal.any([hostSignal, signal]) : (hostSignal ?? signal)
+  );
   const ownerPdf =
     supportsOwnerFreeform(config) &&
     sources.manifest?.schemaVersion === 'project-sources@1' &&
@@ -1860,14 +1872,22 @@ async function assemble(
           authorization: definition.authorization,
           ownerIdleTimeout: ownerAdmission,
           observeTransport: observeGuiRun,
-          fetchImpl: fetchImpl
-            ? (url, options) => fetchImpl(url, options, requestContext.getStore())
-            : undefined
+          fetchImpl: selectedImage
+            ? async (url, options) => {
+                const ticket = requestContext.getStore();
+                if (!ticket) fail('PDF_VISUAL_RESERVATION');
+                await confirmScan(ticket, options?.signal ?? undefined);
+                return fetchImpl ? fetchImpl(url, options, ticket) : globalThis.fetch(url, options);
+              }
+            : fetchImpl
+              ? (url, options) => fetchImpl(url, options, requestContext.getStore())
+              : undefined
         };
         selectedGateway =
           config.gateway.protocol === 'responses'
             ? createOpenAIResponsesGateway({
                 ...transport,
+                selectedImage,
                 maxOutputTokens: config.gateway.maxOutputTokens,
                 maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
               })
@@ -1883,7 +1903,6 @@ async function assemble(
                 endpoint: config.gateway.endpoint,
                 model: config.gateway.model,
                 researchProfile: effectiveProfile(definition),
-                allowMidrunIntent: midrunIntentEnabled(definition),
                 reasoningEffort: definition.reasoningEffort,
                 reasoningEffortProfile: config.ownerReasoningEffort,
                 stream: config.gateway.stream ?? false
@@ -1952,6 +1971,43 @@ async function assemble(
     // Tools read the same persisted Run, never a derived in-flight snapshot.
     const readToolRun = async () =>
       store.inspectAsync ? store.inspectAsync(runId) : store.inspect(runId);
+    // Recheck the current scope before Admission records dispatch and again at
+    // transport. The reservation covers the immutable visual source marker,
+    // not the large, transient data URL.
+    async function confirmScan(ticket: Reservation, callSignal?: AbortSignal) {
+      callSignal?.throwIfAborted();
+      hostSignal?.throwIfAborted();
+      if (
+        !selectedImage ||
+        ticket.rootId !== runId ||
+        ticket.runId !== runId ||
+        ticket.modelOrdinal < 1 ||
+        ticket.modelOrdinal > 3
+      )
+        fail('PDF_VISUAL_RESERVATION');
+      const current = await inspectResearchProject({ projectDir });
+      if (current.projectId !== definition.projectId || current.configSha256 !== hash(config))
+        fail('PDF_VISUAL_SCOPE');
+      const { pdfSnapshot } = await loadProjectSources({
+        projectDir,
+        manifestSha256: definition.sourceManifestSha256,
+        signal: callSignal
+      });
+      if (!pdfSnapshot) fail('PDF_VISUAL_SCOPE');
+      const binding = pdfSnapshotBinding(pdfSnapshot, selectedImage.receipt);
+      const state = await readToolRun(),
+        live = readAdmissionReservation(runId, true, state);
+      if (
+        live.inputHash !== ticket.inputHash ||
+        live.leaseUntil <= Date.now() ||
+        state.rootUsage.model !== ticket.modelOrdinal ||
+        state.definition.grantId !== definition.grantId ||
+        canonical(state.definition.config.pdfSnapshot) !== canonical(binding)
+      )
+        fail('PDF_VISUAL_RESERVATION');
+      callSignal?.throwIfAborted();
+      hostSignal?.throwIfAborted();
+    }
     const readToolSnapshot = async () => (await readToolRun()).snapshot;
     type ToolRun = Awaited<ReturnType<typeof readToolRun>>;
     type ChartRun = Awaited<ReturnType<Parameters<typeof openAgentChart>[0]['readRun']>>;
@@ -2014,7 +2070,6 @@ async function assemble(
             apiKey,
             authorization: definition.authorization,
             researchProfile: effectiveProfile(definition),
-            allowMidrunIntent: midrunIntentEnabled(definition),
             stream: config.gateway.stream ?? false,
             fetchImpl: fetchImpl
               ? (url, options, r) =>
@@ -2040,7 +2095,7 @@ async function assemble(
     if (directResponses && dispatch && typeof openAIKey === 'string' && openAIKey) {
       const spec = config.ownerOpenAIResponses!;
       const context = recentContextForTask(ownerRecentContext, definition, ownerAdmission);
-      let sentTrial = false;
+      let sentBoundDailyOpenAI = false;
       const direct = createOpenAIResponsesGateway({
         apiKey: openAIKey,
         authorization: definition.authorization,
@@ -2067,7 +2122,7 @@ async function assemble(
                   typeof init.body !== 'string' ||
                   Buffer.byteLength(init.body) > dailyPrimary.maxInputBytes ||
                   !confirmDailyOpenAI ||
-                  !fetchImpl
+                  !dailyTransport
                 )
                   fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
                 init.signal?.throwIfAborted();
@@ -2075,9 +2130,9 @@ async function assemble(
                 // can yield. Revalidate at the last possible point before network I/O.
                 await confirmDailyOpenAI(dailyPrimary, ticket.modelOrdinal);
                 init.signal?.throwIfAborted();
-                if (sentTrial) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
-                sentTrial = true;
-                return fetchImpl(url, init, ticket);
+                if (sentBoundDailyOpenAI) fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+                sentBoundDailyOpenAI = true;
+                return dailyTransport(url, init, ticket);
               }
             }
           : { fetchImpl })
@@ -2122,9 +2177,11 @@ async function assemble(
       ...(independentFallback && goHealth
         ? { shouldUseDirect: (signal: AbortSignal) => goHealth.outage(signal) }
         : {}),
-      ...(definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
-        ? { beforeDispatch: memoryGate }
-        : {})
+      ...(selectedImage
+        ? { beforeDispatch: async (input, ticket) => confirmScan(ticket, input.signal) }
+        : definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
+          ? { beforeDispatch: memoryGate }
+          : {})
     });
     if (dispatch && definition.chatFirstHop) {
       // Bind the existing admitted adapter directly; never manufacture an outage.
@@ -2587,18 +2644,20 @@ async function assemble(
     available.push(...inspected.extensions.map((t: { name: string }) => t.name));
     // Only exact existing native Memory names are removed from the explicit
     // allowlist. Unknown ordinary tool names still fail the original validation.
-    const allowedTools = freeform
-      ? [
-          ...extensions.map((x) => x.name),
-          ...(ownerClarification(definition) ? ['ask_response'] : [])
-        ]
-      : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
-          ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
-          : definition.memoryMode === SELECTED_MEMORY_MODE
-            ? config.allowedTools?.filter(
-                (name) => !isNativeMemoryTool(name) || available.includes(name)
-              )
-            : config.allowedTools) ?? available);
+    const allowedTools = definition.visualPdf
+      ? ['read_pdf_page', 'save_report']
+      : freeform
+        ? [
+            ...extensions.map((x) => x.name),
+            ...(ownerClarification(definition) ? ['ask_response'] : [])
+          ]
+        : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
+            ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
+            : definition.memoryMode === SELECTED_MEMORY_MODE
+              ? config.allowedTools?.filter(
+                  (name) => !isNativeMemoryTool(name) || available.includes(name)
+                )
+              : config.allowedTools) ?? available);
     if (
       allowedTools.some((t) => !available.includes(t)) ||
       (!freeform && !allowedTools.includes('save_report'))
@@ -2629,7 +2688,14 @@ async function assemble(
         : undefined;
     const daily = definition.dailyBriefBudget === DAILY_BRIEF_BUDGET;
     const limits = daily
-      ? { ...config.limits, maxTools: DAILY_TOOL_MAX, tool: DAILY_TOOL_MAX }
+      ? {
+          ...config.limits,
+          maxTools: DAILY_TOOL_MAX,
+          tool: DAILY_TOOL_MAX,
+          ...(scheduledOpenAI && dailyPrimary
+            ? { model: Math.min(config.limits.model, dailyPrimary.maxModelCalls) }
+            : {})
+        }
       : config.limits;
     const options = {
       dailyBriefBudget: definition.dailyBriefBudget,
@@ -2651,7 +2717,12 @@ async function assemble(
         ? {}
         : { hostProjection: definition.hostProjection }),
       documentCatalog: sources.catalog ?? undefined,
-      pdfInput: sources.pdfSnapshot ? { snapshot: sources.pdfSnapshot } : undefined,
+      pdfInput: sources.pdfSnapshot
+        ? {
+            snapshot: sources.pdfSnapshot,
+            ...(definition.visualPdf ? { visual: definition.visualPdf } : {})
+          }
+        : undefined,
       allowedDocuments: freeform ? undefined : documents,
       allowedTools,
       publication: true,
@@ -2727,6 +2798,7 @@ export async function submitResearchTask({
   runId,
   question,
   chatFirstHop,
+  sendImagePage,
   dailyBriefBudget,
   harness,
   sourceManifestSha256,
@@ -2737,6 +2809,7 @@ export async function submitResearchTask({
   taskTime,
   schedule,
   specialistSelection,
+  methodPreview,
   reportDelivery,
   expectedConfigSha256,
   expectedPostgresProjectId,
@@ -3000,7 +3073,8 @@ export async function submitResearchTask({
   const dailyPrimary = authorization?.dailyOpenAIPrimary;
   if (
     dailyPrimary &&
-    (dailyPrimary.profile !== 'isolated-daily-openai-primary@1' ||
+    ((dailyPrimary.profile !== 'isolated-daily-openai-primary@1' &&
+      dailyPrimary.profile !== SCHEDULED_DAILY_OPENAI) ||
       !frozenDirectAuthority({
         config,
         authorization,
@@ -3013,7 +3087,8 @@ export async function submitResearchTask({
       dailyPrimary.configSha256 !== hash(config) ||
       !projectPostgres(project) ||
       config.ownerConnectivity !== undefined ||
-      config.limits.model > dailyPrimary.maxModelCalls ||
+      (dailyPrimary.profile === 'isolated-daily-openai-primary@1' &&
+        config.limits.model > dailyPrimary.maxModelCalls) ||
       !config.ownerOpenAIResponses ||
       config.ownerOpenAIResponses.maxOutputTokens < dailyPrimary.maxOutputTokens ||
       geminiPublicSha256 ||
@@ -3023,7 +3098,12 @@ export async function submitResearchTask({
       enableOwnerClarification !== undefined)
   )
     fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+  const visualPdf =
+    sendImagePage === undefined
+      ? undefined
+      : await freezeScan({ projectDir, config, sourceManifestSha256 }, sendImagePage, prior);
   const definition: FrozenTask = {
+    ...(visualPdf ? { visualPdf } : {}),
     ...(chatFirstHop !== undefined ? { chatFirstHop } : {}),
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
@@ -3126,10 +3206,20 @@ export async function submitResearchTask({
   if (ownerEvidenceReadRevision !== undefined)
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
   validateChatFirstHop(definition);
+  let confirmMethod: (() => Promise<void>) | undefined;
+  if (methodPreview !== undefined) {
+    // Only an explicit template selection enters this path. The original
+    // Project task, not the mutable template head, owns accepted work.
+    const selected = prepareResearchMethod(projectDir, definition, methodPreview);
+    definition.researchMethod = selected.binding;
+    confirmMethod = selected.confirm;
+  }
+  validateScan(definition);
   if (prior && hash(prior) !== hash(definition)) fail('PROJECT_TASK_ALREADY_DEFINED');
   const opened = await assemble(projectDir, definition, { ownerMemoryCapture }, !prior);
   try {
     if (!prior) {
+      await confirmMethod?.();
       try {
         await immutableJson(join(projectDir, 'tasks'), runId + '.json', {
           definition,
@@ -3143,6 +3233,7 @@ export async function submitResearchTask({
           runId,
           question,
           chatFirstHop,
+          sendImagePage,
           dailyBriefBudget,
           harness,
           sourceManifestSha256,
@@ -3153,6 +3244,7 @@ export async function submitResearchTask({
           taskTime,
           schedule,
           specialistSelection,
+          methodPreview,
           reportDelivery,
           expectedConfigSha256,
           knowledgeVectorEvidence,
@@ -3478,6 +3570,26 @@ export async function readResearchReport({ projectDir, runId }: TaskRef) {
   const store = await openArtifactStore({ directory: run.directory, readOnly: true });
   const revision = await store.readRevision(receipt.revisionId),
     artifact = await store.read(revision.reportId);
+  const scans = revision.sources.filter((source) => source.pdf?.visual);
+  if (scans.length || definition.visualPdf) {
+    const visual = definition.visualPdf;
+    const { pdfSnapshot } = await loadProjectSources({
+      projectDir,
+      manifestSha256: definition.sourceManifestSha256
+    });
+    if (
+      !visual ||
+      !pdfSnapshot ||
+      scans.length !== 1 ||
+      revision.sources.length !== 1 ||
+      scans[0].sourceId !== visualSourceId(visual) ||
+      canonical(visualBinding(pdfSnapshot, scans[0].pdf?.visual)) !== canonical(visual) ||
+      canonical(pdfSnapshotBinding(pdfSnapshot, visual)) !==
+        canonical(run.definition.config.pdfSnapshot) ||
+      (await store.read(scans[0].pdf!.originalArtifactId)).sha256 !== visual.originalSha256
+    )
+      fail('PROJECT_PDF_VISUAL_READBACK');
+  }
   const cells = revision.sources.filter((source) => source.pdf?.cell);
   if (cells.length) {
     const { pdfSnapshot } = await loadProjectSources({
@@ -3594,11 +3706,14 @@ export async function approveProjectMemoryIntent({
 }
 
 // Read original owner records; context supplied by callers is never a reservation proof.
-export async function inspectResearchRequests({
-  projectDir,
-  runId,
-  reservations
-}: TaskRef & { reservations: Pick<Reservation, 'rootId' | 'modelOrdinal'>[] }) {
+export async function inspectResearchRequests(
+  {
+    projectDir,
+    runId,
+    reservations
+  }: TaskRef & { reservations: Pick<Reservation, 'rootId' | 'modelOrdinal'>[] },
+  includeUsage = false
+) {
   const definition = await readTask(projectDir, runId),
     project = await readProjectRecord(projectDir),
     binding = projectPostgres(project) ?? null;
@@ -3658,9 +3773,9 @@ export async function inspectResearchRequests({
         fail('PROJECT_REQUEST_ROOT');
       seen.add(identity.modelOrdinal);
     }
-    const primary = await admission.inspectReservations(reservations);
-    const alternate = await directAdmission?.inspectReservations(reservations);
-    const google = await geminiAdmission?.inspectReservations(reservations);
+    const primary = await admission.inspectReservations(reservations, includeUsage);
+    const alternate = await directAdmission?.inspectReservations(reservations, includeUsage);
+    const google = await geminiAdmission?.inspectReservations(reservations, includeUsage);
     const tickets = primary.map((ticket, i) => {
       const backup = alternate?.[i],
         gemini = google?.[i];

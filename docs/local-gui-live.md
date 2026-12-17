@@ -29,6 +29,12 @@ npm run workspace -- --project ./test-output/local-gui-real --port 4179 --live-c
 
 The host prints its **loopback-only** origin. Opening the interface, starting a conversation and reading History do not dispatch. In the source-bound preview, the UI asks you to authorize the selected source, question and provider. In the Go owner profile, clicking Send submits immediately to the configured provider and may use its allowance. A repeated submission acknowledges only its original message and never resumes it by itself. An interrupted active Run only resumes through a separate explicit action; Admission retains the original accounting records and cannot guarantee that a provider will not charge. A request ceiling is **not** a dollar guarantee. No real-request evidence is implied by mocked transport tests.
 
+## Recovering the original turn
+
+Reopening a conversation never dispatches work. The Workspace uses the same checkpoint decision as CLI recovery: resume a safe checkpoint, reconcile an exact committed local delivery receipt, or settle an expired deadline. An active lease, pending clarification, cancellation, or unresolved model/tool outcome offers no recovery action. Scheduled briefs remain with their scheduler. Workspace permissions, original configuration and material bindings still apply.
+
+The button posts to the original conversation and message. On an authenticated mount, `expectedRunId` is required as a precondition, not a selector; a stale scope or mismatched Run returns 412. The server rechecks eligibility before starting work (409 if no longer eligible). The original Run keeps its evidence and usage. Progress alone is not permission to resume.
+
 ## Ask about a text PDF with your own provider
 
 The no-key workspace only uses bundled material. For your own approved HTTPS Chat Completions provider, add `"pdfEvidence": "source-bound@1"` alongside `gateway` and `limits` in the live file above. Use a new Project directory. This profile is for a single trusted operator on loopback only. It cannot be mounted in a hosted workspace, used by guests or run as a Web or scheduled worker. It does not enable freeform prompts, deep research, external tools, backups or other owner options. Hosted permissions and the separate Go profile are unchanged.

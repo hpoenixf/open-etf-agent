@@ -15,8 +15,10 @@ Usage: npm run research:template -- COMMAND --project DIR [options]
   import --id NEW_ID --file EXPORTED_JSON
   preview --id ID [--revision N] --values PARAMETER_JSON
   submit --run ID --preview PREVIEW_JSON --manifest SHA256_OR_none --confirm-preview SHA256
-         [--approve-provider --approve-data --approve-cost]
+         [--as-method] [--approve-provider --approve-data --approve-cost]
 
+--as-method pins the current template and preview to one ordinary source-backed
+report Run. It requires report capability and does not allow Child execution.
 Preview writes no Run and calls no provider. Inspect its question before submit.
 Redirect preview/export JSON to a file explicitly. Submit creates an ordinary Run;
 use the existing research CLI to inspect/work it. No schedule or tool grant is created.
@@ -41,6 +43,7 @@ const specifications: Record<string, string[]> = {
     'preview',
     'manifest',
     'confirm-preview',
+    'as-method?',
     'approve-provider?',
     'approve-data?',
     'approve-cost?'
@@ -67,7 +70,7 @@ export async function runResearchTemplateCli(
       if (!rest[index].startsWith('--')) fail('TEMPLATE_CLI_OPTIONS');
       const key = rest[index].slice(2);
       if (!allowed.includes(key) || Object.hasOwn(options, key)) fail('TEMPLATE_CLI_OPTIONS');
-      if (key.startsWith('approve-')) options[key] = 'true';
+      if (key.startsWith('approve-') || key === 'as-method') options[key] = 'true';
       else {
         const value = rest[++index];
         if (!value || value.startsWith('--')) fail('TEMPLATE_CLI_OPTIONS');
@@ -138,6 +141,7 @@ export async function runResearchTemplateCli(
         projectDir,
         runId: options.run,
         preview,
+        asMethod: options['as-method'] === 'true',
         sourceManifestSha256: options.manifest === 'none' ? null : options.manifest,
         authorization: {
           providerApproved: options['approve-provider'] === 'true',
@@ -150,6 +154,9 @@ export async function runResearchTemplateCli(
         runId: result.definition.runId,
         status: result.run.status,
         question: result.definition.question,
+        ...(result.definition.researchMethod
+          ? { researchMethod: result.definition.researchMethod }
+          : {}),
         template: { id: preview.id, revision: preview.revision, sha256: preview.templateSha256 },
         sourceManifestSha256: result.definition.sourceManifestSha256
       });

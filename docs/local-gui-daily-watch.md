@@ -36,6 +36,33 @@
 
 显式标记的早晚报各自独立，不引用前一轮，也不解释缺少上期。报道公告时链接公告原文；匿名消息即使在导语也要在同一句注明消息来源。转载和生效日不算新进展，只选有新证据的主题，不凑数。这些是生成时的选材要求，不是程序替模型判定新闻价值。阅读和邮件只整理展示：工作台继续核对行内引用，邮件将本轮能核对的原文标记转换为链接。原文及其校验值不变；仅打开旧简报不会重新生成或投递。
 
+## 可选：单条追踪选择 OpenAI
+
+默认仍走 Go；不改任何既有任务或原报告。专用 PostgreSQL Worker 可通过受信的运维代码，为一条明确标为早报/晚报、未配置邮件或摘要的追踪批准未来执行。普通工作台请求不能做这个审批。这不改变普通聊天、投研、摘要或邮件。
+
+- DBA 可先应用 `scripts/deploy/postgres-daily-provider-grants.sql`；普通 Go 工作台不需要这份可选迁移。专用 Worker 必须已经配置独立 OpenAI Responses 适配器且未启用私有连通工具。只对该 Worker 显式设置 `ETF_GUI_DAILY_OPENAI_RECURRING=1`。不要改 Project 配置来强行迁移历史任务。
+- `startLocalScheduledWorker` 的受信调用者通过 `dailyOpenAIProvider.watchRevision(id)` 读取此定义的版本，用 `approve(id, revision, approval)` 写入授予。批准契约的闭合字段如下，不含密钥或收件人；实际值必须来自运维人的明确确认，不能由模型或用户消息推断。
+- `startsAtMs` 和 `expiresAtMs` 是 epoch 毫秒，从未来开始，最长 90 天；每个本地日程仅在发生后 30 分钟内可领用。批准不会补跑。改问题、时刻、开关、交付范围或项目配置后须重新确认。已有批准（包括过期批准）不能直接覆盖；用 `revoke(id, revision)` 撤销，读取新版本后再单独确认。若要让这条追踪未来重新走 Go，需要另行明确调用 `restoreDefaultGo(id, revision)`。
+- 这份授权只覆盖已确认的追踪请求。即使开启了 `ETF_GUI_DAILY_FOLLOW_UPS=1`，指定 OpenAI 的早晚报也不会读取或发送 Owner 待跟进项；普通 Go 早晚报的独立授权不变。
+- 调用限额是每次发生 **最多一次模型请求**、序列化输入字节数和回复 token 上限，不是美元余额或实际账单。独立请求出站前先读 Project 配置，再核对 Worker 租约，最后复核 PostgreSQL 授权和原发生记录。这些不是跨存储原子事务，已出站的请求不能撤回；用量回执缺失或远端结果不明时保留原预约，不补发、不换模型。#197 的一次真实合成试验不等于此持续模式已做真实验收或已部署。
+
+```js
+const approved = {
+  route: 'openai-responses@1',
+  model: 'gpt-6.1-terra',
+  approvedData: 'watch-request-no-owner-sources@1',
+  approvedCost: 'one-bounded-model-call@1',
+  maxInputBytes: 24576,       // 1024–32768 bytes
+  maxOutputTokens: 512,       // 256–1024 tokens, also within configured limit
+  startsAtMs: confirmedFutureStart,
+  expiresAtMs: confirmedExpiry
+};
+const grants = worker.dailyOpenAIProvider;
+await grants.approve(watchId, await grants.watchRevision(watchId), approved);
+```
+
+停用时撤销或暂停已选中的 Watch，并保留迁移及原发生记录。数据库阻止不识别新绑定的旧 Worker 认领已选择或已撤销的追踪；关闭开关不会将它们自动切回 Go。不要为重新放行而移除数据库保护或删除记录。
+
 ## 可选邮件
 
 邮件默认关闭。由操作员在 GUI 服务的私有环境中配置已验证的单一收件人：`ETF_SCHEDULED_SMTP_ENABLED=1`、`ETF_SCHEDULED_SMTP_HOST`、`ETF_SCHEDULED_SMTP_TLS`（`implicit` 或 `starttls`）、可选 `ETF_SCHEDULED_SMTP_PORT`、`ETF_SCHEDULED_SMTP_FROM`、`ETF_SCHEDULED_SMTP_USER`、`ETF_SCHEDULED_SMTP_PASSWORD`、`ETF_SCHEDULED_SMTP_VERIFIED_TO` 和 `ETF_SCHEDULED_SMTP_VERIFIED_TO_VERSION`。使用支持 TLS 1.2+ 的 SMTP 和主机证书验证，需要 Python 3（默认 `/usr/bin/python3`）。这些值不得写入 Git、浏览器、日志或 GUI 的 live config JSON。操作员须先核对收件人、发送账户授权及相关服务费用。

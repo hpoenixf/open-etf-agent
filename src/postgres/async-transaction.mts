@@ -173,10 +173,18 @@ export async function verifyPostgresRuntime(
   connectionString: string,
   requiredFeatures: readonly string[] = []
 ) {
+  await verifiedPostgresTables(connectionString, requiredFeatures);
+}
+
+export async function verifiedPostgresTables(
+  connectionString: string,
+  requiredFeatures: readonly string[] = []
+) {
   validateConnection(connectionString);
-  await withQualifiedRuntimeClient(connectionString, (_, tables) => {
+  return withQualifiedRuntimeClient(connectionString, (_, tables) => {
     if (!requiredFeatures.every((table) => tables.includes(table)))
       throw failure('POSTGRES_REQUIRED_FEATURE_SCHEMA');
+    return tables;
   });
 }
 

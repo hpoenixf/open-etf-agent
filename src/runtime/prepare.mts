@@ -15,7 +15,7 @@ import { validateExecutionProfile } from './execution-profile.mts';
 import { canonical } from './checkpoint.mts';
 import { DOCUMENT_REVOCATION_PROFILE, normalizeDocumentCatalog } from '../artifacts/source.mts';
 import { PUBLICATION_BINDING } from '../artifacts/publication.mts';
-import { normalizePdfSnapshot } from '../pdf/input.mts';
+import { normalizePdfInput } from '../pdf/input.mts';
 import { isResearchToolMenu } from '../tools/research-tool-menu.mts';
 import {
   validateSchedule,
@@ -101,7 +101,7 @@ export type Input = Readonly<{
   workingInput?: WorkingInput;
   durable?: Durable;
   publication?: boolean;
-  pdfInput?: { readonly snapshot?: unknown };
+  pdfInput?: { readonly snapshot?: unknown; readonly visual?: unknown };
   taskTime?: {
     readonly anchorInstant?: string;
     readonly timeZone: string;
@@ -168,8 +168,7 @@ export async function prepareRuntime(
   scheduleOperation?: ScheduleOperation
 ) {
   if (pdfInput?.snapshot !== undefined) {
-    if (Object.keys(pdfInput).length !== 1) throw failure('PDF_INVALID_INPUT');
-    pdfInput = Object.freeze({ snapshot: normalizePdfSnapshot(pdfInput.snapshot) });
+    pdfInput = normalizePdfInput(pdfInput);
   }
   documentCatalog =
     documentCatalog === undefined ? undefined : normalizeDocumentCatalog(documentCatalog);

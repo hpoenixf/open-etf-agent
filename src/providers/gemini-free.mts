@@ -1,3 +1,4 @@
+import { captureProviderUsage } from './request-usage.mts';
 import { isProviderIdleTransport, runProviderIdleTransport } from './chat.mts';
 import type {
   Fields,
@@ -209,8 +210,14 @@ export function createGeminiFreeGateway({
                     completionTokens: u.candidatesTokenCount + thoughts
                   }
                 : null;
+            const result = { kind: 'final' as const, text, usage };
+            captureProviderUsage(result, reservation, 'gemini', model, {
+              promptTokens: u.promptTokenCount,
+              completionTokens: usage?.completionTokens,
+              totalTokenCount: u.totalTokenCount
+            });
             emit({ status: 'responded', usage });
-            return { kind: 'final', text, usage };
+            return result;
           },
           callerSignal,
           ownerIdleTimeout

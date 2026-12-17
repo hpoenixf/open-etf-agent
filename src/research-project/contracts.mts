@@ -132,6 +132,7 @@ export type UserSelection = {
 };
 export type SubmitTask = TaskRef &
   Omit<UserSelection, 'dailyBriefBudget'> & {
+    sendImagePage?: number;
     dailyBriefBudget?: boolean;
     harness?: 'single-call@1';
     expectedConfigSha256?: string;
@@ -139,8 +140,17 @@ export type SubmitTask = TaskRef &
     enableOwnerClarification?: boolean;
     ownerMemoryCapture?: unknown;
     specialistSelection?: unknown;
+    methodPreview?: unknown;
   };
 export type FrozenTask = UserSelection & {
+  researchMethod?: {
+    schemaVersion: 'research-template-method@1';
+    id: string;
+    revision: number;
+    templateSha256: string;
+    previewSha256: string;
+  };
+  visualPdf?: import('../pdf/visual-proof.mts').VisualPage;
   harness?: 'single-call@1';
   schemaVersion: string;
   runId: string;
@@ -265,11 +275,11 @@ export type ChatOptions = ProjectTransport & {
   model: string;
   stream: boolean;
   researchProfile?: string;
-  allowMidrunIntent?: boolean;
   reasoningEffort?: string;
   reasoningEffortProfile?: string;
 };
 export type DirectOptions = ProjectTransport & {
+  selectedImage?: import('../providers/visual-page-request.mts').SelectedImage;
   maxOutputTokens: number;
   maxInputBytes: number;
   ownerRecentContext?: RecentContextProjector;

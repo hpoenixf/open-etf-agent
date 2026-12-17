@@ -1,4 +1,5 @@
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
+import { readOwnerRequestUsage } from './owner-request-usage.mts';
 import { readBrowserAsset } from './browser-assets.mts';
 import {
   ownerTimelineScope,
@@ -111,7 +112,7 @@ import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
 import { dailyBriefDiagnostics } from './daily-brief-diagnostics.mts';
 import { createSkillCatalog } from '../skills/catalog.mts';
 import { offerReasoningEffort } from '../providers/chat.mts';
-import { readConversationProgress } from '../conversation/progress.mts';
+import { readConversationProgress, readConversationRecovery } from '../conversation/progress.mts';
 import { readGuiResearchProgress, readGuiReasoningEffort } from './progress.mts';
 import { createGoHealth } from '../providers/go-health.mts';
 import { prepareGuiLiveConfig } from './live-config.mts';
@@ -125,7 +126,15 @@ import {
   readMaterialSelection,
   resolveMaterialSelectionForSubmit
 } from '../research-project/material-selection.mts';
-import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
+import { ownerClarification, prepareOwnerResponse } from './owner-clarification.mts';
+import {
+  eligibleAnswer,
+  isAnswerReference,
+  type AnswerReference
+} from '../conversation/answer-reference.mts';
+import { ownerAnswerFeedback } from '../feedback/workspace.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { verifiedPostgresTables } from '../postgres/async-transaction.mts';
 import { dailyTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
@@ -156,7 +165,7 @@ type Outlook = {
   kind?: string;
   publicationStatus?: string | null;
   answer?: { text?: string; warning?: string };
-  publication?: { content?: { text?: string } };
+  publication?: { content?: { text?: string }; receipt?: { revision?: number } };
   report?: { text: string; sha256: string } | null;
   deliveryWarning?: string;
   revision?: {
@@ -183,6 +192,7 @@ type MailJob = {
   signal: AbortSignal;
 };
 type WebSubmission = {
+  answerReference?: AnswerReference;
   projectDir: string;
   conversationId: string;
   messageId: string;
@@ -298,6 +308,12 @@ const eventsPath = new RegExp(
 const reportPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/report[.]md$'
 );
+const feedbackPath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/feedback$'
+);
+const usagePath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/usage$'
+);
 const bodyPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/body$'
 );
@@ -309,7 +325,7 @@ const actionPath = new RegExp(
     routeId +
     ')/messages(?:/(' +
     routeId +
-    ')/(work|cancel|confirm-memory))?$'
+    ')/(work|cancel|confirm-memory|clarification))?$'
 );
 const config = {
   schemaVersion: 'research-project@1',
@@ -336,6 +352,9 @@ const assets = new Map([
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
+  ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
+  ['/answer-feedback.mjs', ['answer-feedback.mjs', 'text/javascript']],
+  ['/request-usage.mjs', ['request-usage.mjs', 'text/javascript']],
   ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']],
   ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']],
   ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']],
@@ -384,12 +403,24 @@ async function inputFor(req: IncomingMessage): Promise<Record<string, unknown> |
 }
 const readableDelivery = (output: ReturnType<typeof projectedOutput> | null) =>
   Boolean(output?.answer || output?.report?.text);
-function projectedOutput(output: Outlook) {
+function projectedOutput(output: Outlook, feedback = false) {
   const answer = output.answer ?? output.publication?.content;
   return {
     kind: output.kind,
     publicationStatus: output.publicationStatus ?? null,
     answer: answer?.text ?? null,
+    ...(feedback &&
+    output.publicationStatus === 'published' &&
+    answer?.text &&
+    answer.text === output.publication?.content?.text &&
+    output.publication.receipt?.revision
+      ? {
+          feedbackTarget: {
+            revision: output.publication.receipt.revision,
+            bodySha256: sha256(answer.text)
+          }
+        }
+      : {}),
     report: output.report
       ? {
           text: output.report.text,
@@ -512,6 +543,7 @@ async function guiProject(
     projectDir,
     sources,
     projectId: project.projectId,
+    configSha256: project.configSha256,
     persistence: project.persistence
   };
 }
@@ -642,7 +674,9 @@ async function openWorkspace(
   const postgresUrl = configuredProjectPostgresUrl();
   if (expectedExistingProjectId !== undefined && (scope !== 'mount' || !postgresUrl))
     reject(409, 'GUI_EXISTING_PROJECT_BINDING');
-  if (postgresUrl) await verifyPostgresRuntime(postgresUrl, freeform ? dailyTables : []);
+  const qualifiedTables = postgresUrl
+    ? await verifiedPostgresTables(postgresUrl, freeform ? dailyTables : [])
+    : [];
   const demo = await guiProject(
     configuredProjectDir,
     expectedConfig,
@@ -658,6 +692,9 @@ async function openWorkspace(
     'cache-control': 'private, no-store',
     vary: 'Cookie, X-Owner-Timeline-Workspace'
   };
+  const authenticatedOwnerResearch =
+    authenticatedMount && freeform && demo.persistence === 'postgres@1';
+  const feedbackEnabled = authenticatedMount && qualifiedTables.includes('answer_feedback_events');
   const savedResearch = authenticatedMount;
   const savedAssets: [string, [string, string]][] = savedResearch
     ? [
@@ -746,9 +783,23 @@ async function openWorkspace(
       telemetry)
   )
     reject(400, 'DAILY_OPENAI_TRIAL_HOST_INVALID');
+  const recurringOpenAI =
+    processRole === 'scheduled-worker' && env.ETF_GUI_DAILY_OPENAI_RECURRING === '1';
+  if (
+    recurringOpenAI &&
+    (isolatedDailyOpenAITrial ||
+      !dailyDatabase ||
+      !dailyConfigVersion ||
+      env.ETF_GUI_DAILY_AUTORUN !== '1' ||
+      !live?.openAIKey ||
+      !live.config.ownerOpenAIResponses ||
+      expectedConfig.ownerConnectivity !== undefined)
+  )
+    reject(400, 'DAILY_OPENAI_SCHEDULE_HOST_INVALID');
   const daily = dailyDatabase
     ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
     : null;
+  if (recurringOpenAI) await daily!.requireProviderGrantSchema();
   const home =
     homeRecommendations && daily && live
       ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
@@ -993,6 +1044,37 @@ async function openWorkspace(
       return undefined;
     }
   }
+  // Re-open only the accepted material. Never substitute a fresh selection.
+  async function recoverySource(input: ConversationInput, attachment?: { id: string } | null) {
+    const sourceId = input.sourceManifestSha256;
+    if (materialPreflight && input.materialSelectionId) {
+      try {
+        return {
+          id: await resolveMaterialSelectionForSubmit({
+            projectDir,
+            id: input.materialSelectionId,
+            acceptedSource: sourceId,
+            signal: hostSignal.signal
+          })
+        };
+      } catch (e) {
+        if (
+          !['MATERIAL_SELECTION_NOT_FOUND', 'MATERIAL_SELECTION_UNRESOLVED'].includes(
+            errorCode(e) ?? ''
+          )
+        )
+          throw e;
+        return false;
+      }
+    }
+    if (
+      freeform
+        ? sourceId !== null && !attachment
+        : !sourceFor(sourceId) && !(localPdf && attachment?.id === sourceId)
+    )
+      return false;
+    return attachment;
+  }
   async function detail(conversationId: string, req: IncomingMessage, paging?: Paging) {
     const messages = [];
     const isWorking = (messageId?: string) =>
@@ -1011,11 +1093,19 @@ async function openWorkspace(
         error = m.outputError;
       if (m.output) {
         try {
-          output = projectedOutput(m.output);
+          output = projectedOutput(m.output, feedbackEnabled);
         } catch {
           error = 'OUTPUT_READ_FAILED';
         }
       }
+      const source =
+        authenticatedOwnerResearch &&
+        !error &&
+        run &&
+        m.output &&
+        m.configSha256 === demo.configSha256
+          ? eligibleAnswer({ input, run, output: m.output })
+          : undefined;
       const status = run?.status ?? 'admission-pending';
       const effectiveResearchIntent = observedResearchRoute(input, run);
       const deepProgress = readDeepResearchProgress(
@@ -1036,16 +1126,64 @@ async function openWorkspace(
             );
         } catch {}
       }
+      const attachment =
+        acceptsPdf && input.sourceManifestSha256 && !sourceFor(input.sourceManifestSha256)
+          ? await pdfAttachment(conversationId, input.sourceManifestSha256)
+          : undefined;
+      const busy = isWorking(m.messageId) || (status === 'active' && workerWasRunning);
+      // Project only the action, not checkpoints, receipts, lease details or credentials.
+      const question =
+        authenticatedOwnerResearch && input.enableOwnerClarification && run
+          ? await ownerClarification(
+              { projectDir, projectId: demo.projectId, conversationId, messageId: m.messageId },
+              run
+            )
+          : undefined;
+      let canAnswer = false;
+      let recoveryAction;
+      if (
+        run?.status === 'active' &&
+        !busy &&
+        m.configSha256 === demo.configSha256 &&
+        !input.dailyResearch
+      ) {
+        const decision = await readConversationRecovery(projectDir, run);
+        if (
+          (decision.canResume || (decision.action === 'await-response' && question)) &&
+          (await recoverySource(input, attachment)) !== false &&
+          (!input.ownerMemoryCaptureBinding ||
+            ownerCaptureBinding(await captureAuthority(req, conversationId, m.messageId, input)) ===
+              input.ownerMemoryCaptureBinding)
+        ) {
+          if (decision.canResume) recoveryAction = decision.action;
+          else if (question?.view.state === 'received') recoveryAction = 'resume';
+          else canAnswer = question?.view.state === 'waiting';
+        }
+      }
       messages.push({
         ...(memoryCapture ? { memoryCapture } : {}),
         id: m.messageId,
         runId: m.runId,
+        ...(source
+          ? {
+              answerReference: {
+                conversationId,
+                messageId: m.messageId,
+                runId: m.runId,
+                revision: source.revision,
+                bodySha256: source.bodySha256
+              }
+            }
+          : {}),
+        ...(input.answerReference ? { referencedAnswer: input.answerReference } : {}),
         status,
         phase: run?.snapshot?.phase ?? null,
         // Durable output may already be readable while the worker still owns
         // this conversation's submission slot. Keep the composer waiting for that slot.
         code: run?.snapshot?.code ?? null,
-        working: isWorking(m.messageId) || (status === 'active' && workerWasRunning),
+        working: busy,
+        ...(recoveryAction ? { recoveryAction } : {}),
+        ...(question ? { clarification: { ...question.view, canAnswer } } : {}),
         question: input.text,
         ...(input.dailyResearch && dailyBriefLabel(input.text)
           ? { brief: { window: m.briefWindow } }
@@ -1060,9 +1198,7 @@ async function openWorkspace(
         ...((effectiveResearchIntent === 'research' || effectiveResearchIntent === 'deep') && output
           ? { evidenceAssessment: 'unreviewed' }
           : {}),
-        ...(acceptsPdf && input.sourceManifestSha256 && !sourceFor(input.sourceManifestSha256)
-          ? { attachment: await pdfAttachment(conversationId, input.sourceManifestSha256) }
-          : {}),
+        ...(attachment === undefined ? {} : { attachment }),
         output,
         error
       });
@@ -1443,6 +1579,7 @@ async function openWorkspace(
           perWatchEmail: !digestProfile && !isolatedDailyOpenAITrial,
           fullWatchEmail: !!fullWatch,
           emailVersion,
+          ...(recurringOpenAI ? { recurringOpenAIProjectId: demo.projectId } : {}),
           ...(trial
             ? {
                 allowTrial: (candidate) =>
@@ -1464,8 +1601,9 @@ async function openWorkspace(
       }
       if (!occurrence) return;
       const { conversationId, messageId, question } = occurrence;
+      const permit = occurrence.provider ?? trial;
       const slot = dailyBriefLabel(question);
-      const configuredModel = trial?.model ?? expectedConfig.gateway.model;
+      const configuredModel = permit?.model ?? expectedConfig.gateway.model;
       const containsKey = [live?.apiKey, live?.openAIKey, live?.geminiFreeKey].some(
         (key) => key && configuredModel.includes(key)
       );
@@ -1516,7 +1654,7 @@ async function openWorkspace(
           return;
         }
         let followUps: DueFollowUp[] | undefined;
-        if (slot && dailyFollowUpRead && !trial && dailyDatabase) {
+        if (slot && dailyFollowUpRead && !permit && dailyDatabase) {
           try {
             const { readDueFollowUps } = await import('../research-project/follow-ups.mts');
             followUps = await readDueFollowUps(
@@ -1546,7 +1684,7 @@ async function openWorkspace(
             baseline,
             ...(followUps?.length ? { followUps } : {})
           },
-          dailyBriefHarness: slot ? dailyBriefHarness : undefined,
+          dailyBriefHarness: slot && !permit ? dailyBriefHarness : undefined,
           dailyBrief:
             dailyBriefSkill && (!labeledDailyBriefOnly || slot)
               ? {
@@ -1560,7 +1698,7 @@ async function openWorkspace(
             providerApproved: true,
             dataApproved: true,
             costApproved: true,
-            ...(trial ? { openAIApproved: true, dailyOpenAIPrimary: trial } : {})
+            ...(permit ? { openAIApproved: true, dailyOpenAIPrimary: permit } : {})
           }
         });
         runId = turn.runId;
@@ -1574,30 +1712,36 @@ async function openWorkspace(
             undefined,
             undefined,
             undefined,
-            trial
+            permit
               ? async (frozen, ordinal) => {
                   if (
                     hostSignal.signal.aborted ||
-                    frozen.approvalSha256 !== trial.approvalSha256 ||
-                    !('currentTrial' in daily) ||
+                    frozen.approvalSha256 !== permit.approvalSha256 ||
                     !dailyConfigVersion ||
                     !runId ||
-                    !(await daily.currentTrial(
-                      {
-                        watchId: occurrence.watchId,
-                        date: occurrence.date,
-                        revision: occurrence.revision,
-                        question,
-                        scheduledAtMs: trial.scheduledAtMs
-                      },
-                      dailyConfigVersion,
-                      runId
-                    )) ||
-                    !(await holdsDailyFence()) ||
-                    hostSignal.signal.aborted
+                    ordinal !== 1
                   )
-                    reject(409, 'DAILY_OPENAI_TRIAL_SCOPE_CHANGED');
-                  await requireCurrentDailyOpenAIApproval(projectDir, frozen, trialNow, ordinal);
+                    reject(409, 'DAILY_OPENAI_SCOPE_CHANGED');
+                  const claim = {
+                    watchId: occurrence.watchId,
+                    date: occurrence.date,
+                    revision: occurrence.revision,
+                    question,
+                    scheduledAtMs: permit.scheduledAtMs
+                  };
+                  // Project config and the Watch ledger have different owners. Read the
+                  // config first so no filesystem await follows the final PG veto.
+                  const current = occurrence.provider
+                    ? dailyWatchConfigVersion(await inspectResearchProject({ projectDir })) ===
+                        frozen.configSha256 &&
+                      (await holdsDailyFence()) &&
+                      (await daily.currentScheduledProvider(claim, frozen, runId))
+                    : (await daily.currentTrial(claim, dailyConfigVersion, runId)) &&
+                      (await holdsDailyFence());
+                  if (!current || hostSignal.signal.aborted)
+                    reject(409, 'DAILY_OPENAI_SCOPE_CHANGED');
+                  if (!occurrence.provider)
+                    await requireCurrentDailyOpenAIApproval(projectDir, frozen, trialNow, ordinal);
                 }
               : undefined,
             diagnostic?.observeTransport
@@ -1820,6 +1964,43 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      const feedbackMatch = feedbackPath.exec(target);
+      if (feedbackMatch) {
+        if (!feedbackEnabled || !timelineScope) reject(404, 'NOT_FOUND');
+        if (requestedTimelineScope !== timelineScope)
+          return send(
+            412,
+            { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' },
+            undefined,
+            timelineHeaders
+          );
+        if (req.headers['sec-fetch-site'] === 'cross-site') reject(403, 'GUI_ORIGIN_REQUIRED');
+        const input = req.method === 'POST' ? await inputFor(req) : undefined;
+        const [, conversationId, messageId] = feedbackMatch;
+        try {
+          const view = await ownerAnswerFeedback(
+            { projectDir, projectId: demo.projectId, conversationId, messageId },
+            input
+          );
+          return send(200, view, undefined, timelineHeaders);
+        } catch (error) {
+          const code = errorCode(error);
+          if (
+            [
+              'ENOENT',
+              'UNKNOWN_RUN',
+              'CONVERSATION_PROJECT_MISMATCH',
+              'ANSWER_FEEDBACK_NOT_FOUND'
+            ].includes(code)
+          )
+            return send(404, { error: 'NOT_FOUND' }, undefined, timelineHeaders);
+          if (code === 'ANSWER_FEEDBACK_INPUT')
+            return send(400, { error: code }, undefined, timelineHeaders);
+          if (code === 'ANSWER_FEEDBACK_STALE' || code === 'ANSWER_FEEDBACK_NOT_PUBLISHED')
+            return send(409, { error: code }, undefined, timelineHeaders);
+          return send(503, { error: 'ANSWER_FEEDBACK_UNAVAILABLE' }, undefined, timelineHeaders);
+        }
+      }
       if (
         pathname === '/api/research-materials' ||
         pathname.startsWith('/api/research-materials/')
@@ -1921,6 +2102,7 @@ async function openWorkspace(
               ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])
             ],
             projectId: demo.projectId,
+            ...(timelineScope ? { usageScope: timelineScope } : {}),
             conversations: await list({ titles: true }),
             sources: publicSources
           });
@@ -1990,6 +2172,33 @@ async function openWorkspace(
             ...(researchIntent && researchIntent !== 'direct' ? { researchIntent } : {}),
             ...(deepProgress ? { deepProgress } : {})
           });
+        }
+        const usageMatch = usagePath.exec(target);
+        if (usageMatch) {
+          if (!timelineScope) reject(404, 'NOT_FOUND');
+          if (requestedTimelineScope !== timelineScope)
+            return send(
+              412,
+              { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' },
+              undefined,
+              timelineHeaders
+            );
+          const [, conversationId, messageId] = usageMatch;
+          try {
+            const view = await readOwnerRequestUsage(
+              projectDir,
+              demo.projectId,
+              conversationId,
+              messageId
+            );
+            if (view) return send(200, view, undefined, timelineHeaders);
+          } catch (error) {
+            if (
+              !['ENOENT', 'UNKNOWN_RUN', 'CONVERSATION_PROJECT_MISMATCH'].includes(errorCode(error))
+            )
+              return send(503, { error: 'REQUEST_USAGE_UNAVAILABLE' }, undefined, timelineHeaders);
+          }
+          return send(404, { error: 'NOT_FOUND' }, undefined, timelineHeaders);
         }
         const bodyMatch = bodyPath.exec(target);
         if (bodyMatch) {
@@ -2213,6 +2422,17 @@ async function openWorkspace(
         const input = await inputFor(req);
         if (needsConsent && input?.approveLive !== true) reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
         const hasPdf = acceptsPdf && Object.hasOwn(input ?? {}, 'attachmentId');
+        const hasAnswer = Object.hasOwn(input ?? {}, 'answerReference');
+        if (hasAnswer && (!authenticatedOwnerResearch || !timelineScope))
+          reject(400, 'INVALID_MESSAGE');
+        if (hasAnswer && requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const answerReference =
+          hasAnswer && isAnswerReference(input?.answerReference)
+            ? input.answerReference
+            : undefined;
+        if (hasAnswer && (!answerReference || hasPdf || input?.approveGeminiPublic !== undefined))
+          reject(400, 'INVALID_ANSWER_REFERENCE');
         const hasSelection = materialPreflight && Object.hasOwn(input ?? {}, 'materialSelectionId');
         const selectionId =
           hasSelection && typeof input?.materialSelectionId === 'string'
@@ -2226,6 +2446,7 @@ async function openWorkspace(
               ? [
                   'messageId',
                   'question',
+                  ...(hasAnswer ? ['answerReference'] : []),
                   ...(Object.hasOwn(input ?? {}, 'approveGeminiPublic')
                     ? ['approveGeminiPublic']
                     : []),
@@ -2306,6 +2527,8 @@ async function openWorkspace(
               if (errorCode(error) !== 'ENOENT') throw error;
             }
           }
+          if (retry && !isDeepStrictEqual(priorInput?.answerReference, answerReference))
+            reject(409, 'CONVERSATION_ID_CONFLICT');
           if (retry && priorInput?.materialSelectionId !== input.materialSelectionId)
             reject(409, 'CONVERSATION_ID_CONFLICT');
           let attachment: { id: string } | null = null;
@@ -2363,7 +2586,7 @@ async function openWorkspace(
                       ? OWNER_CHART_AUTO
                       : undefined;
           const ownerMemoryCapture =
-            retry && !priorInput?.ownerMemoryCaptureBinding
+            answerReference || (retry && !priorInput?.ownerMemoryCaptureBinding)
               ? undefined
               : await captureAuthority(req, conversationId, input.messageId, {
                   text: input.question,
@@ -2379,6 +2602,7 @@ async function openWorkspace(
             projectDir,
             conversationId,
             messageId: input.messageId,
+            ...(answerReference ? { answerReference } : {}),
             ownerMemoryCapture,
             text: input.question,
             sourceManifestSha256: sourceId,
@@ -2437,6 +2661,7 @@ async function openWorkspace(
               ownerAdmission &&
               !attachment &&
               !input.approveGeminiPublic &&
+              !answerReference &&
               !ownerMemoryCapture
                 ? await bindOwnerRecentContext(ownerRecentContext, req, {
                     projectId: demo.projectId,
@@ -2451,7 +2676,12 @@ async function openWorkspace(
               ownerMemoryCapture,
               attachment,
               attachedContext,
-              processRole === 'web' && live && freeform && !attachment && !input.approveGeminiPublic
+              processRole === 'web' &&
+                live &&
+                freeform &&
+                !attachment &&
+                !answerReference &&
+                !input.approveGeminiPublic
                 ? await bindOwnerMemoryRecall(
                     ownerMemoryRecall,
                     req,
@@ -2471,10 +2701,28 @@ async function openWorkspace(
           submitting.delete(inputKey);
         }
       }
+      const answering = action === 'clarification';
+      if (answering) {
+        if (!authenticatedOwnerResearch || !timelineScope) reject(404, 'NOT_FOUND');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+      }
       const actionInput = await inputFor(req);
       if (needsConsent && action === 'work' && actionInput?.approveLive !== true)
         reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
-      if (!exact(actionInput, needsConsent && action === 'work' ? ['approveLive'] : []))
+      // The browser echoes its displayed Run only as a precondition. Resolve
+      // authority from authenticated Project + conversation + message, never this field.
+      const bindRun =
+        answering ||
+        (action === 'work' &&
+          (authenticatedMount || Object.hasOwn(actionInput ?? {}, 'expectedRunId')));
+      if (
+        !exact(actionInput, [
+          ...(needsConsent && action === 'work' ? ['approveLive'] : []),
+          ...(answering ? ['questionId', 'questionHash', 'responseId', 'text'] : []),
+          ...(bindRun ? ['expectedRunId'] : [])
+        ])
+      )
         reject(400, 'INVALID_ACTION');
       const turn = await readConversationTurn({ projectDir, conversationId, messageId });
       if (!turn?.task) reject(404, 'NOT_FOUND');
@@ -2488,38 +2736,65 @@ async function openWorkspace(
               : 'cancel-requested'
         });
       }
+      if (bindRun && actionInput.expectedRunId !== run?.runId)
+        reject(412, 'GUI_ORIGINAL_RUN_CHANGED');
+      const ref = { projectDir, projectId: demo.projectId, conversationId, messageId };
+      if (answering && (!turn.input.enableOwnerClarification || turn.input.dailyResearch))
+        reject(404, 'NOT_FOUND');
+      const response =
+        answering && run ? await prepareOwnerResponse(ref, run, actionInput) : undefined;
+      if (response?.receipt) return send(200, response.receipt, undefined, timelineHeaders);
       if (!run || run.status !== 'active') reject(409, 'RUN_NOT_ACTIVE');
       const retryKey = workKey(conversationId, messageId);
       reserve(retryKey);
       try {
         if (!isDeepStrictEqual(definition.config, expectedConfig)) reject(409, wrongProject);
         const sourceId = definition.sourceManifestSha256;
-        const savedInput = materialPreflight
-          ? await readConversationInput({ projectDir, conversationId, messageId })
-          : undefined;
-        const attachment = savedInput?.materialSelectionId
-          ? {
-              id: await resolveMaterialSelectionForSubmit({
-                projectDir,
-                id: savedInput.materialSelectionId,
-                acceptedSource: sourceId,
-                signal: hostSignal.signal
-              })
-            }
-          : acceptsPdf && sourceId !== null && !sourceFor(sourceId)
+        const attachment = await recoverySource(
+          turn.input,
+          acceptsPdf && sourceId !== null && !sourceFor(sourceId) && !turn.input.materialSelectionId
             ? await pdfAttachment(conversationId, sourceId)
-            : null;
-        if (freeform && sourceId !== null && !attachment)
-          reject(409, 'GUI_LIVE_LEGACY_RETRY_DISABLED');
+            : null
+        );
+        if (attachment === false)
+          reject(409, freeform ? 'GUI_LIVE_LEGACY_RETRY_DISABLED' : 'GUI_SOURCE_UNKNOWN');
         let ownerMemoryCapture;
         if (definition.ownerMemoryCaptureBinding) {
-          const input = await readConversationInput({ projectDir, conversationId, messageId });
-          ownerMemoryCapture = await captureAuthority(req, conversationId, messageId, input);
+          ownerMemoryCapture = await captureAuthority(req, conversationId, messageId, turn.input);
           if (ownerCaptureBinding(ownerMemoryCapture) !== definition.ownerMemoryCaptureBinding)
             reject(409, 'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
         }
+        // A previously displayed button is not a grant. Check the current
+        // original checkpoint after asynchronous attachment/permission reads.
+        const current = (await readConversationTurn({ projectDir, conversationId, messageId }))
+          ?.task?.run;
+        if (!current || current.runId !== run.runId) reject(412, 'GUI_ORIGINAL_RUN_CHANGED');
+        if (working.has(retryKey)) reject(409, 'GUI_WORKER_BUSY');
+        if (turn.input.dailyResearch) reject(409, 'GUI_RECOVERY_UNAVAILABLE');
+        const decision = await readConversationRecovery(projectDir, current);
+        let receipt;
+        if (response?.accept) {
+          if (
+            decision.action !== 'await-response' ||
+            current.snapshot.responseQuestion !== actionInput.questionId
+          )
+            reject(409, 'GUI_CLARIFICATION_CHANGED');
+          receipt = await response.accept();
+        } else if (!decision.canResume) {
+          // A process can stop after persisting a reply but before starting the
+          // worker. Allow an explicit continue only for this unadopted receipt.
+          if (
+            !authenticatedOwnerResearch ||
+            !turn.input.enableOwnerClarification ||
+            decision.action !== 'await-response' ||
+            (await ownerClarification(ref, current))?.view.state !== 'received'
+          )
+            reject(409, 'GUI_RECOVERY_UNAVAILABLE');
+        }
         begin(conversationId, messageId, sourceId as string | null, ownerMemoryCapture, attachment);
-        return send(202, { id: messageId });
+        return receipt
+          ? send(200, receipt, undefined, timelineHeaders)
+          : send(202, { id: messageId });
       } finally {
         submitting.delete(retryKey);
       }
@@ -2545,7 +2820,7 @@ async function openWorkspace(
         declaredStatus ??
         (code === 'ENOENT' || code === 'UNKNOWN_RUN'
           ? 404
-          : code.includes('ID_CONFLICT')
+          : code.includes('ID_CONFLICT') || code === 'CONVERSATION_ANSWER_UNAVAILABLE'
             ? 409
             : code === 'CONVERSATION_GEMINI_PUBLIC_SCOPE'
               ? 400
@@ -2587,8 +2862,28 @@ async function openWorkspace(
     }, 15_000);
     dailyLoop.unref();
   }
+  const dailyOpenAIProvider =
+    recurringOpenAI && daily && dailyConfigVersion && live?.config.ownerOpenAIResponses
+      ? {
+          watchRevision: daily.providerWatchRevision,
+          approve(watchId: string, expectedRevision: string, approved: unknown) {
+            return daily.approveOpenAI(
+              watchId,
+              expectedRevision,
+              { projectId: demo.projectId, configSha256: dailyConfigVersion },
+              approved,
+              live.config.ownerOpenAIResponses!.maxOutputTokens
+            );
+          },
+          revoke: (watchId: string, expectedRevision: string) =>
+            daily.removeOpenAI(watchId, expectedRevision, false),
+          restoreDefaultGo: (watchId: string, expectedRevision: string) =>
+            daily.removeOpenAI(watchId, expectedRevision, true)
+        }
+      : undefined;
   let closing: Promise<unknown> | undefined;
   return {
+    dailyOpenAIProvider,
     handle,
     setOrigin,
     mode,
@@ -2632,6 +2927,7 @@ export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) 
   );
   return {
     mode: workspace.mode,
+    dailyOpenAIProvider: workspace.dailyOpenAIProvider,
     sweepDaily: workspace.sweepDaily,
     sweepDailyBriefCopies: workspace.sweepDailyBriefCopies,
     sweepDigest: workspace.sweepDigest,

@@ -46,6 +46,7 @@ import {
   cancelResearchChild
 } from './project.mts';
 import { importProjectSources, loadProjectSources } from './sources.mts';
+import { issuerReport } from './issuer-report.mts';
 import { compareProjectSources } from './source-disagreement.mts';
 import { inspectResearchKnowledge } from './project.mts';
 import { queryImportedKnowledge } from '../knowledge/imported.mts';
@@ -117,6 +118,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   follow-up list --project DIR --project-id UUID [--id ID | --after CURSOR]
   follow-up due --project DIR --project-id UUID --as-of ISO_INSTANT --approve-due-read
   run submit --project DIR --run ID --question TEXT_FILE (--manifest SHA256 | --approve-public-fetch) [--skill ID]
+      [--send-image-page N] (one scanned PDF page only; requires direct Responses and all live approvals)
       [--approve-provider --approve-data --approve-cost]
       [--knowledge-vectors JSON_FILE] [--report-delivery artifact-required@1] [--specialists JSON_FILE] [--memory-mode temporary | --memory-mode selected --memory-entries JSON_FILE | --memory-intents JSON_FILE] [--task-time JSON_FILE] [--schedule JSON_FILE]
   schedule confirm --project DIR --run ID --question TEXT_FILE --manifest SHA256 --schedule JSON_FILE --confirm-once
@@ -148,6 +150,8 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   reminder mark-shown|acknowledge --store DIR --id ID --occurrence NUMBER
   reminder defer --store DIR --id ID --occurrence NUMBER --due ISO_INSTANT
   run report|serve --project DIR --run ID [--port NUMBER (serve only)]
+  report compare-etf --project DIR --run ID --start YYYY-MM-DD --as-of YYYY-MM-DD
+  report read-etf --project DIR --run ID --digest SHA256
   report inspect|serve --project DIR --run ID [--port NUMBER (serve only)]
   memory approve-intent --project DIR --operation save|revise|forget --intent ID
       --approve-intent [--text TEXT_FILE] [--entry ID --revision NUMBER]
@@ -278,6 +282,7 @@ const specifications = {
     'run',
     'question',
     'manifest?',
+    'send-image-page?',
     'approve-public-fetch?',
     'approve-provider?',
     'approve-data?',
@@ -299,6 +304,8 @@ const specifications = {
   'run respond': ['project', 'run', 'question-id', 'response-id', 'text'],
   'run report': ['project', 'run'],
   'run serve': ['project', 'run', 'port?'],
+  'report compare-etf': ['project', 'run', 'start', 'as-of'],
+  'report read-etf': ['project', 'run', 'digest'],
   'report inspect': ['project', 'run'],
   'report serve': ['project', 'run', 'port?'],
   'memory approve-intent': [
@@ -475,7 +482,9 @@ function taskResult(value: TaskView) {
     projectId: d.projectId,
     sourceManifestSha256: d.sourceManifestSha256,
     grantId: d.grantId,
+    ...(d.visualPdf ? { visualPdf: d.visualPdf } : {}),
     ...(d.skillId === undefined ? {} : { skillId: d.skillId }),
+    ...(d.researchMethod ? { researchMethod: d.researchMethod } : {}),
     ...(d.memoryMode === undefined ? {} : { memoryMode: d.memoryMode }),
     ...(d.specialistSelection ? { specialistSelection: d.specialistSelection } : {}),
     ...(value.schedule ? { schedule: value.schedule } : {}),
@@ -935,6 +944,9 @@ export async function runResearchCli(
             'projectDir' | 'runId' | 'question' | 'sourceManifestSha256' | 'authorization'
           >
         > = {
+          ...(o['send-image-page'] === undefined
+            ? {}
+            : { sendImagePage: integer(o['send-image-page'], 1, 16) }),
           ...(o['skill'] === undefined ? {} : { skillId: o['skill'] }),
           ...(o['report-delivery'] === undefined ? {} : { reportDelivery: o['report-delivery'] })
         };
@@ -1026,6 +1038,12 @@ export async function runResearchCli(
           text: await textFile(o.text, 16000)
         })
       );
+      return 0;
+    }
+    if (command === 'report compare-etf' || command === 'report read-etf') {
+      const selection =
+        command === 'report read-etf' ? { digest: o.digest } : { start: o.start, asOf: o['as-of'] };
+      emit(await issuerReport({ projectDir, runId }, selection));
       return 0;
     }
     if (command === 'run report' || command === 'report inspect') {

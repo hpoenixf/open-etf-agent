@@ -1,3 +1,4 @@
+import { wireToolDefinitions } from './tool-encoding.mts';
 import {
   isAutoResearchProfile,
   isDeepResearchProfile,
@@ -10,6 +11,7 @@ import {
   validResearchProfile
 } from '../tools/research-intent.mts';
 import { createHash, randomUUID } from 'node:crypto';
+import { captureProviderUsage } from './request-usage.mts';
 import type {
   Diagnostic,
   Fields,
@@ -42,7 +44,6 @@ type ChatConfig = TransportOptions &
     stream?: boolean;
     maxInputBytes?: number;
     researchProfile?: string;
-    allowMidrunIntent?: boolean;
     reasoningEffort?: Effort;
     reasoningEffortProfile?: string;
   }>;
@@ -373,7 +374,6 @@ export function createChatGateway({
   maxInputBytes = CHAT_REQUEST_MAX_BYTES,
   fetchImpl = globalThis.fetch,
   researchProfile,
-  allowMidrunIntent = false,
   reasoningEffort,
   reasoningEffortProfile,
   observeTransport,
@@ -447,6 +447,7 @@ export function createChatGateway({
     wireEffort,
     finalOnly = false
   }: GatewayInput & { wireEffort?: Effort }) => {
+    const exposed = wireToolDefinitions(finalOnly ? [] : tools);
     const automatic = isAutoResearchProfile(researchProfile);
     const first =
       automatic &&
@@ -473,11 +474,6 @@ export function createChatGateway({
           : depth === 'research'
             ? 'Check the available original source and its date or scope before answering verifiable current claims. Be candid if no source confirms them.'
             : null;
-    const exposed = finalOnly
-      ? []
-      : automatic && !first && !allowMidrunIntent
-        ? tools.filter((t) => t.name !== RESEARCH_INTENT_TOOL)
-        : tools;
     return JSON.stringify({
       model,
       stream,
@@ -556,6 +552,14 @@ export function createChatGateway({
         const result = await invoke();
         if (go && model === GO_MIMO_MODEL && JSON.stringify(result).includes(apiKey))
           throw new Error('PROJECT_CREDENTIAL_ECHO');
+        captureProviderUsage(
+          result,
+          reservation,
+          'chat-completions',
+          model,
+          result.usage,
+          provider
+        );
         return result;
       }
       if (!observeTransport) return checked();
@@ -593,6 +597,7 @@ export function createChatGateway({
         throw error;
       }
       async function dispatch(): Promise<Proposal> {
+        signal?.throwIfAborted();
         let outgoing = body;
         if (privateReference) {
           const prefix = await privateReference({
