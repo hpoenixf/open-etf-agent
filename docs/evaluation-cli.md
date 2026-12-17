@@ -34,6 +34,18 @@ Each executed case checks report bytes and content type against the receipt, rev
 Exit codes: **0** successful command (for comparison: no comparable regression), **1** unsuccessful selected case or comparable regression, **2** invalid invocation/input or runner setup error. Read the comparison coverage as well as its exit code. This is a scripted artifact-delivery check, not a score for research, model quality or financial accuracy; all cases retain `semanticStatus: unreviewed`.
 
 
+For a review comment, request the Markdown view of the same saved comparison:
+
+```sh
+npm run -s eval -- compare baseline/http-evaluation.json candidate/http-evaluation.json --format markdown
+```
+
+It shows comparable cases out of four and a before/after/change row for each
+case. When none overlap, it says no cases can be compared; the existing
+`compare` command still exits 0 unless there is a comparable regression. JSON
+remains the default, and `compare-replay` is unchanged. The table reports
+fixture delivery checks only, not scores, model quality, or report contents.
+
 ## Reading the diagnosis / 如何排查
 
 Compare three independent fields for each case: `runtime.status` tells whether the producer completed; `evaluation.status` tells whether the published report and evidence could be read back; `timeline.status` tells whether a matching local lifecycle log was observed. A report can pass even if the timeline is unavailable: observing it is not a prerequisite for delivery. `not-run`, `unavailable`, `incomplete` and `mismatch` are kept distinct. Timeline entries are observations before settlement, not an independent terminal decision. For diagnosis, the sidecar counts scripted fixture proposals and tool results; those counts are not live model calls or billed usage. The sidecar does not carry prompt text, source content, report body, paths, web URLs, or credentials and is not sent anywhere. This CLI does not configure or verify Langfuse.
