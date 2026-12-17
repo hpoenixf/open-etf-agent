@@ -27,7 +27,8 @@ jobs:
     if: >-
       success() && needs.verify.result == 'success' && needs.quickstart.result == 'success' &&
       needs.postgres.result == 'success' && needs.memory.result == 'success' &&
-      github.repository == 'hpoenixf/open-etf-agent' &&
+      github.repository_id == '1434437757' && github.repository_owner == 'hpoenixf' &&
+      (github.repository == 'hpoenixf/open-etf-agent' || github.repository == 'hpoenixf/fundlix') &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.sha == github.event.after && !github.event.forced &&
       !github.event.created && !github.event.deleted
@@ -49,15 +50,22 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: token } = process.env;
-          const repo = 'hpoenixf/open-etf-agent';
+          const { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo,
+            GITHUB_REPOSITORY_ID: eventRepositoryId, GITHUB_REPOSITORY_OWNER: eventOwner } = process.env;
+          const repositoryId = 1434437757;
+          const owner = 'hpoenixf';
           const intent = 'release.json';
           const must = (condition, message) => assert.ok(condition, message);
           const hash = value => /^[a-f0-9]{40}$/.test(value);
           must(hash(sha) && hash(before) && token, 'Missing push identity');
+          // The two names are aliases for one repository ID, never arbitrary targets.
+          must(eventRepositoryId === String(repositoryId) && eventOwner === owner &&
+            ['hpoenixf/open-etf-agent', 'hpoenixf/fundlix'].includes(repo), 'Wrong push repository');
+          const sameRepository = value => value?.id === repositoryId &&
+            value.full_name === repo && value.owner?.login === owner;
 
           async function api(path, data, optional = false) {
-            const result = await fetch('https://api.github.com/repos/' + repo + '/' + path, {
+            const result = await fetch('https://api.github.com/repos/' + repo + (path ? '/' + path : ''), {
               headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
               method: data ? 'POST' : 'GET', body: JSON.stringify(data),
               signal: AbortSignal.timeout(15000), redirect: 'error'
@@ -74,6 +82,7 @@ jobs:
           const metadata = async ref => Object.fromEntries(
             (await api('contents/.github?ref=' + ref)).map(f => [f.name, f.sha])
           );
+          must(sameRepository(await api('')), 'Unexpected repository identity at API target');
           const [old, current] = await Promise.all([metadata(before), metadata(sha)]);
           // Path filters alone are not proof of intent (e.g. a diff timeout).
           if (!current[intent] || current[intent] === old[intent]) {
@@ -87,8 +96,8 @@ jobs:
           must(prs.length === 1 && Number.isSafeInteger(prs[0].number), 'Expected one merged PR');
           const pr = await api('pulls/' + prs[0].number);
           must(pr.merged && pr.merge_commit_sha === sha && pr.base.ref === 'main' &&
-            pr.base.repo.full_name === repo && pr.head.repo?.full_name === repo &&
-            pr.merged_by?.login === 'hpoenixf' && hash(pr.head.sha), 'Expected owner-approved merge');
+            sameRepository(pr.base.repo) && sameRepository(pr.head.repo) &&
+            pr.merged_by?.login === owner && hash(pr.head.sha), 'Expected owner-approved merge');
           must((await metadata(pr.head.sha))[intent] === current[intent], 'Release request changed');
           const request = await getFile('.github/' + intent, sha);
           const { version, notes, publish } = request;
@@ -99,8 +108,19 @@ jobs:
           };
           must(publish === true && Object.keys(request).length === 3 &&
             typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
-          must(rank(version) > rank((await getFile('package.json', before)).version) &&
-            (await getFile('package.json', sha)).version === version, 'Expected matching version bump');
+          const previousVersion = (await getFile('package.json', before)).version;
+          must(rank(version) >= rank(previousVersion) &&
+            (await getFile('package.json', sha)).version === version, 'Expected matching release version');
+          if (version === previousVersion) {
+            // A prior approved release request may have merged its version bump
+            // without publishing (for example, after cancelled CI). The new
+            // intent still needs a distinct owner-approved merge. Downstream
+            // checks still enforce increasing published versions and fixed tags.
+            must(hash(old[intent]), 'Expected a prior release request for recovery');
+            const previousRequest = await getFile('.github/' + intent, before);
+            must(previousRequest.publish === true && previousRequest.version === version,
+              'Prior release request does not match the recovery version');
+          }
           const lock = await getFile('package-lock.json', sha);
           must(lock.version === version && lock.packages?.['']?.version === version,
             'Expected both package-lock.json root versions to match');

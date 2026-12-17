@@ -4,6 +4,7 @@ import { projectMemoryEffect } from '../memory/effects.mts';
 import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { safeDirectory } from '../tools/host.mts';
+import { diagnosticHookFailures } from './tool-diagnostics.mts';
 type TimelineEntry = {
   type: string;
   runId?: string;
@@ -20,6 +21,7 @@ type TimelineEntry = {
   status?: string;
   code?: string | null;
   dispatched?: boolean;
+  hookErrors?: ReturnType<typeof diagnosticHookFailures>;
   durationMs?: number;
   toolsDispatched?: number;
   modelOrdinal?: number;
@@ -248,6 +250,8 @@ export async function readTimeline(directory: string) {
           entry[key] = event[key];
     }
     if (event.type === 'tool_result') {
+      const hookErrors = diagnosticHookFailures(event.hookErrors);
+      if (hookErrors.length) entry.hookErrors = hookErrors;
       const artifacts = projectArtifactEffects(event.artifactEffects);
       if (artifacts) entry.artifactEffects = artifacts;
       if (

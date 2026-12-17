@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.3.12 · Runtime 与早晚报诊断](../handoffs/v1.3.12-run-diagnostics.md)
 - [v1.3.11 · Owner 对话时间线（只读）](../handoffs/v1.3.11-owner-timeline.md)
 - [v1.3.10 · 报告工具职责收拢](../handoffs/v1.3.10-report-tool-ownership.md)
 - [v1.3.9 · 已保存研究：区分读取故障和原件缺失](../handoffs/v1.3.9-saved-research-read-errors.md)

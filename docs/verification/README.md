@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.3.12 · Runtime and Daily Brief diagnostics](../handoffs/v1.3.12-run-diagnostics.md)
 - [v1.3.11 · Read-only Owner conversation timeline](../handoffs/v1.3.11-owner-timeline.md)
 - [v1.3.10 · Report lifecycle inside Tool Host](../handoffs/v1.3.10-report-tool-ownership.md)
 - [v1.3.9 · Saved Research storage failures are retryable](../handoffs/v1.3.9-saved-research-read-errors.md)

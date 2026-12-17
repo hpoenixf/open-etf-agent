@@ -6,7 +6,10 @@ import { runInNewContext } from 'node:vm';
 const workflow = (name) =>
   readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');
 const yaml = workflow('release');
-const repo = 'hpoenixf/open-etf-agent';
+const repositoryId = 1434437757;
+const owner = 'hpoenixf';
+const originalRepo = 'hpoenixf/open-etf-agent';
+const renamedRepo = 'hpoenixf/fundlix';
 const sha = '1'.repeat(40);
 const before = '2'.repeat(40);
 const head = '3'.repeat(40);
@@ -46,10 +49,42 @@ test('only main intent pushes, all four successful same-commit workflows, isolat
   assert.equal(workflow('postgres-runtime').match(/if: inputs\.full_qualification/g).length, 4);
   assert.equal(yaml.match(/contents: write/g).length, 1);
   const writer = yaml.split('  publish:\n')[1];
-  assert.match(writer, /github\.sha == github\.event\.after/);
+  assert.ok(
+    writer.includes(
+      "github.repository_id == '1434437757' && github.repository_owner == 'hpoenixf' &&"
+    )
+  );
+  assert.ok(
+    writer.includes(
+      "(github.repository == 'hpoenixf/open-etf-agent' || github.repository == 'hpoenixf/fundlix') &&"
+    )
+  );
+  assert.match(writer, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(writer, /github\.sha == github\.event\.after && !github\.event\.forced/);
+  assert.match(writer, /!github\.event\.created && !github\.event\.deleted/);
   assert.match(writer, /contents: write/);
   assert.doesNotMatch(writer, /uses:|npm |secrets\.|workflow_dispatch/);
   assert.doesNotMatch(writer.split('run: |')[1], /\$\{\{/);
+});
+
+test('native macOS verifies the same release-intent push independently', () => {
+  const portable = workflow('quickstart');
+  const macos = workflow('macos-release-verification');
+  const pushTrigger = "  push:\n    branches: [main]\n    paths: ['.github/release.json']";
+  assert.ok(yaml.includes(pushTrigger));
+  assert.ok(macos.includes(pushTrigger));
+  assert.doesNotMatch(yaml, /macos-release-verification|macos-latest|macos-15/);
+  assert.doesNotMatch(portable, /macos-latest|macos-15|macos-storage-root/);
+  assert.equal(portable.match(/os: ubuntu-latest/g).length, 2);
+  assert.match(portable, /Build and extract the real release archive/);
+  assert.match(macos, /runs-on: macos-15/);
+  assert.match(macos, /github\.sha == github\.event\.after/);
+  assert.match(macos, /startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(macos, /git rev-parse HEAD[^\n]+GITHUB_SHA/);
+  assert.match(macos, /test\/macos-storage-root\.test\.mjs/);
+  assert.match(macos, /node scripts\/ci\/quickstart-smoke\.mjs/);
+  assert.doesNotMatch(macos, /contents: write|secrets\.|continue-on-error|workflow_run/);
+  for (const [, ref] of macos.matchAll(/uses: ([^\s]+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
 });
 
 // Execute the inline writer itself, not a second implementation of the policy.
@@ -57,26 +92,35 @@ const source = yaml
   .split("<<'NODE'\n")[1]
   .split('\n          NODE\n')[0]
   .replace("import assert from 'node:assert/strict';", '');
+const repository = (full_name) => ({ id: repositoryId, full_name, owner: { login: owner } });
 function fixture(options = {}) {
   const posts = [];
+  const requests = [];
+  const repo = options.repo ?? originalRepo;
   const event = {
     merged: true,
-    merged_by: { login: 'hpoenixf' },
+    merged_by: { login: owner },
     merge_commit_sha: sha,
-    base: { ref: 'main', repo: { full_name: repo } },
-    head: { sha: head, repo: { full_name: repo } },
+    base: { ref: 'main', repo: repository(repo) },
+    head: { sha: head, repo: repository(repo) },
     ...options.pr
   };
   let ref = options.tag;
   let releases = options.releases ?? [];
   let reads = 0;
   async function fetch(url, init) {
-    const base = 'https://api.github.com/repos/' + repo + '/';
-    assert.ok(url.startsWith(base));
+    requests.push(url);
+    const base = 'https://api.github.com/repos/' + repo;
+    assert.ok(url === base || url.startsWith(base + '/'));
     assert.equal(init.headers.Authorization, 'Bearer fake');
     assert.equal(init.redirect, 'error');
-    const path = url.slice(base.length);
+    const path = url.slice(base.length + 1);
     const ok = (value) => ({ ok: true, json: async () => value });
+    if (path === '') {
+      assert.equal(init.method, 'GET');
+      if (options.redirect) throw new TypeError('redirect rejected');
+      return ok({ ...repository(repo), ...options.apiRepository });
+    }
     const file = (value) =>
       ok({
         type: 'file',
@@ -108,7 +152,11 @@ function fixture(options = {}) {
     if (path.startsWith('contents/.github?ref=')) {
       const rev = path.split('=')[1];
       const digest =
-        rev === before ? options.previous : rev === head ? (options.approved ?? sha) : sha;
+        rev === before
+          ? (options.previous ?? (options.previousIntent ? before : undefined))
+          : rev === head
+            ? (options.approved ?? sha)
+            : sha;
       return ok([
         { name: 'workflows', sha: rev === before && options.workflowChange ? before : head },
         { name: 'release.json', sha: digest }
@@ -123,6 +171,8 @@ function fixture(options = {}) {
         return ok(event);
       case 'contents/.github/release.json?ref=' + sha:
         return file({ publish: true, version: '1.1.18', notes, ...options.intent });
+      case 'contents/.github/release.json?ref=' + before:
+        return file(options.previousIntent);
       case 'contents/package.json?ref=' + sha:
         return file({ version: '1.1.18' });
       case 'contents/package.json?ref=' + before:
@@ -151,7 +201,15 @@ function fixture(options = {}) {
   const run = async () => {
     const stop = Symbol();
     const process = {
-      env: { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: 'fake' },
+      env: {
+        GITHUB_SHA: sha,
+        BEFORE: before,
+        GITHUB_TOKEN: 'fake',
+        GITHUB_REPOSITORY: repo,
+        GITHUB_REPOSITORY_ID: String(repositoryId),
+        GITHUB_REPOSITORY_OWNER: owner,
+        ...options.context
+      },
       exit: () => {
         throw stop;
       }
@@ -168,8 +226,64 @@ function fixture(options = {}) {
       if (error !== stop) throw error;
     }
   };
-  return { posts, run };
+  return { posts, requests, run };
 }
+
+test('fixed repository can publish under either approved canonical slug', async () => {
+  for (const repo of [originalRepo, renamedRepo]) {
+    const f = fixture({ repo });
+    await f.run();
+    assert.equal(f.requests[0], 'https://api.github.com/repos/' + repo);
+    assert.deepEqual(f.posts, ['git/refs', 'releases']);
+  }
+});
+
+test('refuse invalid repository context before any API request', async () => {
+  for (const context of [
+    { GITHUB_REPOSITORY_ID: '1' },
+    { GITHUB_REPOSITORY_ID: undefined },
+    { GITHUB_REPOSITORY_OWNER: 'other' },
+    { GITHUB_REPOSITORY: 'other/fundlix' },
+    { GITHUB_REPOSITORY: 'hpoenixf/etf-agent' },
+    { GITHUB_REPOSITORY: undefined }
+  ]) {
+    const f = fixture({ context });
+    await assert.rejects(f.run(), /Wrong push repository/);
+    assert.deepEqual(f.requests, []);
+  }
+});
+
+test('refuse a renamed API target with a different identity or a redirect', async () => {
+  for (const options of [
+    { apiRepository: { id: 1 } },
+    { apiRepository: { full_name: originalRepo } },
+    { apiRepository: { owner: { login: 'other' } } },
+    { redirect: true }
+  ]) {
+    const f = fixture({ repo: renamedRepo, ...options });
+    await assert.rejects(
+      f.run(),
+      options.redirect ? /redirect rejected/ : /Unexpected repository identity at API target/
+    );
+    assert.deepEqual(f.requests, ['https://api.github.com/repos/' + renamedRepo]);
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+test('both pull request sides must match the current repository identity after rename', async () => {
+  for (const repo of [
+    { ...repository(renamedRepo), id: 1 },
+    { ...repository(renamedRepo), owner: { login: 'other' } },
+    repository(originalRepo),
+    null
+  ]) {
+    for (const pr of [{ base: { ref: 'main', repo } }, { head: { sha: head, repo } }]) {
+      const f = fixture({ repo: renamedRepo, pr });
+      await assert.rejects(f.run(), /Expected owner-approved merge/);
+      assert.deepEqual(f.posts, []);
+    }
+  }
+});
 
 test('ordinary merge carrying an old intent never writes', async () => {
   const f = fixture({ previous: sha });
@@ -204,6 +318,34 @@ test('reject direct push, changed approval, fork, wrong owner, bad version, stal
   ]) {
     const f = fixture(options);
     await assert.rejects(f.run(), { name: 'AssertionError' });
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+test('recover an unpublished version from a fresh approved intent without rebumping', async () => {
+  const approvedEarlier = {
+    oldVersion: '1.1.18',
+    previousIntent: { publish: true, version: '1.1.18' }
+  };
+  const valid = fixture(approvedEarlier);
+  await valid.run();
+  await valid.run();
+  assert.deepEqual(valid.posts, ['git/refs', 'releases']);
+  for (const change of [
+    { previous: sha },
+    { previousIntent: { publish: false, version: '1.1.18' } },
+    { previousIntent: { publish: true, version: '1.1.17' } },
+    { latest: 'v1.1.18' },
+    { latest: 'v1.1.19' },
+    { tag: { type: 'commit', sha: head } },
+    { releases: [release] },
+    { lockRoot: '1.1.17' },
+    { approved: before },
+    { workflowChange: true }
+  ]) {
+    const f = fixture({ ...approvedEarlier, ...change });
+    if (change.previous === sha) await f.run();
+    else await assert.rejects(f.run(), { name: 'AssertionError' });
     assert.deepEqual(f.posts, []);
   }
 });

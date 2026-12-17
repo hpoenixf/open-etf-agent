@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 import { startLocalScheduledWorker } from '../src/gui-host/server.mts';
+import { dailyTransaction } from '../src/gui-host/daily-postgres.mts';
+import { dailySlot } from '../src/gui-host/daily-watch.mts';
 import {
   bindScheduledDailyOpenAI,
   originateScheduledDailyOpenAI,
@@ -80,7 +82,7 @@ test('a scheduled grant needs the exact owner, Watch definition, future time and
 });
 
 dailyHttpCase(
-  'opted Daily Watch alone uses the approved provider, not Go, across two future days and a cold restart',
+  'opted Daily Watch uses the approved provider with complete receipts; unknown or incomplete outcomes never retry',
   async (t, postgres) => {
     let now = first - 5 * 60_000;
     const calls = [];
@@ -160,7 +162,6 @@ dailyHttpCase(
           assert.ok(!init.body.includes(agendaId));
           assert.doesNotMatch(init.body, /due follow-up metadata/);
           calls.push('openai');
-          if (now >= first + day) throw new TypeError('synthetic transport outcome unknown');
           return Response.json({
             object: 'response',
             model,
@@ -174,7 +175,11 @@ dailyHttpCase(
                 content: [{ type: 'output_text', text: 'SYNTHETIC ORIGINAL' }]
               }
             ],
-            usage: { input_tokens: 30, output_tokens: 10, total_tokens: 40 }
+            usage: {
+              input_tokens: 30,
+              output_tokens: 10,
+              ...(now < first + day ? { total_tokens: 40 } : {})
+            }
           });
         }
       });
@@ -200,7 +205,18 @@ dailyHttpCase(
     const enabled = await worker(true);
     const admin = enabled.dailyOpenAIProvider;
     const approve = async (id) => admin.approve(id, await admin.watchRevision(id), approval);
-    await approve(selected);
+    const initialRevision = await admin.watchRevision(selected);
+    await admin.approve(selected, initialRevision, approval);
+    const approvedRevision = await admin.watchRevision(selected);
+    assert.notEqual(approvedRevision, initialRevision);
+    await assert.rejects(
+      admin.approve(selected, initialRevision, { ...approval, maxOutputTokens: 1024 }),
+      { code: 'DAILY_OPENAI_SCHEDULE_APPROVAL_INVALID' }
+    );
+    await assert.rejects(
+      admin.approve(selected, approvedRevision, { ...approval, maxOutputTokens: 1024 }),
+      { code: 'DAILY_OPENAI_SCHEDULE_APPROVAL_EXISTS' }
+    );
     await approve(revoked);
     await approve(stale);
     await admin.revoke(revoked, await admin.watchRevision(revoked));
@@ -219,6 +235,27 @@ dailyHttpCase(
       for (let i = 0; i < 4; i++) await host.sweepDaily();
     };
     now = first + 5 * 60_000;
+    // Mirror an older Worker's non-import claim SQL, with no new binding field.
+    // Real scoped PG vetoes opted, revoked and edited rows without consuming the slot.
+    for (const [id, local] of [
+      [selected, '09:01'],
+      [revoked, '09:02'],
+      [stale, '09:04']
+    ]) {
+      const { date, instant } = dailySlot(now, local);
+      const old = await dailyTransaction(
+        { connectionString: process.env.OPEN_ETF_TEST_POSTGRES_URL, workspace: cfg.projectId },
+        false,
+        (tx) =>
+          tx.query(
+            `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision)
+         SELECT id,$2,$3,question,$4,$5,'claimed','off',NULL,question_revision FROM daily_watch WHERE id=$1
+         ON CONFLICT(scope,watch_id,day) DO NOTHING`,
+            [id, date, instant, 'daily-' + id + '-' + date.slice(0, 4), 'day-' + date]
+          )
+      );
+      assert.equal(old.rowCount, 0, 'the old admission route does not create a second authority');
+    }
     await sweeps(enabled);
     assert.equal(agendaReads, 1, 'Only the default Go brief can read the agenda');
     assert.deepEqual(calls, ['go', 'openai']);
@@ -274,6 +311,8 @@ dailyHttpCase(
     const [unresolved, prior] = (await get(selected)).history;
     assert.deepEqual(prior, finished);
     assert.notEqual(unresolved.runId, prior.runId);
+    // HTTP completed, but no total token count: not a complete usage receipt.
+    assert.equal(unresolved.status, 'failed');
     assert.equal(unresolved.emailStatus, 'off');
     const unknown = { projectDir: workspace.projectDir, runId: unresolved.runId };
     const recorded = await inspectResearchTask(unknown);
@@ -410,6 +449,13 @@ dailyHttpCase(
       config: originalConfig.config
     });
     now = first + day - 5 * 60_000;
+    await assert.rejects(
+      admin.approve(id, await admin.watchRevision(id), grant(first + day - 60_000)),
+      {
+        code: 'DAILY_OPENAI_SCHEDULE_APPROVAL_EXISTS'
+      }
+    );
+    await admin.revoke(id, await admin.watchRevision(id));
     await admin.approve(id, await admin.watchRevision(id), grant(first + day - 60_000));
     denyAt = 'admitted';
     now = first + day;

@@ -42,7 +42,7 @@
 
 - DBA 可先应用 `scripts/deploy/postgres-daily-provider-grants.sql`；普通 Go 工作台不需要这份可选迁移。专用 Worker 必须已经配置独立 OpenAI Responses 适配器且未启用私有连通工具。只对该 Worker 显式设置 `ETF_GUI_DAILY_OPENAI_RECURRING=1`。不要改 Project 配置来强行迁移历史任务。
 - `startLocalScheduledWorker` 的受信调用者通过 `dailyOpenAIProvider.watchRevision(id)` 读取此定义的版本，用 `approve(id, revision, approval)` 写入授予。批准契约的闭合字段如下，不含密钥或收件人；实际值必须来自运维人的明确确认，不能由模型或用户消息推断。
-- `startsAtMs` 和 `expiresAtMs` 是 epoch 毫秒，从未来开始，最长 90 天；每个本地日程仅在发生后 30 分钟内可领用。批准不会补跑。改问题、时刻、开关、交付范围或项目配置后须重新确认。撤销用 `revoke(id, revision)`；若要让这条追踪未来重新走 Go，需要另行明确调用 `restoreDefaultGo(id, revision)`。
+- `startsAtMs` 和 `expiresAtMs` 是 epoch 毫秒，从未来开始，最长 90 天；每个本地日程仅在发生后 30 分钟内可领用。批准不会补跑。改问题、时刻、开关、交付范围或项目配置后须重新确认。已有批准（包括过期批准）不能直接覆盖；用 `revoke(id, revision)` 撤销，读取新版本后再单独确认。若要让这条追踪未来重新走 Go，需要另行明确调用 `restoreDefaultGo(id, revision)`。
 - 这份授权只覆盖已确认的追踪请求。即使开启了 `ETF_GUI_DAILY_FOLLOW_UPS=1`，指定 OpenAI 的早晚报也不会读取或发送 Owner 待跟进项；普通 Go 早晚报的独立授权不变。
 - 调用限额是每次发生 **最多一次模型请求**、序列化输入字节数和回复 token 上限，不是美元余额或实际账单。独立请求出站前先读 Project 配置，再核对 Worker 租约，最后复核 PostgreSQL 授权和原发生记录。这些不是跨存储原子事务，已出站的请求不能撤回；用量回执缺失或远端结果不明时保留原预约，不补发、不换模型。#197 的一次真实合成试验不等于此持续模式已做真实验收或已部署。
 
@@ -61,7 +61,7 @@ const grants = worker.dailyOpenAIProvider;
 await grants.approve(watchId, await grants.watchRevision(watchId), approved);
 ```
 
-停用时先用当前 Worker 撤销/暂停已选中的 Watch，再回到不识别该绑定的旧程序；保留发生记录和用量回执，不删除数据来重新放行。仅关闭当前版本的开关不会把那些 Watch 自动切回 Go。
+停用时撤销或暂停已选中的 Watch，并保留迁移及原发生记录。数据库阻止不识别新绑定的旧 Worker 认领已选择或已撤销的追踪；关闭开关不会将它们自动切回 Go。不要为重新放行而移除数据库保护或删除记录。
 
 ## 可选邮件
 
@@ -86,3 +86,14 @@ Resend 模式关闭逐项邮件，也不把之前逐项确认迁移为摘要确�
 如果希望 09:00 的早报与 20:00 的晚报各自发一封，而不是每天一封全局摘要，关闭全局摘要模式，启用已验证的 SMTP 配置，再设置 `ETF_DAILY_WATCH_EMAIL_CONTENT=full-report` 与 `ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN`，后者必须是操作员已实际核验访问认证的 HTTPS 工作台 origin。两种邮件模式不可同时启用。此选项缺省为 `text`，已有逐条纯文本及发送记录兼容。
 
 保存各自的「【早报】」09:00 和「【晚报】」20:00 追踪，查看脱敏收件人后分别重新授权。完整邮件使用那次追踪已经提交并回读校验的正文；纯文本部分保留简报展示用 Markdown，HTML 部分用相同安全渲染器，不会为邮件重新问模型。已有发送或结果未知的记录仍保留；工作台地址、收件人或模板版本变化需要重新确认，只作用于确认后的计划时段，不补发今日更早时段或过往报告。邮件在对应研究完成后发出，非承诺到点即到达；中继接收也不代表收件箱实际收到。
+
+## 早晚报运行日志
+
+合并进程或独立 Worker 将标记为早报、晚报的追踪状态写到现有进程 stderr。筛选 JSON 行的 `event=daily-brief`，用同一次调度的匿名 `occurrence` 串起四个阶段：
+
+- `schedule/claimed`：PostgreSQL 已认领这次调度，不表示模型或邮件已调用。
+- `model/provider-rejected`：已收到供应商 HTTP 拒绝，记录状态码；实际路由与配置批准的模型匹配时也记录模型标识。401 不等于密钥过期。
+- `generation`：记录已落定的任务状态。有最终正文发布凭据或报告回执时标记 `receipt-present`；两者都没有时标记 `no-canonical-report`。这不意味着检查过所有暂存字节，也不是重新验收正文。
+- `delivery`：只记录这条追踪的主投递。`not-attempted` 表示生成未完成或主投递未启用；`not-dispatched` 是投递模块确认未提交；`attempted-unknown` 有尝试记录但结果不明；`unknown` 没有可确定的结果；`relay-accepted` 只表示中继接收，不代表进收件箱。副本和摘要都有独立回执，不混在这里。
+
+日志不写问题、正文、收件人、原始账号或任务标识、凭据、供应商响应内容、异常文本或堆栈。漏一条日志不代表阶段未发生；发生进程中断时查原任务与投递回执。日志不授权重跑、换模型或重发。

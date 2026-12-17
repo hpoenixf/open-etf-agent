@@ -243,13 +243,17 @@ export async function openPostgresDailyWatch(
         await perform(true, async (tx) => {
           await tx.query('SELECT provider_revision,provider_approval FROM daily_watch LIMIT 0');
           await tx.query('SELECT provider_binding FROM daily_occurrence LIMIT 0');
+          const protection = await tx.query(`SELECT 1 FROM pg_catalog.pg_trigger
+            WHERE tgrelid='daily_occurrence'::regclass AND tgname='require_daily_provider_binding'
+            AND tgenabled IN ('O','A') AND NOT tgisinternal`);
+          if (protection.rowCount !== 1) reject(503, 'DAILY_OPENAI_SCHEDULE_SCHEMA_REQUIRED');
         });
       } catch (error) {
         if (
           typeof error === 'object' &&
           error !== null &&
           'code' in error &&
-          error.code === '42703'
+          error.code === 'POSTGRES_SQL_42703'
         )
           reject(503, 'DAILY_OPENAI_SCHEDULE_SCHEMA_REQUIRED');
         throw error;
@@ -275,19 +279,29 @@ export async function openPostgresDailyWatch(
           await tx.query<WatchRow>('SELECT * FROM daily_watch WHERE id=$1', [watchId])
         ).rows;
         if (!watch) reject(404, 'DAILY_OPENAI_WATCH_NOT_FOUND');
+        if (watchProviderRevision(watch) !== expectedRevision)
+          reject(409, 'DAILY_OPENAI_SCHEDULE_APPROVAL_INVALID');
+        // An older confirmation cannot replace a live or expired authority.
+        // Revoke first, then explicitly approve the new revision.
+        if (watch.provider_approval != null && watch.provider_approval !== REVOKED_DAILY_OPENAI)
+          reject(409, 'DAILY_OPENAI_SCHEDULE_APPROVAL_EXISTS');
+        const versioned = {
+          ...watch,
+          provider_revision: BigInt(watch.provider_revision ?? 0) + 1n
+        };
         const approval = originateScheduledDailyOpenAI(
           authority,
-          watch,
-          expectedRevision,
+          versioned,
+          watchProviderRevision(versioned),
           grant,
           Number(now()),
           maxOutputTokens
         );
         if (!approval) reject(409, 'DAILY_OPENAI_SCHEDULE_APPROVAL_INVALID');
-        await tx.query('UPDATE daily_watch SET provider_approval=$2 WHERE id=$1', [
-          watchId,
-          approval
-        ]);
+        await tx.query(
+          'UPDATE daily_watch SET provider_approval=$2,provider_revision=$3 WHERE id=$1',
+          [watchId, approval, versioned.provider_revision.toString()]
+        );
       }),
     removeOpenAI: (watchId: string, expectedRevision: string, defaultGo: boolean) =>
       perform(false, async (tx) => {
@@ -346,7 +360,7 @@ export async function openPostgresDailyWatch(
             conversationId,
             messageId,
             emailAllowed && !provider ? 'pending' : 'off',
-            row.email_version,
+            provider ? null : row.email_version,
             row.question_revision
           ];
           const result = await tx.query(
@@ -363,6 +377,7 @@ export async function openPostgresDailyWatch(
               date,
               question: row.question,
               revision: row.question_revision,
+              emailPending: Boolean(emailAllowed && !provider),
               scheduledAt: new Date(instant).toISOString(),
               conversationId,
               messageId,
