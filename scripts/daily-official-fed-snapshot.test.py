@@ -1,0 +1,44 @@
+"""Offline contract checks for the optional Fed snapshot utility."""
+import runpy
+import unittest
+from pathlib import Path
+
+api = runpy.run_path(Path(__file__).with_name('daily-official-fed-snapshot.py'))
+parse = api['records']
+retrieved = '2026-12-17T00:15:00Z'
+article = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261216a.htm'
+header = b'<?xml version="1.0"?><rss version="2.0"><channel>'
+footer = b'</channel></rss>'
+
+def item(url=article, day='Wed, 16 Dec 2026 18:00:00 -0500', contents='Published &lt;b&gt;decision&lt;/b&gt;.'):
+    return (f'<item><title>Example news</title><description>{contents}</description>'
+            f'<link>{url}</link><pubDate>{day}</pubDate></item>').encode()
+
+class FedSnapshot(unittest.TestCase):
+    def test_decodes_bounded_text_and_preserves_distinct_dates(self):
+        rows = parse(header + item(article + '#official') + footer, retrieved)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['url'], article)
+        self.assertEqual(rows[0]['summary'], 'Published decision.')
+        self.assertEqual(rows[0]['publishedAt'], '2026-12-16T23:00:00Z')
+        self.assertEqual(rows[0]['retrievedAt'], retrieved)
+
+    def test_omits_nonpublisher_undated_or_oversized_entry(self):
+        invalid = [
+            item(url=article.replace('www.federalreserve.gov', 'untrusted.example')),
+            item(day='Wed, 16 Dec 2026 18:00:00'),
+            item(contents='o' * 500)
+        ]
+        self.assertEqual(parse(header + b''.join(invalid) + footer, retrieved), [])
+
+    def test_rejects_dtd_and_bounds_bytes(self):
+        for payload in (b'<!DOCTYPE x [<!ENTITY e "y">]><rss/>', b'a' * (api['CAP'] + 1)):
+            with self.assertRaises(ValueError):
+                parse(payload, retrieved)
+
+    def test_returns_at_most_twelve_items(self):
+        rows = parse(header + b''.join(item(article.replace('a.htm', str(i) + '.htm')) for i in range(14)) + footer, retrieved)
+        self.assertEqual(len(rows), 12)
+
+if __name__ == '__main__':
+    unittest.main()
