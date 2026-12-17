@@ -9,6 +9,7 @@ import {
   submitResearchTask,
   workResearchTask,
   inspectResearchTask,
+  inspectResearchRequests,
   readResearchReport,
   readResearchOutput,
   cancelResearchTask,
@@ -176,6 +177,18 @@ test(
       requests[1].body.tools.find((tool) => tool.name === 'save_report').parameters.properties
         .sourceIds.items.enum,
       [visualSourceId(v)]
+    );
+    const tickets = await inspectResearchRequests(
+      {
+        ...ref,
+        reservations: [1, 2, 3].map((modelOrdinal) => ({ rootId: ref.runId, modelOrdinal }))
+      },
+      true
+    );
+    // The visual warning must not detach the summary from its original usage receipt.
+    assert.deepEqual(
+      tickets.map((ticket) => ticket?.usageReceipt?.total),
+      [360, 360, 360]
     );
     const cold = await readResearchReport(ref);
     const src = cold.revision.sources[0];

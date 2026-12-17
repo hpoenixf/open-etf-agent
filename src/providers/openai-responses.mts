@@ -473,11 +473,11 @@ export function createOpenAIResponsesGateway({
             }
             if (standardTier && (!closed(reply) || reply.service_tier !== 'default'))
               fail('OPENAI_RESPONSES_SERVICE_TIER_REQUIRED');
-            const proposal = project(
-              reply,
-              apiKey,
-              requireExactUsage ? maxOutputTokens : undefined
-            );
+            const decoded = project(reply, apiKey, requireExactUsage ? maxOutputTokens : undefined);
+            // Admission consumes usage by identity of the returned proposal.
+            const proposal = selectedImage
+              ? checkVisualProposal(selectedImage.receipt, reservation!.modelOrdinal, decoded)
+              : decoded;
             captureProviderUsage(
               proposal,
               reservation,
@@ -496,9 +496,7 @@ export function createOpenAIResponsesGateway({
                 usage: proposal.usage
               });
             } catch {}
-            return selectedImage
-              ? checkVisualProposal(selectedImage.receipt, reservation!.modelOrdinal, proposal)
-              : proposal;
+            return proposal;
           },
           callerSignal,
           ownerIdleTimeout
