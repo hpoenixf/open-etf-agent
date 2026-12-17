@@ -48,6 +48,21 @@ for (const [page, html] of docs) {
     label
   );
   assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1, label);
+  const navs = [...html.matchAll(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/g)];
+  assert.equal(navs.length, 1, label + ' primary navigation');
+  const tabs = [...navs[0][1].matchAll(/<a\s+([^>]+)>/g)].map(([, attributes]) => {
+    const href = attributes.match(/\bhref="([^"]+)"/)?.[1];
+    assert.ok(href, label + ' product tab destination');
+    const destination = new URL(href, label).href;
+    assert.equal(
+      /\baria-current="page"/.test(attributes),
+      destination === label,
+      label + ' current product tab: ' + destination
+    );
+    return destination;
+  });
+  const expectedTabs = slugs.map((slug) => base + (chinese ? zh : '') + slug);
+  assert.deepEqual(tabs.sort(), expectedTabs.sort(), label + ' product destinations');
   assert.ok(html.includes('<link rel="canonical" href="' + label + '">'), label);
   assert.ok(html.includes('hreflang="en" href="' + base + route + '"'), label);
   assert.ok(html.includes('hreflang="zh-CN" href="' + base + zh + route + '"'), label);
