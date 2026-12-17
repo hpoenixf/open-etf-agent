@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { extractFee, inspectFiling, MAX_BYTES } from './example.mjs';
+
+const runFile = promisify(execFile);
+const scriptPath = fileURLToPath(new URL('./example.mjs', import.meta.url));
 
 const heading = '<p>iShares Core S&amp;P 500 ETF</p><p>IVV | NYSE Arca</p>' +
   '<p>Summary Prospectus — July 31, 2026</p>';
@@ -53,5 +60,35 @@ test('reads only a deliberately selected local filing; input origin remains unve
     assert.doesNotMatch(JSON.stringify(result), /filing\.html|test-sec-ivv-/);
     await writeFile(file, new Uint8Array(MAX_BYTES + 1));
     await assert.rejects(inspectFiling(file), /SEC_INPUT_SIZE/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('redacts unreadable local paths and rejects invalid CLI flags', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'sec-ivv-cli-'));
+  try {
+    const missing = join(temp, 'unreadable-sec-sentinel-9482.html');
+    await assert.rejects(
+      runFile(process.execPath, [scriptPath, '--filing', missing]),
+      (err) => {
+        assert.equal(err.code, 1);
+        assert.equal(err.stdout, '');
+        assert.equal(err.stderr.trim(), 'SEC_INPUT_UNAVAILABLE');
+        assert.ok(!err.stderr.includes(missing));
+        assert.ok(!err.stderr.includes(temp));
+        assert.doesNotMatch(err.stderr, /ENOENT|no such file|unreadable-sec-sentinel/i);
+        return true;
+      },
+    );
+
+    await assert.rejects(
+      runFile(process.execPath, [scriptPath, '--unknown']),
+      (err) => {
+        assert.equal(err.code, 2);
+        assert.equal(err.stdout, '');
+        assert.match(err.stderr, /^Usage: node examples\/sec-ivv-evidence\/example\.mjs/);
+        assert.doesNotMatch(err.stdout + err.stderr, /"evidence"|"fee"|"mode"/);
+        return true;
+      },
+    );
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
