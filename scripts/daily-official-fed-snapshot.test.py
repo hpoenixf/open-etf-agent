@@ -1,6 +1,7 @@
 """Offline contract checks for the optional Fed snapshot utility."""
 import runpy
 import unittest
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 api = runpy.run_path(Path(__file__).with_name('daily-official-fed-snapshot.py'))
@@ -30,6 +31,30 @@ class FedSnapshot(unittest.TestCase):
             item(contents='o' * 500)
         ]
         self.assertEqual(parse(header + b''.join(invalid) + footer, retrieved), [])
+
+    def test_normalizes_official_speeches_with_same_record_contract(self):
+        speech = 'https://www.federalreserve.gov/newsevents/speech/example20261216a.htm'
+        rows = parse(header + item(speech) + item() + footer, retrieved)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(any(row['publisher'] == 'federal-reserve' and row['url'] == speech
+                            and row['publishedAt'] == '2026-12-16T23:00:00Z' for row in rows))
+
+    def test_each_channel_fetches_exactly_one_fixed_url(self):
+        for channel, url in api['FEEDS'].items():
+            with self.subTest(channel=channel), patch('urllib.request.build_opener') as build:
+                response = MagicMock()
+                response.geturl.return_value = url
+                response.status = 200
+                response.headers.get_content_type.return_value = 'application/rss+xml'
+                response.read1.side_effect = [header + footer, b'']
+                opener = build.return_value
+                opener.open.return_value.__enter__.return_value = response
+                self.assertEqual(api['fetch'](channel), header + footer)
+                opener.open.assert_called_once()
+                request = opener.open.call_args.args[0]
+                self.assertEqual(request.get_method(), 'GET')
+                self.assertEqual(request.full_url, url)
+                self.assertEqual(opener.open.call_args.kwargs, {'timeout': 8})
 
     def test_rejects_dtd_and_bounds_bytes(self):
         for payload in (b'<!DOCTYPE x [<!ENTITY e "y">]><rss/>', b'a' * (api['CAP'] + 1)):

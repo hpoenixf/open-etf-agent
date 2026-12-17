@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture only the official Fed monetary-policy RSS as local Daily Watch hints."""
+"""Capture one selected official Fed RSS feed as local Daily Watch hints."""
 import argparse
 import email.utils
 import html.parser
@@ -13,7 +13,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-FEED = 'https://www.federalreserve.gov/feeds/press_monetary.xml'
+FEEDS = {
+    'monetary': 'https://www.federalreserve.gov/feeds/press_monetary.xml',
+    'speeches': 'https://www.federalreserve.gov/feeds/speeches.xml',
+}
 CAP = 256 * 1024
 UA = 'Fundlix-public-feed/0.1 (+https://github.com/hpoenixf/fundlix)'
 ARTICLE = re.compile(r'/newsevents/(?:pressreleases|speech|testimony)/[A-Za-z0-9_-]{1,101}\.htm')
@@ -87,12 +90,13 @@ def records(data, fetched_at):
                         'summary': summary})
     return sorted(results, key=lambda item: (item['publishedAt'], item['url']), reverse=True)[:12]
 
-def fetch():
+def fetch(channel):
+    feed = FEEDS[channel]
     started = time.monotonic()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    req = urllib.request.Request(FEED, headers={'User-Agent': UA, 'Accept': 'application/rss+xml, application/xml, text/xml'})
+    req = urllib.request.Request(feed, headers={'User-Agent': UA, 'Accept': 'application/rss+xml, application/xml, text/xml'})
     with opener.open(req, timeout=8) as response:
-        if response.geturl() != FEED or response.status != 200:
+        if response.geturl() != feed or response.status != 200:
             raise ValueError('unexpected feed response')
         if response.headers.get_content_type() not in ('application/rss+xml', 'application/xml', 'text/xml'):
             raise ValueError('expected RSS content type')
@@ -111,13 +115,15 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--fetch', action='store_true', help='one request to the fixed official Fed RSS; no retries')
     mode.add_argument('--xml', type=Path, help='operator-saved official RSS bytes; no network')
+    parser.add_argument('--channel', choices=FEEDS, default='monetary',
+                        help='fixed official RSS to request with --fetch (default: monetary); offline input accepts either feed')
     parser.add_argument('--retrieved-at', help='actual recorded UTC retrieval timestamp, required with --xml')
     args = parser.parse_args()
     try:
         if args.fetch:
             if args.retrieved_at:
                 parser.error('--retrieved-at is only valid with --xml')
-            content = fetch()
+            content = fetch(args.channel)
             fetched_at = datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
         else:
             if not args.retrieved_at:
