@@ -21,7 +21,7 @@
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
-需要 **Node.js 26.8.1 至 26.x** 和 npm。安装依赖后，示例可离线运行，不需要模型密钥。[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)单独要求 **26.11.1**；若该配置报 `WEB_PLATFORM_RUNTIME_UNQUALIFIED`，请为该进程使用 26.11.1。
+离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.8.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。自托管、账号安装等其他路径继续使用 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)仍要求 **26.11.1**。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -109,7 +109,7 @@ docker compose up --build --wait
   <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
   <br />
   <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-22%20%7C%2024%20%7C%2026%20CLI-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 22, 24, or 26 for offline CLI" height="20" /></a>
   <a href="https://github.com/hpoenixf/fundlix/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/fundlix?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
 

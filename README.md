@@ -23,7 +23,7 @@
 <a id="quickstart"></a>
 ## Quickstart
 
-Use **Node.js 26.8.1 or newer within Node 26**, plus npm. The demo runs offline after installation and needs no model key. The [reproducible release build](scripts/deploy/build-open-release.sh) and the optional [pinned web proxy profile](src/web/platform-profile.mts) separately require **26.11.1**. If that profile reports `WEB_PLATFORM_RUNTIME_UNQUALIFIED`, use 26.11.1 for that process.
+For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.8.1+ within Node 26**, plus npm. The demo needs no model key after installation. Keep Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) still require **26.11.1**.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version
@@ -112,7 +112,7 @@ Articles can describe a broader system than the public module. Coverage records 
   <a href="https://github.com/hpoenixf/fundlix/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hpoenixf/fundlix" alt="MIT license" height="20" /></a>
   <br />
   <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/TypeScript-ESM-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript ESM" height="20" /></a>
-  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D26.8.1%20%3C27-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26.8.1 to 26.x" height="20" /></a>
+  <a href="https://github.com/hpoenixf/fundlix/blob/main/package.json"><img src="https://img.shields.io/badge/Node.js-22%20%7C%2024%20%7C%2026%20CLI-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 22, 24, or 26 for offline CLI" height="20" /></a>
   <a href="https://github.com/hpoenixf/fundlix/stargazers"><img src="https://img.shields.io/github/stars/hpoenixf/fundlix?style=flat" alt="GitHub stars" height="20" /></a>
 </p>
 
