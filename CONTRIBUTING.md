@@ -18,6 +18,8 @@ For ordinary, non-starter issues, you can open a PR directly without claiming fi
 
 ### Claim a starter issue / 认领新人任务
 
+[Contributor checklist / 贡献提醒速查](docs/contributor-checklist.md) covers what to do if a claim has no reply or overlaps other work.
+
 Read the **Claiming** block at the top of each new starter issue before starting work, even if you use an AI tool to help. In the first 48 hours, a marked easy or intermediate issue is reserved for contributors with no previously merged Fundlix PR. Comment to claim; wait for maintainer confirmation, and hold at most one active claim at a time. After the stated deadline, an unclaimed issue opens to everyone. Starter feature tasks are open to everyone immediately. Existing claims and older issues are not changed. The same rules apply whether you work manually or with AI assistance; an already submitted PR is reviewed, not automatically rejected.
 
 To request review, post a standalone `/claim` on a qualifying issue. The intake workflow records the request in its Actions summary and may mark the issue with the existing `claim: review` label. It does not expire claims. The issue discussion and maintainer confirmation remain authoritative. The only automatic confirmation is a maintainer-opted-in **Build** issue bearing both `good first issue` and `claim:auto`: a lone eligible request may be assigned and then answered by the workflow. First-time-priority or unclear issues still need a maintainer. Before opting in, maintainers must reconcile existing prose-only claims into current assignments and ensure the issue has the canonical Build header. An unacknowledged request remains visible in its original comment; reassess it in the manual audit, not by reposting.
