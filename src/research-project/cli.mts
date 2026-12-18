@@ -5,6 +5,7 @@ import type {
   ProjectConfig,
   SubmitTask
 } from './contracts.mts';
+import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
 
 type Sink = { write(text: string): unknown };
 type Signals = {
@@ -125,7 +126,9 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
   schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
-  run work --project DIR --run ID [--embedding-runtime JSON_FILE]
+  run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics]
+      Usage diagnostics are opt-in for direct Responses. Shows only new responses' usage
+      field states and parsed token counts; null means unknown, not unbilled.
   run inspect|cancel --project DIR --run ID
   child list --project DIR --run ID
   child cancel --project DIR --run ID --child ID
@@ -189,8 +192,10 @@ Work uses only the environment variable named by gateway.apiKeyEnv. Fixture proj
 cannot be executed by this CLI. Repeat work to resume the SAME run; do not resubmit.
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
---manifest none selects the existing source-free owner mode. It requires an
-owner-compatible Project and the same explicit live approvals as other runs.
+--manifest none selects a separately configured source-free mode. The native
+OpenAI text-only Project uses openAIResponsesProfile "text-only@1" and capabilities
+["report"]; no PDF, public fetch, memory, tools, or report artifact is attached.
+The OpenCode owner mode remains separate. Both require the usual live approvals.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file
 for submit --memory-intents. Memory mutations require an explicit one-time intent; revise/forget require revision.
 All options are single-use. Unknown options and positional arguments are rejected.
@@ -295,7 +300,7 @@ const specifications = {
     'knowledge-vectors?',
     'skill?'
   ],
-  'run work': ['project', 'run', 'embedding-runtime?'],
+  'run work': ['project', 'run', 'embedding-runtime?', 'usage-diagnostics?'],
   'run inspect': ['project', 'run'],
   'run memory': ['project', 'run'],
   'run cancel': ['project', 'run'],
@@ -336,7 +341,8 @@ const flagNames = [
   'confirm-once',
   'approve-public-fetch',
   'confirm-owner',
-  'approve-due-read'
+  'approve-due-read',
+  'usage-diagnostics'
 ] as const;
 const flags = new Set<string>(flagNames);
 type Command = keyof typeof specifications;
@@ -984,6 +990,11 @@ export async function runResearchCli(
         definition: { config }
       } = await inspectResearchTask({ projectDir, runId });
       if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+      const diagnostics: OpenAIResponsesUsageDiagnostic[] | null = o['usage-diagnostics']
+        ? []
+        : null;
+      if (diagnostics && config.gateway.protocol !== 'responses')
+        fail('CLI_USAGE_DIAGNOSTICS_RESPONSES_ONLY');
       secret = process.env[config.gateway.apiKeyEnv];
       if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
       const host = new AbortController(),
@@ -996,11 +1007,19 @@ export async function runResearchCli(
           runId,
           apiKey: secret,
           hostSignal: host.signal,
+          ...(diagnostics
+            ? {
+                observeOpenAIResponsesUsage: (fact: OpenAIResponsesUsageDiagnostic) => {
+                  if (diagnostics.length < 100) diagnostics.push(fact);
+                }
+              }
+            : {}),
           ...(o['embedding-runtime']
             ? { localEmbedding: await readProjectJson(o['embedding-runtime'], 65536) }
             : {})
         });
-        emit(await readableWorkResult(projectDir, runId));
+        const result = await readableWorkResult(projectDir, runId);
+        emit(diagnostics ? { ...result, usageDiagnostics: diagnostics } : result);
       } finally {
         signals.off('SIGINT', stop);
         signals.off('SIGTERM', stop);

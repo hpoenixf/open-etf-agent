@@ -13,6 +13,25 @@ PostgreSQL 调度模型。CLI/API 负责设置和确认，原 Research Project/W
 
 ## 1. 复现验收
 
+### 无 PostgreSQL：验证投递回执缺失
+
+用 Node 26.11.1 从仓库根目录运行这个本地适配器契约用例：
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+node --test --test-name-pattern="^service retains" test/schedule-delivery-adapter-contract.test.mjs
+```
+
+预期只运行 1 个用例，失败和跳过均为 0。假邮件适配器返回 `accepted`，但不提供回执。
+用例先确认[原报告仍保存为已生成](../test/schedule-delivery-adapter-contract.test.mjs#L111-L117)，
+再检查第一次 tick 的投递结果是
+[`delivery_unknown` 且 `delivered: false`](../test/schedule-delivery-adapter-contract.test.mjs#L160-L163)。
+第二次 tick 不再投递，[传输调用总数仍为 1](../test/schedule-delivery-adapter-contract.test.mjs#L164-L165)。
+该检查只用合成报告与假传输，不连接 PostgreSQL，也不需要 API 密钥或真实邮箱。
+它不替代下面的 PostgreSQL 集成验收。
+
+### PostgreSQL 集成验收
+
 使用仓库锁定依赖和 Node 26.11.1。PostgreSQL 与 `pg` 由运行宿主提供；若尚未
 合入 1.0.18 的依赖，可把 `pg@8.23.1` 安装到独立的运行目录，给 CLI/验收脚本
 传它的绝对入口路径。无需修改本仓库的 package/lock。

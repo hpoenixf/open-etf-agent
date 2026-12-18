@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { compareEtfSnapshots, parseEtfSnapshot } from '../src/finance/etf-compare.mjs';
 
 const leftPath = 'fixtures/etf-compare/alpha.json',
@@ -24,6 +26,22 @@ test('hand calculation preserves share classes and all inputs', () => {
   assert.equal(result.returns.difference, 0.05);
   assert.equal(result.returns.inputs.left.start, 100);
   assert.equal(result.returns.inputs.right.end, 206);
+});
+test('overlap survives swapping snapshots and reordering holdings rows', () => {
+  const swapped = compareEtfSnapshots(right, left, window);
+  assert.equal(swapped.holdings.value, 8000);
+  assert.equal(swapped.sectors.value, 9000);
+  assert.equal(swapped.fees.value, -10);
+  assert.equal(swapped.returns.difference, -0.05);
+
+  const reorderedLeft = structuredClone(left);
+  reorderedLeft.holdings.weights.reverse();
+  assert.notDeepEqual(reorderedLeft.holdings.weights, left.holdings.weights);
+  const reordered = compareEtfSnapshots(reorderedLeft, right, window);
+  assert.equal(reordered.holdings.value, 8000);
+  assert.equal(reordered.sectors.value, 9000);
+  assert.equal(reordered.fees.value, 10);
+  assert.equal(reordered.returns.difference, 0.05);
 });
 test('missing differs from zero and comparison never crosses incompatible metadata', () => {
   const missing = structuredClone(right);
@@ -238,4 +256,51 @@ test('validates snapshots in the same order before interpreting a window', () =>
     () => compareEtfSnapshots(left, right, { start: window.end, end: window.start }),
     /^Error: INVALID_RETURN_WINDOW$/
   );
+});
+
+test('HTML receipt binds Windows-style CSV bytes without changing the comparison', async (t) => {
+  const { createHash } = await import('node:crypto');
+  const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const dir = await mkdtemp(join(tmpdir(), 'etf-compare-crlf-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'synthetic-windows.csv');
+  const raw = Buffer.from('\ufeff' + csv.replaceAll('\n', '\r\n'), 'utf8');
+  await writeFile(path, raw);
+  const rawDigest = digest(raw);
+  const originalDigest = digest(await readFile(rightPath));
+  assert.notEqual(rawDigest, originalDigest);
+  assert.notEqual(rawDigest, digest(raw.subarray(3)));
+
+  function run(rightFile) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        'src/etf-compare-cli.mjs',
+        '--left',
+        leftPath,
+        '--right',
+        rightFile,
+        '--start',
+        window.start,
+        '--end',
+        window.end,
+        '--format',
+        'html'
+      ],
+      { encoding: 'utf8' }
+    );
+    assert.equal(child.status, 0, child.stderr);
+    assert.equal(child.stderr, '');
+    return child.stdout;
+  }
+
+  const original = run(rightPath);
+  const windows = run(path);
+  assert.ok(original.includes(originalDigest));
+  assert.ok(windows.includes(rawDigest));
+  assert.ok(!windows.includes(originalDigest));
+  assert.ok(!windows.includes(digest(raw.subarray(3))));
+  assert.ok(!windows.includes(path));
+  assert.ok(!windows.includes('synthetic-windows.csv'));
+  assert.equal(windows, original.replace(originalDigest, rawDigest));
 });

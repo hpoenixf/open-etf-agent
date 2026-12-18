@@ -21,8 +21,16 @@ function run(t, scenario) {
   writeFileSync(join(bin, 'npm'), fixture, { mode: 0o700 });
   const browser = join(artifact, 'dist/browser');
   mkdirSync(join(browser, 'vendor'), { recursive: true });
-  for (const name of ['gui.mjs', 'financial-chart-view.mjs', 'vendor/marked-16.4.2.mjs'])
-    writeFileSync(join(browser, name), '// synthetic build: ' + name + '\n');
+  for (const [name, source] of Object.entries({
+    'gui.mjs':
+      "import './financial-chart-view.mjs';\nimport './shell-tools.mjs';\nimport './markdown.mjs';\n",
+    'shell-tools.mjs': "import './request-usage.mjs';\n",
+    'request-usage.mjs': '// synthetic usage module\n',
+    'financial-chart-view.mjs': '// synthetic chart module\n',
+    'markdown.mjs': "import './vendor/marked-16.4.2.mjs';\n",
+    'vendor/marked-16.4.2.mjs': '// synthetic Markdown vendor\n'
+  }))
+    writeFileSync(join(browser, name), source);
   writeFileSync(
     join(artifact, 'package.json'),
     JSON.stringify({
@@ -79,6 +87,16 @@ test('Workspace archive verifier rejects stale browser bytes without forwarding 
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
-    'Workspace PostgreSQL quickstart failure: stage=cold-workspace code=check-failed\n'
+    'Workspace PostgreSQL quickstart failure: stage=cold-workspace code=browser-asset-bytes asset=/financial-chart-view.mjs\n'
+  );
+});
+
+test('Workspace archive verifier names a missing transitive module before sending a turn', (t) => {
+  const result = run(t, 'missing-browser');
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(
+    result.stderr,
+    'Workspace PostgreSQL quickstart failure: stage=warm-workspace code=browser-asset-status asset=/request-usage.mjs\n'
   );
 });
