@@ -13,6 +13,8 @@ Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到
 首页: https://hpoenixf.com/fundlix/zh-CN/
 产品能力: https://hpoenixf.com/fundlix/zh-CN/product/
 试用与文档: https://hpoenixf.com/fundlix/zh-CN/try/
+评测: https://hpoenixf.com/fundlix/zh-CN/eval/
+Suite: https://hpoenixf.com/fundlix/zh-CN/suite/
 愿景与路线: https://hpoenixf.com/fundlix/zh-CN/roadmap/
 精选阅读: https://hpoenixf.com/fundlix/zh-CN/reading/
 GitHub: https://github.com/hpoenixf/fundlix

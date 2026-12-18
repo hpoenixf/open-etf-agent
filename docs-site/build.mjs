@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chapters, copy, slugs } from './content.mjs';
+import { chapters, copy, navOrder, slugs } from './content.mjs';
 import { checkedIvvDisclosure, feePercentage, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const canonical = 'https://hpoenixf.com/fundlix/';
 const repository = 'https://github.com/hpoenixf/fundlix';
+const evalRepository = 'https://github.com/hpoenixf/fundlix-eval';
+const suiteRepository = 'https://github.com/hpoenixf/agent-engineering-suite';
 const blob = repository + '/blob/main/';
 const articleSite = 'https://hpoenixf.com/eff-agent-article/';
 const check = process.argv[2] === '--check';
@@ -101,11 +103,7 @@ function overview(lang) {
     c.demoLine,
     c.limits,
     '',
-    c.labels[0] + ': ' + url(lang, 0),
-    c.labels[1] + ': ' + url(lang, 1),
-    c.labels[2] + ': ' + url(lang, 2),
-    c.labels[3] + ': ' + url(lang, 3),
-    c.labels[4] + ': ' + url(lang, 4),
+    ...navOrder.map((i) => c.labels[i] + ': ' + url(lang, i)),
     c.github + ': ' + repository,
     ''
   ].join('\n');
@@ -279,6 +277,8 @@ function pageContent(lang, i) {
         link(inner(2) + '#operate', c.labels[2]) +
         ' · ' +
         link(latest, isZh ? 'GitHub 正式发布' : 'GitHub releases') +
+        ' · ' +
+        link(inner(6), c.evaluation.suite) +
         '</p>',
       'operate'
     );
@@ -312,6 +312,15 @@ function pageContent(lang, i) {
             ' · ' +
             link(inner(2), c.cta[0]) +
             '</p>'
+        ) +
+        section(
+          c.suite.title,
+          para(c.suite.detail) +
+            '<p class="actions">' +
+            link(inner(6), c.evaluation.suite) +
+            link(inner(5), c.suite.eval) +
+            '</p>',
+          'developer-suite'
         )
     ];
   }
@@ -435,6 +444,83 @@ function pageContent(lang, i) {
     ];
   }
 
+  if (i === 5) {
+    const e = c.evaluation;
+    const readme = isZh ? 'README.zh-CN.md' : 'README.md';
+    const savedReports = isZh ? '直接评测-fundlix-cli-运行结果' : 'score-a-fundlix-cli-report';
+    return [
+      intro(c, i),
+      section(
+        e.demoTitle,
+        para(e.demoDetail) +
+          code(
+            'git clone ' + evalRepository + '.git\n' +
+            'cd fundlix-eval\n' +
+            'npm run demo:batch'
+          ) +
+          para(e.results) +
+          '<p class="actions">' +
+          link(evalRepository, e.github, 'button primary') +
+          link(evalRepository + '/blob/main/examples/native/v1.4-cli-cases-v2.json', e.cases, 'button') +
+          '</p>',
+        'offline-demo'
+      ) +
+        section(
+          e.liveTitle,
+          list(e.steps, 'protocol') +
+            '<p>' + link(evalRepository + '/blob/main/' + readme + '#' + savedReports, e.realGuide) + '</p>',
+          'real-runs'
+        ) +
+        section(e.unavailableTitle, para(e.unavailable), 'not-live') +
+        section(
+          e.companionTitle,
+          para(e.companion) +
+            '<p class="actions">' +
+            link(inner(2), e.product) +
+            link(inner(6), e.suite) +
+            '</p>',
+          'companions'
+        )
+    ];
+  }
+
+  if (i === 6) {
+    const s = c.suite;
+    return [
+      intro(c, i),
+      section(
+        s.title,
+        para(s.detail) +
+          para(s.requirements) +
+          code(
+            'git clone ' + suiteRepository + '.git\n' +
+            'cd agent-engineering-suite\n' +
+            'node bin/agent-engineering-suite.mjs demo'
+          ) +
+          '<p class="actions">' +
+          link(suiteRepository, s.github, 'button primary') +
+          link(tech(lang, 'agent-engineering-suite'), s.explain, 'button') +
+          '</p>',
+        'quick-demo'
+      ) +
+        section(
+          isZh ? '想试本地安装？' : 'Prefer a local install?',
+          para(s.distribution) +
+            '<p>' + link(suiteRepository + '/blob/main/docs/npm-preview.md', s.preview) + '</p>',
+          'local-package'
+        ) +
+        section(
+          c.evaluation.companionTitle,
+          para(c.evaluation.companion) +
+            '<p class="actions">' +
+            link(inner(2), c.evaluation.product) +
+            link(inner(5), s.eval) +
+            '</p>',
+          'companions'
+        )
+    ];
+  }
+
   return [
     intro(c, i),
     section(
@@ -513,15 +599,15 @@ function render(lang, i) {
   const c = copy[lang];
   const other = lang === 'zh' ? 'en' : 'zh';
   const p = parentPrefix(lang, i);
-  const menu = c.labels
+  const menu = navOrder
     .map(
-      (label, j) =>
+      (j) =>
         '<a href="' +
         esc(local(lang, i, lang, j)) +
         '"' +
         (i === j ? ' aria-current="page"' : '') +
         '>' +
-        text(label) +
+        text(c.labels[j]) +
         '</a>'
     )
     .join('');

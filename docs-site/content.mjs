@@ -1,7 +1,7 @@
 export const copy = {
   en: {
     language: 'en',
-    labels: ['Home', 'Product', 'Try it', 'Roadmap', 'Reading'],
+    labels: ['Home', 'Product', 'Try it', 'Roadmap', 'Reading', 'Eval', 'Suite'],
     skip: 'Skip to content',
     nav: 'Product navigation',
     docs: 'Fundlix · Open-source product',
@@ -37,6 +37,16 @@ export const copy = {
         'Read how the machinery works.',
         'Selected engineering notes that explain the product behind the report. Full technical lessons stay on the separate engineering site.',
         'Fundlix reading list'
+      ],
+      [
+        'How do we know an Agent answer is good?',
+        'Score ten fictional questions on your computer. Then see what it takes to evaluate a real run, and where a person still needs to decide.',
+        'Fundlix Eval: offline demo and real-run evaluation'
+      ],
+      [
+        'A smaller way to try Agent Engineering Suite.',
+        'Run one check on a fictional change. See what evidence a review can verify and what still calls for a human judgment.',
+        'Agent Engineering Suite: one local demo'
       ]
     ],
     mascot: 'Xiaoling, the Fundlix mascot',
@@ -89,6 +99,43 @@ export const copy = {
     optionalTitle: 'Live research is a different setup',
     optional:
       'Use a separate local project, your own authorized provider and a deliberate budget. The offline trial does not access your broker, place trades, send mail or read someone else’s holdings. A GitHub release is not a hosted rollout.',
+    evaluation: {
+      demoTitle: 'Try ten questions without a key',
+      demoDetail:
+        'Fundlix Eval is a separate, open-source tool. With Node.js 22 or newer, run the fictional batch below. After cloning the source, the demo needs no dependency installation, network, database or model.',
+      results:
+        'Open result.md for the criteria and verdicts, or result.json for machine-readable output, in the result directory printed by the command. These are synthetic answers. Even ten passes tell you nothing about whether an actual model ran or gave sound financial advice.',
+      github: 'Open Fundlix Eval on GitHub',
+      cases: 'Read the ten questions and rubrics',
+      liveTitle: 'A real run is a different kind of evidence',
+      steps: [
+        'Before submitting, freeze the case, rubric version and exact question bytes. Run each case through your own authorized Fundlix CLI and keep the original run report private.',
+        'Import the saved reports into Fundlix Eval. Missing, failed and pending answers stay unscored and remain in the denominator. Never infer model use or cost from the answer or score alone.',
+        'For reasoning that exact rules cannot assess, the planned next step is a model judge against the frozen rubric. A person decides disagreements and ambiguous evidence, records the reason separately, and keeps the original answer intact.'
+      ],
+      realGuide: 'See how to score saved CLI reports',
+      unavailableTitle: 'Not offered on this site',
+      unavailable:
+        'This page does not run your model, accept uploads or present a live leaderboard. The public Eval tool does not provide automatic model judging or a hosted human adjudication queue. The scoring rules check regressions, not investment suitability.',
+      companionTitle: 'Build, run, and verify',
+      companion:
+        'Use Fundlix for research, Fundlix Eval to score documented behavior, and Agent Engineering Suite to structure the engineering work behind a change.',
+      product: 'Try Fundlix',
+      suite: 'Try one small Suite example'
+    },
+    suite: {
+      title: 'For developers: try one engineering check',
+      detail:
+        'Agent Engineering Suite is a separate toolkit for maintaining specs, decisions and review evidence. Run one format check on its bundled example before deciding whether to adopt more modules.',
+      requirements:
+        'Run from the Suite source checkout with Node.js 26 (26.11.1 or newer). The example needs no keys or npm install. It checks evidence structure; it does not judge the quality of the change.',
+      distribution:
+        'The package is not on the npm registry. If you prefer a local package, npm run pack:preview creates one for this example module only; it is not needed for the source demo.',
+      github: 'Open Agent Engineering Suite on GitHub',
+      preview: 'Try the local package in an empty directory',
+      explain: 'Read the engineering introduction',
+      eval: 'Looking to score Agent answers? Go to Eval'
+    },
     trialTitle: 'Choose a trial path',
     browser: [
       'Local workspace in a browser',
@@ -166,7 +213,7 @@ export const copy = {
   },
   zh: {
     language: 'zh-CN',
-    labels: ['首页', '产品能力', '试用与文档', '愿景与路线', '精选阅读'],
+    labels: ['首页', '产品能力', '试用与文档', '愿景与路线', '精选阅读', '评测', 'Suite'],
     skip: '跳到正文',
     nav: '产品导航',
     docs: 'Fundlix · 开源产品',
@@ -202,6 +249,16 @@ export const copy = {
         '想知道底层怎么做？从这四篇开始。',
         '精选与产品最相关的工程文章，解释报告背后的实现。完整教程仍放在独立技术站。',
         'Fundlix 精选阅读'
+      ],
+      [
+        '怎么知道 Agent 的回答真的变好了？',
+        '先在自己电脑上给十道虚构题评分，再看看真实运行需要留下什么证据、哪些判断最后还得由人做。',
+        'Fundlix Eval：离线试跑与真实评测'
+      ],
+      [
+        '不用装整套，先试一次工程检查。',
+        '拿一个虚构改动走一遍：哪些证据可以自动核对，哪些判断还得留给评审人？',
+        'Agent Engineering Suite：本机试用'
       ]
     ],
     mascot: 'Fundlix 吉祥物小翎',
@@ -246,6 +303,43 @@ export const copy = {
     optionalTitle: '接入真实模型，需要单独配置',
     optional:
       '用一个独立的本地项目、你有权使用的服务商和明确预算。离线试用不会连接券商、替你下单、发送邮件或读取别人的持仓。GitHub 发版与线上部署是两回事。',
+    evaluation: {
+      demoTitle: '不用密钥，先跑十道题',
+      demoDetail:
+        'Fundlix Eval 是独立的开源工具。用 Node.js 22 或更新版本跑下面的虚构题。下载源码后，不用装依赖、联网、连数据库，也不会调用模型。',
+      results:
+        '命令会打印结果目录。打开 result.md 看每题按什么规则得分，也可读 result.json 做对比。就算十题全过，也只说明这份合成样例过了规则，不能证明真实模型跑过或给出了可靠的理财判断。',
+      github: '在 GitHub 查看 Fundlix Eval',
+      cases: '查看十道样题与评分规则',
+      liveTitle: '真测从保留原答开始',
+      steps: [
+        '发题前，先固定题目、评分规则版本和问题原文。经自己授权的 Fundlix CLI 逐题真跑，原始报告留在本机。',
+        '把保存的报告交给 Fundlix Eval。缺失、失败、等待中的题仍留在总数里，标为未评分，不记 0 分。有没有实际调用、用了多少，都不能从答复或分数推算。',
+        '精确规则判不了的推理，计划再让模型按固定规则给理由。遇到判分冲突或证据不清，由人裁决、单独记理由，不改原答。'
+      ],
+      realGuide: '查看如何给已有 CLI 报告评分',
+      unavailableTitle: '目前没有上线什么？',
+      unavailable:
+        '本站不代跑模型，不收报告上传，也没有实时排行榜。公开 Eval 尚不提供自动模型判分或在线人工复核队列。规则用于发现回归，不判断投资建议是否适合某个人。',
+      companionTitle: '三个工具，各做一件事',
+      companion:
+        'Fundlix 做研究，Fundlix Eval 给有记录的运行评分，Agent Engineering Suite 则帮开发者把一次改动的规格和验证说清楚。',
+      product: '去试用 Fundlix',
+      suite: '只试 Suite 的一个小例子'
+    },
+    suite: {
+      title: '给开发者：先试一个工程检查',
+      detail:
+        'Agent Engineering Suite 是独立的研发工具，用来维护规格、决策和评审证据。先用自带样例看一次格式检查，再决定要不要用其他模块。',
+      requirements:
+        '在 Suite 源码目录用 Node.js 26（至少 26.11.1）直接跑。不用密钥，不用 npm install。它检查证据结构是否齐全，不替评审人判断改动质量。',
+      distribution:
+        'npm 包还没发到 registry。想试安装，可以用 npm run pack:preview 把这一个模块打成本地包；源码示例不需要打包。',
+      github: '在 GitHub 查看 Agent Engineering Suite',
+      preview: '按说明在空目录试装本地包',
+      explain: '去技术站看完整介绍',
+      eval: '想给 Agent 答案评分？去评测页'
+    },
     trialTitle: '选一种试用方式',
     browser: [
       '在浏览器里打开工作台',
@@ -322,7 +416,8 @@ export const copy = {
     readingLink: '去技术站读原文 ↗'
   }
 };
-export const slugs = ['', 'product/', 'try/', 'roadmap/', 'reading/'];
+export const slugs = ['', 'product/', 'try/', 'roadmap/', 'reading/', 'eval/', 'suite/'];
+export const navOrder = [0, 1, 2, 5, 6, 3, 4];
 export const chapters = [
   'open-etf-agent-verify-and-reopen-research',
   'agent-independent-evolution-panorama',
