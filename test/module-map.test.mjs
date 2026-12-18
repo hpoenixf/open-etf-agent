@@ -26,19 +26,23 @@ test('map requires reviewed current version, bilingual rows and six unique layer
     assert.throws(() => validate(m, manifest.reviewedVersion));
   }
 });
-test('both presentations have accessible text, fixed source and scope limits', () => {
+test('map and linked details retain accessible text, fixed source and scope limits', async () => {
   for (const lang of ['en', 'zh']) {
     const s = svg(manifest, lang),
-      b = block(manifest, lang);
+      b = block(manifest, lang),
+      path = `docs/module-status${lang === 'zh' ? '.zh-CN' : ''}.md`,
+      details = await readFile(new URL('../' + path, import.meta.url), 'utf8');
     assert.match(s, /<title id="title">/);
     assert.match(s, /<desc id="desc">/);
     assert.equal((s.match(/<a href=/g) || []).length, manifest.cards.length);
     assert.ok(b.includes(manifest.articleSource));
     assert.ok(b.includes('docs/verification/README.md'));
+    assert.ok(b.includes(`](${path})`));
+    assert.ok(details.includes(manifest.reviewedSource));
     assert.ok(!s.includes('<script'));
     for (const c of manifest.cards) {
       assert.ok(s.includes(`href="${articleUrl(c, lang)}"`));
-      assert.ok(b.includes(`[${c.name}](${articleUrl(c, lang)})`));
+      assert.ok(details.includes(`[${c.article.title[lang]}](${articleUrl(c, lang)})`));
     }
     assert.ok(b.includes('open-etf-agent#module-map'));
   }

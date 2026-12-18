@@ -1,0 +1,482 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chapters, copy, slugs } from './content.mjs';
+
+const root = fileURLToPath(new URL('public/', import.meta.url));
+const canonical = 'https://hpoenixf.com/fundlix/';
+const repository = 'https://github.com/hpoenixf/fundlix';
+const blob = repository + '/blob/main/';
+const articleSite = 'https://hpoenixf.com/eff-agent-article/';
+const check = process.argv[2] === '--check';
+const esc = (value) =>
+  String(value).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      })[c]
+  );
+const text = esc;
+const link = (href, label, cls = '') =>
+  '<a href="' +
+  esc(href) +
+  '"' +
+  (cls ? ' class="' + esc(cls) + '"' : '') +
+  '>' +
+  text(label) +
+  '</a>';
+const para = (s) => '<p>' + text(s) + '</p>';
+const cols = (cards, three = false) =>
+  '<div class="cards' + (three ? ' three' : '') + '">' + cards.join('') + '</div>';
+const heading = (s) => '<h2>' + text(s) + '</h2>';
+const section = (s, body, id = '') =>
+  '<section class="section"' +
+  (id ? ' id="' + esc(id) + '"' : '') +
+  '>' +
+  heading(s) +
+  body +
+  '</section>';
+const tag = (s, type = '') =>
+  '<span class="tag' + (type ? ' ' + esc(type) : '') + '">' + text(s) + '</span>';
+const card = (title, detail, tail = '', badge = '') =>
+  '<article class="card">' +
+  badge +
+  '<h3>' +
+  text(title) +
+  '</h3>' +
+  para(detail) +
+  tail +
+  '</article>';
+const list = (items, cls = '') =>
+  '<ol' +
+  (cls ? ' class="' + cls + '"' : '') +
+  '>' +
+  items.map((v) => '<li><span>' + text(v) + '</span></li>').join('') +
+  '</ol>';
+const code = (s) => '<pre><code>' + text(s) + '</code></pre>';
+const picture = (imgPath, s) =>
+  '<aside class="art"><img src="' +
+  esc(imgPath) +
+  '" alt="' +
+  esc(s) +
+  '" width="1254" height="1254" fetchpriority="high"><span class="art-label">' +
+  text(s) +
+  '</span></aside>';
+const highlighted = (label, title, detail) =>
+  '<aside class="highlight"><div class="eyebrow">' +
+  text(label) +
+  '</div><h3>' +
+  text(title) +
+  '</h3>' +
+  para(detail) +
+  '</aside>';
+const path = (lang, i) => (lang === 'zh' ? 'zh-CN/' : '') + slugs[i];
+const url = (lang, i) => canonical + path(lang, i);
+const parentPrefix = (lang, i) => '../'.repeat(Number(lang === 'zh') + Number(i > 0));
+const local = (lang, i, destLang, dest) => parentPrefix(lang, i) + path(destLang, dest) || './';
+const guide = (filename) => blob + filename;
+const tech = (lang, slug) =>
+  articleSite + (lang === 'en' ? 'en/' : '') + (slug ? 'articles/' + slug : 'open-etf-agent');
+const localeCode = (lang) => copy[lang].language;
+
+function intro(c, i) {
+  const [title, description, label] = c.headings[i];
+  return (
+    '<div class="intro"><div class="shell"><div class="eyebrow">' +
+    text(label) +
+    '</div><h1>' +
+    text(title) +
+    '</h1>' +
+    para(description) +
+    '</div></div>'
+  );
+}
+
+function pageContent(lang, i) {
+  const c = copy[lang];
+  const isZh = lang === 'zh';
+  const inner = (dest) => local(lang, i, lang, dest);
+  const workspace = guide((isZh ? 'README.zh-CN.md' : 'README.md') + '#try-workspace');
+  const setup = guide((isZh ? 'README.zh-CN.md' : 'README.md') + '#quickstart');
+  const bundleGuide = guide(
+    isZh
+      ? 'docs/financial-report.md#先跑完整用户路径'
+      : 'docs/financial-report.en.md#run-the-offline-example'
+  );
+  const recovered = guide('docs/offline-report-bundle.md');
+  const localGuide = guide('docs/local-gui.md#start');
+  const liveGuide = guide('docs/local-gui-live.md');
+  const upgradeGuide = guide(isZh ? 'docs/upgrade-guide.zh-CN.md' : 'docs/upgrade-guide.md');
+  const latest = repository + '/releases/latest';
+  const issues = repository + '/issues/new/choose';
+  const story = c.scenario;
+
+  if (i === 0) {
+    const [title, description] = c.headings[0];
+    const hero =
+      '<div class="hero"><div class="shell hero-layout"><div><div class="eyebrow">' +
+      text(c.about) +
+      '</div><h1>' +
+      text(title) +
+      '</h1>' +
+      para(description) +
+      '<div class="actions">' +
+      link(inner(2), c.cta[0], 'button primary') +
+      link(inner(1), c.cta[1], 'button') +
+      '</div><small>' +
+      text(c.demoLine) +
+      '</small></div>' +
+      picture(parentPrefix(lang, i) + 'assets/xiaoling.png', c.mascot) +
+      '</div></div>';
+    const home = section(
+      c.homeTitle,
+      cols(
+        c.homeChoices.map(([title2, detail, cta], j) =>
+          card(title2, detail, '<p>' + link(inner(j + 1), cta + ' →') + '</p>')
+        ),
+        true
+      ),
+      'try'
+    );
+    const proof = section(
+      c.proofTitle,
+      '<div class="split"><div>' +
+        list(c.proof, 'protocol') +
+        para(c.proofHint) +
+        '</div>' +
+        highlighted(c.stage[2], story[0], story[1]) +
+        '</div><p>' +
+        link(inner(2) + '#verify', c.verifyTitle + ' →') +
+        '</p>',
+      'verify'
+    );
+    const operate = section(
+      c.operateTitle,
+      '<p>' +
+        link(inner(2) + '#operate', c.labels[2]) +
+        ' · ' +
+        link(latest, isZh ? 'GitHub 正式发布' : 'GitHub releases') +
+        '</p>',
+      'operate'
+    );
+    const limits = section(c.limitsTitle, para(c.limits), 'limits');
+    return [hero, home + proof + operate + limits];
+  }
+
+  if (i === 1) {
+    const links = [
+      workspace,
+      bundleGuide,
+      guide('engineering/acceptance/ishares-etf-comparison/README.md'),
+      setup
+    ];
+    const label = isZh ? '看官方步骤' : 'See the official guide';
+    return [
+      intro(c, i),
+      section(
+        c.currentTitle,
+        cols(
+          c.features.map(([title, detail], j) =>
+            card(title, detail, '<p>' + link(links[j], label + ' →') + '</p>', tag(c.stage[0]))
+          )
+        )
+      ) +
+        section(
+          c.optionalTitle,
+          highlighted(c.stage[1], c.optionalTitle, c.optional) +
+            '<p class="actions">' +
+            link(liveGuide, isZh ? '配置真实研究' : 'Configure live research') +
+            ' · ' +
+            link(inner(2), c.cta[0]) +
+            '</p>'
+        )
+    ];
+  }
+
+  if (i === 2) {
+    const b = c.browser;
+    const t = c.terminal;
+    const cli = [
+      'git clone https://github.com/hpoenixf/fundlix.git',
+      'cd fundlix',
+      'npm ci --ignore-scripts --no-audit --no-fund',
+      'npm run build',
+      'npm run agent -- --case document-compare'
+    ].join('\n');
+    const links =
+      '<nav class="jump" aria-label="' +
+      esc(isZh ? '本页目录' : 'On this page') +
+      '">' +
+      ['try', 'verify', 'operate', 'limits']
+        .map((id, j) =>
+          link('#' + id, [c.trialTitle, c.verifyTitle, c.operateTitle, c.limitsTitle][j])
+        )
+        .join('') +
+      '</nav>';
+    const localhost = link('http://127.0.0.1:19876', '127.0.0.1:19876');
+    const workspaceDetails =
+      '<p>' +
+      text(b[2]).replace('127.0.0.1:19876', localhost) +
+      '</p><p>' +
+      link(workspace, b[3] + ' →') +
+      '</p>';
+    const cliDetails =
+      para(t[2]) +
+      '<p>' +
+      link(setup, t[3]) +
+      ' · ' +
+      link(latest, isZh ? '正式 GitHub 发布' : 'Latest GitHub release') +
+      '</p>';
+    return [
+      intro(c, i),
+      links +
+        section(
+          c.trialTitle,
+          cols([
+            card(
+              b[0],
+              b[1],
+              code('docker compose up --build --wait') + workspaceDetails,
+              tag(isZh ? '浏览器' : 'Browser')
+            ),
+            card(t[0], t[1], code(cli) + cliDetails, tag(isZh ? '命令行' : 'Terminal'))
+          ]),
+          'try'
+        ) +
+        section(
+          c.verifyTitle,
+          list(c.verify, 'protocol') +
+            '<p>' +
+            link(bundleGuide, c.bundle) +
+            ' · ' +
+            link(recovered, c.recover) +
+            '</p>',
+          'verify'
+        ) +
+        section(
+          c.operateTitle,
+          list(c.operating) +
+            '<p>' +
+            [
+              link(localGuide, isZh ? '本机工作台' : 'Local workspace'),
+              link(liveGuide, isZh ? '真实模型配置' : 'Live model setup'),
+              link(upgradeGuide, isZh ? '升级指南' : 'Upgrade guide'),
+              link(issues, isZh ? '报告问题' : 'File an issue')
+            ].join(' · ') +
+            '</p>',
+          'operate'
+        ) +
+        section(c.limitsTitle, para(c.limits), 'limits')
+    ];
+  }
+
+  if (i === 3) {
+    const roadmapLinks = [
+      repository + '/milestone/4',
+      liveGuide,
+      repository + '/issues/274',
+      repository + '/issues/305'
+    ];
+    return [
+      intro(c, i),
+      section(
+        c.roadmapTitle,
+        cols(
+          c.roadmap.map(([title, detail], j) => {
+            const stage = Math.min(j, 2);
+            return card(
+              title,
+              detail,
+              '<p>' +
+                link(roadmapLinks[j], isZh ? '看范围与进度 →' : 'See scope and status →') +
+                '</p>',
+              tag(c.stage[stage], ['', 'pilot', 'planned'][stage])
+            );
+          })
+        )
+      ) +
+        section(
+          isZh ? '一个计划支持的例子' : 'One scenario we want to support',
+          highlighted(c.stage[2], story[0], story[1])
+        )
+    ];
+  }
+
+  return [
+    intro(c, i),
+    section(
+      c.readingTitle,
+      cols(
+        c.read.map(([title, detail], j) =>
+          card(
+            title,
+            detail,
+            '<p>' + link(tech(lang, chapters[j]), c.readingLink) + '</p>',
+            tag(isZh ? '工程文章' : 'Engineering article')
+          )
+        )
+      ) +
+        '<p class="actions">' +
+        link(tech(lang), c.techSite + ' →', 'button') +
+        '</p>'
+    )
+  ];
+}
+
+function metadata(lang, i) {
+  const c = copy[lang];
+  const [title, description] = c.headings[i];
+  const canonicalUrl = url(lang, i);
+  const image = canonical + 'assets/xiaoling.png';
+  const label = 'Fundlix · ' + c.labels[i] + ' — ' + title;
+  const property = (p, value) => '<meta property="' + p + '" content="' + esc(value) + '">';
+  const named = (p, value) => '<meta name="' + p + '" content="' + esc(value) + '">';
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    url: canonicalUrl,
+    name: label,
+    description,
+    inLanguage: c.language,
+    isPartOf: { '@type': 'WebSite', url: canonical, name: 'Fundlix' }
+  };
+  return [
+    '<title>' + text(label) + '</title>',
+    named('description', description),
+    '<link rel="canonical" href="' + esc(canonicalUrl) + '">',
+    ...['en', 'zh', 'x-default'].map(
+      (l) =>
+        '<link rel="alternate" hreflang="' +
+        (l === 'x-default' ? l : localeCode(l)) +
+        '" href="' +
+        esc(url(l === 'x-default' ? 'en' : l, i)) +
+        '">'
+    ),
+    property('og:type', 'website'),
+    property('og:site_name', 'Fundlix'),
+    property('og:title', label),
+    property('og:description', description),
+    property('og:url', canonicalUrl),
+    property('og:locale', lang === 'zh' ? 'zh_CN' : 'en_US'),
+    property('og:locale:alternate', lang === 'zh' ? 'en_US' : 'zh_CN'),
+    property('og:image', image),
+    property('og:image:width', 1254),
+    property('og:image:height', 1254),
+    property('og:image:type', 'image/png'),
+    property('og:image:alt', c.mascot),
+    named('twitter:card', 'summary_large_image'),
+    named('twitter:title', label),
+    named('twitter:description', description),
+    named('twitter:image', image),
+    named('twitter:image:alt', c.mascot),
+    '<script type="application/ld+json">' +
+      JSON.stringify(schema).replace(/</g, '\\u003c') +
+      '</script>'
+  ].join('\n');
+}
+
+function render(lang, i) {
+  const c = copy[lang];
+  const other = lang === 'zh' ? 'en' : 'zh';
+  const p = parentPrefix(lang, i);
+  const menu = c.labels
+    .map(
+      (label, j) =>
+        '<a href="' +
+        esc(local(lang, i, lang, j)) +
+        '"' +
+        (i === j ? ' aria-current="page"' : '') +
+        '>' +
+        text(label) +
+        '</a>'
+    )
+    .join('');
+  const [hero, main] = pageContent(lang, i);
+  return [
+    '<!doctype html>',
+    '<html lang="' + esc(c.language) + '"><head>',
+    '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    metadata(lang, i),
+    '<link rel="icon" type="image/png" href="' + p + 'assets/xiaoling.png">',
+    '<link rel="stylesheet" href="' + p + 'docs.css">',
+    '</head><body><a class="skip" href="#content">' + text(c.skip) + '</a>',
+    '<header class="top"><div class="shell head"><a class="brand" href="' +
+      esc(local(lang, i, lang, 0)) +
+      '"><img src="' +
+      p +
+      'assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>',
+    '<nav class="nav" aria-label="' + esc(c.nav) + '">' + menu + '</nav>',
+    '<div class="utilities"><a href="' +
+      esc(local(lang, i, other, i)) +
+      '" lang="' +
+      localeCode(other) +
+      '" hreflang="' +
+      localeCode(other) +
+      '">' +
+      text(c.switch) +
+      '</a>' +
+      link(repository, c.github) +
+      '</div></div></header>',
+    '<main id="content">' + hero + '<div class="shell sections">' + main + '</div></main>',
+    '<footer class="foot"><div class="shell"><span>' +
+      text(c.footer) +
+      '</span><span>' +
+      link(tech(lang), c.techSite) +
+      ' · ' +
+      link(repository, c.github) +
+      '</span></div></footer>',
+    '</body></html>',
+    ''
+  ].join('\n');
+}
+
+function sitemap() {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+    ...Object.keys(copy).flatMap((lang) =>
+      slugs.map(
+        (_, i) =>
+          '  <url><loc>' +
+          url(lang, i) +
+          '</loc>' +
+          ['en', 'zh', 'x-default']
+            .map(
+              (l) =>
+                '<xhtml:link rel="alternate" hreflang="' +
+                (l === 'x-default' ? l : localeCode(l)) +
+                '" href="' +
+                url(l === 'x-default' ? 'en' : l, i) +
+                '"/>'
+            )
+            .join('') +
+          '</url>'
+      )
+    ),
+    '</urlset>',
+    ''
+  ].join('\n');
+}
+
+const generated = [['sitemap.xml', sitemap()]];
+for (const lang of Object.keys(copy)) {
+  for (let i = 0; i < slugs.length; i++)
+    generated.push([path(lang, i) + 'index.html', render(lang, i)]);
+}
+for (const [name, body] of generated) {
+  const file = resolve(root, name);
+  if (check) assert.equal(readFileSync(file, 'utf8'), body, 'Generated page drift: ' + name);
+  else {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, body);
+  }
+}
+console.log(
+  generated.length + (check ? ' exact generated outputs verified' : ' static outputs generated')
+);

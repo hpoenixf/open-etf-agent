@@ -722,6 +722,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     'ownerConnectivity',
     'ownerReasoningEffort',
     'ownerGoMimoFallback',
+    'openAIResponsesProfile',
     'ownerOpenAIResponses',
     'ownerGeminiFree',
     'toolMenu',
@@ -795,15 +796,28 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     input.capabilities.some((v) => !CAPABILITIES.includes(v))
   )
     fail('PROJECT_CAPABILITIES');
+  if (
+    input.openAIResponsesProfile !== undefined &&
+    (g.protocol !== 'responses' || !isOpenAITextOnly(input))
+  )
+    fail('PROJECT_OPENAI_RESPONSES_CONFIG');
   if (g.protocol === 'responses') {
-    // This is a source-bound primary. Do not inherit owner options or
-    // reinterpret a backup's consent as permission to send PDF excerpts.
-    keys(input, ['schemaVersion', 'gateway', 'limits', 'contextBytes', 'capabilities']);
+    // Source-bound PDF remains the default. Text-only requires a separate
+    // exact stored profile, and neither native route inherits owner options.
+    keys(input, [
+      'schemaVersion',
+      'gateway',
+      'limits',
+      'contextBytes',
+      'capabilities',
+      'openAIResponsesProfile'
+    ]);
     if (
       !matchesOpenAIResponsesRoute(g) ||
       !integer(g.maxOutputTokens, 256, 32768) ||
-      input.capabilities.length !== 2 ||
-      !input.capabilities.includes('pdf')
+      (isOpenAITextOnly(input)
+        ? input.capabilities.length !== 1 || input.capabilities[0] !== 'report'
+        : input.capabilities.length !== 2 || !input.capabilities.includes('pdf'))
     )
       fail('PROJECT_OPENAI_RESPONSES_CONFIG');
   }
@@ -1337,6 +1351,32 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   reportGuidanceFor(record.definition);
   reportDeliveryFor(record.definition);
   validateResearchConfig(record.definition.config);
+  const d = record.definition;
+  assertOpenAITextOnlyScope(d.config, d.sourceManifestSha256, [
+    d.chatFirstHop,
+    d.dailyBriefBudget,
+    d.harness,
+    d.memoryMode,
+    d.memorySelection,
+    d.memoryLibraryId ?? undefined,
+    d.memoryIntents?.length ? d.memoryIntents : undefined,
+    d.ownerMemoryCaptureBinding,
+    d.ownerClarification,
+    d.reportDelivery,
+    d.schedule,
+    d.taskTime,
+    d.specialistSelection,
+    d.knowledgeVectorEvidence,
+    d.chartSkill,
+    d.researchDepth,
+    d.reasoningEffort,
+    d.ownerLinkedPdfRevision,
+    d.ownerWebExcerptRevision,
+    d.ownerEvidenceReadRevision,
+    d.skillId,
+    d.geminiPublicSha256,
+    d.authorization?.dailyOpenAIPrimary
+  ]);
   validateChartSkill(record.definition);
   validateDailyBriefBudget(record.definition);
   validateChatFirstHop(record.definition);
@@ -1370,6 +1410,19 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
       project.projectId
     );
   return record.definition;
+}
+
+function isOpenAITextOnly(config: ConfigInput) {
+  return config.openAIResponsesProfile === 'text-only@1';
+}
+
+function assertOpenAITextOnlyScope(
+  config: ConfigInput,
+  manifest: string | null,
+  restricted: readonly unknown[]
+) {
+  if (isOpenAITextOnly(config) && (manifest !== null || restricted.some((v) => v !== undefined)))
+    fail('PROJECT_OPENAI_TEXT_ONLY_SCOPE');
 }
 
 // Source-less final answers are an explicit owner mode, not a weakening
@@ -1744,6 +1797,7 @@ async function assemble(
     ownerSearchSettings,
     ownerWindFetch,
     observeGuiRun,
+    observeOpenAIResponsesUsage,
     ownerAdmission = false,
     checkpointAccess,
     onDelivery,
@@ -1789,10 +1843,11 @@ async function assemble(
   const config = definition.config,
     caps = config.capabilities,
     p = paths(projectDir, definition.runId);
-  const freeform = definition.sourceManifestSha256 === null;
+  const freeform = definition.sourceManifestSha256 === null,
+    textOnly = isOpenAITextOnly(config);
   if (
     freeform &&
-    (!supportsOwnerFreeform(config) ||
+    ((!textOnly && !supportsOwnerFreeform(config)) ||
       definition.reportDelivery !== undefined ||
       definition.schedule)
   )
@@ -1843,6 +1898,7 @@ async function assemble(
     const privateReference =
       dispatch &&
       freeform &&
+      !textOnly &&
       !definition.dailyBriefBudget &&
       !definition.geminiPublicSha256 &&
       !definition.memoryMode
@@ -1873,6 +1929,7 @@ async function assemble(
           config.gateway.protocol === 'responses'
             ? createOpenAIResponsesGateway({
                 ...transport,
+                observeUsageShape: observeOpenAIResponsesUsage,
                 maxOutputTokens: config.gateway.maxOutputTokens,
                 maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
               })
@@ -2590,18 +2647,21 @@ async function assemble(
     available.push(...inspected.extensions.map((t: { name: string }) => t.name));
     // Only exact existing native Memory names are removed from the explicit
     // allowlist. Unknown ordinary tool names still fail the original validation.
-    const allowedTools = freeform
-      ? [
-          ...extensions.map((x) => x.name),
-          ...(ownerClarification(definition) ? ['ask_response'] : [])
-        ]
-      : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
-          ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
-          : definition.memoryMode === SELECTED_MEMORY_MODE
-            ? config.allowedTools?.filter(
-                (name) => !isNativeMemoryTool(name) || available.includes(name)
-              )
-            : config.allowedTools) ?? available);
+    if (textOnly && (extensions.length || plugins.length)) fail('PROJECT_OPENAI_TEXT_ONLY_SCOPE');
+    const allowedTools = textOnly
+      ? []
+      : freeform
+        ? [
+            ...extensions.map((x) => x.name),
+            ...(ownerClarification(definition) ? ['ask_response'] : [])
+          ]
+        : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
+            ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
+            : definition.memoryMode === SELECTED_MEMORY_MODE
+              ? config.allowedTools?.filter(
+                  (name) => !isNativeMemoryTool(name) || available.includes(name)
+                )
+              : config.allowedTools) ?? available);
     if (
       allowedTools.some((t) => !available.includes(t)) ||
       (!freeform && !allowedTools.includes('save_report'))
@@ -2820,6 +2880,28 @@ export async function submitResearchTask({
     knowledgeVectorEvidence = prior.knowledgeVectorEvidence;
   let config = selectedConfig,
     selectionMetadata;
+  assertOpenAITextOnlyScope(config, sourceManifestSha256, [
+    chatFirstHop,
+    dailyBriefBudget,
+    harness,
+    memoryMode,
+    memoryEntryIds,
+    memoryIntents?.length ? memoryIntents : undefined,
+    ownerMemoryCapture,
+    schedule,
+    taskTime,
+    reportDelivery,
+    specialistSelection,
+    knowledgeVectorEvidence,
+    chartSkill,
+    researchDepth,
+    reasoningEffort,
+    ownerLinkedPdfRevision,
+    skillId,
+    geminiPublicSha256,
+    enableOwnerClarification,
+    authorization?.dailyOpenAIPrimary
+  ]);
   if (prior?.specialistSelection !== undefined) {
     if (canonical(specialistSelection) !== canonical(prior.specialistSelection.selection))
       fail('PROJECT_TASK_ALREADY_DEFINED');
@@ -2838,7 +2920,9 @@ export async function submitResearchTask({
 
   if (
     sourceManifestSha256 === null &&
-    (!supportsOwnerFreeform(config) || reportDelivery !== undefined || schedule)
+    ((!isOpenAITextOnly(config) && !supportsOwnerFreeform(config)) ||
+      reportDelivery !== undefined ||
+      schedule)
   )
     fail('PROJECT_NO_SOURCES');
   validateMemorySelection({ memoryMode, memoryIntents, config, schedule });

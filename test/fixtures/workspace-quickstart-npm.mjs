@@ -2,7 +2,7 @@
 // Synthetic npm subprocess for the CI verifier test; never used by Workspace.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 
@@ -41,11 +41,27 @@ const row = {
 let warmSnapshots = 0;
 const server = createServer(async (req, res) => {
   const respond = (status, object) => res.writeHead(status).end(JSON.stringify(object));
-  if (['/gui.mjs', '/financial-chart-view.mjs', '/vendor/marked-16.4.2.mjs'].includes(req.url)) {
+  if (req.method === 'GET' && req.url === '/')
+    return res
+      .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      .end('<script type="module" src="/gui.mjs"></script>');
+  if (
+    req.method === 'GET' &&
+    [
+      '/gui.mjs',
+      '/shell-tools.mjs',
+      '/request-usage.mjs',
+      '/financial-chart-view.mjs',
+      '/markdown.mjs',
+      '/vendor/marked-16.4.2.mjs'
+    ].includes(req.url)
+  ) {
+    if (scenario === 'missing-browser' && req.url === '/request-usage.mjs')
+      return respond(404, { error: 'private-fixture-missing-browser-marker' });
     const content =
       cold && scenario === 'changed-browser' && req.url === '/financial-chart-view.mjs'
         ? 'private-fixture-wrong-browser-marker'
-        : '// synthetic build: ' + req.url.slice(1) + '\n';
+        : readFileSync(join(process.cwd(), 'dist/browser', req.url.slice(1)));
     return res.writeHead(200, { 'content-type': 'text/javascript' }).end(content);
   }
   if (req.url === '/api/workspace') return respond(200, workspace);

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fundlix · Try it — Run your first Fundlix example.</title>
+<meta name="description" content="Start the local workbench or run the offline CLI. Both trial paths use synthetic materials and require no model key.">
+<link rel="canonical" href="https://hpoenixf.com/fundlix/try/">
+<link rel="alternate" hreflang="en" href="https://hpoenixf.com/fundlix/try/">
+<link rel="alternate" hreflang="zh-CN" href="https://hpoenixf.com/fundlix/zh-CN/try/">
+<link rel="alternate" hreflang="x-default" href="https://hpoenixf.com/fundlix/try/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fundlix">
+<meta property="og:title" content="Fundlix · Try it — Run your first Fundlix example.">
+<meta property="og:description" content="Start the local workbench or run the offline CLI. Both trial paths use synthetic materials and require no model key.">
+<meta property="og:url" content="https://hpoenixf.com/fundlix/try/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta property="og:image:width" content="1254">
+<meta property="og:image:height" content="1254">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="Xiaoling, the Fundlix mascot">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Fundlix · Try it — Run your first Fundlix example.">
+<meta name="twitter:description" content="Start the local workbench or run the offline CLI. Both trial paths use synthetic materials and require no model key.">
+<meta name="twitter:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta name="twitter:image:alt" content="Xiaoling, the Fundlix mascot">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/try/","name":"Fundlix · Try it — Run your first Fundlix example.","description":"Start the local workbench or run the offline CLI. Both trial paths use synthetic materials and require no model key.","inLanguage":"en","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
+<link rel="icon" type="image/png" href="../assets/xiaoling.png">
+<link rel="stylesheet" href="../docs.css">
+</head><body><a class="skip" href="#content">Skip to content</a>
+<header class="top"><div class="shell head"><a class="brand" href="../"><img src="../assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>
+<nav class="nav" aria-label="Product navigation"><a href="../">Home</a><a href="../product/">Product</a><a href="../try/" aria-current="page">Try it</a><a href="../roadmap/">Roadmap</a><a href="../reading/">Reading</a></nav>
+<div class="utilities"><a href="../zh-CN/try/" lang="zh-CN" hreflang="zh-CN">简体中文</a><a href="https://github.com/hpoenixf/fundlix">GitHub</a></div></div></header>
+<main id="content"><div class="intro"><div class="shell"><div class="eyebrow">Fundlix trial and docs</div><h1>Run your first Fundlix example.</h1><p>Start the local workbench or run the offline CLI. Both trial paths use synthetic materials and require no model key.</p></div></div><div class="shell sections"><nav class="jump" aria-label="On this page"><a href="#try">Choose a trial path</a><a href="#verify">Verify a result</a><a href="#operate">Deploy, upgrade or troubleshoot</a><a href="#limits">What the trial does not do</a></nav><section class="section" id="try"><h2>Choose a trial path</h2><div class="cards"><article class="card"><span class="tag">Browser</span><h3>Local workspace in a browser</h3><p>Use Docker Engine 28+ and Compose v2 with --wait support. This command builds locally from the source checkout and starts its own PostgreSQL; there is no hosted trial here.</p><pre><code>docker compose up --build --wait</code></pre><p>Open <a href="http://127.0.0.1:19876">127.0.0.1:19876</a> on the same computer. Select a fee or tracking synthetic source, then ask a question. Use docker compose down to stop without deleting trial data.</p><p><a href="https://github.com/hpoenixf/fundlix/blob/main/README.md#try-workspace">Full workspace setup →</a></p></article><article class="card"><span class="tag">Terminal</span><h3>Offline document comparison</h3><p>Use npm and the Node.js versions listed in the current repository quickstart. Installation and the initial build need dependencies; the bundled exercise itself runs offline.</p><pre><code>git clone https://github.com/hpoenixf/fundlix.git
+cd fundlix
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+npm run agent -- --case document-compare</code></pre><p>The terminal prints a run directory. To reproduce a fixed release, check out its tag before installing.</p><p><a href="https://github.com/hpoenixf/fundlix/blob/main/README.md#quickstart">Current Node.js requirements</a> · <a href="https://github.com/hpoenixf/fundlix/releases/latest">Latest GitHub release</a></p></article></div></section><section class="section" id="verify"><h2>Verify a result</h2><ol class="protocol"><li><span>In the workspace, open the source panel next to a cited result. On the CLI, find a supported conclusion in report.md.</span></li><li><span>Inspect manifest.json and run.jsonl in the CLI output. For the financial-report exercise, open report.html and follow a citation to an original PDF page inside the bundle.</span></li><li><span>Reopen the saved result rather than submitting the same research again.</span></li></ol><p><a href="https://github.com/hpoenixf/fundlix/blob/main/docs/financial-report.en.md#run-the-offline-example">Reproduce the financial-report exercise</a> · <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/offline-report-bundle.md">Verify a portable bundle</a></p></section><section class="section" id="operate"><h2>Deploy, upgrade or troubleshoot</h2><ol><li><span>Already have PostgreSQL? Use an independent database and low-privilege login. Follow the local workspace guide; open the address printed by the process.</span></li><li><span>For a real-model workspace, start with the dedicated live guide. Do not add --live to the synthetic command.</span></li><li><span>If a step fails, report the version, command, and sanitized error. Do not include keys, account information, holdings or source files.</span></li></ol><p><a href="https://github.com/hpoenixf/fundlix/blob/main/docs/local-gui.md#start">Local workspace</a> · <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/local-gui-live.md">Live model setup</a> · <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/upgrade-guide.md">Upgrade guide</a> · <a href="https://github.com/hpoenixf/fundlix/issues/new/choose">File an issue</a></p></section><section class="section" id="limits"><h2>What the trial does not do</h2><p>The bundled example uses synthetic data. It does not place trades, access a hosted account or send mail. The result is for research and education, not investment advice.</p></section></div></main>
+<footer class="foot"><div class="shell"><span>Product site · not investment advice</span><span><a href="https://hpoenixf.com/eff-agent-article/en/open-etf-agent">Engineering articles</a> · <a href="https://github.com/hpoenixf/fundlix">GitHub</a></span></div></footer>
+</body></html>

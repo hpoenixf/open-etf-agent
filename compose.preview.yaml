@@ -1,0 +1,7 @@
+# Use with compose.yaml. A prebuilt image does not need a source build.
+# Use a verified registry digest, or a verified image loaded from an archive.
+name: fundlix-preview
+services:
+  workspace:
+    build: !reset null
+    image: ${FUNDLIX_PREVIEW_IMAGE:?set it to the verified Fundlix preview image}

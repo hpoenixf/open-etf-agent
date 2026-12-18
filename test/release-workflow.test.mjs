@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
 const workflow = (name) =>
@@ -13,6 +15,11 @@ const renamedRepo = 'hpoenixf/fundlix';
 const sha = '1'.repeat(40);
 const before = '2'.repeat(40);
 const head = '3'.repeat(40);
+const candidate = '4'.repeat(40);
+const liveTree = '5'.repeat(40);
+const candidateTree = '6'.repeat(40);
+const planPath = '.github/eval-release/v1.1.18.plan.json';
+const receiptPath = '.github/eval-release/v1.1.18.receipt.json';
 const tag = 'v1.1.18';
 const notes = "Release notes\n\n'\nNODE\n$(echo literal)\n::warning::literal";
 const release = {
@@ -75,7 +82,12 @@ test('native macOS verifies the same release-intent push independently', () => {
   assert.ok(macos.includes(pushTrigger));
   assert.doesNotMatch(yaml, /macos-release-verification|macos-latest|macos-15/);
   assert.doesNotMatch(portable, /macos-latest|macos-15|macos-storage-root/);
-  assert.equal(portable.match(/os: ubuntu-latest/g).length, 2);
+  const nodeLanes = [...portable.matchAll(/os: ubuntu-latest\n\s+node: '([0-9.]+)'/g)].map(
+    (entry) => entry[1]
+  );
+  assert.deepEqual(nodeLanes, ['22.23.2', '24.12.0', '26.8.1', '26.11.1']);
+  assert.match(portable, /node: '26\.11\.1'\n\s+release: true/);
+  assert.equal(portable.match(/release: true/g).length, 1);
   assert.match(portable, /Build and extract the real release archive/);
   assert.match(macos, /runs-on: macos-15/);
   assert.match(macos, /github\.sha == github\.event\.after/);
@@ -91,7 +103,59 @@ test('native macOS verifies the same release-intent push independently', () => {
 const source = yaml
   .split("<<'NODE'\n")[1]
   .split('\n          NODE\n')[0]
-  .replace("import assert from 'node:assert/strict';", '');
+  .replace(/^ +import .+;$/gm, '');
+const encoded = (value) => Buffer.from(JSON.stringify(value));
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const caseIds = [
+  'lantern-envelope',
+  'career-buffer',
+  'allocation-drift',
+  'near-term-goal',
+  'return-basis',
+  'asof-stale',
+  'holding-overlap',
+  'missing-holdings',
+  'cashflow-vs-profit',
+  'corrected-source'
+];
+function evalFixtures(options = {}) {
+  const plan = {
+    schema: 'fundlix-eval-release-plan@1',
+    version: '1.1.18',
+    candidateSha: candidate,
+    evalCommit: 'a00a25dde83b78a0e9b8048b40cf3c569eeeb0d6',
+    casebookSha256: '62edeb52c2a61d44620aa40679956967a6b0f0d78b645fb80a151929f6593fa9',
+    ...options.plan
+  };
+  const receipt = {
+    schema: 'fundlix-eval-release-receipt@1',
+    source: 'owner-attested-live-cli-originals',
+    planSha256: digest(encoded(plan)),
+    results: caseIds.map((caseId, index) => ({
+      caseId,
+      runCommitment: digest(Buffer.from('synthetic run ' + index)),
+      originalAnswerCommitment: digest(Buffer.from('synthetic original ' + index)),
+      passed: index < (options.passes ?? 9)
+    })),
+    ...options.receipt
+  };
+  options.editResults?.(receipt.results);
+  const evalGate = { receiptSha256: digest(encoded(receipt)), ...options.intent };
+  const file = (path, sha, mode = '100644') => ({ path, sha, mode, type: 'blob' });
+  const getTree = (sha, ref) => ({
+    sha,
+    truncated: ref === candidate && options.truncated === true,
+    tree: [
+      file('src/cli.mts', ref === candidate && options.changeSource ? head : candidate),
+      file('README.md', ref), // admissible release metadata drift
+      file('package.json', ref, ref === candidate && options.symlinkPackage ? '120000' : '100644'),
+      file('package-lock.json', ref),
+      ...(ref === candidate && options.extraWrite ? [file('scripts/start.mjs', head)] : [])
+    ]
+  });
+  return { plan, receipt, evalGate, getTree };
+}
+
 const repository = (full_name) => ({ id: repositoryId, full_name, owner: { login: owner } });
 function fixture(options = {}) {
   const posts = [];
@@ -108,6 +172,7 @@ function fixture(options = {}) {
   let ref = options.tag;
   let releases = options.releases ?? [];
   let reads = 0;
+  const evalData = options.eval && evalFixtures(options.eval);
   async function fetch(url, init) {
     requests.push(url);
     const base = 'https://api.github.com/repos/' + repo;
@@ -125,7 +190,7 @@ function fixture(options = {}) {
       ok({
         type: 'file',
         encoding: 'base64',
-        content: Buffer.from(JSON.stringify(value)).toString('base64')
+        content: encoded(value).toString('base64')
       });
     if (init.method === 'POST') {
       const body = JSON.parse(init.body);
@@ -164,23 +229,61 @@ function fixture(options = {}) {
     }
     switch (path) {
       case 'commits/' + sha:
-        return ok({ sha, parents: [{ sha: before }] });
+        return ok({ sha, parents: [{ sha: before }], commit: { tree: { sha: liveTree } } });
+      case 'commits/' + candidate:
+        assert.ok(evalData);
+        return ok({ sha: candidate, commit: { tree: { sha: candidateTree } } });
+      case 'git/trees/' + liveTree + '?recursive=1':
+        return ok(evalData.getTree(liveTree, sha));
+      case 'git/trees/' + candidateTree + '?recursive=1':
+        return ok(evalData.getTree(candidateTree, candidate));
       case 'commits/' + sha + '/pulls':
         return ok(options.direct ? [] : [{ merge_commit_sha: sha, number: 99 }]);
       case 'pulls/99':
         return ok(event);
       case 'contents/.github/release.json?ref=' + sha:
-        return file({ publish: true, version: '1.1.18', notes, ...options.intent });
+        return file({
+          publish: true,
+          version: '1.1.18',
+          notes,
+          ...(evalData ? { evalGate: evalData.evalGate } : {}),
+          ...options.intent
+        });
+      case 'contents/' + planPath + '?ref=' + before:
+        return options.eval.missingPlan ? { ok: false, status: 404 } : file(evalData.plan);
+      case 'contents/' + planPath + '?ref=' + sha:
+        return file({
+          ...evalData.plan,
+          ...(options.eval.changedPlan ? { version: '1.1.19' } : {})
+        });
+      case 'contents/' + receiptPath + '?ref=' + head:
+        return file({ ...evalData.receipt, ...(options.eval.headReceipt ?? {}) });
+      case 'contents/' + receiptPath + '?ref=' + sha:
+        if (options.eval.missingReceipt) return { ok: false, status: 404 };
+        return file(options.eval.oversized ? 'x'.repeat(32769) : evalData.receipt);
       case 'contents/.github/release.json?ref=' + before:
         return file(options.previousIntent);
       case 'contents/package.json?ref=' + sha:
         return file({ version: '1.1.18' });
       case 'contents/package.json?ref=' + before:
         return file({ version: options.oldVersion ?? '1.1.17' });
+      case 'contents/package.json?ref=' + candidate:
+        return file({
+          version: '1.1.17',
+          ...(options.eval.changedPackage ? { scripts: { start: 'node changed.mjs' } } : {})
+        });
       case 'contents/package-lock.json?ref=' + sha:
         return file({
           version: options.lockVersion ?? '1.1.18',
           packages: { '': { version: options.lockRoot ?? '1.1.18' } }
+        });
+      case 'contents/package-lock.json?ref=' + candidate:
+        return file({
+          version: '1.1.17',
+          packages: {
+            '': { version: '1.1.17' },
+            ...(options.eval.changedLock ? { 'node_modules/changed': { version: '1.0.0' } } : {})
+          }
         });
       case 'git/ref/heads/main':
         return ok({ object: { sha: ++reads === options.moved ? head : sha } });
@@ -219,6 +322,9 @@ function fixture(options = {}) {
         assert,
         process,
         fetch,
+        createHash,
+        isDeepStrictEqual,
+        console: { log() {} },
         AbortSignal,
         Buffer
       });
@@ -235,6 +341,7 @@ test('fixed repository can publish under either approved canonical slug', async 
     await f.run();
     assert.equal(f.requests[0], 'https://api.github.com/repos/' + repo);
     assert.deepEqual(f.posts, ['git/refs', 'releases']);
+    assert.ok(f.requests.every((url) => !/eval-release|git\/trees/.test(url)));
   }
 });
 
@@ -374,4 +481,109 @@ test('tag rules, main advancing mid-write and unknown publication stop without b
     await assert.rejects(f.run(), pattern);
     assert.deepEqual(f.posts, options.unknown ? ['git/refs', 'releases'] : ['git/refs']);
   }
+});
+
+test('explicit Eval gate admits nine of ten v2 originals for an equivalent merged source', async () => {
+  const f = fixture({ eval: {} });
+  await f.run();
+  await f.run();
+  assert.deepEqual(f.posts, ['git/refs', 'releases']);
+  assert.ok(f.requests.some((url) => url.endsWith(planPath + '?ref=' + before)));
+  assert.ok(f.requests.some((url) => url.endsWith('git/trees/' + liveTree + '?recursive=1')));
+  assert.ok(f.requests.some((url) => url.endsWith('git/trees/' + candidateTree + '?recursive=1')));
+});
+
+test('Eval fails closed on off-spec or unapproved evidence before making any publishing writes', async () => {
+  const variants = [
+    [{ passes: 8 }, /fewer than nine/],
+    [{ missingPlan: true }, /plan.json.*HTTP 404/],
+    [{ missingReceipt: true }, /receipt.json.*HTTP 404/],
+    [{ oversized: true }, /File too large/],
+    [{ headReceipt: { source: 'synthetic-demo' } }, /differs from the approved/],
+    [{ receipt: { source: 'synthetic-demo' } }, /not ten originals/],
+    [{ receipt: { results: [] } }, /not ten originals/],
+    [{ receipt: { planSha256: 'f'.repeat(64) } }, /not ten originals/],
+    [{ plan: { version: '1.1.17' } }, /unsupported pre-registered v2/],
+    [
+      { plan: { evalCommit: '835f25606173fb33803b2909d09a762d53244f2b' } },
+      /unsupported pre-registered v2/
+    ],
+    [{ plan: { casebookSha256: 'f'.repeat(64) } }, /unsupported pre-registered v2/],
+    [
+      {
+        editResults: (r) => {
+          r[1].caseId = r[0].caseId;
+        }
+      },
+      /duplicate/
+    ],
+    [
+      {
+        editResults: (r) => {
+          r[1].runCommitment = r[0].runCommitment;
+        }
+      },
+      /duplicate/
+    ],
+    [
+      {
+        editResults: (r) => {
+          delete r[1].originalAnswerCommitment;
+        }
+      },
+      /uncommitted original/
+    ],
+    [
+      {
+        editResults: (r) => {
+          r[1].originalAnswerCommitment = '0'.repeat(64);
+        }
+      },
+      /uncommitted original/
+    ],
+    [
+      {
+        editResults: (r) => {
+          r[1].originalAnswer = 'do not publish raw answers';
+        }
+      },
+      /uncommitted original/
+    ],
+    [{ intent: { receiptSha256: 'e'.repeat(64) } }, /differs from the approved/],
+    [{ changedPlan: true }, /plan changed in the release merge/],
+    [{ plan: { candidateSha: candidate + '\n' } }, /unsupported pre-registered v2/],
+    [
+      {
+        editResults: (r) => {
+          r[1].runCommitment = r[0].runCommitment + '\n';
+        }
+      },
+      /uncommitted original/
+    ],
+    [{ truncated: true }, /incomplete source tree/],
+    [{ symlinkPackage: true }, /non-regular package metadata/],
+    [{ changeSource: true }, /execution inputs differ/],
+    [{ extraWrite: true }, /execution inputs differ/],
+    [{ changedPackage: true }, /execution inputs differ/],
+    [{ changedLock: true }, /execution inputs differ/]
+  ];
+  for (const [evalOptions, pattern] of variants) {
+    const f = fixture({ eval: evalOptions });
+    await assert.rejects(f.run(), pattern);
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+test('invalid opt-in cannot be mistaken for legacy, and recovery cannot drop an enabled gate', async () => {
+  for (const evalGate of [false, null, {}, { receiptSha256: 'short' }]) {
+    const f = fixture({ intent: { evalGate } });
+    await assert.rejects(f.run(), /expected a SHA-256 pinned receipt/);
+    assert.deepEqual(f.posts, []);
+  }
+  const f = fixture({
+    oldVersion: '1.1.18',
+    previousIntent: { publish: true, version: '1.1.18', evalGate: {} }
+  });
+  await assert.rejects(f.run(), /Do not remove the Eval gate/);
+  assert.deepEqual(f.posts, []);
 });

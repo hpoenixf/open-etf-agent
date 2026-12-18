@@ -12,7 +12,7 @@ import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage/
 const ids = ['T1', 'T2', 'T3', 'T4'];
 const help = [
   'npm run -s eval -- run [--case all|T1|T2|T3|T4] [--output <parent-directory>]',
-  'npm run -s eval -- compare <baseline/http-evaluation.json> <candidate/http-evaluation.json>',
+  'npm run -s eval -- compare <baseline/http-evaluation.json> <candidate/http-evaluation.json> [--format markdown]',
   'npm run -s eval -- replay <fixture-run.json> [--artifact-root <directory>]',
   'npm run -s eval -- compare-replay <baseline.json> <candidate.json>',
   'npm run -s eval -- export-live <campaign.json> <receipt-directory> <candidate-commit>',
@@ -133,9 +133,21 @@ async function loadReport(path) {
   }
 }
 
+function comparisonMarkdown({ denominator, comparable, cases }) {
+  const lines = [`Comparable cases: ${comparable}/${denominator}`];
+  if (comparable === 0) lines.push('', 'No cases can be compared.');
+  lines.push('', '| Case | Before | After | Change |', '| --- | --- | --- | --- |');
+  for (const { caseId, baseline, candidate, change } of cases)
+    lines.push(`| ${caseId} | ${baseline} | ${candidate} | ${change} |`);
+  return lines.join('\n') + '\n';
+}
+
 async function compare(args) {
-  if (args.length !== 2 || args.some((x) => !x || x.startsWith('--'))) invalid();
-  const [before, after] = await Promise.all(args.map(loadReport));
+  const paths = args.slice(0, 2);
+  const markdown = args.length === 4 && args[2] === '--format' && args[3] === 'markdown';
+  if ((args.length !== 2 && !markdown) || paths.some((path) => !path || path.startsWith('--')))
+    invalid();
+  const [before, after] = await Promise.all(paths.map(loadReport));
   const cases = ids.map((caseId) => {
     const a = before.get(caseId).status,
       b = after.get(caseId).status;
@@ -149,12 +161,14 @@ async function compare(args) {
             : 'recovered';
     return { caseId, baseline: a, candidate: b, change };
   });
-  print({
+  const comparison = {
     denominator: 4,
     comparable: cases.filter((x) => x.change !== 'not-comparable').length,
     cases,
     semanticStatus: 'unreviewed'
-  });
+  };
+  if (markdown) process.stdout.write(comparisonMarkdown(comparison));
+  else print(comparison);
   if (cases.some((x) => x.change === 'regression')) process.exitCode = 1;
 }
 
