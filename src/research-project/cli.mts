@@ -495,6 +495,7 @@ function taskResult(value: TaskView) {
     grantId: d.grantId,
     ...(d.visualPdf ? { visualPdf: d.visualPdf } : {}),
     ...(d.skillId === undefined ? {} : { skillId: d.skillId }),
+    ...(d.researchMethod ? { researchMethod: d.researchMethod } : {}),
     ...(d.memoryMode === undefined ? {} : { memoryMode: d.memoryMode }),
     ...(d.specialistSelection ? { specialistSelection: d.specialistSelection } : {}),
     ...(value.schedule ? { schedule: value.schedule } : {}),

@@ -1,4 +1,4 @@
-import { readProjectJson } from '../research-project/project.mts';
+import { readProjectJson } from '../research-project/project-json.mts';
 
 export async function readSuiteJson(path: string, bytes: number): Promise<unknown> {
   return readProjectJson(path, bytes);
