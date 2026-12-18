@@ -20,5 +20,5 @@ load_credential ETF_GUI_PROVIDER_KEY primary-api.key no
 load_credential ETF_OPENAI_API_KEY openai-backup.key yes
 load_credential ETF_GUI_GEMINI_FREE_API_KEY gemini-free.key yes
 load_credential WEB_RESEARCH_YUANBAO_API_KEY yuanbao-search.key yes
-exec /opt/node-26.11.1/bin/node dist/src/gui-cli.mjs --project "$STATE_DIRECTORY" --port "$PORT" \
+exec /opt/node-26.15.1/bin/node dist/src/gui-cli.mjs --project "$STATE_DIRECTORY" --port "$PORT" \
   --live-config "$CREDENTIALS_DIRECTORY/live-config.json"

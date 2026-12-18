@@ -70,7 +70,7 @@ Comparison reads existing evidence only. It does not acquire sources, run a mode
 
 The default `system-direct@1` route and its existing records are unchanged. An operator can prospectively select `--network-profile platform-doh-pinned@1`. It is never selected automatically after a failure. This separate profile is implemented and under offline verification, not yet qualified by a public acquisition.
 
-It snapshots the existing environment proxy configuration before claiming the acquisition. It adds no proxy service, credentials, global dispatcher or trust setting. Missing/invalid configuration or a conflicting/unsupported `NO_PROXY` rule fails rather than choosing a direct route. The currently qualified native proxy API target is Node 26.11.1; other runtimes are refused for this opt-in profile.
+It snapshots the existing environment proxy configuration before claiming the acquisition. It adds no proxy service, credentials, global dispatcher or trust setting. Missing/invalid configuration or a conflicting/unsupported `NO_PROXY` rule fails rather than choosing a direct route. The native proxy API target is pinned to Node 26.15.1; other runtimes are refused for this opt-in profile.
 
 The fixed resolver is Cloudflare DoH (`cloudflare-dns.com`, bootstrap `1.1.1.1`), through a pinned CONNECT destination with the original TLS/SNI/Host identity. Both A and AAAA must return bounded, non-truncated, identity-matching NOERROR replies. A single-family NODATA is permitted, but two empty families, CNAME/unsupported records, malformed replies or any unsafe address refuse the acquisition. “Complete answer set” means both families returned for this operation, not every address a DNS zone might ever return.
 

@@ -27,7 +27,7 @@
 <a id="quickstart"></a>
 ## Quickstart
 
-For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.8.1+ within Node 26**, plus npm. The demo needs no model key after installation. Keep Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) still require **26.11.1**.
+For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
 POSIX shell:
 

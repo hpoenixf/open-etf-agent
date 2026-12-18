@@ -9,7 +9,7 @@ This application connects explicitly selected documents to the existing Session,
 
 ## Start without sending anything to a provider
 
-Use Node.js 26.8.1–26.x and the repository's locked dependencies. From the repository root:
+Use Node.js 26.15.1–26.x and the repository's locked dependencies. From the repository root:
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

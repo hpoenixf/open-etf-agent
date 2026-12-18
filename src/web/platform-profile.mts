@@ -58,7 +58,7 @@ export function platformProxyConfig(env: Readonly<NodeJS.ProcessEnv> = process.e
     proxy.pathname !== '/'
   )
     throw webFailure('WEB_PLATFORM_PROXY_INVALID');
-  if (process.versions.node !== '26.11.1') throw webFailure('WEB_PLATFORM_RUNTIME_UNQUALIFIED');
+  if (process.versions.node !== '26.15.1') throw webFailure('WEB_PLATFORM_RUNTIME_UNQUALIFIED');
   const noProxy = env.no_proxy || env.NO_PROXY || '';
   return { proxy: proxy.href, noProxy, noProxyRules: parseNoProxy(noProxy) };
 }
