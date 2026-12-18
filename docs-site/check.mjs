@@ -11,7 +11,7 @@ const build = fileURLToPath(new URL('build.mjs', import.meta.url));
 execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
 const base = 'https://hpoenixf.com/fundlix/';
 const zh = 'zh-CN/';
-const files = ['assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml'];
+const files = ['assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
 const pages = slugs.flatMap((slug) => [slug, zh + slug]);
 const expectedFiles = [...files, ...pages.map((p) => p + 'index.html')].sort();
 function actualFiles(path = '') {
@@ -72,6 +72,15 @@ for (const [page, html] of docs) {
   assert.ok(html.includes('property="og:image" content="' + base + 'assets/xiaoling.png"'), label);
   assert.ok(!html.includes('noindex'), label);
   if (route === '') {
+    const overview = readFileSync(resolve(root, page, 'overview.txt'), 'utf8');
+    const localized = chinese ? copy.zh : copy.en;
+    assert.ok(html.includes('<a href="overview.txt">'), label + ' directs readers to plain text');
+    assert.ok(html.includes('<link rel="alternate" type="text/plain" href="' + label + 'overview.txt">'), label);
+    assert.ok(overview.startsWith('Fundlix · ' + localized.headings[0][0] + '\n'), label + ' text title');
+    assert.ok(overview.includes('\n' + localized.headings[0][1] + '\n'), label + ' text description');
+    assert.ok(overview.includes('\n' + localized.demoLine + '\n' + localized.limits + '\n'), label + ' text limits');
+    assert.ok(overview.includes(label + 'try/\n') && overview.includes(label + 'roadmap/\n'), label + ' text links');
+    assert.ok(!/<\/?[a-z]/i.test(overview), label + ' overview is plain text');
     const images = [...html.matchAll(/<img\s+([^>]+)>/g)];
     const mascot = images.filter(([, attributes]) => {
       const src = attributes.match(/(?:^|\s)src="([^"]+)"/)?.[1];
@@ -173,5 +182,5 @@ assert.match(
   /<title[^>]*>Fundlix<\/title>/
 );
 console.log(
-  '10 canonical pages, 14 allowlisted files, reciprocal locales, nested links, legacy anchors, sitemap and assets verified'
+  '10 canonical pages, 16 allowlisted files, reciprocal locales, plain-text overviews, nested links, legacy anchors, sitemap and assets verified'
 );

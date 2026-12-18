@@ -1,0 +1,18 @@
+Fundlix · 做一次研究，之后还能核对。
+
+Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到原文，再打开同一份结果，不必重新做一遍。
+
+拿到报告，至少能做这三件事
+- 打开一次已完成的研究报告。
+- 沿一条引用点回支持这句结论的原文。
+- 再打开同一份报告，不发起第二次请求。
+
+使用合成资料试用 · 不需要模型密钥
+自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。
+
+首页: https://hpoenixf.com/fundlix/zh-CN/
+产品能力: https://hpoenixf.com/fundlix/zh-CN/product/
+试用与文档: https://hpoenixf.com/fundlix/zh-CN/try/
+愿景与路线: https://hpoenixf.com/fundlix/zh-CN/roadmap/
+精选阅读: https://hpoenixf.com/fundlix/zh-CN/reading/
+GitHub: https://github.com/hpoenixf/fundlix
