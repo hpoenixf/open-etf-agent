@@ -29,7 +29,7 @@ cp -R "$report_parent/report" "$report_parent/copied-report"
 node src/portfolio-ledger/verify-export-cli.mjs "$report_parent/copied-report"
 ```
 
-The verifier prints a status for each of `report.json`, `report.csv`, and `report.html`. It exits with status 0 only if all three byte counts and SHA-256 hashes match `manifest.json`. A missing report, changed report, or invalid manifest gives a nonzero exit. The verifier only reads the bundle; it does not rerun the scenario or contact a service. Matching the local receipt checks copy integrity, not who published the files.
+The verifier prints a status for each of `report.json`, `report.csv`, and `report.html`. It exits with status 0 only if all three byte counts and SHA-256 hashes match `manifest.json`. A missing report, changed report, or invalid manifest gives a nonzero exit. The verifier only reads regular files inside the copied bundle. Linked files and manifests over 8 KiB are rejected. It does not rerun the scenario or contact a service. Matching the local receipt checks copy integrity, not who published the files.
 
 ## Use a holdings export
 
