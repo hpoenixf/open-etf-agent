@@ -2,6 +2,8 @@
 
 Start with `npm run agent` for an offline document comparison, or `npm run agent -- --case skill-mcp` for a real local stdio MCP subprocess. Check the outcome's `status`, `receipt`, and run directory. Read the timeline with `npm run agent -- --observe <directory>`; observing doesn't run the task again. Use `npm run workspace` for the browser-based research product. With no flags it opens a loopback-only offline project at `./research-example`; pass `-- --project <dir>` for an explicit project.
 
+Use `npm run -s agent -- --observe <directory> --summary` for a read-only text summary. It reports the recorded root outcome (`unrecorded` without a root finish), whether a root file save was recorded, and the number of `tool_result` records across the timeline. A child finishing does not establish the root outcome. Omit `--summary` for the original JSON.
+
 For your own question, use the **driver mode**. The CLI does not choose a model or load any account; a parent process, your own model adapter, or a handwritten script supplies proposals. The CLI does not pass credentials or open a network connection. Here is a complete two-turn POSIX example:
 
 ```sh
