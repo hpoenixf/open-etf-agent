@@ -6,6 +6,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { workResearchTask } from '../src/research-project/project.mts';
 import { loadProjectSources } from '../src/research-project/sources.mts';
+import { validateFrozenResearchMethod } from '../src/research-suite/template-store.mts';
 
 const exec = promisify(execFile);
 const cli =
@@ -246,4 +247,24 @@ test('same fixed issuer pair, with and without a method: only the main question 
   assert.deepEqual(saved[0].comparison, saved[1].comparison);
   assert.equal(saved[0].citations.length, 2);
   assert.equal(saved[1].citations.length, 2);
+});
+
+test('an ordinary research method cannot bind to a selected visual PDF page', () => {
+  const ordinary = {
+    sourceManifestSha256: 'a'.repeat(64),
+    reportDelivery: 'artifact-required@1',
+    config: { capabilities: ['pdf', 'report'] },
+    researchMethod: {
+      schemaVersion: 'research-template-method@1',
+      id: 'issuer',
+      revision: 1,
+      templateSha256: 'b'.repeat(64),
+      previewSha256: 'c'.repeat(64)
+    }
+  };
+  assert.doesNotThrow(() => validateFrozenResearchMethod(ordinary));
+  assert.throws(
+    () => validateFrozenResearchMethod({ ...ordinary, visualPdf: { page: 2 } }),
+    /TEMPLATE_METHOD_SCOPE/
+  );
 });

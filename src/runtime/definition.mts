@@ -52,7 +52,9 @@ export function runtimeConfiguration(
     ...(knowledgeQueryEffects ? { knowledgeQueryEffects } : {}),
     ...(reportDelivery === undefined ? {} : { reportDelivery }),
     ...(hostProjection ? { hostProjection } : {}),
-    ...(pdfInput?.snapshot ? { pdfSnapshot: pdfSnapshotBinding(pdfInput.snapshot) } : {}),
+    ...(pdfInput?.snapshot
+      ? { pdfSnapshot: pdfSnapshotBinding(pdfInput.snapshot, pdfInput.visual) }
+      : {}),
     ...(documentCatalog ? { documentCatalog: documentCatalogBinding(documentCatalog) } : {}),
     ...(authority
       ? {

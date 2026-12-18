@@ -1,3 +1,9 @@
+import {
+  visualPacket,
+  visualStage,
+  checkVisualProposal,
+  type SelectedImage
+} from './visual-page-request.mts';
 import { wireToolDefinitions } from './tool-encoding.mts';
 import type { RecentContextProjector } from '../recent-context/dispatch.mts';
 import {
@@ -19,6 +25,7 @@ import type {
   TransportOptions
 } from './contracts.mts';
 type ResponsesConfig = TransportOptions & {
+  selectedImage?: SelectedImage;
   apiKey?: string;
   authorization?: GatewayGrant;
   maxOutputTokens?: number;
@@ -175,7 +182,8 @@ function encode(
   { messages, tools, reasoningByCall = {}, finalOnly = false }: GatewayInput,
   maxOutputTokens: number,
   model: string,
-  standardTier?: true
+  standardTier?: true,
+  selectedImage?: SelectedImage
 ) {
   const pinned = model !== OPENAI_RESPONSES_MODEL;
   if (
@@ -241,6 +249,7 @@ function encode(
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
     ...(finalOnly ? { tool_choice: 'none' } : {}),
+    ...(selectedImage ? visualPacket(selectedImage, messages, input) : {}),
     tools: wireToolDefinitions(finalOnly ? [] : tools).map(({ name, description, parameters }) => ({
       type: 'function',
       name,
@@ -369,12 +378,15 @@ export function createOpenAIResponsesGateway({
   observeTransport,
   ownerRecentContext,
   privateReference,
+  selectedImage,
   requireExactUsage,
   observeUsageShape,
   standardTier,
   pinnedTextModel
 }: ResponsesConfig = {}) {
   if (
+    (selectedImage &&
+      (privateReference || ownerRecentContext || authorization?.dataApproved !== true)) ||
     authorization?.providerApproved !== true ||
     !(authorization?.syntheticDataApproved === true || authorization?.dataApproved === true) ||
     authorization?.costApproved !== true
@@ -398,12 +410,16 @@ export function createOpenAIResponsesGateway({
     fail('OPENAI_RESPONSES_CONFIG_INVALID');
   if (
     pinnedTextModel !== undefined &&
-    (!isPublicTextModel(pinnedTextModel) || privateReference || ownerRecentContext || standardTier)
+    (!isPublicTextModel(pinnedTextModel) ||
+      selectedImage ||
+      privateReference ||
+      ownerRecentContext ||
+      standardTier)
   )
     fail('OPENAI_RESPONSES_PINNED_MODEL_INVALID');
   const model = pinnedTextModel ?? OPENAI_RESPONSES_MODEL;
   const encodeRequest = (input: GatewayInput) =>
-    encode(input, maxOutputTokens, model, standardTier);
+    encode(input, maxOutputTokens, model, standardTier, selectedImage);
   const gateway = {
     mode: 'live' as const,
     inputBudget: Object.freeze({
@@ -431,6 +447,15 @@ export function createOpenAIResponsesGateway({
       // Local encoding failures precede transport; do not classify them as
       // unknown provider outcomes or read optional private context first.
       const input = { messages, tools, reasoningByCall, finalOnly };
+      if (
+        selectedImage &&
+        (!reservation ||
+          reservation.rootId !== reservation.runId ||
+          reservation.modelOrdinal !== visualStage(input, selectedImage.receipt) ||
+          (reservation.purpose && reservation.purpose !== 'main') ||
+          (finalOnly && reservation.modelOrdinal !== 3))
+      )
+        fail('PDF_VISUAL_RESERVATION');
       let body = encodeRequest(input);
       const at = Date.now();
       let response: Response | undefined;
@@ -523,12 +548,16 @@ export function createOpenAIResponsesGateway({
             }
             if (standardTier && (!closed(reply) || reply.service_tier !== 'default'))
               fail('OPENAI_RESPONSES_SERVICE_TIER_REQUIRED');
-            const proposal = project(
+            const decoded = project(
               reply,
               apiKey,
               model,
               requireExactUsage ? maxOutputTokens : undefined
             );
+            // Admission consumes usage by identity of the returned proposal.
+            const proposal = selectedImage
+              ? checkVisualProposal(selectedImage.receipt, reservation!.modelOrdinal, decoded)
+              : decoded;
             captureProviderUsage(proposal, reservation, 'responses', model, proposal.usage);
             try {
               observeUsageShape?.(

@@ -478,6 +478,7 @@ export async function templateStore(projectDir: string, projectId: string) {
 function validateScope(task: FrozenTask) {
   if (
     !task.sourceManifestSha256 ||
+    task.visualPdf !== undefined ||
     task.reportDelivery !== 'artifact-required@1' ||
     !task.config.capabilities.includes('report') ||
     task.config.capabilities.includes('child') ||

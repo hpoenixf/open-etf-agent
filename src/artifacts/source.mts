@@ -1,3 +1,4 @@
+import { validVisualPage, visualMarker, visualSourceId } from '../pdf/visual-proof.mts';
 import { WEB_ORIGINAL_MAX_BYTES } from '../web/policy.mts';
 import { validWebTextPage, webTextPageLimit } from './web-text-pages.mts';
 import {
@@ -31,8 +32,8 @@ export type AcquiredSource = StoredSource & {
   pdf?: {
     parser: 'pdf2json@4.1.0';
     tables?: readonly unknown[];
-    extraction: 'text-layer';
-    visualInspection: 'not-performed';
+    extraction: 'text-layer' | 'visual-inference';
+    visualInspection: 'not-performed' | 'unverified';
   };
 };
 const integer = (value: unknown): value is number => Number.isSafeInteger(value);
@@ -91,11 +92,18 @@ export function validateSource(value: unknown): AcquiredSource {
   if (value.pdf !== undefined) {
     const p = value.pdf;
     if (!object(p)) fail('Invalid PDF source provenance');
-    const { cell, tables } = p;
-    const evidence = cell !== undefined ? ',cell' : tables !== undefined ? ',tables' : '';
+    const { cell, tables, visual } = p;
+    const evidence =
+      visual !== undefined
+        ? ',visual'
+        : cell !== undefined
+          ? ',cell'
+          : tables !== undefined
+            ? ',tables'
+            : '';
     if (
       Object.keys(p)
-        .filter((k) => k !== 'cell' && k !== 'tables')
+        .filter((k) => k !== 'cell' && k !== 'tables' && k !== 'visual')
         .sort()
         .join(',') !==
         'extraction,originalArtifactId,originalBytes,originalSha256,pageCount,parser,synthetic,visualInspection' ||
@@ -119,12 +127,22 @@ export function validateSource(value: unknown): AcquiredSource {
       p.pageCount < value.page ||
       p.pageCount > 16 ||
       typeof p.synthetic !== 'boolean' ||
-      p.extraction !== 'text-layer' ||
-      p.visualInspection !== 'not-performed' ||
-      value.documentId !== `pdf:${p.originalSha256}` ||
-      value.sourceId !==
-        `${value.documentId}:p${value.page}${cell ? `:t${cell.table}:r${cell.row}:c${cell.column}` : ''}` ||
-      value.version !== `${p.parser}:${p.originalSha256}`
+      value.documentId !== 'pdf:' + p.originalSha256 ||
+      (visual !== undefined
+        ? !validVisualPage(visual) ||
+          visual.originalSha256 !== p.originalSha256 ||
+          visual.page !== value.page ||
+          value.web !== undefined ||
+          value.text !== visualMarker(visual) ||
+          value.sourceId !== visualSourceId(visual) ||
+          value.version !== 'selected-pdf-png@1:' + p.originalSha256 ||
+          p.extraction !== 'visual-inference' ||
+          p.visualInspection !== 'unverified'
+        : p.extraction !== 'text-layer' ||
+          p.visualInspection !== 'not-performed' ||
+          value.sourceId !==
+            `${value.documentId}:p${value.page}${cell ? `:t${cell.table}:r${cell.row}:c${cell.column}` : ''}` ||
+          value.version !== p.parser + ':' + p.originalSha256)
     )
       fail('Invalid PDF source provenance');
   }

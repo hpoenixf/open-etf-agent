@@ -134,6 +134,7 @@ export type UserSelection = {
 };
 export type SubmitTask = TaskRef &
   Omit<UserSelection, 'dailyBriefBudget'> & {
+    sendImagePage?: number;
     dailyBriefBudget?: boolean;
     harness?: 'single-call@1';
     requireUnusedRunId?: true;
@@ -145,6 +146,7 @@ export type SubmitTask = TaskRef &
     methodPreview?: unknown;
   };
 export type FrozenTask = UserSelection & {
+  visualPdf?: import('../pdf/visual-proof.mts').VisualPage;
   researchMethod?: {
     schemaVersion: 'research-template-method@1';
     id: string;
@@ -282,6 +284,7 @@ export type ChatOptions = ProjectTransport & {
 };
 export type DirectOptions = ProjectTransport & {
   pinnedTextModel?: string;
+  selectedImage?: import('../providers/visual-page-request.mts').SelectedImage;
   maxOutputTokens: number;
   maxInputBytes: number;
   ownerRecentContext?: RecentContextProjector;
