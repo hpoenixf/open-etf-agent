@@ -98,7 +98,7 @@ npm run agent -- --case document-compare
 **真实验收与演示分开：** 到[验证索引](docs/verification/README.zh-CN.md)查每个固定版本实际验证过的路径。任务完成或固定用例通过，不代表金融结论准确，也不等于生产环境验收。
 
 <a id="live-entry"></a>
-**选择正确执行入口：** 演示 CLI 拒绝 `--live`，项目 CLI 可以在显式授权后接入真实提供方；[独立验证 runner](docs/live-validation.md)用于固定输入的验证，不是默认产品入口。不要继承别人的密钥、数据或费用授权。
+[离线演示和真实 Research CLI](docs/research-cli-start.md#快速开始)各有入口。真测使用你已获授权的提供方，失败不回落到假数据。
 
 <a id="documentation"></a>
 ## 完整资料入口

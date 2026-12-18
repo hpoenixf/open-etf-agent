@@ -810,7 +810,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
       'openAIResponsesProfile'
     ]);
     if (
-      !matchesOpenAIResponsesRoute(g) ||
+      !matchesOpenAIResponsesRoute(g, input.openAIResponsesProfile === 'text-only-pinned@1') ||
       !integer(g.maxOutputTokens, 256, 32768) ||
       (isOpenAITextOnly(input)
         ? input.capabilities.length !== 1 || input.capabilities[0] !== 'report'
@@ -1409,8 +1409,11 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   return record.definition;
 }
 
-function isOpenAITextOnly(config: ConfigInput) {
-  return config.openAIResponsesProfile === 'text-only@1';
+export function isOpenAITextOnly(config: ConfigInput) {
+  return (
+    config.openAIResponsesProfile === 'text-only@1' ||
+    config.openAIResponsesProfile === 'text-only-pinned@1'
+  );
 }
 
 function assertOpenAITextOnlyScope(
@@ -1925,6 +1928,9 @@ async function assemble(
             ? createOpenAIResponsesGateway({
                 ...transport,
                 observeUsageShape: observeOpenAIResponsesUsage,
+                ...(config.openAIResponsesProfile === 'text-only-pinned@1'
+                  ? { pinnedTextModel: config.gateway.model }
+                  : {}),
                 maxOutputTokens: config.gateway.maxOutputTokens,
                 maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
               })
@@ -2806,7 +2812,8 @@ export async function submitResearchTask({
   skillId,
   geminiPublicSha256,
   enableOwnerClarification,
-  ownerMemoryCapture
+  ownerMemoryCapture,
+  requireUnusedRunId
 }: SubmitTask) {
   projectDir = await safeDirectory(projectDir);
   id(runId);
@@ -2847,6 +2854,7 @@ export async function submitResearchTask({
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
+  if (requireUnusedRunId && prior) fail('PROJECT_RUN_ID_IN_USE');
   // Never fall back to persistent mode when a retry omits a frozen opt-out.
   if (
     prior &&
@@ -3219,6 +3227,8 @@ export async function submitResearchTask({
         });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        // Do not adopt a concurrent attempt when the caller wants a new Run.
+        if (requireUnusedRunId) fail('PROJECT_RUN_ID_IN_USE');
         return submitResearchTask({
           ownerMemoryCapture,
           projectDir,

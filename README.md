@@ -96,7 +96,7 @@ No trade execution. Verify findings against original sources. Trusted plugins ru
 [Verification records](docs/verification/README.md) specify what each build tested. Completion does not establish financial accuracy or production readiness.
 
 <a id="live-entry"></a>
-Live research requires your own authorized provider. The [validation runner](docs/live-validation.md) is for fixed-input verification, not ordinary use. No inherited key, data or budget access.
+Choose the [offline demo or real Research CLI](docs/research-cli-start.md). Real questions use your authorized provider and never fall back to a fixture.
 
 <a id="documentation"></a>
 ## Go deeper
