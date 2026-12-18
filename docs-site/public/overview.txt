@@ -1,0 +1,18 @@
+Fundlix · Research you can check again.
+
+Fundlix is a self-hosted workspace for investment and wealth research. Trace a claim to its source and reopen the saved result without doing the work again.
+
+What you should be able to check
+- Open a report from a completed run.
+- Follow a citation to the source that supports the claim.
+- Open the same report again without sending another request.
+
+Synthetic materials · no model key needed for either trial
+The bundled example uses synthetic data. It does not place trades, access a hosted account or send mail. The result is for research and education, not investment advice.
+
+Home: https://hpoenixf.com/fundlix/
+Product: https://hpoenixf.com/fundlix/product/
+Try it: https://hpoenixf.com/fundlix/try/
+Roadmap: https://hpoenixf.com/fundlix/roadmap/
+Reading: https://hpoenixf.com/fundlix/reading/
+GitHub: https://github.com/hpoenixf/fundlix

@@ -85,6 +85,31 @@ const guide = (filename) => blob + filename;
 const tech = (lang, slug) =>
   articleSite + (lang === 'en' ? 'en/' : '') + (slug ? 'articles/' + slug : 'open-etf-agent');
 const localeCode = (lang) => copy[lang].language;
+const overviewName = 'overview.txt';
+const overviewLabel = (lang) => (lang === 'zh' ? '阅读纯文本产品说明' : 'Read the plain-text product overview');
+
+function overview(lang) {
+  const c = copy[lang];
+  return [
+    'Fundlix · ' + c.headings[0][0],
+    '',
+    c.headings[0][1],
+    '',
+    c.proofTitle,
+    ...c.proof.map((step) => '- ' + step),
+    '',
+    c.demoLine,
+    c.limits,
+    '',
+    c.labels[0] + ': ' + url(lang, 0),
+    c.labels[1] + ': ' + url(lang, 1),
+    c.labels[2] + ': ' + url(lang, 2),
+    c.labels[3] + ': ' + url(lang, 3),
+    c.labels[4] + ': ' + url(lang, 4),
+    c.github + ': ' + repository,
+    ''
+  ].join('\n');
+}
 
 const formatIvv = (lang) =>
   lang === 'zh' ? '免安装：核对 IVV 费用原表 →' : 'No setup: verify the IVV fee →';
@@ -223,7 +248,7 @@ function pageContent(lang, i) {
       link(inner(2) + '#' + ivvRoute, formatIvv(lang), 'button') +
       '</div><small>' +
       text(c.demoLine) +
-      '</small></div>' +
+      '</small><p>' + link(overviewName, overviewLabel(lang)) + '</p></div>' +
       picture(parentPrefix(lang, i) + 'assets/xiaoling.png', c.mascot) +
       '</div></div>';
     const home = section(
@@ -452,6 +477,7 @@ function metadata(lang, i) {
     '<title>' + text(label) + '</title>',
     named('description', description),
     '<link rel="canonical" href="' + esc(canonicalUrl) + '">',
+    ...(i === 0 ? ['<link rel="alternate" type="text/plain" href="' + esc(canonicalUrl + overviewName) + '">'] : []),
     ...['en', 'zh', 'x-default'].map(
       (l) =>
         '<link rel="alternate" hreflang="' +
@@ -568,6 +594,7 @@ function sitemap() {
 
 const generated = [['sitemap.xml', sitemap()]];
 for (const lang of Object.keys(copy)) {
+  generated.push([path(lang, 0) + overviewName, overview(lang)]);
   for (let i = 0; i < slugs.length; i++)
     generated.push([path(lang, i) + 'index.html', render(lang, i)]);
 }

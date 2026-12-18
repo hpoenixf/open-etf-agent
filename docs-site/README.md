@@ -37,6 +37,8 @@ Fundlix owns the source. The existing canonical host checks out a reviewed Fundl
 
 The mascot and logo under public/assets are exact byte copies of the approved files from docs/assets/brand. Match the approved files after brand changes, and update the host's pinned asset hashes deliberately. Open Graph uses the existing 1254×1254 mascot PNG. Search metadata and sitemap point to hpoenixf.com; any robots.txt belongs at the host root, not in this mount.
 
+The two home pages link to localized `overview.txt` files generated from the same public copy. They are useful for readers and tools that cannot render HTML. The HTML pages remain canonical; the text files are not a separate indexing program. Delivery must retain a `text/plain` response on the canonical host.
+
 Layout references: [Actual Budget](https://actualbudget.org/) separates product explanation, a trial and manual setup. [OpenBB](https://docs.openbb.co/) routes readers by what they want to do. The site uses these ideas without copying their content, visual assets or feature claims.
 
 ### IVV disclosure example
