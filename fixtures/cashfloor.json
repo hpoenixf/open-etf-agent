@@ -1,0 +1,9 @@
+{
+  "currency": "CNY",
+  "openingLiquidCash": "60000.00",
+  "floor": "50000.00",
+  "events": [
+    { "id": "monthly-net", "month": "monthly", "amount": "4000.00", "status": "assumed" },
+    { "id": "planned-expense", "month": 4, "amount": "-20000.00", "status": "assumed" }
+  ]
+}
