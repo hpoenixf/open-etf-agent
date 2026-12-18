@@ -16,7 +16,7 @@ const keys = {
 async function project(t) {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/gui-tel-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t?.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
 const captures = (x) => JSON.parse(x.body).resourceSpans[0].scopeSpans[0].spans;
@@ -183,15 +183,25 @@ test('GUI-native Admission and Publication work once even when metadata sink rej
   assert.equal(logs.length, 1);
 });
 test('normal GUI keeps exact saved body available while telemetry hangs; model, tool and delivery remain distinct', async (t) => {
-  const dir = await project(t);
+  const dir = await project();
   const sent = [];
   let requests = 0,
     release;
   const pending = new Promise((resolve) => {
     release = resolve;
   });
-  t.after(() => release(new Response(null, { status: 204 })));
-  const gui = await startLocalGui({
+  let gui;
+  // Register before startup. Close the pending exporter and workspace before
+  // removing project state, even when the test or GUI startup throws.
+  t.after(async () => {
+    try {
+      release(new Response(null, { status: 204 }));
+      await gui?.close();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  gui = await startLocalGui({
     projectDir: dir,
     env: keys,
     liveConfig: {
@@ -243,7 +253,6 @@ test('normal GUI keeps exact saved body available while telemetry hangs; model, 
       }
     }
   });
-  t.after(() => gui.close());
   const post = (p, b) =>
     fetch(gui.origin + p, {
       method: 'POST',
