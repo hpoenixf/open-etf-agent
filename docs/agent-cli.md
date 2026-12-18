@@ -16,3 +16,31 @@ Stdout is a stream of JSON lines. Each `{"type":"model-input","messages":[...],"
 The initial host exposes document-fixture reading, arithmetic, and saving a local Markdown report. `--fixture-mcp` adds only the project's allowlisted reader; this is not an arbitrary remote MCP launcher. The final text above is scripted, not proof that a real model understood the page. To see source-cited publication, run the built-in `skill-mcp` case and compare its receipt hash to the actual `report.md` bytes.
 
 **Two entrances, one Runtime.** The example suite, driver, and product share the same execution loop; no second agent engine or GUI service is needed by the CLI. Source and dependencies still ship in one package. Persisted protocol contracts are shared. Real holdings, daily-report delivery, account management, and the hosted deployments are not exposed by this CLI. New reusable Runtime mechanisms belong on the Agent CLI path as well as the product path; private business-specific features stay in the workspace.
+
+## Verify the no-key MCP report receipt
+
+The `skill-mcp` case runs offline on a public synthetic fixture: no key, provider call or GUI. From a checkout with dependencies installed (`npm ci`), run it into a disposable directory and keep the JSON it prints:
+
+```sh
+DIR="$(mktemp -d)"
+npm run -s agent -- --case skill-mcp --output "$DIR" > "$DIR/result.json"
+```
+
+The JSON records the run's `directory` and a `receipt.sha256` for the saved `report.md`. Recompute that hash over the report bytes with Node — no OS-specific hash utility — and compare:
+
+```sh
+node -e '
+const { createHash } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const result = JSON.parse(readFileSync(join(process.argv[1], "result.json"), "utf8"));
+const report = readFileSync(join(result.directory, "report.md"));
+const actual = createHash("sha256").update(report).digest("hex");
+console.log("receipt:", result.receipt.sha256);
+console.log("report.md:", actual);
+console.log("match:", actual === result.receipt.sha256);
+if (actual !== result.receipt.sha256) process.exit(1);
+' "$DIR"
+```
+
+Expected output ends with `match: true` and exit status 0. Equal hashes prove the `report.md` on disk is byte-for-byte the file the receipt was issued for; they say nothing about whether the report's claims are correct. Delete the disposable directory when you are done: `rm -rf "$DIR"`.
