@@ -97,3 +97,27 @@ test('both homepages expose extra examples and keep old section links in a close
       );
   }
 });
+test('both READMEs retain a still report walkthrough for readers who reduce motion', () => {
+  for (const file of ['README.md', 'README.zh-CN.md']) {
+    const pictures = documents.get(file).matchAll(/<picture\b[^>]*>([\s\S]*?)<\/picture>/gi);
+    const walkthrough = Array.from(pictures, ([, content]) => content).find((content) =>
+      /<img\b[^>]*\bsrc="docs\/assets\/fundlix-report-readback\.gif"/i.test(content)
+    );
+    assert.ok(walkthrough, `${file}: missing report walkthrough picture`);
+
+    const image = walkthrough.match(
+      /<img\b[^>]*\bsrc="docs\/assets\/fundlix-report-readback\.gif"[^>]*>/i
+    );
+    assert.ok(
+      image[0].match(/\salt="([^"]*)"/i)?.[1].trim(),
+      `${file}: missing walkthrough alt text`
+    );
+
+    const still = Array.from(walkthrough.matchAll(/<source\b[^>]*>/gi), ([tag]) => tag).find(
+      (tag) => /\smedia="\(prefers-reduced-motion:\s*reduce\)"/i.test(tag)
+    );
+    assert.ok(still, `${file}: missing reduced-motion source for the report walkthrough`);
+    const png = still.match(/\ssrcset="([^"]+\.png)"/i)?.[1];
+    assert.ok(png && existsSync(resolve(root, png)), `${file}: missing walkthrough PNG`);
+  }
+});

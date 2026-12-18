@@ -88,6 +88,22 @@ reported parent request, a refused child, a response without counts and an
 unknown final attempt. It compares the result in another process and checks
 scope isolation. The provider transport is synthetic, not a paid acceptance.
 
+## Verify browser assets before a Stage prompt
+
+The existing PostgreSQL quickstart checks the Workspace HTML and every static
+JavaScript import reachable from the compiled `/gui.mjs`, including nested
+imports. It only reads static assets for this check, verifies HTTP status,
+JavaScript MIME and bytes against the exact build, and reports the failing
+public asset path. A successful HTML response alone is not enough. This does
+not run a model or exercise authentication.
+
+For an already authorized Stage session, reuse the same dependency plan from
+the exact deployed build and check the corresponding GETs in the browser's
+Network panel on reload. Check the module status and JavaScript content type;
+do not post a chat, open another endpoint, transfer cookies, or change Stage
+ports or permissions to do this. This is a static delivery check, not paid
+release qualification.
+
 ## Feedback on one published answer
 
 Apply the optional migration once, after the base schema, with the same restricted role:

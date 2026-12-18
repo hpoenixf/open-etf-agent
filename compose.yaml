@@ -2,7 +2,15 @@
 name: open-etf-tryout
 services:
   postgres:
-    image: postgres:17.12-bookworm
+    image: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+    # Desktop file shares can report a 0644 bind mount as executable.
+    # Source the init script from the container filesystem, not the mount.
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        install -m 0644 /opt/tryout/init-postgres.sh /docker-entrypoint-initdb.d/00-tryout.sh
+        exec /usr/local/bin/docker-entrypoint.sh postgres
     environment:
       POSTGRES_DB: open_etf_tryout
       # Public, throwaway credentials for this isolated Compose project only.
@@ -11,7 +19,7 @@ services:
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./scripts/compose/init-postgres.sh:/docker-entrypoint-initdb.d/00-tryout.sh:ro
+      - ./scripts/compose/init-postgres.sh:/opt/tryout/init-postgres.sh:ro
       - ./scripts/deploy/postgres-runtime.sql:/opt/tryout/postgres-runtime.sql:ro
     networks: [database]
     healthcheck:

@@ -86,6 +86,9 @@ run_workspace_quickstart() {
   if ((status)); then
     # Keep one known stage/code after fixture deletion; never echo raw diagnostics.
     awk '
+      /^Workspace PostgreSQL quickstart failure: stage=(warm-workspace|cold-workspace) code=browser-asset-(status|mime|bytes|graph) asset=\/([a-z0-9][a-z0-9._\/-]*[.]mjs)?$/ && length($0) <= 400 {
+        print; found=1; exit
+      }
       /^Workspace PostgreSQL quickstart failure: stage=(setup|warm-start|warm-workspace|submit|settle|warm-report|cold-start|cold-workspace|cold-report|cold-state|duplicate|storage-check|cleanup) code=(timeout|check-failed|unclassified)$/ {
         print; found=1; exit
       }

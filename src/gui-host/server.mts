@@ -35,6 +35,10 @@ import {
 import type { DueFollowUp } from '../schedule/follow-up-due.mts';
 import { dailyBriefLabel, dailyWindowHours } from '../conversation/daily-context.mts';
 import {
+  readDailyOfficialSnapshot,
+  type OfficialBriefFeedRecord
+} from '../conversation/daily-official-candidates.mts';
+import {
   CHART_COMPUTE_DATE_MODE,
   CHART_PDF_COMPUTE_CANONICAL,
   linkedChartComputeMode,
@@ -206,7 +210,12 @@ type WebSubmission = {
     baseline: Record<string, unknown> | null;
     followUps?: DueFollowUp[];
   };
-  dailyBrief?: { skill: unknown; asOf: string; windowHours?: number };
+  dailyBrief?: {
+    skill: unknown;
+    asOf: string;
+    windowHours?: number;
+    officialPublishers?: unknown;
+  };
   dailyBriefHarness?: Parameters<typeof submitConversationMessage>[0]['dailyBriefHarness'];
   chartSkill?: string;
   researchDepth?: string;
@@ -256,6 +265,9 @@ type WorkspaceOptions = {
   dailyClock?: () => number;
   onDailyCompleted?: (job: MailJob) => Promise<MailReceipt | undefined>;
   dailyBriefCopy?: DailyBriefCopyPolicy;
+  // Only a trusted launcher's public, already acquired records. This never
+  // adds a fetch path or takes source settings from a browser or Watch.
+  dailyOfficialPublishers?: readonly OfficialBriefFeedRecord[];
   // Dedicated Worker composition only. Never read from a watch or an HTTP request.
   dailyBriefHarness?: WebSubmission['dailyBriefHarness'];
   // Trusted test launcher only. Never read this from a browser or infer it from a Key.
@@ -278,6 +290,13 @@ type WorkspaceOptions = {
   scheduleManagement?: HostEndpoint;
   processRole?: WorkspaceRole;
 };
+function onlyFedSnapshot(value: unknown) {
+  return Array.isArray(value) && value.length <= 12
+    ? value.filter(
+        (item) => item && typeof item === 'object' && item.publisher === 'federal-reserve'
+      )
+    : undefined;
+}
 type HistoryRow = { id: string; title?: string | null; lastActivity?: bigint | null };
 type Paging = { before?: string; through?: string };
 function errorCode(error: unknown): string {
@@ -572,6 +591,7 @@ async function openWorkspace(
     dailyClock,
     onDailyCompleted,
     dailyBriefCopy,
+    dailyOfficialPublishers,
     dailyBriefHarness,
     isolatedDailyOpenAITrial,
     smtpOptions,
@@ -745,6 +765,17 @@ async function openWorkspace(
             maxBytes: 3000
           })
         ).read('daily-watch-brief')
+      : undefined;
+  const suppliedOfficial =
+    connectivity.web === true && dailyBriefSkill
+      ? (dailyOfficialPublishers ??
+        (processRole === 'scheduled-worker' && env.ETF_GUI_DAILY_FED_SNAPSHOT
+          ? onlyFedSnapshot(await readDailyOfficialSnapshot(env.ETF_GUI_DAILY_FED_SNAPSHOT))
+          : undefined))
+      : undefined;
+  const officialPublishers =
+    Array.isArray(suppliedOfficial) && suppliedOfficial.length <= 12
+      ? structuredClone(suppliedOfficial)
       : undefined;
   const morningHours = dailyBriefSkill
     ? dailyWindowHours(env.ETF_GUI_DAILY_MORNING_WINDOW_HOURS)
@@ -1674,6 +1705,7 @@ async function openWorkspace(
               ? {
                   skill: dailyBriefSkill,
                   asOf: new Date((dailyClock ?? Date.now)()).toISOString(),
+                  ...(slot && !trial && officialPublishers ? { officialPublishers } : {}),
                   windowHours:
                     slot === '早报' ? morningHours : slot === '晚报' ? eveningHours : undefined
                 }

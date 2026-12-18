@@ -50,6 +50,8 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { isDeepStrictEqual } from 'node:util';
           const { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo,
             GITHUB_REPOSITORY_ID: eventRepositoryId, GITHUB_REPOSITORY_OWNER: eventOwner } = process.env;
           const repositoryId = 1434437757;
@@ -74,11 +76,16 @@ jobs:
             must(result.ok, path + ': HTTP ' + result.status);
             return result.json();
           }
-          const getFile = async (path, ref) => {
+          const getFileBytes = async (path, ref, limit = Infinity) => {
             const file = await api('contents/' + path + '?ref=' + ref);
-            must(file.type === 'file' && file.encoding === 'base64', 'Invalid file ' + path);
-            return JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
+            must(file.type === 'file' && file.encoding === 'base64' &&
+              typeof file.content === 'string' && file.content.length <= limit * 2, 'Invalid file ' + path);
+            const bytes = Buffer.from(file.content, 'base64');
+            must(bytes.length <= limit, 'File too large: ' + path);
+            return bytes;
           };
+          const getFile = async (path, ref) =>
+            JSON.parse((await getFileBytes(path, ref)).toString('utf8'));
           const metadata = async ref => Object.fromEntries(
             (await api('contents/.github?ref=' + ref)).map(f => [f.name, f.sha])
           );
@@ -106,7 +113,8 @@ jobs:
               'Expected a stable x.y.z version');
             return v.split('.').reduce((n, part) => n * 1000000000n + BigInt(part), 0n);
           };
-          must(publish === true && Object.keys(request).length === 3 &&
+          const hasEval = Object.hasOwn(request, 'evalGate');
+          must(publish === true && Object.keys(request).length === (hasEval ? 4 : 3) &&
             typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
           const previousVersion = (await getFile('package.json', before)).version;
           must(rank(version) >= rank(previousVersion) &&
@@ -120,10 +128,108 @@ jobs:
             const previousRequest = await getFile('.github/' + intent, before);
             must(previousRequest.publish === true && previousRequest.version === version,
               'Prior release request does not match the recovery version');
+            must(!Object.hasOwn(previousRequest, 'evalGate') || hasEval,
+              'Do not remove the Eval gate in a recovery intent');
           }
           const lock = await getFile('package-lock.json', sha);
           must(lock.version === version && lock.packages?.['']?.version === version,
             'Expected both package-lock.json root versions to match');
+
+          // Strictly optional, using redacted, owner-attested evidence only. The
+          // checked-in workflow never calls Fundlix, Eval, or a model provider.
+          if (hasEval) {
+            const fail = (condition, reason) => must(condition, 'Eval gate: ' + reason);
+            const sha256 = value => typeof value === 'string' && value.length === 64 &&
+              /^[a-f0-9]{64}$/.test(value) && value !== '0'.repeat(64);
+            const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+            const fields = (object, ...keys) => object && typeof object === 'object' &&
+              !Array.isArray(object) && Object.keys(object).length === keys.length &&
+              keys.every(key => Object.hasOwn(object, key));
+            fail(fields(request.evalGate, 'receiptSha256') && sha256(request.evalGate.receiptSha256),
+              'expected a SHA-256 pinned receipt');
+            const planPath = '.github/eval-release/v' + version + '.plan.json';
+            const receiptPath = '.github/eval-release/v' + version + '.receipt.json';
+            const [planBytes, receiptBytes, approvedBytes] = await Promise.all([
+              getFileBytes(planPath, before, 32768), getFileBytes(receiptPath, sha, 32768),
+              getFileBytes(receiptPath, pr.head.sha, 32768)
+            ]);
+            fail(digest(receiptBytes) === request.evalGate.receiptSha256 &&
+              receiptBytes.equals(approvedBytes), 'receipt differs from the approved intent or PR');
+            const plan = JSON.parse(planBytes.toString('utf8'));
+            // First supported profile: fixed public Eval commit and casebook (v2 only).
+            const evalSource = 'a00a25dde83b78a0e9b8048b40cf3c569eeeb0d6';
+            const casebook = '62edeb52c2a61d44620aa40679956967a6b0f0d78b645fb80a151929f6593fa9';
+            const expected = new Set([
+              'lantern-envelope', 'career-buffer', 'allocation-drift', 'near-term-goal',
+              'return-basis', 'asof-stale', 'holding-overlap', 'missing-holdings',
+              'cashflow-vs-profit', 'corrected-source'
+            ]);
+            fail(fields(plan, 'schema', 'version', 'candidateSha', 'evalCommit', 'casebookSha256') &&
+              plan.schema === 'fundlix-eval-release-plan@1' && plan.version === version &&
+              typeof plan.candidateSha === 'string' && plan.candidateSha.length === 40 &&
+              hash(plan.candidateSha) &&
+              plan.evalCommit === evalSource && plan.casebookSha256 === casebook,
+              'missing or unsupported pre-registered v2 plan');
+            const receipt = JSON.parse(receiptBytes.toString('utf8'));
+            fail(fields(receipt, 'schema', 'source', 'planSha256', 'results') &&
+              receipt.schema === 'fundlix-eval-release-receipt@1' &&
+              receipt.source === 'owner-attested-live-cli-originals' &&
+              receipt.planSha256 === digest(planBytes) && Array.isArray(receipt.results) &&
+              receipt.results.length === expected.size, 'not ten originals from the registered plan');
+            let passed = 0;
+            const runs = new Set();
+            for (const row of receipt.results) {
+              fail(fields(row, 'caseId', 'runCommitment', 'originalAnswerCommitment', 'passed') &&
+                expected.delete(row.caseId) && sha256(row.runCommitment) &&
+                !runs.has(row.runCommitment) && sha256(row.originalAnswerCommitment) &&
+                typeof row.passed === 'boolean', 'unknown, duplicate, or uncommitted original');
+              runs.add(row.runCommitment);
+              if (row.passed) passed++;
+            }
+            fail(passed >= 9, 'fewer than nine v2 passes');
+
+            const nonRuntime = new Set([
+              '.github/release.json', planPath, receiptPath, 'package.json', 'package-lock.json',
+              'README.md', 'README.zh-CN.md', 'docs/assets/module-map.svg', 'docs/assets/module-map.zh-CN.svg',
+              'docs/module-status.json', 'docs/module-status.md', 'docs/module-status.zh-CN.md',
+              'docs/verification/README.md', 'docs/verification/README.zh-CN.md'
+            ]);
+            async function sourceTree(ref, record) {
+              const actual = record ?? await api('commits/' + ref);
+              const tree = actual.commit?.tree?.sha;
+              fail(actual.sha === ref && typeof tree === 'string' && tree.length === 40 && hash(tree),
+                'invalid candidate tree');
+              const result = await api('git/trees/' + tree + '?recursive=1');
+              fail(result.sha === tree && result.truncated === false && Array.isArray(result.tree),
+                'incomplete source tree');
+              for (const path of ['package.json', 'package-lock.json']) {
+                fail(result.tree.some(file => file.path === path && file.type === 'blob' &&
+                  file.mode === '100644'), 'non-regular package metadata: ' + path);
+              }
+              return Object.fromEntries(result.tree
+                .filter(file => file.type !== 'tree' && !nonRuntime.has(file.path))
+                .map(file => [file.path, [file.type, file.mode, file.sha]]));
+            }
+            const [currentTree, candidateTree, packageNow, packageTested, lockTested, carriedPlan] =
+              await Promise.all([
+                sourceTree(sha, commit), sourceTree(plan.candidateSha),
+                getFile('package.json', sha), getFile('package.json', plan.candidateSha),
+                getFile('package-lock.json', plan.candidateSha), getFileBytes(planPath, sha, 32768)
+              ]);
+            fail(carriedPlan.equals(planBytes), 'plan changed in the release merge');
+            // Only exact public release metadata and root package versions may
+            // differ between the tested candidate and the actual merged tree.
+            const normalizePackage = ({ version: _version, ...rest }) => rest;
+            const normalizeLock = (value) => ({
+              ...normalizePackage(value),
+              packages: { ...value.packages, '': normalizePackage(value.packages['']) }
+            });
+            fail(isDeepStrictEqual(currentTree, candidateTree) &&
+              isDeepStrictEqual(normalizePackage(packageNow), normalizePackage(packageTested)) &&
+              isDeepStrictEqual(normalizeLock(lock), normalizeLock(lockTested)),
+              'release execution inputs differ from the assessed candidate');
+            console.log('Eval gate: validated owner attestation; ' + passed + '/10 v2 passes.');
+          }
 
           const tag = 'v' + version;
           const tagPath = 'git/ref/tags/' + tag;
