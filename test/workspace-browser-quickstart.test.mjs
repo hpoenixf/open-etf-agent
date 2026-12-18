@@ -6,7 +6,10 @@ import {
 } from '../scripts/ci/workspace-browser-smoke.mjs';
 
 const files = new Map([
-  ['/gui.mjs', 'import "./shell-tools.mjs"; import "./financial-chart-view.mjs"; import "./markdown.mjs";'],
+  [
+    '/gui.mjs',
+    'import "./shell-tools.mjs"; import "./financial-chart-view.mjs"; import "./markdown.mjs";'
+  ],
   ['/shell-tools.mjs', 'export { usage } from "./request-usage.mjs";'],
   ['/request-usage.mjs', 'export const usage = true;'],
   ['/financial-chart-view.mjs', 'export const chart = true;'],
@@ -43,10 +46,18 @@ test('Workspace shell smoke detects missing or wrong-MIME transitive static modu
 
   for (const [response, code] of [
     [new Response(null, { status: 404 }), 'browser-asset-status'],
-    [new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }), 'browser-asset-mime'],
-    [new Response('export const wrong = true;', { headers: { 'content-type': 'text/javascript' } }), 'browser-asset-bytes']
+    [
+      new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }),
+      'browser-asset-mime'
+    ],
+    [
+      new Response('export const wrong = true;', {
+        headers: { 'content-type': 'text/javascript' }
+      }),
+      'browser-asset-bytes'
+    ]
   ]) {
-    const broken = getFixture((path) => path === '/request-usage.mjs' ? response : null);
+    const broken = getFixture((path) => (path === '/request-usage.mjs' ? response : null));
     assert.equal((await broken.get('/')).status, 200);
     // The old smoke only checked this list, so it would still be green.
     for (const path of ['/gui.mjs', '/financial-chart-view.mjs', '/vendor/marked-16.4.2.mjs']) {
@@ -54,10 +65,10 @@ test('Workspace shell smoke detects missing or wrong-MIME transitive static modu
       assert.equal(reply.status, 200);
       assert.equal(await reply.text(), files.get(path));
     }
-    await assert.rejects(
-      assertWorkspaceBrowserModules(broken.get, modules),
-      { code, asset: '/request-usage.mjs' }
-    );
+    await assert.rejects(assertWorkspaceBrowserModules(broken.get, modules), {
+      code,
+      asset: '/request-usage.mjs'
+    });
   }
 });
 
@@ -67,7 +78,9 @@ test('Workspace shell smoke refuses off-origin and missing built dependencies wi
     { code: 'browser-asset-graph', asset: '/gui.mjs' }
   );
   await assert.rejects(
-    planWorkspaceBrowserModules((path) => path === '/gui.mjs' ? 'import "./missing.mjs";' : undefined),
+    planWorkspaceBrowserModules((path) =>
+      path === '/gui.mjs' ? 'import "./missing.mjs";' : undefined
+    ),
     { code: 'browser-asset-graph', asset: '/missing.mjs' }
   );
 });
