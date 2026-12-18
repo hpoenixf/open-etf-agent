@@ -130,15 +130,20 @@ function runtime(
   const node = process.versions.node;
   const app = pkg?.version ?? null;
   const engine = isRecord(pkg?.engines) ? pkg.engines.node : undefined;
-  const range = /^>=(\d{1,4}\.\d{1,4}\.\d{1,4}) <(\d{1,4})$/.exec(
-    typeof engine === 'string' ? engine : ''
-  );
+  const clauses = typeof engine === 'string' && engine.length <= 128 ? engine.split(' || ') : [];
+  const ranges = clauses
+    .map((clause) => /^>=(\d{1,4}\.\d{1,4}\.\d{1,4}) <(\d{1,4})$/.exec(clause))
+    .filter(
+      (range): range is RegExpExecArray =>
+        range !== null && Number(range[1].split('.')[0]) < Number(range[2])
+    );
+  const supportedRange = ranges.length > 0 && ranges.length === clauses.length ? engine : null;
   const details = {
     node,
     app,
     expectedNode: expectedNode ?? null,
     expectedVersion: expectedVersion ?? null,
-    supportedRange: range ? range[0] : null
+    supportedRange
   };
   if (
     (expectedVersion && app && expectedVersion !== app) ||
@@ -151,7 +156,7 @@ function runtime(
       details
     );
   }
-  if (!range)
+  if (!supportedRange)
     return check(
       'skipped',
       'ENGINE_RANGE_UNAVAILABLE',
@@ -162,8 +167,9 @@ function runtime(
     version.split('.').reduce((value, part) => value * 10000 + Number(part), 0);
   if (
     !versionPattern.test(node) ||
-    numeric(node) < numeric(range[1]) ||
-    Number(node.split('.')[0]) >= Number(range[2])
+    !ranges.some(
+      (range) => numeric(node) >= numeric(range[1]) && Number(node.split('.')[0]) < Number(range[2])
+    )
   ) {
     return check(
       'error',

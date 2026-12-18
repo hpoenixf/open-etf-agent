@@ -6,6 +6,11 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  assertWorkspaceBrowserModules,
+  planWorkspaceBrowserModules,
+  WorkspaceBrowserAssetFailure
+} from './workspace-browser-smoke.mjs';
 
 let stage = 'setup';
 const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -51,6 +56,7 @@ async function run({ root, project, env }, role, action) {
               body: JSON.stringify(body)
             }
           : {}),
+        redirect: 'manual',
         signal: AbortSignal.timeout(5000)
       });
     return await action(request);
@@ -89,17 +95,6 @@ async function waitForRun(req, path) {
   throw new DOMException('Workspace fixture did not settle before timeout', 'TimeoutError');
 }
 
-async function assertBrowserBuild(req, root) {
-  for (const name of ['gui.mjs', 'financial-chart-view.mjs', 'vendor/marked-16.4.2.mjs']) {
-    const response = await req('/' + name);
-    assert.equal(response.status, 200, name);
-    assert.match(response.headers.get('content-type'), /javascript/);
-    const artifact = join(root, 'dist/browser', name);
-    assert.ok(existsSync(artifact), name + ' must exist in the browser build');
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(artifact), name);
-  }
-}
-
 async function verify() {
   const fixture = process.env.OPEN_ETF_TEST_POSTGRES_URL;
   // Only the separately provisioned local qualification database is allowed
@@ -134,7 +129,10 @@ async function verify() {
     stage = 'warm-start';
     const warm = await run(context, undefined, async (req) => {
       stage = 'warm-workspace';
-      await assertBrowserBuild(req, root);
+      const modules = await planWorkspaceBrowserModules((path) =>
+        readFileSync(join(root, 'dist/browser', path.slice(1)))
+      );
+      await assertWorkspaceBrowserModules(req, modules);
       const workspace = await json(req, '/api/workspace', 200);
       assert.equal(workspace.sources.length, 2);
       const projectRecord = JSON.parse(readFileSync(join(project, 'project.json'), 'utf8'));
@@ -160,12 +158,12 @@ async function verify() {
       assert.equal(hash(original), row.output.report.sha256);
       assert.equal(row.output.sources.length, 1);
       assert.equal(hash(row.output.sources[0].text), row.output.sources[0].sha256);
-      return { path, turn, original, reportPath, row, projectId: workspace.projectId };
+      return { path, turn, original, reportPath, row, projectId: workspace.projectId, modules };
     });
     stage = 'cold-start';
     await run(context, 'web', async (req) => {
       stage = 'cold-workspace';
-      await assertBrowserBuild(req, root);
+      await assertWorkspaceBrowserModules(req, warm.modules);
       assert.equal((await json(req, '/api/workspace', 200)).projectId, warm.projectId);
       stage = 'cold-report';
       assert.equal(await readReport(req, warm.reportPath), warm.original);
@@ -202,11 +200,14 @@ try {
   // The CI wrapper only forwards this fixed stage/code vocabulary, never raw
   // assertions, HTTP response bodies, subprocess output or connection details.
   const code =
-    error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError'
-      ? 'timeout'
-      : error?.code === 'ERR_ASSERTION'
-        ? 'check-failed'
-        : 'unclassified';
-  console.error(`Workspace PostgreSQL quickstart failure: stage=${stage} code=${code}`);
+    error instanceof WorkspaceBrowserAssetFailure
+      ? error.code
+      : error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError'
+        ? 'timeout'
+        : error?.code === 'ERR_ASSERTION'
+          ? 'check-failed'
+          : 'unclassified';
+  const asset = error instanceof WorkspaceBrowserAssetFailure ? ' asset=' + error.asset : '';
+  console.error(`Workspace PostgreSQL quickstart failure: stage=${stage} code=${code}${asset}`);
   process.exitCode = 1;
 }

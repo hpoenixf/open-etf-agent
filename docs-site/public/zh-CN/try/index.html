@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fundlix · 试用与文档 — 先跑一份报告，再核一条引用。</title>
+<meta name="description" content="浏览器工作台和离线命令行都可以试。两条试用路径使用合成资料，不需要模型密钥。">
+<link rel="canonical" href="https://hpoenixf.com/fundlix/zh-CN/try/">
+<link rel="alternate" hreflang="en" href="https://hpoenixf.com/fundlix/try/">
+<link rel="alternate" hreflang="zh-CN" href="https://hpoenixf.com/fundlix/zh-CN/try/">
+<link rel="alternate" hreflang="x-default" href="https://hpoenixf.com/fundlix/try/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fundlix">
+<meta property="og:title" content="Fundlix · 试用与文档 — 先跑一份报告，再核一条引用。">
+<meta property="og:description" content="浏览器工作台和离线命令行都可以试。两条试用路径使用合成资料，不需要模型密钥。">
+<meta property="og:url" content="https://hpoenixf.com/fundlix/zh-CN/try/">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta property="og:image:width" content="1254">
+<meta property="og:image:height" content="1254">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="Fundlix 吉祥物小翎">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Fundlix · 试用与文档 — 先跑一份报告，再核一条引用。">
+<meta name="twitter:description" content="浏览器工作台和离线命令行都可以试。两条试用路径使用合成资料，不需要模型密钥。">
+<meta name="twitter:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta name="twitter:image:alt" content="Fundlix 吉祥物小翎">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/zh-CN/try/","name":"Fundlix · 试用与文档 — 先跑一份报告，再核一条引用。","description":"浏览器工作台和离线命令行都可以试。两条试用路径使用合成资料，不需要模型密钥。","inLanguage":"zh-CN","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
+<link rel="icon" type="image/png" href="../../assets/xiaoling.png">
+<link rel="stylesheet" href="../../docs.css">
+</head><body><a class="skip" href="#content">跳到正文</a>
+<header class="top"><div class="shell head"><a class="brand" href="../../zh-CN/"><img src="../../assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>
+<nav class="nav" aria-label="产品导航"><a href="../../zh-CN/">首页</a><a href="../../zh-CN/product/">产品能力</a><a href="../../zh-CN/try/" aria-current="page">试用与文档</a><a href="../../zh-CN/roadmap/">愿景与路线</a><a href="../../zh-CN/reading/">精选阅读</a></nav>
+<div class="utilities"><a href="../../try/" lang="en" hreflang="en">English</a><a href="https://github.com/hpoenixf/fundlix">GitHub</a></div></div></header>
+<main id="content"><div class="intro"><div class="shell"><div class="eyebrow">Fundlix 试用与文档</div><h1>先跑一份报告，再核一条引用。</h1><p>浏览器工作台和离线命令行都可以试。两条试用路径使用合成资料，不需要模型密钥。</p></div></div><div class="shell sections"><nav class="jump" aria-label="本页目录"><a href="#try">选一种试用方式</a><a href="#verify">核对这次结果</a><a href="#operate">部署、升级和排查</a><a href="#limits">试用不包括什么</a></nav><section class="section" id="try"><h2>选一种试用方式</h2><div class="cards"><article class="card"><span class="tag">浏览器</span><h3>在浏览器里打开工作台</h3><p>使用 Docker Engine 28 以上和支持 --wait 的 Compose v2。命令在源码目录本机构建、启动独立 PostgreSQL；这里并没有提供托管试用。</p><pre><code>docker compose up --build --wait</code></pre><p>在同一台电脑打开 <a href="http://127.0.0.1:19876">127.0.0.1:19876</a>，选择费用或跟踪表现的合成资料提问。用 docker compose down 停止试用并保留数据。</p><p><a href="https://github.com/hpoenixf/fundlix/blob/main/README.zh-CN.md#try-workspace">工作台完整步骤 →</a></p></article><article class="card"><span class="tag">命令行</span><h3>在命令行离线对比文档</h3><p>准备 npm 和仓库快速上手里当前支持的 Node.js 版本。首次安装和构建需要依赖；内置例子本身可以离线运行。</p><pre><code>git clone https://github.com/hpoenixf/fundlix.git
+cd fundlix
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+npm run agent -- --case document-compare</code></pre><p>终端会打印运行目录。要复现固定发布，先检出对应的版本标签，再装依赖。</p><p><a href="https://github.com/hpoenixf/fundlix/blob/main/README.zh-CN.md#quickstart">当前 Node.js 支持版本</a> · <a href="https://github.com/hpoenixf/fundlix/releases/latest">正式 GitHub 发布</a></p></article></div></section><section class="section" id="verify"><h2>核对这次结果</h2><ol class="protocol"><li><span>在工作台打开引用旁的来源面板；命令行则从运行目录打开 report.md，挑一句有引用的结论。</span></li><li><span>用 manifest.json 和 run.jsonl 看证据和执行过程。财报样例可从 report.html 的引用打开随包 PDF 的原始页。</span></li><li><span>再打开同一份已保存报告。只想重新阅读时，不必重新运行。</span></li></ol><p><a href="https://github.com/hpoenixf/fundlix/blob/main/docs/financial-report.md#先跑完整用户路径">复现财报样例</a> · <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/offline-report-bundle.md">验证可携带的报告包</a></p></section><section class="section" id="operate"><h2>部署、升级和排查</h2><ol><li><span>机器上已有 PostgreSQL 时，用独立数据库与低权限账号。按本机工作台指南启动，在终端输出的地址打开。</span></li><li><span>要接真实模型，请按专门的配置指南走；不要给合成演示命令直接加 --live。</span></li><li><span>失败后可附版本、命令和脱敏错误报告问题，不要粘贴密钥、账户资料、实际持仓或原始材料。</span></li></ol><p><a href="https://github.com/hpoenixf/fundlix/blob/main/docs/local-gui.md#start">本机工作台</a> · <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/local-gui-live.md">真实模型配置</a> · <a href="https://github.com/hpoenixf/fundlix/blob/main/docs/upgrade-guide.zh-CN.md">升级指南</a> · <a href="https://github.com/hpoenixf/fundlix/issues/new/choose">报告问题</a></p></section><section class="section" id="limits"><h2>试用不包括什么</h2><p>自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。</p></section></div></main>
+<footer class="foot"><div class="shell"><span>产品站 · 不提供投资建议</span><span><a href="https://hpoenixf.com/eff-agent-article/open-etf-agent">技术文章站</a> · <a href="https://github.com/hpoenixf/fundlix">GitHub</a></span></div></footer>
+</body></html>

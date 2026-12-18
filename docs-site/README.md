@@ -1,0 +1,41 @@
+# Fundlix product site
+
+This directory owns the bilingual product introduction, trial and operator paths. Technical learning and implementation articles stay on the separate engineering site; the Reading page only curates links and short original summaries.
+
+- English: production path /fundlix/
+- 简体中文: production path /fundlix/zh-CN/
+- Both languages: home, product, trial, roadmap and selected reading.
+
+## Edit, check and preview
+
+    node docs-site/build.mjs
+    node docs-site/check.mjs
+    python3 -m http.server 8080 --bind 127.0.0.1 --directory docs-site/public
+
+Open http://127.0.0.1:8080/. The pages use relative links that also work below the production mount. The automated check verifies the nested path and all exact generated outputs. No new package is needed.
+
+
+To preview the production mount locally, run these commands from the repository root instead:
+
+    node docs-site/build.mjs
+    preview_dir="$(mktemp -d)"
+    mkdir "$preview_dir/fundlix"
+    cp -R docs-site/public/. "$preview_dir/fundlix/"
+    python3 -m http.server 8080 --bind 127.0.0.1 --directory "$preview_dir"
+
+If the quick-preview server is running, stop it first to free port 8080. Open
+http://127.0.0.1:8080/fundlix/ and http://127.0.0.1:8080/fundlix/zh-CN/. From the
+English home page, switch to 简体中文, then open the product tab and confirm it
+stays under /fundlix/zh-CN/. Stop the server with Ctrl+C when done; the temporary
+directory can then be removed. Canonical URLs and the sitemap still identify the
+production site. This recipe serves a local copy only; it does not publish anything.
+
+Change localized copy in content.mjs and shared layout/SEO in build.mjs, regenerate the public HTML and sitemap, then submit both sources and the outputs in the same pull request. Keep the roadmap and pilot claims distinct from release-backed product functionality. Link to the repository's current Node.js requirements rather than maintaining a second copy. Existing home section anchors remain stable.
+
+## Publishing contract
+
+Fundlix owns the source. The existing canonical host checks out a reviewed Fundlix commit and verifies the explicit public file allowlist and SHA-256 values before copying to /fundlix/. The authoring files never ship in the public directory. Do not publish a competing site or change DNS to ship docs. Product docs publication does not deploy the application.
+
+The mascot and logo under public/assets are exact byte copies of the approved files from docs/assets/brand. Match the approved files after brand changes, and update the host's pinned asset hashes deliberately. Open Graph uses the existing 1254×1254 mascot PNG. Search metadata and sitemap point to hpoenixf.com; any robots.txt belongs at the host root, not in this mount.
+
+Layout references: [Actual Budget](https://actualbudget.org/) separates product explanation, a trial and manual setup. [OpenBB](https://docs.openbb.co/) routes readers by what they want to do. The site uses these ideas without copying their content, visual assets or feature claims.
