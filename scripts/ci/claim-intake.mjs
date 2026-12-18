@@ -30,6 +30,7 @@ export function reviewReason(issue, assignedIssues, author) {
 }
 
 const autoLabel = 'claim:auto'
+const priorityLabel = 'first-time-priority'
 const buildHeader = '**Build / 实际功能**'
 const buildClaim = '> **Claiming / 认领**: Open to everyone from publication.'
 const sameLogin = (a, b) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase()
@@ -38,6 +39,7 @@ const supportsAuto = issue => {
   if (typeof issue.body !== 'string') return false
   const lines = issue.body.trimStart().split(/\r?\n/)
   const names = new Set(issue.labels.map(l => l.name.toLowerCase()))
+  if (names.has('good first issue') && names.has(priorityLabel)) return 'first-time'
   const claimLine = lines.slice(1).find(line => line.trim() !== '')
   const maintainerFormat = lines[0] === buildHeader &&
     (claimLine === buildClaim ||
@@ -47,10 +49,10 @@ const supportsAuto = issue => {
     publishedClaim >= 0 && lines[publishedClaim + 2]?.startsWith('Open to everyone from the start. / 发布即面向所有贡献者。')
   return (maintainerFormat || currentFormat) &&
     !/first-time|新人优先|48\s*小时/i.test(lines.slice(0, 9).join('\n')) &&
-    names.has('good first issue') && names.has(autoLabel) && !names.has('first-time-priority')
+    names.has('good first issue') && names.has(autoLabel) && !names.has(priorityLabel) ? 'build' : null
 }
 
-async function autoApprove({ api, issuePath, repo, claim }) {
+async function autoApprove({ api, issuePath, repo, claim, mode }) {
   const browse = path => api(path, { complete: true })
   const sole = comments => {
     if (!comments || comments.some(c => typeof c.body !== 'string')) return false
@@ -73,15 +75,27 @@ async function autoApprove({ api, issuePath, repo, claim }) {
     browse(`/repos/${repo}/pulls?state=open&per_page=100`),
     browse(`/repos/${repo}/issues?state=open&assignee=${encodeURIComponent(claim.author)}&per_page=100`)
   ])
+  // Search errors, partial results and prior merges must never approve a priority claim.
+  const qualifyingNewcomer = async () => {
+    if (mode !== 'first-time') return true
+    const q = encodeURIComponent('repo:' + repo + ' is:pr is:merged author:' + claim.author)
+    try {
+      const result = await api('/search/issues?q=' + q + '&per_page=1')
+      return result?.incomplete_results === false && result.total_count === 0 &&
+        Array.isArray(result.items) && result.items.length === 0
+    } catch {
+      return false
+    }
+  }
   const eligible = (issue, comments, timeline, pulls, assigned, alreadyAssigned) => {
-    if (!supportsAuto(issue) || !sole(comments) || collision(timeline, pulls) || !assigned) return false
+    if (supportsAuto(issue) !== mode || !sole(comments) || collision(timeline, pulls) || !assigned) return false
     const own = issue.assignees.length === 1 && sameLogin(issue.assignees[0].login, claim.author)
     const others = assigned.filter(x => !x.pull_request && x.number !== claim.issue)
     return others.length === 0 && (alreadyAssigned ? own : issue.assignees.length === 0) &&
       issue.state === 'open' && !issue.locked && !issue.pull_request &&
       !issue.labels.some(x => excluded.has(x.name.toLowerCase()))
   }
-  if (!eligible(...await read(), false)) return 'auto-review'
+  if (!await qualifyingNewcomer() || !eligible(...await read(), false)) return 'auto-review'
   await api(issuePath + '/assignees', { method: 'POST', body: { assignees: [claim.author] } })
   if (!eligible(...await read(), true)) return 'assignment-needs-review'
   await api(issuePath + '/comments', {
@@ -107,8 +121,9 @@ export async function runIntake(event, { repo, api, note }) {
     return reason
   }
 
-  if (supportsAuto(issue)) {
-    const result = await autoApprove({ api, issuePath, repo, claim })
+  const mode = supportsAuto(issue)
+  if (mode) {
+    const result = await autoApprove({ api, issuePath, repo, claim, mode })
     await note(`${line} ${result === 'approved' ? 'Assigned and replied.' : 'Automatic approval stopped; maintainer review required.'}`)
     if (result === 'approved' || result === 'assignment-needs-review') return result
   }
