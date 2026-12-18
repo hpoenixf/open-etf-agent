@@ -1,9 +1,15 @@
 # Portfolio scenario CLI
 
-Run a synthetic example without a server, model, or market feed:
+Use [a supported Node.js version and npm](../README.md#quickstart). In a fresh checkout, run the following command once from the repository root to install the locked dependencies. npm may need network access to download packages.
 
 ```sh
-npm run portfolio:scenario -- --example
+npm ci --ignore-scripts --no-audit --no-fund
+```
+
+After installation, run the synthetic example offline. It needs no build, server, model, or market feed.
+
+```sh
+node src/portfolio-scenario-cli.mjs --example
 ```
 
 The example's CNY 100,000 portfolio changes by **−10,100** under the first stated shock and **+5,030** under the second. These are hypothetical results, not forecasts. Local equity and gold shocks, currency changes, and the first-order effect of a parallel rate shift on bonds are supplied by the caller.
