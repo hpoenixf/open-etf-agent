@@ -165,7 +165,10 @@ test('teaching capacity: ordinary SSE fragmentation is not mistaken for oversize
 test('teaching capacity: full allowed control-character body survives JSON expansion and Session reopen', async () => {
   const root = await directory('escaped-body');
   const text = '\u0001'.repeat(256 * 1024);
-  let store = await openSession({ directory: root });
+  // This capacity test checks escaped bytes, not wall-clock lease expiry
+  // while the runner is synchronously serializing a large checkpoint.
+  const leaseClock = Date.now();
+  let store = await openSession({ directory: root, clock: () => leaseClock });
   let receipt;
   try {
     const outcome = await run({

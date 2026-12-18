@@ -1,0 +1,45 @@
+name: Starter issue claim intake
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    paths:
+      - .github/workflows/claim-intake.yml
+      - scripts/ci/claim-intake.mjs
+      - scripts/ci/claim-intake.test.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test scripts/ci/claim-intake.test.mjs
+
+  intake:
+    if: github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.type == 'User' && github.event.comment.body == '/claim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: fundlix-claim-intake
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # issue_comment's github.sha is on the default branch, not a commenter ref.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: node scripts/ci/claim-intake.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

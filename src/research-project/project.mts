@@ -3294,6 +3294,19 @@ export async function submitResearchTask({
     confirmMethod = selected.confirm;
   }
   if (prior && hash(prior) !== hash(definition)) fail('PROJECT_TASK_ALREADY_DEFINED');
+  if (requireUnusedRunId && !project.persistence) {
+    // Reserve exactly this fresh legacy Session before either caller can
+    // inspect a newly created but not yet initialized database. Never recycle
+    // an interrupted attempt; its original Run ID remains occupied.
+    const directory = paths(projectDir, runId).session;
+    await ensureSafeDirectory(dirname(directory));
+    try {
+      await mkdir(directory, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') fail('PROJECT_RUN_ID_IN_USE');
+      throw error;
+    }
+  }
   const opened = await assemble(projectDir, definition, { ownerMemoryCapture }, !prior);
   try {
     if (!prior) {

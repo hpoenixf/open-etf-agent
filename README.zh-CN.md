@@ -132,7 +132,11 @@ npm run agent -- --case document-compare
 
 ### 反馈与参与
 
-[仓库目录与校验约定](CONTRIBUTING.md)。
+1. **新人任务：**先看是否有人认领或已开 PR；单独留言 `/claim`，等确认后再动手。每人同时认领一项。
+2. **普通任务：**无需认领，可直接提 PR。沿用 GitHub 编号（`#123` 就是 `FLX-123`）；只做一部分写 `Refs #123`，合入默认分支即可完整解决才写 `Closes #123`。
+3. **提交评审：**附验证命令、结果和未测范围。欢迎用 AI 辅助，人和 AI 提交按同一标准审查。
+
+[贡献提醒速查](docs/contributor-checklist.md#checklist-zh) · [仓库目录与校验约定](CONTRIBUTING.md)。
 
 参见[仓库维护验收要求](docs/verification/README.zh-CN.md#repository-maintenance)。
 
