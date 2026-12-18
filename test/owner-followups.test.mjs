@@ -136,3 +136,20 @@ test('GUI followups use only original same-conversation completed user/answer fa
   );
   assert.equal(requests.length, 6);
 });
+
+test('an explicitly selected answer uses the UTF-8 bound and cannot silently disappear', async () => {
+  const { withSelectedAnswer } = await import('../src/conversation/answer-reference.mts');
+  const q = '问'.repeat(4000),
+    src = '🚀'.repeat(600),
+    selected = withSelectedAnswer(q, src);
+  const frame = JSON.parse(selected.slice(selected.indexOf('\n') + 1));
+  assert.deepEqual(frame.previousTurns, [
+    { question: '', answer: '🚀'.repeat(350), answerTruncated: true, questionTruncated: false }
+  ]);
+  assert.equal(frame.request, q);
+  assert.ok(Buffer.byteLength(selected) <= 16000);
+  assert.throws(
+    () => withSelectedAnswer('hi', '\x01'.repeat(1400)),
+    /CONVERSATION_ANSWER_UNAVAILABLE/
+  );
+});

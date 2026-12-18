@@ -4,7 +4,7 @@ Run the standalone command from the checked-out release. Use the same account an
 
 ```sh
 node src/deploy-doctor-cli.mjs --project ./local-project
-node src/deploy-doctor-cli.mjs --json --project ./local-project --port 8787 --expect-node 26.11.1
+node src/deploy-doctor-cli.mjs --json --project ./local-project --port 8787 --expect-node 26.15.1
 node src/deploy-doctor-cli.mjs --mode live --project ./local-project --live-config ./live-launch.json
 ```
 

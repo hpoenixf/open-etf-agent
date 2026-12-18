@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chapters, copy, slugs } from './content.mjs';
+import { checkedIvvDisclosure, feePercentage, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const canonical = 'https://hpoenixf.com/fundlix/';
@@ -85,6 +86,96 @@ const tech = (lang, slug) =>
   articleSite + (lang === 'en' ? 'en/' : '') + (slug ? 'articles/' + slug : 'open-etf-agent');
 const localeCode = (lang) => copy[lang].language;
 
+const formatIvv = (lang) =>
+  lang === 'zh' ? '免安装：核对 IVV 费用原表 →' : 'No setup: verify the IVV fee →';
+
+function ivvExample(lang) {
+  const isZh = lang === 'zh';
+  const { filingDate, accession, sourceUrl, rows, cited, excerptSha256 } = checkedIvvDisclosure();
+  const value = feePercentage(cited.bps);
+  const caption = isZh
+    ? '年度运营费用 · SEC 公开披露原表节录'
+    : 'Annual fund operating expenses · selected SEC filing rows';
+  const proofLink = link(
+    '#' + ivvEvidenceId,
+    isZh ? '点回原表：' + value + ' 在哪一行？' : 'Find ' + value + ' in the source table',
+    'button'
+  );
+  const sourceLabel = isZh ? '在 SEC 查看原始披露 ↗' : 'Open original filing on SEC ↗';
+  const sourceLink = sourceUrl + '#:~:text=' + encodeURIComponent(cited.english);
+  const table =
+    '<table class="filing-table"><caption>' +
+    text(caption) +
+    '</caption><thead><tr><th scope="col">' +
+    text(isZh ? '原表项目' : 'Filing line') +
+    '</th><th scope="col">' +
+    text(isZh ? '年费率' : 'Annual rate') +
+    '</th></tr></thead><tbody>' +
+    rows
+      .map(
+        (row) =>
+          '<tr id="' +
+          esc(row.key) +
+          '"' +
+          (row.key === ivvEvidenceId ? ' tabindex="-1"' : '') +
+          '><th scope="row">' +
+          (isZh
+            ? text(row.chinese) + '<br><small lang="en">' + text(row.english) + '</small>'
+            : text(row.english)) +
+          '</th><td>' +
+          text(feePercentage(row.bps)) +
+          '</td></tr>'
+      )
+      .join('') +
+    '</tbody></table>';
+  return section(
+    isZh ? 'IVV 的 0.03%，原文写在哪？' : 'Where does IVV disclose 0.03%?',
+    para(
+      isZh
+        ? '在 ' +
+            filingDate +
+            ' 的简式招募说明书中，IVV 披露的年度运营费用合计为 ' +
+            value +
+            '（' +
+            cited.bps +
+            ' 个基点）。管理费一行刚好是同样的数字，所以下面直接定位到合计。'
+        : 'In its ' +
+            filingDate +
+            ' summary prospectus, IVV disclosed total annual operating expenses of ' +
+            value +
+            ' (' +
+            cited.bps +
+            ' basis points). The management fee matches, so the citation points to the total line, not just the number.'
+    ) +
+      '<p>' +
+      proofLink +
+      '</p>' +
+      table +
+      '<p>' +
+      link(sourceLink, sourceLabel) +
+      ' · ' +
+      text(filingDate + ' · 497K · ' + accession) +
+      '</p>' +
+      para(
+        isZh
+          ? '这是固定日期的静态样例，不是当前报价、交易费用或实时模型输出。'
+          : 'This is a dated, static example, not a current quote, a trading cost, or a live model run.'
+      ) +
+      '<details><summary>' +
+      text(isZh ? '查看样例来源与生成方式' : 'How this example was produced') +
+      '</summary>' +
+      para(
+        isZh
+          ? '人工核对 SEC 原表的三个条目，构建时生成静态页面。以下是规范化摘录的 SHA-256，不是原始 HTML 文件的指纹。'
+          : 'Three lines were transcribed from the SEC filing and rendered at build time. This SHA-256 is for the normalized excerpt, not the original HTML file.'
+      ) +
+      '<p><code class="filing-digest">' +
+      text(excerptSha256) +
+      '</code></p></details>',
+    ivvRoute
+  );
+}
+
 function intro(c, i) {
   const [title, description, label] = c.headings[i];
   return (
@@ -129,6 +220,7 @@ function pageContent(lang, i) {
       '<div class="actions">' +
       link(inner(2), c.cta[0], 'button primary') +
       link(inner(1), c.cta[1], 'button') +
+      link(inner(2) + '#' + ivvRoute, formatIvv(lang), 'button') +
       '</div><small>' +
       text(c.demoLine) +
       '</small></div>' +
@@ -213,9 +305,18 @@ function pageContent(lang, i) {
       '<nav class="jump" aria-label="' +
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
-      ['try', 'verify', 'operate', 'limits']
+      [ivvRoute, 'try', 'verify', 'operate', 'limits']
         .map((id, j) =>
-          link('#' + id, [c.trialTitle, c.verifyTitle, c.operateTitle, c.limitsTitle][j])
+          link(
+            '#' + id,
+            [
+              isZh ? '免安装体验' : 'No-setup demo',
+              c.trialTitle,
+              c.verifyTitle,
+              c.operateTitle,
+              c.limitsTitle
+            ][j]
+          )
         )
         .join('') +
       '</nav>';
@@ -236,6 +337,7 @@ function pageContent(lang, i) {
     return [
       intro(c, i),
       links +
+        ivvExample(lang) +
         section(
           c.trialTitle,
           cols([

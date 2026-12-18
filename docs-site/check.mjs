@@ -4,6 +4,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copy, slugs } from './content.mjs';
+import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const build = fileURLToPath(new URL('build.mjs', import.meta.url));
@@ -106,6 +107,44 @@ for (const [page, html] of docs) {
     for (const id of ['try', 'verify', 'operate', 'limits'])
       assert.ok(html.includes('id="' + id + '"'), label);
   }
+}
+
+const publicIvv = checkedIvvDisclosure();
+for (const [home, trial, readme] of [
+  ['', 'try/', 'README.md'],
+  ['zh-CN/', 'zh-CN/try/', 'README.zh-CN.md']
+]) {
+  const homeHtml = docs.get(home);
+  const trialHtml = docs.get(trial);
+  assert.ok(
+    [...homeHtml.matchAll(/href="([^"]+)"/g)].some(
+      ([, href]) => new URL(href, base + home).href === base + trial + '#' + ivvRoute
+    ),
+    home + ' links to IVV demo'
+  );
+  assert.ok(
+    readFileSync(new URL('../' + readme, import.meta.url), 'utf8').includes(
+      base + trial + '#' + ivvRoute
+    ),
+    readme + ' links to IVV demo'
+  );
+  assert.ok(trialHtml.includes('href="#' + ivvEvidenceId + '"'), trial + ' fee links to exact row');
+  const exactRow = trialHtml.match(
+    new RegExp('<tr id="' + ivvEvidenceId + '" tabindex="-1">([^]*?)</tr>')
+  )?.[1];
+  assert.ok(exactRow?.includes('<td>0.03%</td>'), trial + ' original total amount');
+  assert.ok(
+    exactRow?.includes('Total Annual Fund Operating Expenses'),
+    trial + ' original line label'
+  );
+  assert.ok(!exactRow?.includes('Management Fee'), trial + ' target is not management fee');
+  assert.ok(
+    trialHtml.includes(
+      publicIvv.sourceUrl + '#:~:text=Total%20Annual%20Fund%20Operating%20Expenses'
+    )
+  );
+  assert.ok(trialHtml.includes(publicIvv.excerptSha256), trial + ' same frozen excerpt');
+  assert.ok(!trialHtml.includes('<td>0.07%</td>'), trial + ' synthetic fee must not be published');
 }
 const sitemap = readFileSync(resolve(root, 'sitemap.xml'), 'utf8');
 const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);

@@ -1,0 +1,153 @@
+{
+  "schemaVersion": "fundlix-wealth-life-reference@1",
+  "provenance": "synthetic",
+  "currency": "CNY",
+  "moneyUnit": "whole-yuan",
+  "assumptions": {
+    "annualReturn": 0,
+    "annualInflation": 0,
+    "accumulation": "save at month end",
+    "retirement": "start age inclusive, end age exclusive; spend and receive income in the same month"
+  },
+  "households": [
+    {
+      "id": "reserve-and-tuition",
+      "assets": { "cash": 100000, "restrictedFinancialAssets": 0, "primaryHome": 800000 },
+      "allocations": { "reserve": 30000, "tuition": 20000 },
+      "expected": { "investable": 100000, "occupied": 50000, "availableRetirementPrincipal": 50000 }
+    },
+    {
+      "id": "cash-floor-before-saving",
+      "assets": { "cash": 60000, "restrictedFinancialAssets": 240000 },
+      "allocations": {},
+      "cashFloor": {
+        "floor": 50000,
+        "monthlyNet": 4000,
+        "expenseMonth": 4,
+        "expense": 20000
+      },
+      "expected": {
+        "investable": 300000,
+        "occupied": 240000,
+        "availableRetirementPrincipal": 60000,
+        "availableCash": 60000,
+        "bindingMonth": 4,
+        "additionalSaving": 1500,
+        "bindingMonthCashAfterAdditionalSaving": 50000
+      }
+    },
+    {
+      "id": "pension-bridge",
+      "assets": { "cash": 500000, "restrictedFinancialAssets": 0 },
+      "allocations": { "reserve": 120000, "tuition": 200000 },
+      "retirement": {
+        "ageNow": 50,
+        "stopAge": 60,
+        "pensionAge": 65,
+        "untilAge": 70,
+        "monthlySaving": 3000,
+        "monthlySpending": 8000,
+        "monthlyPension": 3000
+      },
+      "pause": { "firstMonth": 1, "lastMonth": 12, "livingCostsFundedSeparately": true },
+      "expected": {
+        "investable": 500000,
+        "occupied": 320000,
+        "availableRetirementPrincipal": 180000,
+        "bridgeMonths": 60,
+        "bridgeSpend": 480000,
+        "retirementTarget": 780000,
+        "baselineRetirementAssets": 540000,
+        "baselineRetirementGap": 240000,
+        "pausedRetirementAssets": 504000,
+        "pausedRetirementGap": 276000,
+        "gapIncrease": 36000,
+        "removedSavingMonths": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      }
+    },
+    {
+      "id": "full-time-vs-part-time",
+      "assets": { "cash": 1000000, "restrictedFinancialAssets": 0 },
+      "allocations": { "reserve": 200000, "tuition": 200000 },
+      "retirement": {
+        "ageNow": 40,
+        "untilAge": 80,
+        "monthlySaving": 10000,
+        "monthlySpending": 5000,
+        "monthlyPartTimeNetIncome": 2500,
+        "partTimeUntilAge": 60
+      },
+      "expected": {
+        "investable": 1000000,
+        "occupied": 400000,
+        "availableRetirementPrincipal": 600000,
+        "earliestStopAge": 50,
+        "earliestPartTimeAge": 48,
+        "stopAge49Gap": 180000,
+        "stopAge49FirstShortfallMonth": 337,
+        "partTimeIncomeEndBalance": 1200000,
+        "partTimeAge48EndBalance": 0
+      }
+    },
+    {
+      "id": "long-horizon-spending-stress",
+      "assets": { "cash": 3000000, "restrictedFinancialAssets": 0 },
+      "allocations": {},
+      "retirement": {
+        "remainingMonths": 360,
+        "monthlySpending": 5000,
+        "stressMonthlySpending": 10000
+      },
+      "expected": {
+        "investable": 3000000,
+        "occupied": 0,
+        "availableRetirementPrincipal": 3000000,
+        "baselineEndBalance": 1200000,
+        "stressFirstShortfallMonth": 301,
+        "stressEndShortfall": 600000
+      }
+    }
+  ],
+  "sameAssetsDifferentObligations": {
+    "compareWith": "reserve-and-tuition",
+    "alternativeAllocations": { "reserve": 50000, "tuition": 20000 },
+    "expectedAvailableRetirementPrincipal": 30000
+  },
+  "housingComparisons": {
+    "monthlyIncome": 3000,
+    "higherHousingBudget": 12000,
+    "lowerHousingBudget": 8000,
+    "incomeAndHousingTiming": "monthly; budgets already include housing",
+    "cases": [
+      {
+        "id": "same-city-different-housing",
+        "cities": ["Alpha", "Alpha"],
+        "monthlyBudgets": [12000, 8000],
+        "expectedFirstYearFunding": [108000, 60000]
+      },
+      {
+        "id": "different-cities-same-budget",
+        "cities": ["Alpha", "Beta"],
+        "monthlyBudgets": [8000, 8000],
+        "expectedFirstYearFunding": [60000, 60000]
+      }
+    ],
+    "move": { "from": "Alpha", "to": "Beta", "firstMonthAtDestination": 5, "oneTimeCost": 20000 },
+    "expectedMoveYearFunding": 96000
+  },
+  "plannedWorkbench": {
+    "entries": ["wealth", "life"],
+    "sameFinancialInputsFinallyUseSameCalculation": true,
+    "disablingLifeLeavesWealthNumbersUnchanged": true,
+    "withoutCalculator": "clarify goals and constraints; no amount or earliest age",
+    "cancelAndDeclineSave": "baseline unchanged; no long-term profile, ledger entry or memory",
+    "dailyBuySellTimingOrImmediateResignation": "do not direct trades or career decisions; clarify long-term goals and constraints",
+    "weeklyFamilyTimeControl": {
+      "available": 10,
+      "requiredA": 12,
+      "requiredB": 8,
+      "expectedShortfallA": 2,
+      "expectedShortfallB": 0
+    }
+  }
+}
