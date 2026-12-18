@@ -6,7 +6,7 @@
 
 ## 无凭据的完整演练
 
-需要仓库声明的 Node `>=26.8.1 <27`。在仓库根目录运行，下列目录必须是新的空路径：
+需要仓库声明的 Node `>=26.15.1 <27`。在仓库根目录运行，下列目录必须是新的空路径：
 
 ```sh
 node src/research-recovery-cli.mjs demo init --project /tmp/etf-recovery-demo

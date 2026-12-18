@@ -7,6 +7,8 @@ const browserAssets = new Map(
   [
     'brand-mark',
     'financial-chart-view',
+    'answer-feedback',
+    'clarification',
     'answer-image',
     'markdown',
     'owner-memory',

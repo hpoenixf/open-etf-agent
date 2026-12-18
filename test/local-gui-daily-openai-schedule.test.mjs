@@ -485,3 +485,147 @@ dailyHttpCase(
     await retry.close();
   }
 );
+
+dailyHttpCase(
+  'adding digest consent later never sends the original research-only OpenAI occurrence',
+  async (t, postgres) => {
+    let now = first - 5 * 60_000;
+    const calls = [];
+    const deliveries = [];
+    const env = {
+      ETF_GUI_PROVIDER_KEY: 'synthetic-go-only',
+      ETF_OPENAI_API_KEY: 'synthetic-openai-only',
+      ETF_GUI_DAILY_AUTORUN: '1'
+    };
+    const liveConfig = {
+      gateway: {
+        provider: 'opencode-go-owner',
+        endpoint: go,
+        model: 'fake-go',
+        apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+      },
+      openAIBackup: { profile: 'owner-gpt-6-1-terra@1', maxOutputTokens: 1024, maxAttempts: 6 },
+      limits: { model: 3 }
+    };
+    const ownerDailyDigest = {
+      version: 'synthetic-digest-no-network',
+      recipientPreview: 'f***@test.invalid',
+      async deliver(value) {
+        assert.equal(await value.confirmCurrent(), true);
+        deliveries.push(value.rows);
+        return { status: 'not-dispatched' };
+      }
+    };
+    const workspace = await dailyHttpWorkspace(t, {
+      postgres,
+      env,
+      liveConfig,
+      prefix: 'openai-digest-consent-boundary'
+    });
+    const web = await workspace.launch({
+      processRole: 'web',
+      dailyClock: () => now,
+      ownerDailyDigest
+    });
+    const worker = await startLocalScheduledWorker({
+      projectDir: workspace.projectDir,
+      env: { ...env, ETF_GUI_DAILY_OPENAI_RECURRING: '1' },
+      liveConfig,
+      dailyClock: () => now,
+      ownerDailyDigest,
+      async fetchImpl(url, init) {
+        const target = String(url);
+        calls.push(target);
+        if (target === go) {
+          assert.match(init.body, /ORDINARY DIGEST/);
+          return Response.json({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { role: 'assistant', content: 'ORDINARY ORIGINAL' }
+              }
+            ]
+          });
+        }
+        assert.equal(target, responses);
+        assert.match(init.body, /SELECTED NO DIGEST/);
+        return Response.json({
+          object: 'response',
+          model,
+          status: 'completed',
+          service_tier: 'default',
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'OPENAI ORIGINAL' }]
+            }
+          ],
+          usage: { input_tokens: 30, output_tokens: 10, total_tokens: 40 }
+        });
+      }
+    });
+    t.after(() => worker.close());
+    const token = (await web.daily()).digest.consentToken;
+    assert.equal(
+      (
+        await web.post('/api/daily-digest', {
+          enabled: true,
+          localTime: '10:00',
+          consentToken: token
+        })
+      ).status,
+      200
+    );
+    const ordinaryResponse = await web.post('/api/daily-watch', {
+      question: '【早报】ORDINARY DIGEST',
+      localTime: '09:00',
+      enabled: true,
+      digestEnabled: true,
+      digestConsentToken: token
+    });
+    assert.equal(ordinaryResponse.status, 201);
+    const ordinary = (await ordinaryResponse.json()).id;
+    const selectedInput = {
+      question: '【早报】SELECTED NO DIGEST',
+      localTime: '09:01',
+      enabled: true
+    };
+    const selectedResponse = await web.post('/api/daily-watch', selectedInput);
+    assert.equal(selectedResponse.status, 201);
+    const selected = (await selectedResponse.json()).id;
+    const admin = worker.dailyOpenAIProvider;
+    await admin.approve(selected, await admin.watchRevision(selected), approval);
+
+    now = first + 2 * 60_000;
+    await worker.sweepDaily();
+    await worker.sweepDaily();
+    assert.deepEqual(calls, [go, responses]);
+    const getSelected = async () => (await web.daily()).items.find((row) => row.id === selected);
+    const [before] = (await getSelected()).history;
+    assert.equal(before.status, 'completed');
+    assert.equal(before.emailStatus, 'off');
+    assert.ok(before.runId);
+
+    now = first + 4 * 60_000;
+    const updated = await web.post('/api/daily-watch/' + selected, {
+      ...selectedInput,
+      digestEnabled: true,
+      digestConsentToken: token
+    });
+    assert.equal(updated.status, 200);
+    assert.equal((await getSelected()).digestEnabled, true);
+    now = first + 60 * 60_000;
+    await worker.sweepDigest();
+
+    assert.equal(deliveries.length, 1, 'ordinary digest still runs');
+    assert.deepEqual(
+      deliveries[0].map(({ status, watchId }) => ({ status, watchId })),
+      [{ status: 'completed', watchId: ordinary }],
+      'the existing original OpenAI occurrence is not a member of the later digest'
+    );
+    assert.deepEqual(calls, [go, responses]);
+    assert.deepEqual((await getSelected()).history, [before], 'the original is not rewritten');
+  }
+);

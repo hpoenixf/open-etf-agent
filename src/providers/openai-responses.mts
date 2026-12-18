@@ -28,6 +28,7 @@ type ResponsesConfig = TransportOptions & {
   requireExactUsage?: true;
   observeUsageShape?: (fact: OpenAIResponsesUsageDiagnostic) => void;
   standardTier?: true;
+  pinnedTextModel?: string;
 };
 type InputItem =
   | ReasoningItem
@@ -37,6 +38,11 @@ type InputItem =
 const isList = (v: unknown): v is unknown[] => Array.isArray(v);
 
 export const OPENAI_RESPONSES_MODEL = 'gpt-6.1-terra';
+// Exact documented public snapshot, not a mutable alias. This is intentionally
+// restricted to the new text-only route; PDF and fallback identities stay fixed.
+const publicTextModel = 'gpt-5.4-mini-2026-03-17';
+const isPublicTextModel = (value: unknown): value is typeof publicTextModel =>
+  value === publicTextModel;
 export const OPENAI_OWNER_REQUEST_BYTES = 500 * 1024;
 // Use the registered wire identity, not the failover policy. A primary Responses
 // route never selects an alternate or consumes a Go credential.
@@ -97,19 +103,21 @@ function usageDiagnostic(reply: unknown, projected: unknown, ordinal?: number) {
   };
 }
 export type OpenAIResponsesUsageDiagnostic = ReturnType<typeof usageDiagnostic>;
-function sameRoute(gateway: unknown): gateway is Fields {
+function sameRoute(gateway: unknown, model = route.model): gateway is Fields {
   return (
     closed(gateway) &&
     gateway.mode === 'live' &&
     gateway.protocol === route.protocol &&
-    gateway.model === route.model &&
+    gateway.model === model &&
     gateway.provider === route.provider
   );
 }
 
-export function matchesOpenAIResponsesRoute(gateway: unknown) {
+export function matchesOpenAIResponsesRoute(gateway: unknown, pinnedText = false) {
+  const model = closed(gateway) && isPublicTextModel(gateway.model) ? gateway.model : null;
   return (
-    sameRoute(gateway) &&
+    (pinnedText ? model !== null && sameRoute(gateway, model) : sameRoute(gateway)) &&
+    closed(gateway) &&
     gateway.endpoint === route.endpoint &&
     gateway.apiKeyEnv === route.credentialRef &&
     gateway.stream !== true
@@ -166,8 +174,17 @@ export function validateOpenAIReasoning(items: unknown): asserts items is readon
 function encode(
   { messages, tools, reasoningByCall = {}, finalOnly = false }: GatewayInput,
   maxOutputTokens: number,
+  model: string,
   standardTier?: true
 ) {
+  const pinned = model !== OPENAI_RESPONSES_MODEL;
+  if (
+    pinned &&
+    (tools.length ||
+      Object.keys(reasoningByCall).length ||
+      messages.some((m) => m.role === 'tool' || (m.role === 'assistant' && m.calls)))
+  )
+    fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
   const input: InputItem[] = [];
   const seenCalls = new Set<string>(),
     seenOutputs = new Set<string>();
@@ -216,10 +233,10 @@ function encode(
   }
   if (pending?.size) fail('OPENAI_RESPONSES_INPUT_INVALID');
   return JSON.stringify({
-    model: OPENAI_RESPONSES_MODEL,
+    model,
     store: false,
     stream: false,
-    include: ['reasoning.encrypted_content'],
+    ...(pinned ? {} : { include: ['reasoning.encrypted_content'] }),
     max_output_tokens: maxOutputTokens,
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
@@ -234,11 +251,15 @@ function encode(
   });
 }
 
-function project(reply: unknown, key: string, strictMaximumOutput?: number): Proposal {
+function project(
+  reply: unknown,
+  key: string,
+  model: string,
+  strictMaximumOutput?: number
+): Proposal {
   if (
     !closed(reply) ||
     reply.object !== 'response' ||
-    reply.model !== OPENAI_RESPONSES_MODEL ||
     reply.status !== 'completed' ||
     reply.error != null ||
     reply.incomplete_details != null ||
@@ -247,6 +268,12 @@ function project(reply: unknown, key: string, strictMaximumOutput?: number): Pro
     reply.output.length > 32
   )
     fail('OPENAI_RESPONSES_OUTPUT_INVALID');
+  if (reply.model !== model)
+    fail(
+      model === OPENAI_RESPONSES_MODEL
+        ? 'OPENAI_RESPONSES_OUTPUT_INVALID'
+        : 'OPENAI_RESPONSES_MODEL_MISMATCH'
+    );
   const calls: { id: string; type: 'function'; function: { name: unknown; arguments: unknown } }[] =
       [],
     texts: string[] = [],
@@ -264,6 +291,7 @@ function project(reply: unknown, key: string, strictMaximumOutput?: number): Pro
         encrypted_content: i.encrypted_content
       });
     } else if (i.type === 'function_call') {
+      if (model !== OPENAI_RESPONSES_MODEL) fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
       if (i.status !== 'completed' || !callId(i.call_id)) fail('OPENAI_RESPONSES_OUTPUT_INVALID');
       calls.push({
         id: i.call_id,
@@ -343,7 +371,8 @@ export function createOpenAIResponsesGateway({
   privateReference,
   requireExactUsage,
   observeUsageShape,
-  standardTier
+  standardTier,
+  pinnedTextModel
 }: ResponsesConfig = {}) {
   if (
     authorization?.providerApproved !== true ||
@@ -367,21 +396,26 @@ export function createOpenAIResponsesGateway({
     finalOnlyMaxInputBytes > CHAT_REQUEST_MAX_BYTES
   )
     fail('OPENAI_RESPONSES_CONFIG_INVALID');
+  if (
+    pinnedTextModel !== undefined &&
+    (!isPublicTextModel(pinnedTextModel) || privateReference || ownerRecentContext || standardTier)
+  )
+    fail('OPENAI_RESPONSES_PINNED_MODEL_INVALID');
+  const model = pinnedTextModel ?? OPENAI_RESPONSES_MODEL;
+  const encodeRequest = (input: GatewayInput) =>
+    encode(input, maxOutputTokens, model, standardTier);
   const gateway = {
     mode: 'live' as const,
     inputBudget: Object.freeze({
       maxBytes: maxInputBytes,
-      measure: (input: GatewayInput) =>
-        Buffer.byteLength(encode(input, maxOutputTokens, standardTier))
+      measure: (input: GatewayInput) => Buffer.byteLength(encodeRequest(input))
     }),
     ...(finalOnlyMaxInputBytes > maxInputBytes
       ? {
           finalOnlyInputBudget: Object.freeze({
             maxBytes: finalOnlyMaxInputBytes,
             measure: (input: GatewayInput) =>
-              Buffer.byteLength(
-                encode({ ...input, finalOnly: true }, maxOutputTokens, standardTier)
-              )
+              Buffer.byteLength(encodeRequest({ ...input, finalOnly: true }))
           })
         }
       : {}),
@@ -397,7 +431,7 @@ export function createOpenAIResponsesGateway({
       // Local encoding failures precede transport; do not classify them as
       // unknown provider outcomes or read optional private context first.
       const input = { messages, tools, reasoningByCall, finalOnly };
-      let body = encode(input, maxOutputTokens, standardTier);
+      let body = encodeRequest(input);
       const at = Date.now();
       let response: Response | undefined;
       try {
@@ -411,7 +445,7 @@ export function createOpenAIResponsesGateway({
                 route: {
                   provider: 'openai',
                   endpoint: OPENAI_RESPONSES_ENDPOINT,
-                  model: OPENAI_RESPONSES_MODEL
+                  model
                 },
                 reservation,
                 signal
@@ -420,11 +454,7 @@ export function createOpenAIResponsesGateway({
             const projected = ownerRecentContext?.({ ...input, signal, reservation });
             let accepted = messages;
             if (projected?.current()) {
-              const enriched = encode(
-                { ...input, messages: projected.messages },
-                maxOutputTokens,
-                standardTier
-              );
+              const enriched = encodeRequest({ ...input, messages: projected.messages });
               // Optional untrusted text must not break the ordinary credential or size guards.
               if (Buffer.byteLength(enriched) <= limit && !enriched.includes(apiKey)) {
                 body = enriched;
@@ -432,11 +462,10 @@ export function createOpenAIResponsesGateway({
               }
             }
             if (prefix?.current()) {
-              const enriched = encode(
-                { ...input, messages: [...prefix.messages, ...accepted] },
-                maxOutputTokens,
-                standardTier
-              );
+              const enriched = encodeRequest({
+                ...input,
+                messages: [...prefix.messages, ...accepted]
+              });
               if (Buffer.byteLength(enriched) <= limit && !enriched.includes(apiKey))
                 body = enriched;
             }
@@ -497,15 +526,10 @@ export function createOpenAIResponsesGateway({
             const proposal = project(
               reply,
               apiKey,
+              model,
               requireExactUsage ? maxOutputTokens : undefined
             );
-            captureProviderUsage(
-              proposal,
-              reservation,
-              'responses',
-              OPENAI_RESPONSES_MODEL,
-              proposal.usage
-            );
+            captureProviderUsage(proposal, reservation, 'responses', model, proposal.usage);
             try {
               observeUsageShape?.(
                 usageDiagnostic(reply, proposal.usage, reservation?.modelOrdinal)
@@ -514,7 +538,7 @@ export function createOpenAIResponsesGateway({
             try {
               observeTransport?.({
                 type: 'model-transport',
-                model: OPENAI_RESPONSES_MODEL,
+                model,
                 ordinal: reservation?.modelOrdinal,
                 at,
                 end: Date.now(),
@@ -540,7 +564,7 @@ export function createOpenAIResponsesGateway({
         try {
           observeTransport?.({
             type: 'model-transport',
-            model: OPENAI_RESPONSES_MODEL,
+            model,
             ordinal: reservation?.modelOrdinal,
             at,
             end: Date.now(),

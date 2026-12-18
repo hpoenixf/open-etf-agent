@@ -31,6 +31,7 @@ import {
   createResearchProject,
   updateResearchProject,
   inspectResearchProject,
+  isOpenAITextOnly,
   readProjectJson,
   submitResearchTask,
   workResearchTask,
@@ -47,6 +48,7 @@ import {
   cancelResearchChild
 } from './project.mts';
 import { importProjectSources, loadProjectSources } from './sources.mts';
+import { issuerReport } from './issuer-report.mts';
 import { compareProjectSources } from './source-disagreement.mts';
 import { inspectResearchKnowledge } from './project.mts';
 import { queryImportedKnowledge } from '../knowledge/imported.mts';
@@ -125,6 +127,9 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
   schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
+  run ask --project DIR --run NEW_ID --question TEXT_FILE --approve-provider --approve-data --approve-cost
+      Submit and execute one new source-free direct Responses Run. No fixture or fallback.
+      A failed or ambiguous call is not retried; inspect/read back the original Run.
   run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics]
       Usage diagnostics are opt-in for direct Responses. Shows only new responses' usage
       field states and parsed token counts; null means unknown, not unbilled.
@@ -151,6 +156,8 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   reminder mark-shown|acknowledge --store DIR --id ID --occurrence NUMBER
   reminder defer --store DIR --id ID --occurrence NUMBER --due ISO_INSTANT
   run report|serve --project DIR --run ID [--port NUMBER (serve only)]
+  report compare-etf --project DIR --run ID --start YYYY-MM-DD --as-of YYYY-MM-DD
+  report read-etf --project DIR --run ID --digest SHA256
   report inspect|serve --project DIR --run ID [--port NUMBER (serve only)]
   memory approve-intent --project DIR --operation save|revise|forget --intent ID
       --approve-intent [--text TEXT_FILE] [--entry ID --revision NUMBER]
@@ -190,7 +197,7 @@ cannot be executed by this CLI. Repeat work to resume the SAME run; do not resub
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
 --manifest none selects a separately configured source-free mode. The native
-OpenAI text-only Project uses openAIResponsesProfile "text-only@1" and capabilities
+OpenAI text-only Project uses openAIResponsesProfile "text-only@1" or "text-only-pinned@1" and capabilities
 ["report"]; no PDF, public fetch, memory, tools, or report artifact is attached.
 The OpenCode owner mode remains separate. Both require the usual live approvals.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file
@@ -297,6 +304,7 @@ const specifications = {
     'knowledge-vectors?',
     'skill?'
   ],
+  'run ask': ['project', 'run', 'question', 'approve-provider', 'approve-data', 'approve-cost'],
   'run work': ['project', 'run', 'embedding-runtime?', 'usage-diagnostics?'],
   'run inspect': ['project', 'run'],
   'run memory': ['project', 'run'],
@@ -304,6 +312,8 @@ const specifications = {
   'run respond': ['project', 'run', 'question-id', 'response-id', 'text'],
   'run report': ['project', 'run'],
   'run serve': ['project', 'run', 'port?'],
+  'report compare-etf': ['project', 'run', 'start', 'as-of'],
+  'report read-etf': ['project', 'run', 'digest'],
   'report inspect': ['project', 'run'],
   'report serve': ['project', 'run', 'port?'],
   'memory approve-intent': [
@@ -980,18 +990,46 @@ export async function runResearchCli(
       emit(taskResult(await inspectResearchTask({ projectDir, runId })));
       return 0;
     }
-    if (command === 'run work') {
-      const {
-        definition: { config }
-      } = await inspectResearchTask({ projectDir, runId });
+    if (command === 'run work' || command === 'run ask') {
+      const ask = command === 'run ask';
+      const project = ask ? await inspectResearchProject({ projectDir }) : null;
+      const config = project
+        ? project.config
+        : (await inspectResearchTask({ projectDir, runId })).definition.config;
       if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
-      const diagnostics: OpenAIResponsesUsageDiagnostic[] | null = o['usage-diagnostics']
-        ? []
-        : null;
+      if (
+        ask &&
+        (config.gateway.protocol !== 'responses' ||
+          !isOpenAITextOnly(config) ||
+          config.limits.model !== 1 ||
+          config.limits.maxRounds !== 1)
+      )
+        fail('CLI_ASK_DIRECT_TEXT_PROJECT_REQUIRED');
+      const diagnostics: OpenAIResponsesUsageDiagnostic[] | null =
+        ask || o['usage-diagnostics'] ? [] : null;
       if (diagnostics && config.gateway.protocol !== 'responses')
         fail('CLI_USAGE_DIAGNOSTICS_RESPONSES_ONLY');
       secret = process.env[config.gateway.apiKeyEnv];
       if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+      if (ask && project) {
+        if (!secret.trim() || secret !== secret.trim() || /[\r\n]/.test(secret))
+          fail('CLI_API_KEY_ENV_INVALID');
+        const question = await textFile(o.question!, 16000);
+        if (question.includes(secret)) fail('CLI_API_KEY_IN_QUESTION');
+        await submitResearchTask({
+          projectDir,
+          runId,
+          question,
+          sourceManifestSha256: null,
+          expectedConfigSha256: project.configSha256,
+          requireUnusedRunId: true,
+          authorization: {
+            providerApproved: o['approve-provider'] === true,
+            dataApproved: o['approve-data'] === true,
+            costApproved: o['approve-cost'] === true
+          }
+        });
+      }
       const host = new AbortController(),
         stop = () => host.abort();
       signals.on('SIGINT', stop);
@@ -1015,6 +1053,13 @@ export async function runResearchCli(
         });
         const result = await readableWorkResult(projectDir, runId);
         emit(diagnostics ? { ...result, usageDiagnostics: diagnostics } : result);
+        if (
+          ask &&
+          (result.run?.status !== 'completed' ||
+            !('kind' in result.output) ||
+            result.output.kind !== 'published-answer')
+        )
+          return 1;
       } finally {
         signals.off('SIGINT', stop);
         signals.off('SIGTERM', stop);
@@ -1045,6 +1090,12 @@ export async function runResearchCli(
           text: await textFile(o.text, 16000)
         })
       );
+      return 0;
+    }
+    if (command === 'report compare-etf' || command === 'report read-etf') {
+      const selection =
+        command === 'report read-etf' ? { digest: o.digest } : { start: o.start, asOf: o['as-of'] };
+      emit(await issuerReport({ projectDir, runId }, selection));
       return 0;
     }
     if (command === 'run report' || command === 'report inspect') {

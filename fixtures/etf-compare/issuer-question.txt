@@ -1,0 +1,1 @@
+Compare the two synthetic ETFs ALPHA-A and BETA-B from 2026-10-01 to 2026-10-30 (UTC cutoff). Read both issuer documents. Save a concise report citing both acquired sources in that order as [1] and [2]. Do not use live prices.

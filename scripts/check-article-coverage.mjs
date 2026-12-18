@@ -275,7 +275,7 @@ export function smokeEnvironment(output) {
 }
 async function smoke(root, m, source, identity, confirmation) {
   const [major, minor, patch] = process.versions.node.split('.').map(Number);
-  ensure(major === 26 && (minor > 8 || minor === 8 && patch >= 1), 'Smoke requires Node >=26.8.1 <27; no unsupported-engine pass');
+  ensure(major === 26 && (minor > 15 || minor === 15 && patch >= 1), 'Smoke requires Node >=26.15.1 <27; no unsupported-engine pass');
   await mkdir(join(root, 'test-output'), { recursive: true });
   const output = await mkdtemp(join(root, 'test-output', 'article-coverage-'));
   const results = {}; const cache = new Map(); const started = Date.now();

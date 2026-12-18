@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=22.23.2 <23 || >=24.12.0 <25 || >=26.8.1 <27"
+    "node": ">=22.23.2 <23 || >=24.12.0 <25 || >=26.15.1 <27"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -19,6 +19,7 @@
     "temporal": "node src/temporal-cli.mjs",
     "research:template": "node src/research-suite/template-cli.mjs",
     "research:workbench": "node src/research-suite/workbench-cli.mjs",
+    "wealth:cashfloor": "node src/finance/cashfloor-cli.mts",
     "portfolio:scenario": "node src/portfolio-scenario-cli.mjs",
     "research": "node src/research-cli.mjs",
     "wind:fund": "node src/wind-fund-cli.mjs",

@@ -4,7 +4,7 @@ The desktop and mobile browser workspace is a **local, single-operator offline d
 
 ## Start
 
-Use Node 26.8.1–26.x and the locked dependencies. Point the GUI at a new directory for its synthetic demo. Choose a path with no symbolic links, including its parent directories. To reopen the same workspace, reuse the directory and port. The GUI accepts only its own offline Project configuration. The application state
+Use Node 26.15.1–26.x and the locked dependencies. Point the GUI at a new directory for its synthetic demo. Choose a path with no symbolic links, including its parent directories. To reopen the same workspace, reuse the directory and port. The GUI accepts only its own offline Project configuration. The application state
 uses PostgreSQL even with the synthetic sources; no model key is needed.
 
 1. Follow [Prepare a new project](hosted-project-postgres.md#prepare-a-new-project)

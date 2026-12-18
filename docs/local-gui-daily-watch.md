@@ -38,7 +38,7 @@
 
 ## 可选：单条追踪选择 OpenAI
 
-默认仍走 Go；不改任何既有任务或原报告。专用 PostgreSQL Worker 可通过受信的运维代码，为一条明确标为早报/晚报、未配置邮件或摘要的追踪批准未来执行。普通工作台请求不能做这个审批。这不改变普通聊天、投研、摘要或邮件。
+默认仍走 Go；不改任何既有任务或原报告。专用 PostgreSQL Worker 可通过受信的运维代码，为一条明确标为早报/晚报、未配置邮件或摘要的追踪批准未来执行。普通工作台请求不能做这个审批。这不改变普通聊天、投研、摘要或邮件。已生成的 OpenAI 追踪只保留在工作台；后来开启摘要也不会把旧报告加入摘要。
 
 - DBA 可先应用 `scripts/deploy/postgres-daily-provider-grants.sql`；普通 Go 工作台不需要这份可选迁移。专用 Worker 必须已经配置独立 OpenAI Responses 适配器且未启用私有连通工具。只对该 Worker 显式设置 `ETF_GUI_DAILY_OPENAI_RECURRING=1`。不要改 Project 配置来强行迁移历史任务。
 - `startLocalScheduledWorker` 的受信调用者通过 `dailyOpenAIProvider.watchRevision(id)` 读取此定义的版本，用 `approve(id, revision, approval)` 写入授予。批准契约的闭合字段如下，不含密钥或收件人；实际值必须来自运维人的明确确认，不能由模型或用户消息推断。

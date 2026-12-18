@@ -17,7 +17,7 @@
 
 [Try the no-key workspace](#try-workspace) or [run the offline CLI](#quickstart).
 
-[Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Module map](#module-map)
+[Product guide](https://hpoenixf.com/fundlix/) · [No setup: verify one IVV disclosure](https://hpoenixf.com/fundlix/try/#ivv-disclosure) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Module map](#module-map)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
@@ -27,7 +27,7 @@
 <a id="quickstart"></a>
 ## Quickstart
 
-For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.8.1+ within Node 26**, plus npm. The demo needs no model key after installation. Keep Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) still require **26.11.1**.
+For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
 POSIX shell:
 
@@ -96,7 +96,7 @@ No trade execution. Verify findings against original sources. Trusted plugins ru
 [Verification records](docs/verification/README.md) specify what each build tested. Completion does not establish financial accuracy or production readiness.
 
 <a id="live-entry"></a>
-Live research requires your own authorized provider. The [validation runner](docs/live-validation.md) is for fixed-input verification, not ordinary use. No inherited key, data or budget access.
+Choose the [offline demo or real Research CLI](docs/research-cli-start.md). Real questions use your authorized provider and never fall back to a fixture.
 
 <a id="documentation"></a>
 ## Go deeper

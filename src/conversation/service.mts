@@ -1,3 +1,10 @@
+import {
+  type AnswerReference,
+  eligibleAnswer,
+  isAnswerReference,
+  invalidAnswerReference,
+  withSelectedAnswer
+} from './answer-reference.mts';
 import type { DailyContext } from './daily-context.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
 import { dailySlot } from '../gui-host/daily-watch.mts';
@@ -20,6 +27,7 @@ type ReviewPointer = { directory: string; runId: string };
 type DisplayScope = ConversationRef & { isWorking?: (messageId: string) => boolean };
 type DisplayPage = DisplayScope & { before?: string; through?: string };
 type OwnerFeatures = {
+  answerReference?: AnswerReference;
   chatFirstHop?: 'openai-responses@1';
   chartSkill?: string;
   researchDepth?: string;
@@ -639,7 +647,12 @@ async function ownerPreviousTurns(loc: Location, messageId: string, configSha256
     const prior = await intent(loc, name.slice(0, -5));
     // An attached turn or authority revision forms a boundary, even if an
     // older turn used the current config. Never carry local material excerpts.
-    if (prior.input.sourceManifestSha256 !== null || prior.configSha256 !== configSha256) break;
+    if (
+      prior.input.answerReference ||
+      prior.input.sourceManifestSha256 !== null ||
+      prior.configSha256 !== configSha256
+    )
+      break;
     let state;
     try {
       state = await checkedTask(loc, prior);
@@ -673,6 +686,42 @@ async function ownerPreviousTurns(loc: Location, messageId: string, configSha256
   }
   return turns;
 }
+async function resolveSelectedAnswer(loc: Location, ref: AnswerReference, configSha256: string) {
+  try {
+    const source = await location(loc.projectDir, ref.conversationId);
+    const record = await intent(source, ref.messageId);
+    if (
+      source.meta.projectId !== loc.meta.projectId ||
+      record.messageId !== ref.messageId ||
+      record.runId !== ref.runId ||
+      record.configSha256 !== configSha256
+    )
+      invalidAnswerReference();
+    const { run } = await checkedTask(source, record);
+    const output = await readResearchOutput({ projectDir: loc.projectDir, runId: record.runId });
+    const original = eligibleAnswer({ input: record.input, run, output });
+    if (!original || original.revision !== ref.revision || original.bodySha256 !== ref.bodySha256)
+      invalidAnswerReference();
+    return original.text;
+  } catch (error) {
+    const code = fileCode(error);
+    if (
+      code &&
+      [
+        'ENOENT',
+        'SESSION_NOT_FOUND',
+        'UNKNOWN_RUN',
+        'CONVERSATION_PROJECT_MISMATCH',
+        'CONVERSATION_ADMITTED_SESSION_UNAVAILABLE',
+        'CONVERSATION_TASK_MISMATCH',
+        'CONVERSATION_MESSAGE_CHANGED',
+        'PROJECT_REPORT_NOT_READY'
+      ].includes(code)
+    )
+      invalidAnswerReference();
+    throw error;
+  }
+}
 export async function submitConversationMessage({
   projectDir,
   conversationId,
@@ -694,6 +743,7 @@ export async function submitConversationMessage({
   skillId,
   approveGeminiPublic,
   enableOwnerClarification,
+  answerReference,
   ownerMemoryCapture,
   materialSelectionId
 }: SubmitMessage) {
@@ -905,7 +955,33 @@ export async function submitConversationMessage({
       !authorization?.costApproved)
   )
     fail('CONVERSATION_MEMORY_CAPTURE_UNAVAILABLE');
+  if (
+    answerReference !== undefined &&
+    (!isAnswerReference(answerReference) ||
+      !loc.postgres ||
+      !freeform ||
+      dailyResearch !== undefined ||
+      approveGeminiPublic ||
+      captureBinding ||
+      !authorization?.providerApproved ||
+      !authorization?.dataApproved ||
+      !authorization?.costApproved ||
+      (answerReference.conversationId === conversationId &&
+        answerReference.messageId === messageId))
+  )
+    invalidAnswerReference();
   const input: MessageInput = {
+    ...(answerReference
+      ? {
+          answerReference: {
+            conversationId: answerReference.conversationId,
+            messageId: answerReference.messageId,
+            runId: answerReference.runId,
+            revision: answerReference.revision,
+            bodySha256: answerReference.bodySha256
+          }
+        }
+      : {}),
     ...(chatFirstHop ? { chatFirstHop } : {}),
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(materialSelectionId === undefined ? {} : { materialSelectionId }),
@@ -924,6 +1000,21 @@ export async function submitConversationMessage({
     ...(dailyOpenAIPrimary ? { dailyOpenAIApprovalSha256: dailyOpenAIPrimary.approvalSha256 } : {}),
     ...(continuationOfMessageId === null ? {} : { continuationOfMessageId })
   };
+  // Validate a new choice before reserving the message ID. An acknowledged
+  // request is identified by its frozen tuple, not today's source state.
+  let citedText, citedConfig;
+  if (input.answerReference) {
+    let prior;
+    try {
+      prior = await intent(loc, messageId);
+    } catch (e) {
+      if (fileCode(e) !== 'ENOENT') throw e;
+    }
+    if (!prior) {
+      citedConfig = (await inspectResearchProject({ projectDir: loc.projectDir })).configSha256;
+      citedText = await resolveSelectedAnswer(loc, input.answerReference, citedConfig);
+    }
+  }
   await immutable(loc.directory, messageId + '.request.json', {
     schemaVersion: 'conversation-request@1',
     projectId: loc.meta.projectId,
@@ -940,6 +1031,7 @@ export async function submitConversationMessage({
     if (fileCode(e) !== 'ENOENT') throw e;
   }
   if (!record) {
+    if (citedConfig && admittedProject.configSha256 !== citedConfig) invalidAnswerReference();
     if (admittedProject.config.capabilities.includes('schedule'))
       fail('CONVERSATION_SCHEDULE_UNSUPPORTED');
     let context: Excerpt | null = null,
@@ -1231,18 +1323,20 @@ export async function submitConversationMessage({
       ? text
       : daily
         ? buildDailyQuestion(text, daily, priorText, dailyBrief)
-        : freeform
-          ? buildOwnerFollowupQuestion(
-              text,
-              await ownerPreviousTurns(loc, messageId, admittedProject.configSha256)
-            )
-          : PREFIX +
-            JSON.stringify({
-              request: text,
-              previousReport: context,
-              advisoryReview: advice,
-              ...(continuation ? { continuation } : {})
-            });
+        : input.answerReference
+          ? withSelectedAnswer(text, citedText ?? invalidAnswerReference())
+          : freeform
+            ? buildOwnerFollowupQuestion(
+                text,
+                await ownerPreviousTurns(loc, messageId, admittedProject.configSha256)
+              )
+            : PREFIX +
+              JSON.stringify({
+                request: text,
+                previousReport: context,
+                advisoryReview: advice,
+                ...(continuation ? { continuation } : {})
+              });
     if (Buffer.byteLength(question) > 16000) fail('CONVERSATION_CONTEXT_TOO_LARGE');
     // Freeze the display label with the authenticated intent, never reconstruct it
     // from the current deployment's settings when opening a saved brief.
@@ -1530,6 +1624,7 @@ export async function readConversationInput({ projectDir, conversationId, messag
     record = await intent(loc, messageId);
   return {
     text: record.input.text,
+    ...(record.input.answerReference ? { answerReference: record.input.answerReference } : {}),
     ...(record.input.chatFirstHop ? { chatFirstHop: record.input.chatFirstHop } : {}),
     ...(record.input.ownerMemoryCaptureBinding
       ? { ownerMemoryCaptureBinding: record.input.ownerMemoryCaptureBinding }
@@ -1696,6 +1791,14 @@ export async function inspectConversationQuestion({
     questionId
   });
 }
+export function conversationResponseIdentity(
+  projectId: string,
+  conversationId: string,
+  responseId: string
+) {
+  return 'conversation-response-' + hash([projectId, conversationId, responseId]).slice(0, 40);
+}
+
 export async function respondConversationQuestion({
   projectDir,
   conversationId,
@@ -1726,8 +1829,7 @@ export async function respondConversationQuestion({
   };
   // A global deterministic response identity prevents changing the reply target
   // when a response is repeated in another message or question.
-  const durableId =
-    'conversation-response-' + hash([loc.meta.projectId, conversationId, responseId]).slice(0, 40);
+  const durableId = conversationResponseIdentity(loc.meta.projectId, conversationId, responseId);
   if (
     typeof text !== 'string' ||
     !text.trim() ||

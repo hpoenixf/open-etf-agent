@@ -130,7 +130,15 @@ import {
   readMaterialSelection,
   resolveMaterialSelectionForSubmit
 } from '../research-project/material-selection.mts';
-import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
+import { ownerClarification, prepareOwnerResponse } from './owner-clarification.mts';
+import {
+  eligibleAnswer,
+  isAnswerReference,
+  type AnswerReference
+} from '../conversation/answer-reference.mts';
+import { ownerAnswerFeedback } from '../feedback/workspace.mts';
+import { sha256 } from '../artifacts/source.mts';
+import { verifiedPostgresTables } from '../postgres/async-transaction.mts';
 import { dailyTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
@@ -161,7 +169,7 @@ type Outlook = {
   kind?: string;
   publicationStatus?: string | null;
   answer?: { text?: string; warning?: string };
-  publication?: { content?: { text?: string } };
+  publication?: { content?: { text?: string }; receipt?: { revision?: number } };
   report?: { text: string; sha256: string } | null;
   deliveryWarning?: string;
   revision?: {
@@ -188,6 +196,7 @@ type MailJob = {
   signal: AbortSignal;
 };
 type WebSubmission = {
+  answerReference?: AnswerReference;
   projectDir: string;
   conversationId: string;
   messageId: string;
@@ -318,6 +327,9 @@ const eventsPath = new RegExp(
 const reportPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/report[.]md$'
 );
+const feedbackPath = new RegExp(
+  '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/feedback$'
+);
 const usagePath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/usage$'
 );
@@ -332,7 +344,7 @@ const actionPath = new RegExp(
     routeId +
     ')/messages(?:/(' +
     routeId +
-    ')/(work|cancel|confirm-memory))?$'
+    ')/(work|cancel|confirm-memory|clarification))?$'
 );
 const config = {
   schemaVersion: 'research-project@1',
@@ -359,6 +371,8 @@ const assets = new Map([
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
+  ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
+  ['/answer-feedback.mjs', ['answer-feedback.mjs', 'text/javascript']],
   ['/request-usage.mjs', ['request-usage.mjs', 'text/javascript']],
   ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']],
   ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']],
@@ -408,12 +422,24 @@ async function inputFor(req: IncomingMessage): Promise<Record<string, unknown> |
 }
 const readableDelivery = (output: ReturnType<typeof projectedOutput> | null) =>
   Boolean(output?.answer || output?.report?.text);
-function projectedOutput(output: Outlook) {
+function projectedOutput(output: Outlook, feedback = false) {
   const answer = output.answer ?? output.publication?.content;
   return {
     kind: output.kind,
     publicationStatus: output.publicationStatus ?? null,
     answer: answer?.text ?? null,
+    ...(feedback &&
+    output.publicationStatus === 'published' &&
+    answer?.text &&
+    answer.text === output.publication?.content?.text &&
+    output.publication.receipt?.revision
+      ? {
+          feedbackTarget: {
+            revision: output.publication.receipt.revision,
+            bodySha256: sha256(answer.text)
+          }
+        }
+      : {}),
     report: output.report
       ? {
           text: output.report.text,
@@ -668,7 +694,9 @@ async function openWorkspace(
   const postgresUrl = configuredProjectPostgresUrl();
   if (expectedExistingProjectId !== undefined && (scope !== 'mount' || !postgresUrl))
     reject(409, 'GUI_EXISTING_PROJECT_BINDING');
-  if (postgresUrl) await verifyPostgresRuntime(postgresUrl, freeform ? dailyTables : []);
+  const qualifiedTables = postgresUrl
+    ? await verifiedPostgresTables(postgresUrl, freeform ? dailyTables : [])
+    : [];
   const demo = await guiProject(
     configuredProjectDir,
     expectedConfig,
@@ -684,6 +712,9 @@ async function openWorkspace(
     'cache-control': 'private, no-store',
     vary: 'Cookie, X-Owner-Timeline-Workspace'
   };
+  const authenticatedOwnerResearch =
+    authenticatedMount && freeform && demo.persistence === 'postgres@1';
+  const feedbackEnabled = authenticatedMount && qualifiedTables.includes('answer_feedback_events');
   const savedResearch = authenticatedMount;
   const savedAssets: [string, [string, string]][] = savedResearch
     ? [
@@ -1093,11 +1124,19 @@ async function openWorkspace(
         error = m.outputError;
       if (m.output) {
         try {
-          output = projectedOutput(m.output);
+          output = projectedOutput(m.output, feedbackEnabled);
         } catch {
           error = 'OUTPUT_READ_FAILED';
         }
       }
+      const source =
+        authenticatedOwnerResearch &&
+        !error &&
+        run &&
+        m.output &&
+        m.configSha256 === demo.configSha256
+          ? eligibleAnswer({ input, run, output: m.output })
+          : undefined;
       const status = run?.status ?? 'admission-pending';
       const effectiveResearchIntent = observedResearchRoute(input, run);
       const deepProgress = readDeepResearchProgress(
@@ -1124,6 +1163,14 @@ async function openWorkspace(
           : undefined;
       const busy = isWorking(m.messageId) || (status === 'active' && workerWasRunning);
       // Project only the action, not checkpoints, receipts, lease details or credentials.
+      const question =
+        authenticatedOwnerResearch && input.enableOwnerClarification && run
+          ? await ownerClarification(
+              { projectDir, projectId: demo.projectId, conversationId, messageId: m.messageId },
+              run
+            )
+          : undefined;
+      let canAnswer = false;
       let recoveryAction;
       if (
         run?.status === 'active' &&
@@ -1133,18 +1180,33 @@ async function openWorkspace(
       ) {
         const decision = await readConversationRecovery(projectDir, run);
         if (
-          decision.canResume &&
+          (decision.canResume || (decision.action === 'await-response' && question)) &&
           (await recoverySource(input, attachment)) !== false &&
           (!input.ownerMemoryCaptureBinding ||
             ownerCaptureBinding(await captureAuthority(req, conversationId, m.messageId, input)) ===
               input.ownerMemoryCaptureBinding)
-        )
-          recoveryAction = decision.action;
+        ) {
+          if (decision.canResume) recoveryAction = decision.action;
+          else if (question?.view.state === 'received') recoveryAction = 'resume';
+          else canAnswer = question?.view.state === 'waiting';
+        }
       }
       messages.push({
         ...(memoryCapture ? { memoryCapture } : {}),
         id: m.messageId,
         runId: m.runId,
+        ...(source
+          ? {
+              answerReference: {
+                conversationId,
+                messageId: m.messageId,
+                runId: m.runId,
+                revision: source.revision,
+                bodySha256: source.bodySha256
+              }
+            }
+          : {}),
+        ...(input.answerReference ? { referencedAnswer: input.answerReference } : {}),
         status,
         phase: run?.snapshot?.phase ?? null,
         // Durable output may already be readable while the worker still owns
@@ -1152,6 +1214,7 @@ async function openWorkspace(
         code: run?.snapshot?.code ?? null,
         working: busy,
         ...(recoveryAction ? { recoveryAction } : {}),
+        ...(question ? { clarification: { ...question.view, canAnswer } } : {}),
         question: input.text,
         ...(input.dailyResearch && dailyBriefLabel(input.text)
           ? { brief: { window: m.briefWindow } }
@@ -1933,6 +1996,43 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      const feedbackMatch = feedbackPath.exec(target);
+      if (feedbackMatch) {
+        if (!feedbackEnabled || !timelineScope) reject(404, 'NOT_FOUND');
+        if (requestedTimelineScope !== timelineScope)
+          return send(
+            412,
+            { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' },
+            undefined,
+            timelineHeaders
+          );
+        if (req.headers['sec-fetch-site'] === 'cross-site') reject(403, 'GUI_ORIGIN_REQUIRED');
+        const input = req.method === 'POST' ? await inputFor(req) : undefined;
+        const [, conversationId, messageId] = feedbackMatch;
+        try {
+          const view = await ownerAnswerFeedback(
+            { projectDir, projectId: demo.projectId, conversationId, messageId },
+            input
+          );
+          return send(200, view, undefined, timelineHeaders);
+        } catch (error) {
+          const code = errorCode(error);
+          if (
+            [
+              'ENOENT',
+              'UNKNOWN_RUN',
+              'CONVERSATION_PROJECT_MISMATCH',
+              'ANSWER_FEEDBACK_NOT_FOUND'
+            ].includes(code)
+          )
+            return send(404, { error: 'NOT_FOUND' }, undefined, timelineHeaders);
+          if (code === 'ANSWER_FEEDBACK_INPUT')
+            return send(400, { error: code }, undefined, timelineHeaders);
+          if (code === 'ANSWER_FEEDBACK_STALE' || code === 'ANSWER_FEEDBACK_NOT_PUBLISHED')
+            return send(409, { error: code }, undefined, timelineHeaders);
+          return send(503, { error: 'ANSWER_FEEDBACK_UNAVAILABLE' }, undefined, timelineHeaders);
+        }
+      }
       if (
         pathname === '/api/research-materials' ||
         pathname.startsWith('/api/research-materials/')
@@ -2354,6 +2454,17 @@ async function openWorkspace(
         const input = await inputFor(req);
         if (needsConsent && input?.approveLive !== true) reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
         const hasPdf = acceptsPdf && Object.hasOwn(input ?? {}, 'attachmentId');
+        const hasAnswer = Object.hasOwn(input ?? {}, 'answerReference');
+        if (hasAnswer && (!authenticatedOwnerResearch || !timelineScope))
+          reject(400, 'INVALID_MESSAGE');
+        if (hasAnswer && requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const answerReference =
+          hasAnswer && isAnswerReference(input?.answerReference)
+            ? input.answerReference
+            : undefined;
+        if (hasAnswer && (!answerReference || hasPdf || input?.approveGeminiPublic !== undefined))
+          reject(400, 'INVALID_ANSWER_REFERENCE');
         const hasSelection = materialPreflight && Object.hasOwn(input ?? {}, 'materialSelectionId');
         const selectionId =
           hasSelection && typeof input?.materialSelectionId === 'string'
@@ -2367,6 +2478,7 @@ async function openWorkspace(
               ? [
                   'messageId',
                   'question',
+                  ...(hasAnswer ? ['answerReference'] : []),
                   ...(Object.hasOwn(input ?? {}, 'approveGeminiPublic')
                     ? ['approveGeminiPublic']
                     : []),
@@ -2447,6 +2559,8 @@ async function openWorkspace(
               if (errorCode(error) !== 'ENOENT') throw error;
             }
           }
+          if (retry && !isDeepStrictEqual(priorInput?.answerReference, answerReference))
+            reject(409, 'CONVERSATION_ID_CONFLICT');
           if (retry && priorInput?.materialSelectionId !== input.materialSelectionId)
             reject(409, 'CONVERSATION_ID_CONFLICT');
           let attachment: { id: string } | null = null;
@@ -2504,7 +2618,7 @@ async function openWorkspace(
                       ? OWNER_CHART_AUTO
                       : undefined;
           const ownerMemoryCapture =
-            retry && !priorInput?.ownerMemoryCaptureBinding
+            answerReference || (retry && !priorInput?.ownerMemoryCaptureBinding)
               ? undefined
               : await captureAuthority(req, conversationId, input.messageId, {
                   text: input.question,
@@ -2520,6 +2634,7 @@ async function openWorkspace(
             projectDir,
             conversationId,
             messageId: input.messageId,
+            ...(answerReference ? { answerReference } : {}),
             ownerMemoryCapture,
             text: input.question,
             sourceManifestSha256: sourceId,
@@ -2578,6 +2693,7 @@ async function openWorkspace(
               ownerAdmission &&
               !attachment &&
               !input.approveGeminiPublic &&
+              !answerReference &&
               !ownerMemoryCapture
                 ? await bindOwnerRecentContext(ownerRecentContext, req, {
                     projectId: demo.projectId,
@@ -2592,7 +2708,12 @@ async function openWorkspace(
               ownerMemoryCapture,
               attachment,
               attachedContext,
-              processRole === 'web' && live && freeform && !attachment && !input.approveGeminiPublic
+              processRole === 'web' &&
+                live &&
+                freeform &&
+                !attachment &&
+                !answerReference &&
+                !input.approveGeminiPublic
                 ? await bindOwnerMemoryRecall(
                     ownerMemoryRecall,
                     req,
@@ -2612,17 +2733,25 @@ async function openWorkspace(
           submitting.delete(inputKey);
         }
       }
+      const answering = action === 'clarification';
+      if (answering) {
+        if (!authenticatedOwnerResearch || !timelineScope) reject(404, 'NOT_FOUND');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+      }
       const actionInput = await inputFor(req);
       if (needsConsent && action === 'work' && actionInput?.approveLive !== true)
         reject(400, 'GUI_LIVE_APPROVAL_REQUIRED');
       // The browser echoes its displayed Run only as a precondition. Resolve
       // authority from authenticated Project + conversation + message, never this field.
       const bindRun =
-        action === 'work' &&
-        (authenticatedMount || Object.hasOwn(actionInput ?? {}, 'expectedRunId'));
+        answering ||
+        (action === 'work' &&
+          (authenticatedMount || Object.hasOwn(actionInput ?? {}, 'expectedRunId')));
       if (
         !exact(actionInput, [
           ...(needsConsent && action === 'work' ? ['approveLive'] : []),
+          ...(answering ? ['questionId', 'questionHash', 'responseId', 'text'] : []),
           ...(bindRun ? ['expectedRunId'] : [])
         ])
       )
@@ -2641,6 +2770,12 @@ async function openWorkspace(
       }
       if (bindRun && actionInput.expectedRunId !== run?.runId)
         reject(412, 'GUI_ORIGINAL_RUN_CHANGED');
+      const ref = { projectDir, projectId: demo.projectId, conversationId, messageId };
+      if (answering && (!turn.input.enableOwnerClarification || turn.input.dailyResearch))
+        reject(404, 'NOT_FOUND');
+      const response =
+        answering && run ? await prepareOwnerResponse(ref, run, actionInput) : undefined;
+      if (response?.receipt) return send(200, response.receipt, undefined, timelineHeaders);
       if (!run || run.status !== 'active') reject(409, 'RUN_NOT_ACTIVE');
       const retryKey = workKey(conversationId, messageId);
       reserve(retryKey);
@@ -2667,13 +2802,31 @@ async function openWorkspace(
           ?.task?.run;
         if (!current || current.runId !== run.runId) reject(412, 'GUI_ORIGINAL_RUN_CHANGED');
         if (working.has(retryKey)) reject(409, 'GUI_WORKER_BUSY');
-        if (
-          turn.input.dailyResearch ||
-          !(await readConversationRecovery(projectDir, current)).canResume
-        )
-          reject(409, 'GUI_RECOVERY_UNAVAILABLE');
+        if (turn.input.dailyResearch) reject(409, 'GUI_RECOVERY_UNAVAILABLE');
+        const decision = await readConversationRecovery(projectDir, current);
+        let receipt;
+        if (response?.accept) {
+          if (
+            decision.action !== 'await-response' ||
+            current.snapshot.responseQuestion !== actionInput.questionId
+          )
+            reject(409, 'GUI_CLARIFICATION_CHANGED');
+          receipt = await response.accept();
+        } else if (!decision.canResume) {
+          // A process can stop after persisting a reply but before starting the
+          // worker. Allow an explicit continue only for this unadopted receipt.
+          if (
+            !authenticatedOwnerResearch ||
+            !turn.input.enableOwnerClarification ||
+            decision.action !== 'await-response' ||
+            (await ownerClarification(ref, current))?.view.state !== 'received'
+          )
+            reject(409, 'GUI_RECOVERY_UNAVAILABLE');
+        }
         begin(conversationId, messageId, sourceId as string | null, ownerMemoryCapture, attachment);
-        return send(202, { id: messageId });
+        return receipt
+          ? send(200, receipt, undefined, timelineHeaders)
+          : send(202, { id: messageId });
       } finally {
         submitting.delete(retryKey);
       }
@@ -2699,7 +2852,7 @@ async function openWorkspace(
         declaredStatus ??
         (code === 'ENOENT' || code === 'UNKNOWN_RUN'
           ? 404
-          : code.includes('ID_CONFLICT')
+          : code.includes('ID_CONFLICT') || code === 'CONVERSATION_ANSWER_UNAVAILABLE'
             ? 409
             : code === 'CONVERSATION_GEMINI_PUBLIC_SCOPE'
               ? 400

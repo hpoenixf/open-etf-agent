@@ -548,9 +548,12 @@ export async function openPostgresDailyWatch(
           if (!day) return false;
           const confirmed = new Set(
             (
-              await tx.query<{ id: string }>('SELECT id FROM daily_watch WHERE digest_version=$1', [
-                version
-              ])
+              await tx.query<{ id: string }>(
+                `SELECT w.id FROM daily_watch w
+            LEFT JOIN daily_occurrence o ON o.watch_id=w.id AND o.day=$2
+            WHERE w.digest_version=$1 AND (to_jsonb(o)->>'provider_binding') IS NULL`,
+                [version, date]
+              )
             ).rows.map((x) => x.id)
           );
           return (JSON.parse(day.rows_json) as DigestRow[]).every((row) =>
@@ -570,9 +573,14 @@ export async function openPostgresDailyWatch(
             (await tx.query('SELECT 1 FROM daily_digest_day WHERE day=$1', [date])).rowCount
           )
             return null;
+          // Consent changed later cannot deliver an earlier research-only OpenAI
+          // occurrence. JSON projection treats the optional column as absent
+          // on the original schema, preserving existing Go Digest behavior.
           const watches = await tx.query<SlotWatch>(
             `SELECT w.id,w.local_time,w.enabled,w.config_version,w.after_ms,o.status,o.conversation_id,o.message_id,o.run_id
-         FROM daily_watch w LEFT JOIN daily_occurrence o ON o.watch_id=w.id AND o.day=$1 WHERE w.digest_version=$2 ORDER BY w.local_time,w.position`,
+         FROM daily_watch w LEFT JOIN daily_occurrence o ON o.watch_id=w.id AND o.day=$1
+         WHERE w.digest_version=$2 AND (to_jsonb(o)->>'provider_binding') IS NULL
+         ORDER BY w.local_time,w.position`,
             [date, version]
           );
           const rows = watches.rows.map((x) => digestRow(x, current, dailySlot, profile, autorun));

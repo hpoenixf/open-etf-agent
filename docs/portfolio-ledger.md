@@ -2,7 +2,7 @@
 
 The v1.0.26 candidate extends the v1.0.14 read-only portfolio foundation. It adds private immutable import versions, explicit anomaly review, dated comparisons and a read-only conversational adapter. All example account identifiers and amounts under `fixtures/portfolio-ledger` are synthetic. The implementation never fetches account balances or sends holdings to a model.
 
-Use Node 26.11.1 and the repository's locked installation. After `npm run build`, the same entry is `node dist/src/portfolio-ledger/cli.mjs`. Run `node src/portfolio-ledger/cli.mjs help` for all commands. Keep the store outside this checkout, with mode 0700; input, review and composition files require mode 0600 and must belong to the local OS user. The CLI has no owner/visitor override flag.
+Use a [supported Node.js version](../README.md#quickstart) and the repository's locked installation. After `npm run build`, the same entry is `node dist/src/portfolio-ledger/cli.mjs`. Run `node src/portfolio-ledger/cli.mjs help` for all commands. Keep the store outside this checkout, with mode 0700; input, review and composition files require mode 0600 and must belong to the local OS user. The CLI has no owner/visitor override flag.
 
 ## Import and review
 
