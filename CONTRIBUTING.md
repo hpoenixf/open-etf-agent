@@ -8,9 +8,21 @@ are examples, not a list of unclaimed tasks.
 
 先从上面的列表选一项，查看讨论和关联 PR，避免重复工作。改动范围看具体 Issue，下面的示例不代表任务还没人做。
 
+### Link your pull request / 关联 PR
+
+Every Fundlix issue has a shorthand based on its GitHub issue number: issue #123 is `FLX-123`. It is an alias, not a second numbering system. If useful, title the PR `FLX-123: short summary`.
+
+For ordinary, non-starter issues, you can open a PR directly without claiming first. Use GitHub's native association: `Refs #123` for partial work, or `Closes #123` only if merging into the default branch fully completes the issue. You can also link the PR manually in the issue's **Development** panel. A direct PR is reviewed normally; opening one does not reserve the issue. Starter issues still use the claiming process below, and previously opened unsolicited PRs are reviewed manually.
+
+每个 Fundlix Issue 的别名由 GitHub 编号直接决定：#123 就是 `FLX-123`，没有第二套编号。PR 标题可用 `FLX-123: 简述`。普通任务无需先认领，可以直接开 PR。部分完成写 `Refs #123`；只有 PR 合入默认分支后能完整关闭任务时，才写 `Closes #123`。也可以在 Issue 的 **Development** 区手动关联。先开 PR 不代表已认领；新人任务仍按下文流程，已经提交的未认领 PR 继续人工评审。
+
 ### Claim a starter issue / 认领新人任务
 
 Read the **Claiming** block at the top of each new starter issue before starting work, even if you use an AI tool to help. In the first 48 hours, a marked easy or intermediate issue is reserved for contributors with no previously merged Fundlix PR. Comment to claim; wait for maintainer confirmation, and hold at most one active claim at a time. After the stated deadline, an unclaimed issue opens to everyone. Starter feature tasks are open to everyone immediately. Existing claims and older issues are not changed. The same rules apply whether you work manually or with AI assistance; an already submitted PR is reviewed, not automatically rejected.
+
+To request review, post a standalone `/claim` on a qualifying issue. The intake workflow records the request in its Actions summary and may mark the issue with the existing `claim: review` label. It does not expire claims. The issue discussion and maintainer confirmation remain authoritative. The only automatic confirmation is a maintainer-opted-in **Build** issue bearing both `good first issue` and `claim:auto`: a lone eligible request may be assigned and then answered by the workflow. First-time-priority or unclear issues still need a maintainer. Before opting in, maintainers must reconcile existing prose-only claims into current assignments and ensure the issue has the canonical Build header. An unacknowledged request remains visible in its original comment; reassess it in the manual audit, not by reposting.
+
+请在符合条件的 Issue 单独留言 `/claim`。通常只在 Actions 摘要登记；只有维护者明确加上 `claim:auto`、同时带 `good first issue` 且采用标准 **Build** 段落的事项，才可能自动分配并回复「可以开发」。新人优先、历史认领、不完整记录或有人竞争时交维护者复核。启用前需将仍有效的历史文字认领核对到实际分配。GitHub 工作流按仓库串行处理；队列满或请求未收到回复时，原 Issue 留言仍是依据，由每小时巡检或维护者补看，不必重复发。
 
 A confirmed claim expires after 72 hours without a linked PR or substantive progress in the issue. A meaningful progress update renews that window; an open linked PR keeps the claim active while it is being reviewed. An expired claim reopens the task, not an already submitted PR.
 
@@ -21,7 +33,7 @@ Each new issue starts with one of two task-type lines:
 - **AI-friendly maintenance / 欢迎 AI 辅助的维护任务**: documentation, formatting, offline tests, or a bounded validator. AI-assisted submissions are welcome; include evidence.
 - **Build / 实际功能**: a small real workflow, domain rule, or user interaction that can be tried independently. Everyone may participate; describe the user scenario and how it was validated.
 
-**PR checklist / 提交检查**: link the issue and current claim, state the behavior and scope, give the exact verification command and pass/fail result, and mention what was not exercised. A bug fix should show a failing reproduction on the prior code and a passing result after it when applicable; an enhancement should show a working user path and at least one deliberate negative case. Run the repository's applicable format, lint, and CI checks. Do not weaken existing checks or claim untested Windows, provider, or production behavior. The bar is the same with or without AI assistance.
+**PR checklist / 提交检查**: link the issue and (for starter tasks) current claim, state the behavior and scope, give the exact verification command and pass/fail result, and mention what was not exercised. A bug fix should show a failing reproduction on the prior code and a passing result after it when applicable; an enhancement should show a working user path and at least one deliberate negative case. Run the repository's applicable format, lint, and CI checks. Do not weaken existing checks or claim untested Windows, provider, or production behavior. The bar is the same with or without AI assistance.
 
 Maintainers: use the [starter issue template](.github/maintainer-good-first-issue.md) so the deadline and scope are visible in the issue itself.
 
