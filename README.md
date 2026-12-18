@@ -118,7 +118,11 @@ Original code and accompanying original documentation are [MIT](LICENSE), Copyri
 
 ### Feedback and contributions
 
-[Repository layout and checks](CONTRIBUTING.md).
+1. **Starter issue:** check for an assignee or linked PR, then comment `/claim` and wait for confirmation. Hold one active claim at a time.
+2. **Other work:** open a PR directly; no claim is required. Use the GitHub issue number (`#123` = `FLX-123`). Use `Refs #123` for a partial change and `Closes #123` only when the default-branch merge completes the issue.
+3. **For review:** include the verification command, its result, and what you did not test. AI-assisted contributions are welcome under the same review standards.
+
+[Contributor quick reference](docs/contributor-checklist.md#checklist-en) · [Repository layout and checks](CONTRIBUTING.md).
 
 [Maintenance checks](docs/verification/README.md#repository-maintenance).
 
