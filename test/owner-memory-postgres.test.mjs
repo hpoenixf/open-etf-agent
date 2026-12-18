@@ -363,3 +363,124 @@ test(
     }
   }
 );
+
+test(
+  'pgvector: a fresh authorized turn preserves a relevant constraint behind ten near-duplicate preferences',
+  { skip: !url },
+  async (t) => {
+    const { bindOwnerMemoryRecall } = await import('../src/owner-memory/recall.mts');
+    const address = new URL(url);
+    assert.equal(address.hostname, '127.0.0.1');
+    assert.match(address.pathname, /^\/owner_memory_[0-9a-f]{12}$/);
+    const pool = new pg.Pool({ connectionString: url, max: 2 });
+    t.after(() => pool.end());
+    const area = 'conversation-recall-diversity-a';
+    const question = '在讨论海棠备用金前，哪些已知约束和沟通习惯值得考虑？';
+    const deadline = '海棠备用金仅用于 2027 年 9 月学费';
+    const preferences = [
+      '中文答复先给结论',
+      '回答问题时把结论放开头',
+      '我希望开篇直接说结论',
+      '请把核心判断放在首段',
+      '回复时先说判断结果',
+      '先告诉我结论，再展开分析',
+      '回答按结论、理由的顺序',
+      '阅读偏好是结论置顶',
+      '先看关键结论，细节放后面',
+      '结论应先于解释'
+    ];
+    let localQueries = 0;
+    const store = createOwnerMemoryStore({
+      db: pool,
+      dimensions: 3,
+      embeddingSpace: 'synthetic-recall-diversity@1',
+      async embed(text, kind) {
+        assert.equal(kind, 'document');
+        if (text === deadline) return [0.84, 0.54, 0];
+        if (preferences.includes(text)) return [1, 0.004 * (1 + preferences.indexOf(text)), 0];
+        if (text.startsWith('长')) return [1, 0, 0];
+        if (text === '越界资料') return [0, 1, 0];
+        return [1, 0, 0];
+      },
+      async captureEmbedLocal(text, kind) {
+        assert.equal(kind, 'query');
+        assert.equal(text, question);
+        localQueries++;
+        return [1, 0, 0];
+      }
+    });
+    for (const body of preferences) await store.create(area, body);
+    const fact = await store.create(area, deadline);
+    await store.create(area, '越界资料');
+    await store.create(area, '已停用', { enabled: false });
+    await store.create('conversation-recall-diversity-b', '另一个工作区');
+    const removed = await store.create(area, '已撤回');
+    assert.equal(await store.remove(area, removed.id, removed.version), true);
+    const long = '长'.repeat(400);
+    await store.create(area, long);
+
+    const reservation = { rootId: 'synthetic-root', runId: 'synthetic-root', modelOrdinal: 1 };
+    const turn = {
+      projectId: area,
+      runId: reservation.runId,
+      conversationId: 'synthetic-conversation',
+      messageId: 'synthetic-turn'
+    };
+    const recall = async (order, beforeRevalidate) => {
+      const reference = await bindOwnerMemoryRecall(
+        {
+          order,
+          store: {
+            recall: store.recall,
+            async revalidate(...args) {
+              await beforeRevalidate?.();
+              return store.revalidate(...args);
+            }
+          },
+          async authorize() {
+            return {
+              role: 'owner',
+              workspaceId: area,
+              temporary: false,
+              current: () => true
+            };
+          }
+        },
+        {},
+        turn,
+        question
+      );
+      const payload = await reference({ reservation, route: {} });
+      const message = payload.messages.find((m) => m.role === 'user');
+      return JSON.parse(message.content).items;
+    };
+    const start = performance.now();
+    const baseline = await recall('nearest@1');
+    const nearestMs = performance.now() - start;
+    const revisedAt = performance.now();
+    const revised = await recall();
+    const diverseMs = performance.now() - revisedAt;
+    assert.equal(baseline.length, 3);
+    assert.equal(
+      baseline.every((body) => preferences.includes(body)),
+      true
+    );
+    assert.equal(revised.length, 3);
+    assert.equal(revised.filter((body) => body === deadline).length, 1);
+    assert.equal(revised.filter((body) => preferences.includes(body)).length, 2);
+    assert.equal(localQueries, 2);
+
+    const invalidated = await recall('diverse@1', () =>
+      store.configure(area, fact.id, fact.version, false)
+    );
+    assert.equal(invalidated.length, 2);
+    assert.equal(
+      invalidated.every((body) => preferences.includes(body)),
+      true
+    );
+    assert.equal(localQueries, 3);
+    t.diagnostic(
+      `constraint hits: nearest=0, diverse=1; local sample ${nearestMs.toFixed(1)}ms / ${diverseMs.toFixed(1)}ms`
+    );
+  }
+);

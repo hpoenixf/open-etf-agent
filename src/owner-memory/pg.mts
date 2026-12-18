@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
+import { diversifyConversationRecall } from './recall-ranking.mts';
 
 export type OwnerMemorySource = {
   kind: 'manual' | 'conversation' | 'import';
@@ -21,6 +22,7 @@ export type OwnerMemoryRecord = {
 type MemoryEdit = { body?: unknown; enabled?: unknown };
 export type MemorySelection = Pick<OwnerMemoryRecord, 'id' | 'version' | 'sha256'>;
 type DbRow = Record<string, unknown>;
+export type ConversationRecallOrder = 'nearest@1' | 'diverse@1';
 type QueryPort = { query(sql: string, values?: unknown[]): Promise<{ rows: DbRow[] }> };
 type OwnerConversationCapture = {
   ref: string;
@@ -78,7 +80,7 @@ export interface OwnerMemoryStore {
   recall(
     workspace: string,
     query: unknown,
-    options?: { conversation: true }
+    options?: { conversation: true; order?: ConversationRecallOrder }
   ): Promise<OwnerMemoryRecord[]>;
   revalidate(workspace: string, entries: MemorySelection[]): Promise<OwnerMemoryRecord[]>;
 }
@@ -475,10 +477,30 @@ export function createOwnerMemoryStore({
       // projection requires cosine similarity >= 0.75, within the same space.
       const distance = 'CASE WHEN vector_dims(embedding)=$3 THEN embedding <=> $2::vector END';
       const relevance = options?.conversation ? `AND (${distance}) <= 0.25` : '';
+      const scopeFilter = `workspace_id=$1 AND deleted_at IS NULL AND enabled IS TRUE AND embedding_space=$4 AND vector_dims(embedding)=$3 ${relevance}`;
+      const values = [w, v, dimensions, embeddingSpace];
+      if (options?.conversation && (options.order === undefined || options.order === 'diverse@1')) {
+        // Rank a bounded pool only. The private embeddings remain in PostgreSQL;
+        // Node receives candidate-to-candidate distances, not embedding contents.
+        const { rows } = await db.query(
+          `WITH candidates AS MATERIALIZED (
+  SELECT ${fields}, embedding, ${distance} AS query_distance
+  FROM owner_memory_records WHERE ${scopeFilter} AND octet_length(body) <= 1024
+  ORDER BY query_distance,id LIMIT 16
+)
+SELECT ${fields}, query_distance,
+  ARRAY(SELECT a.embedding <=> b.embedding FROM candidates b ORDER BY b.query_distance,b.id) AS candidate_distances
+FROM candidates a ORDER BY query_distance,id`,
+          values
+        );
+        return diversifyConversationRecall(rows)
+          .filter((row) => row.enabled === true)
+          .map(decode);
+      }
       return (
         await db.query(
-          `SELECT ${fields} FROM owner_memory_records WHERE workspace_id=$1 AND deleted_at IS NULL AND enabled IS TRUE AND embedding_space=$4 AND vector_dims(embedding)=$3 ${relevance} ORDER BY ${distance} NULLS LAST,id LIMIT 5`,
-          [w, v, dimensions, embeddingSpace]
+          `SELECT ${fields} FROM owner_memory_records WHERE ${scopeFilter} ORDER BY ${distance} NULLS LAST,id LIMIT 5`,
+          values
         )
       ).rows
         .filter((row) => row.enabled === true)

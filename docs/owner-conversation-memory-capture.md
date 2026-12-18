@@ -63,3 +63,15 @@ a reference on read failure, with no fallback to a local memory library.
 Run `bash scripts/acceptance/owner-memory-postgres.sh` for the disposable pgvector test.
 It exercises the actual Workspace HTTP routes and provider encoding with synthetic data and
 a simulated model response. It does not configure a deployed host or call a paid model.
+
+### Fresh-conversation ordering
+
+Managed conversation recall inspects up to 16 enabled, relevant memories from the
+same workspace and embedding space. It keeps the closest match, then favours less
+repetitive candidates when several memories have nearly identical local embeddings.
+PostgreSQL returns distances, not vectors; only up to three exact, revalidated
+items can reach the first authorized private model request. Ordinary memory search
+and saved memory records do not change. To compare or roll back, set
+`ownerMemoryRecall.order: 'nearest@1'` in the trusted host composition; it is not a
+request parameter. The ranker does not resolve contradictory facts or interpret
+expiry. A missing candidate is not proof that the owner never recorded it.

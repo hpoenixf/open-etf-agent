@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { MemorySelection, OwnerMemoryStore } from './pg.mts';
+import type { ConversationRecallOrder, MemorySelection, OwnerMemoryStore } from './pg.mts';
 import type { PrivateReference } from '../providers/contracts.mts';
 
 type Turn = Readonly<{
@@ -18,6 +18,8 @@ type Authorization = {
 };
 export type OwnerMemoryRecallHost = {
   store: Pick<OwnerMemoryStore, 'recall' | 'revalidate'>;
+  /** Trusted host rollback only; never accepted from a request. */
+  order?: ConversationRecallOrder;
   authorize(req: IncomingMessage, turn: Turn): Promise<Authorization | null>;
   // No question, record ID, text, provider exception or credential in diagnostics.
   observe?(turn: Turn, status: 'none' | 'unavailable' | 'selected' | 'revoked'): void;
@@ -68,7 +70,12 @@ export async function bindOwnerMemoryRecall(
     )
       return;
     const workspace = binding.projectId;
-    const rows = await bounded(host.store.recall(workspace, question, { conversation: true }));
+    const rows = await bounded(
+      host.store.recall(workspace, question, {
+        conversation: true,
+        ...(host.order === undefined ? {} : { order: host.order })
+      })
+    );
     const selection: MemorySelection[] = rows
       .filter((row) => row.enabled && Buffer.byteLength(row.body) <= 1024)
       .slice(0, 3)
