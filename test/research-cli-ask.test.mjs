@@ -28,7 +28,7 @@ const safeEnv = {
 const publicConfigFile = 'fixtures/research-cli-live-public-model.json';
 const publicConfig = JSON.parse(await readFile(publicConfigFile, 'utf8'));
 const pinned = publicConfig.gateway.model;
-async function fixture(t, cfg = 'fixtures/research-cli-live-text.json') {
+async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeEnv = safeEnv) {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/npm-research-live-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -37,7 +37,7 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json') {
     wire = join(dir, 'wire.txt');
   await writeFile(q, 'In one sentence, distinguish a hypothesis from a conclusion.');
   const invoke = async (args, preload = noFetch, credential) => {
-    const env = { ...safeEnv, ...(credential ? { ETF_OPENAI_API_KEY: credential } : {}) };
+    const env = { ...runtimeEnv, ...(credential ? { ETF_OPENAI_API_KEY: credential } : {}) };
     try {
       const r = await exec(
         process.execPath,
@@ -149,6 +149,21 @@ test('public run ask uses the original direct route, rules out fixture fallback 
   assert.equal(await readFile(f.wire, 'utf8'), '1\n');
   assert.ok(!JSON.stringify(concurrent).includes(fixtureKey));
   assert.ok(!(await readFile(join(f.project, 'tasks', 'ask1.json'), 'utf8')).includes(fixtureKey));
+});
+
+test('ask rejects an already reserved Run before reading its unfinished legacy Session', async (t) => {
+  const f = await fixture(t, undefined, { PATH: process.env.PATH });
+  const session = join(f.project, 'sessions', 'starting');
+  await mkdir(session, { recursive: true });
+  const file = join(session, 'session.sqlite');
+  // A different process has claimed the directory but has not initialized its schema.
+  await writeFile(file, '');
+  const result = await f.invoke(f.args('starting'), f.mock(), fixtureKey);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /PROJECT_RUN_ID_IN_USE/);
+  assert.equal((await stat(file)).size, 0);
+  await assert.rejects(stat(join(f.project, 'tasks', 'starting.json')), { code: 'ENOENT' });
+  await assert.rejects(stat(f.wire), { code: 'ENOENT' });
 });
 
 test('ask rejects key echoes before admission and a provider error stays failed rather than falling back', async (t) => {
