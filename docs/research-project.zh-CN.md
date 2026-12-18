@@ -79,6 +79,8 @@ node src/research-cli.mjs report serve --project research-example/live-project -
 
 ## 资料身份、界限与恢复
 
+要读一页没有文字层的扫描件，请看[单页扫描 PDF 操作示例](selected-pdf-page.md)。仅在直连 Responses 时显式指定 `--send-image-page N` 并授权，才会上传所选页的图片。报告将结果标为视觉推断，数字仍需对照原件。
+
 `--files` 指向本地路径 JSON 数组，支持 `.txt`、`.md`、`.markdown`、`.pdf`，相对路径按当前工作目录解析。它不是目录、glob、URL，也不授权扫描其他文件。导入拒绝不安全路径和 symlink。返回的 SHA256 绑定不可变 manifest 和原始字节。文本分页保留稳定字节区间/hash；PDF 使用原 snapshot/parser 合同，保存原始 PDF 字节和解析器身份。
 
 - 最多选择 64 个文件；单个输入最多 1 MiB。

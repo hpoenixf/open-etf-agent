@@ -1,3 +1,4 @@
+import { visualBinding, visualMarker, visualSourceId, type VisualPage } from './visual-proof.mts';
 import { fork, type ChildProcess } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -333,17 +334,18 @@ function normalizeBoundedPdfSnapshot(value: unknown, limits: PdfLimits): PdfSnap
   }
   return Object.freeze({ schemaVersion: 'pdf-input-snapshot@1', ...body });
 }
-export function pdfSnapshotBinding(snapshot: unknown) {
-  return bindPdfSnapshot(normalizePdfSnapshot(snapshot));
+export function pdfSnapshotBinding(snapshot: unknown, visual?: unknown) {
+  const value = normalizePdfSnapshot(snapshot);
+  return bindPdfSnapshot(value, visual === undefined ? undefined : visualBinding(value, visual));
 }
-function bindPdfSnapshot(value: PdfSnapshot) {
+function bindPdfSnapshot(value: PdfSnapshot, visual?: VisualPage) {
   return Object.freeze({
     schemaVersion: value.schemaVersion,
     parser: value.parser,
     parserWorkerSha256: value.parserWorkerSha256,
     originalSha256: value.originalSha256,
     originalBytes: value.originalBytes,
-    snapshotSha256: sha256(JSON.stringify(value))
+    snapshotSha256: sha256(JSON.stringify(visual ? { snapshot: value, visual } : value))
   });
 }
 export async function preparePdfSnapshot({
@@ -449,14 +451,25 @@ export function matchesFrozenPdfCell(snapshot: PdfSnapshot | undefined, source: 
     expected !== null && source.text === expected.text && isDeepStrictEqual(cell, expected.cell)
   );
 }
+export function normalizePdfInput(input: { snapshot?: unknown; visual?: unknown }) {
+  const snapshot = normalizePdfSnapshot(input.snapshot);
+  if (
+    Object.keys(input).sort().join(',') !==
+    (input.visual === undefined ? 'snapshot' : 'snapshot,visual')
+  )
+    fail('PDF_INVALID_INPUT');
+  return Object.freeze({
+    snapshot,
+    ...(input.visual === undefined ? {} : { visual: visualBinding(snapshot, input.visual) })
+  });
+}
+
 export function openPdfInput({ input, store }: { input: unknown; store: PdfStore }) {
   if (!object(input) || !store?.put) fail('PDF_INVALID_INPUT');
   const configured = structuredClone(input);
-  const snapshot = Object.hasOwn(configured, 'snapshot')
-    ? Object.keys(configured).length === 1
-      ? normalizePdfSnapshot(configured.snapshot)
-      : fail('PDF_INVALID_INPUT')
-    : undefined;
+  const scoped = Object.hasOwn(configured, 'snapshot') ? normalizePdfInput(configured) : undefined;
+  const snapshot = scoped?.snapshot,
+    visual = scoped?.visual;
   const lifetime = new AbortController();
   let pending: Promise<ParsedPdf & PdfOriginal> | undefined,
     artifact: Promise<PdfArtifact> | undefined,
@@ -496,7 +509,10 @@ export function openPdfInput({ input, store }: { input: unknown; store: PdfStore
     let text = value.pages[page - 1],
       evidence: { cell?: PdfCell; tables?: readonly PdfTable[] } = {},
       suffix = '';
-    if (selection) {
+    if (visual) {
+      if (selection || page !== visual.page) fail('PDF_VISUAL_SCOPE');
+      text = visualMarker(visual);
+    } else if (selection) {
       const { table, row, column } = selection,
         selected = selectPdfCell(tablePage, selection);
       if (!selected) fail('PDF_CELL_UNAVAILABLE');
@@ -511,10 +527,10 @@ export function openPdfInput({ input, store }: { input: unknown; store: PdfStore
       cancelled(combined);
       const hash = sha256(value.bytes);
       return validateSource({
-        sourceId: `pdf:${hash}:p${page}${suffix}`,
+        sourceId: visual ? visualSourceId(visual) : `pdf:${hash}:p${page}${suffix}`,
         documentId: `pdf:${hash}`,
         name: value.synthetic ? 'Original synthetic local PDF' : 'Operator-selected local PDF',
-        version: `${parser}:${hash}`,
+        version: (visual ? visual.profile : parser) + ':' + hash,
         page,
         text,
         sha256: sha256(text),
@@ -526,9 +542,9 @@ export function openPdfInput({ input, store }: { input: unknown; store: PdfStore
           parser,
           pageCount: value.pages.length,
           synthetic: value.synthetic,
-          extraction: 'text-layer',
-          visualInspection: 'not-performed',
-          ...evidence
+          ...(visual
+            ? { extraction: 'visual-inference', visualInspection: 'unverified', visual }
+            : { extraction: 'text-layer', visualInspection: 'not-performed', ...evidence })
         }
       });
     } catch (e) {
@@ -538,6 +554,7 @@ export function openPdfInput({ input, store }: { input: unknown; store: PdfStore
   }
   return {
     readPage,
+    visual,
     verifyCell(source: unknown) {
       return matchesFrozenPdfCell(snapshot, source);
     },

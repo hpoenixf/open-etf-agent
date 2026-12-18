@@ -79,6 +79,8 @@ All three approval flags are required for live submission. Approval covers the c
 
 ## Selected sources and recovery
 
+For an image-only page, see [Read one page of a scanned PDF](selected-pdf-page.md). The direct Responses route requires an explicit selection. Normal PDF reads do not upload images.
+
 `--files` names a JSON array of local `.txt`, `.md`, `.markdown` or `.pdf` paths resolved from the current working directory. It is not a directory, glob, URL or permission to scan other files. Source imports reject unsafe/symlink paths. The returned SHA256 identifies an immutable manifest and its original bytes. Text pagination records stable byte ranges and hashes; PDF import uses the original PDF snapshot/parser contract and preserves original bytes and parser identity.
 
 - At most 64 selected files; each input is at most 1 MiB.

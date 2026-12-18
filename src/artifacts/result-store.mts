@@ -58,6 +58,7 @@ export type StoredSource = Parameters<typeof sourceDescriptor>[0] &
       extraction: { profile: string; coverage: 'static-text-only' };
     };
     pdf?: {
+      visual?: import('../pdf/visual-proof.mts').VisualPage;
       originalArtifactId: string;
       originalSha256: string;
       originalBytes: number;

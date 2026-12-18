@@ -136,6 +136,14 @@ import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage
 import { sha256 } from '../artifacts/source.mts';
 import { loadProjectSources } from './sources.mts';
 import {
+  freezeScan,
+  validateScan,
+  verifyRenderedPage,
+  visualInstructions
+} from './selected-scan.mts';
+import { visualBinding, visualSourceId } from '../pdf/visual-proof.mts';
+import { readAdmissionReservation } from '../admission/reservation.mts';
+import {
   OWNER_LINKED_PDF_REVISION,
   OWNER_LINKED_PDF_LOCAL_MISS,
   OWNER_LINKED_PDF_CELLS,
@@ -1377,6 +1385,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   validateChartSkill(record.definition);
   validateDailyBriefBudget(record.definition);
   validateChatFirstHop(record.definition);
+  validateScan(record.definition);
   if (
     record.definition.ownerClarification !== undefined &&
     (!ownerClarification(record.definition) || !validOwnerClarification(record.definition))
@@ -1719,6 +1728,11 @@ function validateChartSkill({
     fail('PROJECT_CHART_SKILL_UNAVAILABLE');
 }
 function frozenTaskQuestion(definition: FrozenTask, sources: Sources) {
+  if (definition.visualPdf) {
+    const request = definition.question + '\n\n' + visualInstructions(definition.visualPdf);
+    if (Buffer.byteLength(request) > 16000) fail('PROJECT_TASK_INPUT');
+    return request;
+  }
   if (definition.sourceManifestSha256 === null) {
     const c = definition.config.ownerConnectivity;
     if (!c)
@@ -1857,6 +1871,12 @@ async function assemble(
         manifestSha256: definition.sourceManifestSha256,
         signal
       });
+  const selectedImage = await verifyRenderedPage(
+    definition,
+    sources,
+    dispatch,
+    hostSignal && signal ? AbortSignal.any([hostSignal, signal]) : (hostSignal ?? signal)
+  );
   const ownerPdf =
     supportsOwnerFreeform(config) &&
     sources.manifest?.schemaVersion === 'project-sources@1' &&
@@ -1919,9 +1939,16 @@ async function assemble(
           authorization: definition.authorization,
           ownerIdleTimeout: ownerAdmission,
           observeTransport: observeGuiRun,
-          fetchImpl: fetchImpl
-            ? (url, options) => fetchImpl(url, options, requestContext.getStore())
-            : undefined
+          fetchImpl: selectedImage
+            ? async (url, options) => {
+                const ticket = requestContext.getStore();
+                if (!ticket) fail('PDF_VISUAL_RESERVATION');
+                await confirmScan(ticket, options?.signal ?? undefined);
+                return fetchImpl ? fetchImpl(url, options, ticket) : globalThis.fetch(url, options);
+              }
+            : fetchImpl
+              ? (url, options) => fetchImpl(url, options, requestContext.getStore())
+              : undefined
         };
         selectedGateway =
           config.gateway.protocol === 'responses'
@@ -1931,6 +1958,7 @@ async function assemble(
                 ...(config.openAIResponsesProfile === 'text-only-pinned@1'
                   ? { pinnedTextModel: config.gateway.model }
                   : {}),
+                selectedImage,
                 maxOutputTokens: config.gateway.maxOutputTokens,
                 maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
               })
@@ -2014,6 +2042,43 @@ async function assemble(
     // Tools read the same persisted Run, never a derived in-flight snapshot.
     const readToolRun = async () =>
       store.inspectAsync ? store.inspectAsync(runId) : store.inspect(runId);
+    // Recheck the current scope before Admission records dispatch and again at
+    // transport. The reservation covers the immutable visual source marker,
+    // not the large, transient data URL.
+    async function confirmScan(ticket: Reservation, callSignal?: AbortSignal) {
+      callSignal?.throwIfAborted();
+      hostSignal?.throwIfAborted();
+      if (
+        !selectedImage ||
+        ticket.rootId !== runId ||
+        ticket.runId !== runId ||
+        ticket.modelOrdinal < 1 ||
+        ticket.modelOrdinal > 3
+      )
+        fail('PDF_VISUAL_RESERVATION');
+      const current = await inspectResearchProject({ projectDir });
+      if (current.projectId !== definition.projectId || current.configSha256 !== hash(config))
+        fail('PDF_VISUAL_SCOPE');
+      const { pdfSnapshot } = await loadProjectSources({
+        projectDir,
+        manifestSha256: definition.sourceManifestSha256,
+        signal: callSignal
+      });
+      if (!pdfSnapshot) fail('PDF_VISUAL_SCOPE');
+      const binding = pdfSnapshotBinding(pdfSnapshot, selectedImage.receipt);
+      const state = await readToolRun(),
+        live = readAdmissionReservation(runId, true, state);
+      if (
+        live.inputHash !== ticket.inputHash ||
+        live.leaseUntil <= Date.now() ||
+        state.rootUsage.model !== ticket.modelOrdinal ||
+        state.definition.grantId !== definition.grantId ||
+        canonical(state.definition.config.pdfSnapshot) !== canonical(binding)
+      )
+        fail('PDF_VISUAL_RESERVATION');
+      callSignal?.throwIfAborted();
+      hostSignal?.throwIfAborted();
+    }
     const readToolSnapshot = async () => (await readToolRun()).snapshot;
     type ToolRun = Awaited<ReturnType<typeof readToolRun>>;
     type ChartRun = Awaited<ReturnType<Parameters<typeof openAgentChart>[0]['readRun']>>;
@@ -2183,9 +2248,11 @@ async function assemble(
       ...(independentFallback && goHealth
         ? { shouldUseDirect: (signal: AbortSignal) => goHealth.outage(signal) }
         : {}),
-      ...(definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
-        ? { beforeDispatch: memoryGate }
-        : {})
+      ...(selectedImage
+        ? { beforeDispatch: async (input, ticket) => confirmScan(ticket, input.signal) }
+        : definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
+          ? { beforeDispatch: memoryGate }
+          : {})
     });
     if (dispatch && definition.chatFirstHop) {
       // Bind the existing admitted adapter directly; never manufacture an outage.
@@ -2651,18 +2718,20 @@ async function assemble(
     if (textOnly && (extensions.length || plugins.length)) fail('PROJECT_OPENAI_TEXT_ONLY_SCOPE');
     const allowedTools = textOnly
       ? []
-      : freeform
-        ? [
-            ...extensions.map((x) => x.name),
-            ...(ownerClarification(definition) ? ['ask_response'] : [])
-          ]
-        : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
-            ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
-            : definition.memoryMode === SELECTED_MEMORY_MODE
-              ? config.allowedTools?.filter(
-                  (name) => !isNativeMemoryTool(name) || available.includes(name)
-                )
-              : config.allowedTools) ?? available);
+      : definition.visualPdf
+        ? ['read_pdf_page', 'save_report']
+        : freeform
+          ? [
+              ...extensions.map((x) => x.name),
+              ...(ownerClarification(definition) ? ['ask_response'] : [])
+            ]
+          : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
+              ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
+              : definition.memoryMode === SELECTED_MEMORY_MODE
+                ? config.allowedTools?.filter(
+                    (name) => !isNativeMemoryTool(name) || available.includes(name)
+                  )
+                : config.allowedTools) ?? available);
     if (
       allowedTools.some((t) => !available.includes(t)) ||
       (!freeform && !allowedTools.includes('save_report'))
@@ -2715,7 +2784,12 @@ async function assemble(
         ? {}
         : { hostProjection: definition.hostProjection }),
       documentCatalog: sources.catalog ?? undefined,
-      pdfInput: sources.pdfSnapshot ? { snapshot: sources.pdfSnapshot } : undefined,
+      pdfInput: sources.pdfSnapshot
+        ? {
+            snapshot: sources.pdfSnapshot,
+            ...(definition.visualPdf ? { visual: definition.visualPdf } : {})
+          }
+        : undefined,
       allowedDocuments: freeform ? undefined : documents,
       allowedTools,
       publication: true,
@@ -2791,6 +2865,7 @@ export async function submitResearchTask({
   runId,
   question,
   chatFirstHop,
+  sendImagePage,
   dailyBriefBudget,
   harness,
   sourceManifestSha256,
@@ -3113,7 +3188,12 @@ export async function submitResearchTask({
       enableOwnerClarification !== undefined)
   )
     fail('PROJECT_DAILY_OPENAI_AUTHORITY_REQUIRED');
+  const visualPdf =
+    sendImagePage === undefined
+      ? undefined
+      : await freezeScan({ projectDir, config, sourceManifestSha256 }, sendImagePage, prior);
   const definition: FrozenTask = {
+    ...(visualPdf ? { visualPdf } : {}),
     ...(chatFirstHop !== undefined ? { chatFirstHop } : {}),
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
@@ -3216,6 +3296,7 @@ export async function submitResearchTask({
   if (ownerEvidenceReadRevision !== undefined)
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
   validateChatFirstHop(definition);
+  validateScan(definition);
   if (prior && hash(prior) !== hash(definition)) fail('PROJECT_TASK_ALREADY_DEFINED');
   const opened = await assemble(projectDir, definition, { ownerMemoryCapture }, !prior);
   try {
@@ -3235,6 +3316,7 @@ export async function submitResearchTask({
           runId,
           question,
           chatFirstHop,
+          sendImagePage,
           dailyBriefBudget,
           harness,
           sourceManifestSha256,
@@ -3570,6 +3652,26 @@ export async function readResearchReport({ projectDir, runId }: TaskRef) {
   const store = await openArtifactStore({ directory: run.directory, readOnly: true });
   const revision = await store.readRevision(receipt.revisionId),
     artifact = await store.read(revision.reportId);
+  const scans = revision.sources.filter((source) => source.pdf?.visual);
+  if (scans.length || definition.visualPdf) {
+    const visual = definition.visualPdf;
+    const { pdfSnapshot } = await loadProjectSources({
+      projectDir,
+      manifestSha256: definition.sourceManifestSha256
+    });
+    if (
+      !visual ||
+      !pdfSnapshot ||
+      scans.length !== 1 ||
+      revision.sources.length !== 1 ||
+      scans[0].sourceId !== visualSourceId(visual) ||
+      canonical(visualBinding(pdfSnapshot, scans[0].pdf?.visual)) !== canonical(visual) ||
+      canonical(pdfSnapshotBinding(pdfSnapshot, visual)) !==
+        canonical(run.definition.config.pdfSnapshot) ||
+      (await store.read(scans[0].pdf!.originalArtifactId)).sha256 !== visual.originalSha256
+    )
+      fail('PROJECT_PDF_VISUAL_READBACK');
+  }
   const cells = revision.sources.filter((source) => source.pdf?.cell);
   if (cells.length) {
     const { pdfSnapshot } = await loadProjectSources({
