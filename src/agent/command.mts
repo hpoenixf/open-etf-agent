@@ -48,7 +48,7 @@ export async function runAgentCli(
   }
   if (args.length === 1 && args[0] === '--help') {
     process.stdout.write(
-      'Agent CLI: --list | --case <id> | --observe <directory> | --task <question> [--output <directory>] [--fixture-mcp]. For --task, supply JSONL model proposals on stdin.\n'
+      'Agent CLI: --list | --case <id> | --observe <directory> [--summary] | --task <question> [--output <directory>] [--fixture-mcp]. For --task, supply JSONL model proposals on stdin.\n'
     );
     return;
   }
@@ -98,6 +98,7 @@ export async function runAgentCli(
     const arg = args[i];
     if (seen.has(arg)) throw new Error('INVALID_ARGUMENT: duplicate option');
     seen.add(arg);
+    if (arg === '--summary') continue;
     if (arg === '--live') {
       options.live = true;
       continue;
@@ -128,6 +129,8 @@ export async function runAgentCli(
     throw new Error(
       'LIVE_BLOCKED: provider/model, synthetic-data scope and fee authorization have not been approved for this public project; no network request was made'
     );
+  if (seen.has('--summary') && !options.observe)
+    throw new Error('INVALID_ARGUMENT: --summary requires --observe');
   if (options.observe) {
     if (
       seen.has('--case') ||
@@ -140,7 +143,21 @@ export async function runAgentCli(
     )
       throw new Error('INVALID_ARGUMENT: observe is read-only and cannot combine with case/output');
     const { readTimeline } = await import('../runtime/observe.mts');
-    process.stdout.write(JSON.stringify(await readTimeline(options.observe), null, 2) + '\n');
+    const timeline = await readTimeline(options.observe);
+    if (seen.has('--summary')) {
+      // A child can finish while its root is still running. Only an explicit null task is root.
+      const root = timeline.entries.filter((entry) => entry.taskId === null);
+      const terminal = root.findLast((entry) => entry.type === 'run_finished');
+      const saved = root.some((entry) => entry.type === 'file_saved');
+      const tools = timeline.entries.filter((entry) => entry.type === 'tool_result').length;
+      process.stdout.write(
+        `Recorded root outcome: ${terminal?.status ?? 'unrecorded'}\n` +
+          `Visible result: ${saved ? 'file saved' : 'no file recorded'}\n` +
+          `Tool records: ${tools}\n`
+      );
+      return;
+    }
+    process.stdout.write(JSON.stringify(timeline, null, 2) + '\n');
     return;
   }
   if ((seen.has('--pdf') || seen.has('--pdf-page')) && options.case !== 'local-pdf')
