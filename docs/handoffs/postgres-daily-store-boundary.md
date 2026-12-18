@@ -43,3 +43,10 @@ supported input schema leaves bytes unchanged, preserves the original Run
 identity, and does not infer a missing old question revision or use it as a
 new baseline. No deployed data or historical files are changed by retiring the
 runtime writer.
+
+## Current boundary (Fundlix #434)
+
+The import/verify description above is historical. Current source never opens or
+copies a legacy SQLite Daily ledger. Only explicit `initialize-empty` remains for a
+never-used native PostgreSQL Project. Earlier PostgreSQL bindings, persisted receipt
+readback, and no-replay handling are unchanged.

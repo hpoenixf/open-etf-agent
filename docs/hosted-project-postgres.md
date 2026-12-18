@@ -42,16 +42,29 @@ A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch def
      -f scripts/deploy/postgres-daily-watch.sql
    ```
 
-3. Use the existing runtime login and absolute project directory. For a stopped, current-format legacy ledger run:
+3. **Legacy SQLite is not supported by this release.** The old `import` and `verify`
+   modes return `GUI_DAILY_LEGACY_IMPORT_RETIRED` without opening the old database.
+   Do not move, delete, recover, or convert archived data to get startup to pass.
+   Keep its original checkpoint and pinned launcher separate from the new Project.
+4. A new PostgreSQL Workspace provisions its own ledger. A pre-created PostgreSQL
+   Project independently verified never to have had watches can explicitly be
+   initialized with its existing runtime login:
 
    ```sh
-   node src/gui-host/migrate-daily.mts import "$PROJECT_DIR"
-   node src/gui-host/migrate-daily.mts verify "$PROJECT_DIR"
+   node src/gui-host/migrate-daily.mts initialize-empty "$PROJECT_DIR"
    ```
 
-   Use the same paths under `dist/` for a built archive. The importer takes the existing Worker lease, reads SQLite without modifying it, copies all four tables in one scoped transaction, then verifies their ordered values on a new connection. Only counts are printed. Unknown commit acknowledgement: **verify first**, do not replay. An active journal, unexpected layout, changed source, mismatched destination or incomplete schema blocks cutover. Preserve the originals and reconcile before proceeding.
-4. After verification and before accepting traffic, move the intact `gui-daily-watch/` directory to the protected rollback checkpoint outside the active workspace. Never delete the original as a workaround for a failed migration. Startup refuses a legacy directory or a missing binding; it cannot silently reinitialize an existing project. A genuinely new Workspace initializes on creation. For a pre-created PG project **independently verified to have never had watches**, use `node src/gui-host/migrate-daily.mts initialize-empty "$PROJECT_DIR"`. Absence of a file alone is not proof.
-5. Read back task IDs, times, revisions, consent, occurrence history, digest status, saved bodies and the original report identity with Web only. Before testing the Worker, also read back accepted and unknown records in all three outboxes; preserve them without resending either state. Imported pending sends without reliable receipts remain unknown. Using a fake transport, verify a cold restart does not create another Run, debit, publication, or mail attempt for those occurrences. Injected PostgreSQL digest adapters must await `job.confirmCurrent()`; the legacy synchronous consent callback refuses PostgreSQL delivery.
+   Use the same path under `dist/` for a built release. The command acquires the
+   existing Worker lease, refuses the legacy directory and all nonempty or differently
+   bound ledgers, then verifies the empty result on another connection. A missing file
+   alone is not proof; startup will not silently initialize a pre-existing Project.
+5. For an already-bound PostgreSQL Project, read back task IDs, times, revisions,
+   consent, occurrence history, digest status, and the original report identity with
+   Web only. Verify accepted and unknown outbox receipts before enabling its Worker.
+   Preserve them without resending either state. Use a fake transport for cold-restart
+   verification, including existing historical pending records with no reliable receipt.
+   The PostgreSQL digest adapter must await `job.confirmCurrent()`; the synchronous
+   callback does not authorize delivery.
 6. If a previously used copy outbox (`scheduled-brief-copy-email/`) is missing or cannot be reconciled, leave the optional copy Worker configuration disabled. An empty replacement folder does not establish that earlier copies were unsent. Keep the primary and digest decisions separate. Start at most one Worker on the recovered project, and resume optional copying only for a confirmed future eligible slot after verifying the original committed occurrence, bound primary outcome (accepted or explicitly not dispatched), preserved copy ledger and current recipient authorization. Hold any copy when the primary outcome is unknown or the two ledgers disagree. Never backfill older slots.
 
 Rollback before new writes: stop both roles, restore the paired checkpoint and original launcher. After any new state, first reconcile newer claims, debits, publications and outboxes; never restart an old timer against a stale SQLite copy. An unknown attempt remains held.

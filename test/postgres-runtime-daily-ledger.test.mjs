@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readFile, lstat, rename, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, lstat, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import pg from 'pg';
 import {
   createResearchProject,
@@ -14,9 +13,13 @@ import {
 } from '../src/research-project/project.mts';
 import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import { startLocalGui, startLocalScheduledWorker } from '../src/gui-host/server.mts';
-import { seedLegacyDailyImport } from './fixtures/legacy-daily-import-source.mjs';
-import { dailyScope, openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
-import { migrateDaily } from '../src/gui-host/migrate-daily.mts';
+import { seedExistingPostgresDailyHistory } from './fixtures/existing-postgres-daily-history.mjs';
+import {
+  dailyScope,
+  dailyTransaction,
+  openPostgresDailyWatch
+} from '../src/gui-host/daily-postgres.mts';
+import { initializeEmptyDaily } from '../src/gui-host/migrate-daily.mts';
 import { acquirePostgresScheduledWorker } from '../src/postgres/scheduled-worker.mts';
 import { POSTGRES_SCOPE_LOCK, postgresScopeLockKey } from '../src/postgres/owner-scope.mts';
 
@@ -157,8 +160,38 @@ test(
   }
 );
 
+test('retired daily commands fail before opening any legacy source or connection', async (t) => {
+  await mkdir('test-output', { recursive: true });
+  const projectDir = await mkdtemp(resolve('test-output/retired-daily-command-'));
+  t.after(() => rm(projectDir, { recursive: true, force: true }));
+  const archive = join(projectDir, 'gui-daily-watch');
+  await mkdir(archive);
+  const file = join(archive, 'watch.sqlite');
+  const wal = file + '-wal';
+  const bytes = Buffer.from('synthetic untouched archive');
+  await writeFile(file, bytes);
+  await writeFile(wal, bytes);
+  for (const mode of ['import', 'verify']) {
+    await assert.rejects(
+      exec(
+        process.execPath,
+        ['--no-experimental-sqlite', 'src/gui-host/migrate-daily.mts', mode, projectDir],
+        { env: { PATH: process.env.PATH }, timeout: 10000 }
+      ),
+      (error) => {
+        assert.equal(error.code, 1);
+        assert.equal(error.stdout, '');
+        assert.equal(error.stderr.trim(), 'GUI_DAILY_LEGACY_IMPORT_RETIRED');
+        return true;
+      }
+    );
+  }
+  assert.deepEqual(await readFile(file), bytes);
+  assert.deepEqual(await readFile(wal), bytes);
+});
+
 test(
-  'PG import verifies four legacy tables, preserves identity and holds ambiguous sends across restart',
+  'PG reads pre-existing Watch and digest identities and holds ambiguous mail across restart',
   limits,
   async (t) => {
     const { projectDir, web, worker, sidecar, counters } = await fixture(t);
@@ -166,38 +199,16 @@ test(
     const configVersion = dailyWatchConfigVersion(project);
     const db = { connectionString, workspace: project.projectId };
     const now = at;
-    const { watchIds, day, emailVersion, digestVersion, expected } = await seedLegacyDailyImport(
-      projectDir,
-      { question: question.question, configVersion, start, due: at }
-    );
-    const bytes = await readFile(join(sidecar, 'watch.sqlite'));
-    await assert.rejects(web(), /GUI_DAILY_MIGRATION_REQUIRED/);
-    await assert.rejects(worker(), /GUI_DAILY_MIGRATION_REQUIRED/);
-    await assert.rejects(
-      migrateDaily(projectDir, 'initialize-empty'),
-      /GUI_DAILY_MIGRATION_REQUIRED/
-    );
-    const lease = await acquirePostgresScheduledWorker(db);
-    try {
-      await assert.rejects(migrateDaily(projectDir, 'import'), /SCHEDULED_WORKER_ALREADY_RUNNING/);
-    } finally {
-      await lease.close();
-    }
-    const result = {
-      verified: true,
-      counts: { watch: 2, occurrence: 2, digest_config: 1, digest_day: 1 }
-    };
-    assert.deepEqual(await migrateDaily(projectDir, 'import'), result);
-    assert.deepEqual(await migrateDaily(projectDir, 'import'), result);
-    const cli = await exec(process.execPath, [
-      'src/gui-host/migrate-daily.mts',
-      'verify',
-      projectDir
-    ]);
-    assert.deepEqual(JSON.parse(cli.stdout), result);
-    assert.deepEqual(await readFile(join(sidecar, 'watch.sqlite')), bytes);
-    await assert.rejects(web(), /GUI_DAILY_MIGRATION_REQUIRED/);
-    await rename(sidecar, sidecar + '.preserved');
+    const { watchIds, day, emailVersion, digestVersion, expected } =
+      await seedExistingPostgresDailyHistory(db, {
+        question: question.question,
+        configVersion,
+        start,
+        due: at
+      });
+    await assert.rejects(initializeEmptyDaily(projectDir), {
+      code: 'GUI_DAILY_INITIALIZE_BINDING_EXISTS'
+    });
     const ledger = await openPostgresDailyWatch(projectDir, db, false, () => now);
     assert.deepEqual(await ledger.list({ emailVersion, configVersion, digestVersion }), expected);
     assert.equal(await ledger.claim(configVersion), null);
@@ -224,34 +235,75 @@ test(
 );
 
 test(
-  'PG refuses a missing binding, rejects malformed import atomically and never opens an empty replacement',
+  'PG startup and explicit initialization refuse any legacy path without touching it',
   limits,
   async (t) => {
-    const { projectDir, web, sidecar } = await fixture(t);
-    await assert.rejects(web(), /GUI_DAILY_BINDING_REQUIRED/);
-    await seedLegacyDailyImport(projectDir, {
-      question: question.question,
-      configVersion: null,
-      start
-    });
+    const { projectDir, web, worker, sidecar, counters } = await fixture(t);
+    const { projectId: workspace } = await inspectResearchProject({ projectDir });
+    const db = { connectionString, workspace };
+    await assert.rejects(web(), { code: 'GUI_DAILY_BINDING_REQUIRED' });
+    await mkdir(sidecar);
     const file = join(sidecar, 'watch.sqlite');
-    const bad = new DatabaseSync(file);
-    bad.exec('UPDATE watch SET enabled=99');
-    bad.close();
-    await assert.rejects(migrateDaily(projectDir, 'import'), /POSTGRES_SQL_23514/);
-    const archive = sidecar + '.held';
-    await rename(sidecar, archive);
-    await assert.rejects(web(), /GUI_DAILY_BINDING_REQUIRED/);
+    const bytes = Buffer.from('synthetic pre-existing legacy file, not a database to read');
+    await writeFile(file, bytes);
+    for (const operation of [web, worker, () => initializeEmptyDaily(projectDir)])
+      await assert.rejects(operation(), { code: 'GUI_DAILY_MIGRATION_REQUIRED' });
+    assert.equal(await dailyTransaction(db, true, async (_tx, origin) => origin), undefined);
+    assert.deepEqual(await readFile(file), bytes);
+    assert.deepEqual(counters, { models: 0, mail: 0 });
+  }
+);
+
+test(
+  'PG initializes only a completely empty workspace, under the existing Worker lease',
+  limits,
+  async (t) => {
+    const { projectDir, web, sidecar, counters } = await fixture(t);
+    const { projectId: workspace } = await inspectResearchProject({ projectDir });
+    const db = { connectionString, workspace };
+    const lease = await acquirePostgresScheduledWorker(db);
+    try {
+      await assert.rejects(initializeEmptyDaily(projectDir), {
+        code: 'SCHEDULED_WORKER_ALREADY_RUNNING'
+      });
+    } finally {
+      await lease.close();
+    }
+    const cli = async () =>
+      JSON.parse(
+        (
+          await exec(
+            process.execPath,
+            [
+              '--no-experimental-sqlite',
+              'src/gui-host/migrate-daily.mts',
+              'initialize-empty',
+              projectDir
+            ],
+            { timeout: 15000 }
+          )
+        ).stdout
+      );
+    const empty = {
+      verified: true,
+      counts: { watch: 0, occurrence: 0, digest_config: 0, digest_day: 0 }
+    };
+    assert.deepEqual(await cli(), empty);
+    assert.deepEqual(await cli(), empty);
+    const gui = await web();
+    const result = await fetch(gui.origin + '/api/daily-watch', {
+      method: 'POST',
+      headers: { origin: gui.origin, 'content-type': 'application/json' },
+      body: JSON.stringify(question)
+    });
+    assert.equal(result.status, 201);
+    const before = await read(gui);
+    await assert.rejects(initializeEmptyDaily(projectDir), {
+      code: 'GUI_DAILY_INITIALIZE_NOT_EMPTY'
+    });
+    assert.deepEqual(await read(gui), before);
+    assert.deepEqual(counters, { models: 0, mail: 0 });
     await assert.rejects(lstat(sidecar), { code: 'ENOENT' });
-    await rename(archive, sidecar);
-    const fixed = new DatabaseSync(file);
-    fixed.exec('UPDATE watch SET enabled=1');
-    fixed.close();
-    assert.equal((await migrateDaily(projectDir, 'import')).counts.watch, 1);
-    const changed = new DatabaseSync(file);
-    changed.exec("UPDATE watch SET question='changed'");
-    changed.close();
-    await assert.rejects(migrateDaily(projectDir, 'import'), /GUI_DAILY_IMPORT_CONFLICT/);
   }
 );
 
@@ -264,7 +316,7 @@ test(
       workspace: (await inspectResearchProject({ projectDir })).projectId,
       connectionString
     };
-    await migrateDaily(projectDir, 'initialize-empty');
+    await initializeEmptyDaily(projectDir);
     let now = start;
     const open = () => openPostgresDailyWatch(projectDir, db, false, () => now);
     const a = await open(),
