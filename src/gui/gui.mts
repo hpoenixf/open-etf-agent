@@ -1,9 +1,12 @@
+import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
 import {
   mountScheduleManagementPage,
   readScheduleManagement
 } from './schedule-management-page.mts';
+import { clarificationPanel } from './clarification.mts';
+import { answerFeedback } from './answer-feedback.mts';
 import { requestUsage } from './request-usage.mts';
 import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
@@ -24,7 +27,7 @@ type Draft = {
 type PendingTurn = {
   homeRef?: RecommendationRef;
   conversationId: string;
-  input: Draft & { messageId: string; attachmentId?: string };
+  input: Draft & { messageId: string; attachmentId?: string; answerReference?: AnswerReference };
 };
 type Workspace = {
   projectId: string;
@@ -62,6 +65,9 @@ type Turn = {
   code?: string | null;
   phase: string | null;
   working: boolean;
+  answerReference?: AnswerReference;
+  referencedAnswer?: AnswerReference;
+  clarification?: Parameters<typeof clarificationPanel>[0];
   recoveryAction?: 'resume' | 'settle-expiry' | 'reconcile-receipt';
   question?: string;
   brief?: { window?: Parameters<typeof dailyBriefMarkdown>[1] };
@@ -78,6 +84,7 @@ type Turn = {
   output?: {
     warning?: string;
     publicationStatus?: string;
+    feedbackTarget?: { revision: number; bodySha256: string };
     answer?: string;
     report?: { text: string };
     sources?: Evidence[];
@@ -328,12 +335,20 @@ async function workspaceFetch(path: string, options?: RequestInit): Promise<Resp
   }
   return result;
 }
-async function api<T = unknown>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+async function api<T = unknown>(
+  path: string,
+  body?: unknown,
+  timeoutMs?: number,
+  scope?: string
+): Promise<T> {
   const post = body !== undefined;
   const options: RequestInit = post
     ? {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(scope ? { 'x-owner-timeline-workspace': scope } : {})
+        },
         body: JSON.stringify(body)
       }
     : {};
@@ -624,6 +639,39 @@ byId('material-freeze').addEventListener('click', async () => {
   }
   controls();
 });
+// Explicit references live only in the current composer, never in a saved
+// local draft. A pending submission preserves the server tuple, not answer text.
+let selectedAnswer: AnswerReference | undefined;
+let referencePanel: HTMLElement | undefined;
+function chooseAnswer(ref?: AnswerReference, preview?: string) {
+  selectedAnswer = ref;
+  referencePanel?.remove();
+  referencePanel = undefined;
+  if (!ref) return;
+  const panel = make('div', undefined, 'research-context');
+  const summary = preview?.trim().replace(/\s+/g, ' ');
+  panel.append(
+    make(
+      'p',
+      summary
+        ? '本次仅引用：' + summary.slice(0, 60) + (summary.length > 60 ? '…' : '')
+        : '提交结果待确认：已选一条早前回答。'
+    )
+  );
+  panel.append(make('p', '仅作背景，不带入原问题或其他对话。长回答只取开头 1,400 字节。', 'muted'));
+  if (!state.pending) {
+    const remove = make('button', '取消引用', 'secondary');
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      if (state.submitting || state.pending) return;
+      chooseAnswer();
+      byId('question').focus();
+    });
+    panel.append(remove);
+  }
+  byId('composer').prepend(panel);
+  referencePanel = panel;
+}
 function formDraft(): Draft {
   return {
     question: byId('question').value,
@@ -660,6 +708,11 @@ function readDraft(id = state.conversation): Draft | null {
   }
 }
 function restoreDraft() {
+  chooseAnswer(
+    state.pending?.conversationId === state.conversation
+      ? state.pending.input.answerReference
+      : undefined
+  );
   const draft =
     state.pending?.conversationId === state.conversation ? state.pending.input : readDraft();
   byId('question').value = typeof draft?.question === 'string' ? draft.question.slice(0, 3000) : '';
@@ -1615,6 +1668,14 @@ function renderTurn(m: Turn, settleCharts = false) {
       make('p', 'PDF：' + m.attachment.name + ' · ' + m.attachment.pages + ' 页', 'attachment')
     );
   if (m.frozenMaterials) context.append(make('p', '资料：已冻结的 PDF + 文本', 'attachment'));
+  if (m.referencedAnswer)
+    prompt.append(
+      make(
+        'p',
+        '本轮仅引用了一条早前回答（版本 ' + m.referencedAnswer.revision + '）。',
+        'attachment'
+      )
+    );
   response.append(progressDetails(m, context));
   if (m.evidenceAssessment === 'unreviewed')
     response.append(make('p', '结论与引文未独立核验。', 'evidence-note muted'));
@@ -1732,12 +1793,57 @@ function renderTurn(m: Turn, settleCharts = false) {
   }
   const scope = state.workspace?.usageScope;
   if (scope && m.runId && state.conversation) {
-    const path =
+    const messagePath =
       '/api/conversations/' +
       encodeURIComponent(state.conversation) +
       '/messages/' +
-      encodeURIComponent(m.id) +
-      '/usage';
+      encodeURIComponent(m.id);
+    if (m.clarification) {
+      const { questionId, questionHash, responseId } = m.clarification;
+      const selection = state.selection;
+      response.append(
+        clarificationPanel(
+          m.clarification,
+          (text) => {
+            if (selection !== state.selection) throw Error('GUI_ORIGINAL_RUN_CHANGED');
+            return workspaceFetch(messagePath + '/clarification', {
+              method: 'POST',
+              headers: { 'x-owner-timeline-workspace': scope, 'content-type': 'application/json' },
+              body: JSON.stringify({
+                expectedRunId: m.runId,
+                questionId,
+                questionHash,
+                responseId,
+                text
+              }),
+              signal: AbortSignal.timeout(15000),
+              cache: 'no-store',
+              redirect: 'error'
+            });
+          },
+          async () => {
+            if (selection === state.selection) await refresh();
+          }
+        )
+      );
+    }
+    if (m.output?.feedbackTarget)
+      response.append(
+        answerFeedback(m.output.feedbackTarget, (change) =>
+          workspaceFetch(messagePath + '/feedback', {
+            method: change ? 'POST' : 'GET',
+            headers: {
+              'x-owner-timeline-workspace': scope,
+              ...(change ? { 'content-type': 'application/json' } : {})
+            },
+            ...(change ? { body: JSON.stringify(change) } : {}),
+            signal: AbortSignal.timeout(12000),
+            cache: 'no-store',
+            redirect: 'error'
+          })
+        )
+      );
+    const path = messagePath + '/usage';
     response.append(
       requestUsage(() =>
         workspaceFetch(path, {
@@ -1797,6 +1903,26 @@ function renderTurn(m: Turn, settleCharts = false) {
       }
     });
     actions.append(save);
+  }
+  if (scope && m.answerReference && m.output?.answer) {
+    const cite = make('button', '引用这条回答', 'secondary');
+    const ref = m.answerReference;
+    const preview = m.output.answer;
+    cite.type = 'button';
+    cite.title = '将这条回答作为下一条消息的唯一历史参考，不会自动发送。';
+    cite.addEventListener('click', () => {
+      if (
+        state.submitting ||
+        state.pending ||
+        !cite.isConnected ||
+        state.workspace?.usageScope !== scope ||
+        ref.conversationId !== state.conversation
+      )
+        return;
+      chooseAnswer(ref, preview);
+      byId('question').focus();
+    });
+    actions.append(cite);
   }
   const question = m.question,
     sourceId = m.sourceId;
@@ -2177,6 +2303,8 @@ function failed(e: unknown) {
   message(
     (
       {
+        CONVERSATION_ANSWER_UNAVAILABLE: '未提交，原回答已变化或不可用。请重新选择一条回答。',
+        INVALID_ANSWER_REFERENCE: '引用无效，请重新选择一条回答。',
         GUI_WORKER_BUSY: '已有任务执行，待完成后再提交。',
         MATERIAL_SELECTION_UNRESOLVED: '冻结资料已失效，没有提交研究。',
         MATERIAL_SELECTION_NOT_FOUND: '本项目找不到该份冻结资料。',
@@ -2706,6 +2834,10 @@ byId('composer').addEventListener('submit', async (e) => {
   if (!q.value.trim() && !state.pending) return;
   if (!state.pending && (materialsEditing || (chosenMaterials && !materialsReady))) return;
   const file = !state.pending && !byId('pdf-picker').hidden ? byId('pdf-file').files?.[0] : null;
+  if (file && selectedAnswer) {
+    message('请取消回答引用或移除 PDF 附件。');
+    return;
+  }
   if (file && chosenMaterials) {
     message('请移除单个 PDF 附件，或清除已冻结的资料。');
     return;
@@ -2759,6 +2891,7 @@ byId('composer').addEventListener('submit', async (e) => {
         ...(ownerMode()
           ? {
               ...(attachment ? { attachmentId: attachment } : chartSkill ? { chartSkill } : {}),
+              ...(selectedAnswer ? { answerReference: selectedAnswer } : {}),
               researchDepth: original.researchDepth,
               ...(original.skillId ? { skillId: original.skillId } : {}),
               ...effortField(original.reasoningEffort)
@@ -2775,12 +2908,14 @@ byId('composer').addEventListener('submit', async (e) => {
     const admitted = await api<{ id: string; runId?: string; status?: string }>(
       '/api/conversations/' + conversationId + '/messages',
       liveMode() && !ownerMode() ? { ...input, approveLive: true } : input,
-      25000
+      25000,
+      input.answerReference ? activeWorkspace().usageScope : undefined
     );
     confirmHomeChat(state.pending, admitted);
     state.sending = false;
     state.sendAcknowledged = true;
     clearMatchingDraft(state.pending);
+    chooseAnswer();
     state.pending = null;
     sessionStorage.removeItem(pendingKey());
     q.value = '';
@@ -2799,6 +2934,15 @@ byId('composer').addEventListener('submit', async (e) => {
     void refreshHistoryOrder().catch(() => {});
     await detail;
   } catch (error) {
+    if (
+      state.pending?.input.answerReference &&
+      error instanceof Error &&
+      ['CONVERSATION_ANSWER_UNAVAILABLE', 'INVALID_ANSWER_REFERENCE'].includes(error.message)
+    ) {
+      state.pending = null;
+      sessionStorage.removeItem(pendingKey());
+      chooseAnswer();
+    }
     if (
       state.pending?.input.materialSelectionId &&
       error instanceof Error &&
