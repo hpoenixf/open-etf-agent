@@ -34,6 +34,22 @@ function main(argv: string[]) {
     return;
   }
   console.log(input ? '自定义月末试算（人民币）' : '合成示例：未来 12 个月的月末现金（人民币）');
+  if (result.openingFunding) {
+    const f = result.openingFunding;
+    console.log(
+      `截至 ${f.asOf}：列示资金共 ${f.listedAssetsTotal} 元，计入期初现金 ${f.countedLiquidCash} 元，受限未计 ${f.excludedRestricted} 元。`
+    );
+    console.log(`测算月份：${f.firstCashflowMonth} 至 ${f.lastCashflowMonth}。`);
+    for (const asset of f.assets) {
+      const treatment = asset.countedAtOpening
+        ? '计入期初现金'
+        : `不计入，最早可用：${asset.availableFrom ?? '未知'}`;
+      console.log(
+        `资金 ${asset.id}：${asset.amount} 元，${treatment}。来源：${asset.source.reference}（${asset.source.kind}）`
+      );
+    }
+    console.log('受限资产到期不会自动计入；如已确认到账，请只在到账月列一次。');
+  }
   console.log('每月最多可再存 ' + result.monthlyAdditional + ' 元；不包含已有划拨。');
   if (result.bindingMonth === 0) console.log('期初低于底线 ' + result.openingShortfall + ' 元。');
   else console.log('限制追加额的是第 ' + result.bindingMonth + ' 个月。');

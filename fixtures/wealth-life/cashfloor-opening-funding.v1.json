@@ -1,0 +1,26 @@
+{
+  "currency": "CNY",
+  "openingCashSnapshot": {
+    "asOf": "2026-12-31",
+    "assets": [
+      {
+        "id": "checking",
+        "kind": "liquid-cash",
+        "amount": "60000.00",
+        "source": { "kind": "scenario-assumption", "reference": "合成样例：期初活期资金" }
+      },
+      {
+        "id": "locked-capital",
+        "kind": "restricted",
+        "amount": "240000.00",
+        "availableFrom": "2028-02-01",
+        "source": { "kind": "scenario-assumption", "reference": "合成样例：试算期内不能变现" }
+      }
+    ]
+  },
+  "floor": "50000.00",
+  "events": [
+    { "id": "monthly-net", "month": "monthly", "amount": "4000.00", "status": "assumed" },
+    { "id": "planned-expense", "month": 4, "amount": "-20000.00", "status": "assumed" }
+  ]
+}

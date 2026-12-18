@@ -14,3 +14,15 @@ npm run --silent wealth:cashfloor -- --input fixtures/cashfloor.json --json
 事件 `month` 为 1–12（只发生一次）或 `"monthly"`（每月重复）；正金额为流入，负金额为流出。年缴只列在付款月份。每个 ID 唯一。`confirmed` 表示提供者确认，`assumed` 表示试算假设，未确定收入用 `unconfirmed`，会被排除；不确定支出须先澄清或列为情景假设。输入人负责区分计划与事实，工具不验证凭证，不会保存或更改账本。
 
 逐月计算余额，将每个月底高于底线的金额除以已经过的月数，取最小值并向下取到分。若未追加已有缺口，追加为零；期初就不够的也会单列。只试算月末余额，不保证月内流动性，不推断 12 个月外的长期储蓄能力。输出保留参与每期计算的事件 ID、假设状态、金额和原计划缺口。仅支持 CNY，不做汇率折算。
+
+## 30 万元里，实际有多少能动？
+
+```sh
+npm run wealth:cashfloor -- --input fixtures/wealth-life/cashfloor-opening-funding.v1.json
+```
+
+这份合成样例把 6 万活期和 24 万受限资金分开填。第 4 月原余额仍是 56,000 元，每月最多再存 **1,500 元**。如果错把 30 万元全当期初现金，这一问会变成 **23,166.66 元**，两者不能混用。
+
+如有多笔资金，用 `openingCashSnapshot` 替代 `openingLiquidCash`，不要同时填。按同一个月末填报各项人民币余额；从下一个月开始算 12 个完整月。每笔使用独立的 `id`、`amount`、`kind`（`liquid-cash` 或 `restricted`）。受限资金需给出 `availableFrom`（最早可用日期，未知时显式填 `null`）。每笔都附上来源类型（`user-provided`、`source-evidence` 或 `scenario-assumption`）和一行可查找的说明。工具回显提供者声明的来源，不校验账户或凭证，也不建议变现。
+
+`--json` 保留原有结果，并对这种输入额外返回 `openingFunding`：快照日、测算起止月、列示资金总额、计入和排除的金额，以及逐笔来源。列示总额不是家庭净资产。即使锁定期在试算期内结束，也不会自动算到账；只有明确确认的到账才应单列为对应月份的一次性事件。
