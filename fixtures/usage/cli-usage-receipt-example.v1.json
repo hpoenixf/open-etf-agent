@@ -1,0 +1,20 @@
+{
+  "usageDiagnostics": [
+    {
+      "protocol": "responses",
+      "stream": false,
+      "ordinal": 1,
+      "wire": { "container": "object", "input": "valid", "output": "valid", "total": "valid" },
+      "normalized": { "input": 100, "output": 20, "total": 120 }
+    }
+  ],
+  "syntheticExampleOnly": {
+    "cachedInputTokens": 25,
+    "microUsdPerToken": { "regularInput": 2, "cachedInput": 1, "output": 4 }
+  },
+  "expected": {
+    "reported": { "input": 100, "output": 20, "total": 120 },
+    "estimatedPrice": { "status": "estimated", "amount": 255 },
+    "missingPrice": { "status": "unknown", "amount": null }
+  }
+}
