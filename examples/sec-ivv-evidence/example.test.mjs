@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -60,6 +61,38 @@ test('reads only a deliberately selected local filing; input origin remains unve
     assert.doesNotMatch(JSON.stringify(result), /filing\.html|test-sec-ivv-/);
     await writeFile(file, new Uint8Array(MAX_BYTES + 1));
     await assert.rejects(inspectFiling(file), /SEC_INPUT_SIZE/);
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});
+
+test('hashes raw file bytes independently of the extracted evidence', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'sec-ivv-digests-'));
+  try {
+    const sha256 = value => createHash('sha256').update(value).digest('hex');
+    const first = html(row);
+    const second = first + '\n<!-- No change to the extracted fee row. -->\n';
+    const values = [];
+
+    for (const [name, content] of [['first.html', first], ['second.html', second]]) {
+      const filename = join(temp, name);
+      const bytes = Buffer.from(content, 'utf8');
+      await writeFile(filename, bytes);
+      const { stdout, stderr } = await runFile(process.execPath, [scriptPath, '--filing', filename]);
+      assert.equal(stderr, '');
+      assert.ok(!stdout.includes(filename));
+      assert.ok(!stdout.includes(JSON.stringify(filename).slice(1, -1)));
+      const value = JSON.parse(stdout);
+      assert.equal(value.mode, 'operator-local-file-unverified-origin');
+      assert.equal(value.networkRequests, 0);
+      assert.deepEqual(value.fee, { displayed: '0.03%', basisPoints: 3 });
+      assert.equal(value.originalHtmlSha256, sha256(bytes));
+      assert.equal(value.evidence.sha256, sha256(value.evidence.text));
+      values.push(value);
+    }
+
+    const [a, b] = values;
+    assert.notEqual(a.originalHtmlSha256, b.originalHtmlSha256);
+    assert.equal(a.evidence.text, b.evidence.text);
+    assert.equal(a.evidence.sha256, b.evidence.sha256);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
