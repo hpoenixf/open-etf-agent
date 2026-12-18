@@ -25,13 +25,13 @@ const release = {
   published_at: '2026-12-15T00:00:00Z'
 };
 
-test('only main intent pushes, all four successful same-commit workflows, isolated writer', () => {
+test('only main intent pushes, four same-commit checks and mandatory Eval, isolated writer', () => {
   assert.match(
     yaml,
     /on:\n  push:\n    branches: \[main\]\n    paths: \['\.github\/release\.json'\]/
   );
   assert.doesNotMatch(yaml, /^  (pull_request.*|workflow_.*|release|create):/m);
-  assert.match(yaml, /needs: \[verify, quickstart, postgres, memory\]/);
+  assert.match(yaml, /needs: \[verify, quickstart, postgres, memory, eval_qualification\]/);
   for (const [job, file] of Object.entries({
     verify: 'verify',
     quickstart: 'quickstart',
@@ -45,6 +45,18 @@ test('only main intent pushes, all four successful same-commit workflows, isolat
     assert.doesNotMatch(called, /contents: write|secrets: inherit|continue-on-error:/);
     for (const [, ref] of called.matchAll(/uses: ([^\s]+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
   }
+  const reader = yaml.split('  eval_qualification:\n')[1].split('  publish:\n')[0];
+  assert.match(reader, /permissions:\n      contents: read\n      pull-requests: read/);
+  assert.doesNotMatch(reader, /FUNDLIX_EVAL_(NATIVE_)?PUBLIC_KEY/);
+  assert.match(reader, /github\.sha == github\.event\.after/);
+  assert.match(reader, /ref: \$\{\{ github\.event\.before \}\}/);
+  assert.match(reader, /persist-credentials: false/);
+  assert.match(reader, /run: node scripts\/eval-release-gate-ci\.mjs/);
+  assert.doesNotMatch(
+    reader,
+    /contents: write|id-token: write|continue-on-error:|secrets: inherit/
+  );
+  assert.match(yaml.split('  publish:\n')[1], /needs\.eval_qualification\.result == 'success'/);
   assert.match(yaml, /full_qualification: true/);
   assert.equal(workflow('postgres-runtime').match(/if: inputs\.full_qualification/g).length, 4);
   assert.equal(yaml.match(/contents: write/g).length, 1);
