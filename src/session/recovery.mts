@@ -54,7 +54,10 @@ export function prepareSessionRecovery({
   filename: string;
   validateSchema: (copy: DatabaseSync) => void;
 }) {
-  if (process.versions.sqlite !== '3.53.4') fail('SESSION_RECOVERY_UNSUPPORTED_SQLITE');
+  // The journal admission contract is reviewed for these exact SQLite versions.
+  const sqliteVersion = process.versions.sqlite;
+  if (sqliteVersion !== '3.53.4' && sqliteVersion !== '3.54.1')
+    fail('SESSION_RECOVERY_UNSUPPORTED_SQLITE');
   const sourceDirectory = dirname(filename);
   directory(sourceDirectory);
   directory(dirname(sourceDirectory));
@@ -106,7 +109,7 @@ export function prepareSessionRecovery({
       fail('SESSION_RECOVERY_UNSUPPORTED_JOURNAL');
     if (readSync(descriptors[1], tail, 0, 8, journalSize - 8) !== 8)
       fail('SESSION_RECOVERY_SOURCE_CHANGED');
-    // SQLite 3.53.4 readSuperJournal requires this terminal magic. Conservatively
+    // Both admitted SQLite readers require this terminal magic. Conservatively
     // refuse even a coincidental suffix; do not parse or follow an external path.
     if (tail.equals(MAGIC)) fail('SESSION_RECOVERY_SUPER_JOURNAL_REFUSED');
     const pages = header.readUInt32BE(16),
