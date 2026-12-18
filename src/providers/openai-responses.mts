@@ -26,6 +26,7 @@ type ResponsesConfig = TransportOptions & {
   finalOnlyMaxInputBytes?: number;
   ownerRecentContext?: RecentContextProjector;
   requireExactUsage?: true;
+  observeUsageShape?: (fact: OpenAIResponsesUsageDiagnostic) => void;
   standardTier?: true;
 };
 type InputItem =
@@ -54,6 +55,48 @@ function fail(code: string): never {
 }
 const closed = (v: unknown): v is Fields =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
+const tokenCount = (v: unknown) =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+const fieldState = (object: Fields, field: string) =>
+  !Object.hasOwn(object, field)
+    ? ('missing' as const)
+    : object[field] === null
+      ? ('null' as const)
+      : tokenCount(object[field]) === null
+        ? ('invalid' as const)
+        : ('valid' as const);
+
+// Only fixed field states and bounded Numbers survive. The response, unknown
+// keys and data are never forwarded to the diagnostic consumer.
+function usageDiagnostic(reply: unknown, projected: unknown, ordinal?: number) {
+  const root = closed(reply) ? reply : {};
+  const raw = root.usage;
+  const usage = closed(raw) ? raw : {};
+  const projection = closed(projected) ? projected : {};
+  return {
+    protocol: 'responses' as const,
+    stream: false as const,
+    ordinal: ordinal ?? null,
+    wire: {
+      container: !Object.hasOwn(root, 'usage')
+        ? ('missing' as const)
+        : raw === null
+          ? ('null' as const)
+          : closed(raw)
+            ? ('object' as const)
+            : ('non-object' as const),
+      input: fieldState(usage, 'input_tokens'),
+      output: fieldState(usage, 'output_tokens'),
+      total: fieldState(usage, 'total_tokens')
+    },
+    normalized: {
+      input: tokenCount(projection.prompt_tokens),
+      output: tokenCount(projection.completion_tokens),
+      total: tokenCount(projection.total_tokens)
+    }
+  };
+}
+export type OpenAIResponsesUsageDiagnostic = ReturnType<typeof usageDiagnostic>;
 function sameRoute(gateway: unknown): gateway is Fields {
   return (
     closed(gateway) &&
@@ -248,14 +291,12 @@ function project(reply: unknown, key: string, strictMaximumOutput?: number): Pro
     validateOpenAIReasoning(reasoning);
     verifiedReasoning = reasoning;
   }
-  const scalar = (v: unknown) =>
-    typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
   const counts = closed(reply.usage) ? reply.usage : {};
   const usage = reply.usage
     ? {
-        prompt_tokens: scalar(counts.input_tokens),
-        completion_tokens: scalar(counts.output_tokens),
-        total_tokens: scalar(counts.total_tokens)
+        prompt_tokens: tokenCount(counts.input_tokens),
+        completion_tokens: tokenCount(counts.output_tokens),
+        total_tokens: tokenCount(counts.total_tokens)
       }
     : null;
   if (
@@ -301,6 +342,7 @@ export function createOpenAIResponsesGateway({
   ownerRecentContext,
   privateReference,
   requireExactUsage,
+  observeUsageShape,
   standardTier
 }: ResponsesConfig = {}) {
   if (
@@ -464,6 +506,11 @@ export function createOpenAIResponsesGateway({
               OPENAI_RESPONSES_MODEL,
               proposal.usage
             );
+            try {
+              observeUsageShape?.(
+                usageDiagnostic(reply, proposal.usage, reservation?.modelOrdinal)
+              );
+            } catch {}
             try {
               observeTransport?.({
                 type: 'model-transport',

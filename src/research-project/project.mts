@@ -1794,6 +1794,7 @@ async function assemble(
     ownerSearchSettings,
     ownerWindFetch,
     observeGuiRun,
+    observeOpenAIResponsesUsage,
     ownerAdmission = false,
     checkpointAccess,
     onDelivery,
@@ -1923,6 +1924,7 @@ async function assemble(
           config.gateway.protocol === 'responses'
             ? createOpenAIResponsesGateway({
                 ...transport,
+                observeUsageShape: observeOpenAIResponsesUsage,
                 maxOutputTokens: config.gateway.maxOutputTokens,
                 maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
               })

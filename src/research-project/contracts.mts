@@ -3,6 +3,7 @@ import type {
   RecentContextProjector
 } from '../recent-context/dispatch.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
 import type { Gateway as RuntimeGateway } from '../runtime/contracts.mts';
 export type ProjectRef = { projectDir: string };
 export type TaskRef = ProjectRef & { runId: string };
@@ -194,6 +195,7 @@ export type Controls = {
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
   observeGuiRun?: (event: unknown) => unknown;
+  observeOpenAIResponsesUsage?: DirectOptions['observeUsageShape'];
   ownerAdmission?: boolean;
   checkpointAccess?: string;
   onDelivery?: (value: unknown) => unknown;
@@ -273,6 +275,7 @@ export type DirectOptions = ProjectTransport & {
   maxOutputTokens: number;
   maxInputBytes: number;
   ownerRecentContext?: RecentContextProjector;
+  observeUsageShape?: (fact: OpenAIResponsesUsageDiagnostic) => void;
 };
 export type FreeOptions = Omit<ProjectTransport, 'authorization'> & {
   model: string;
