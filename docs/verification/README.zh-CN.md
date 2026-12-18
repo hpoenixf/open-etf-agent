@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.4.0 · 研究 CLI 用量诊断与离线评测](../handoffs/v1.4.0-cli-usage-diagnostics.md)
 - [v1.3.14 · 可选官方来源与离线验证](../handoffs/v1.3.14-optional-official-sources.md)
 - [v1.3.13 · 工作台恢复、单轮工具权限与请求用量](../handoffs/v1.3.13-workspace-run-controls.md)
 - [v1.3.12 · Runtime 与早晚报诊断](../handoffs/v1.3.12-run-diagnostics.md)
