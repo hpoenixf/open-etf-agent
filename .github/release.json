@@ -1,5 +1,5 @@
 {
-  "publish": true,
-  "version": "1.3.13",
-  "notes": "## Workspace recovery, tool controls, and request usage\n\nResume only eligible original runs, narrow the tools exposed to a turn, and see provider-reported usage without treating missing receipts as zero. [Scope and verification](https://github.com/hpoenixf/fundlix/blob/v1.3.13/docs/handoffs/v1.3.13-workspace-run-controls.md).\n\n## 中文\n\n仅恢复符合条件的原任务，收窄单轮可用工具，并查看服务商回报的用量，不把缺失回执当成零。 仅发布 GitHub。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.13/docs/handoffs/v1.3.13-workspace-run-controls.md)\n\nmacOS verification runs independently against the exact release commit; pending is not a pass."
+  "publish": false,
+  "version": "1.3.14",
+  "notes": "## Optional official sources and offline verification\n\nA deliberately configured Daily Brief Worker can read a bounded Federal Reserve snapshot as source hints. The default worker does not acquire or activate this feed. Copied portfolio scenario exports can be checked offline, and saved Eval comparisons can be rendered as Markdown.\n\nThis release is GitHub-only. It does not deploy or send a Daily Brief, certify live delivery, or include the pending Workspace feature PRs. [Scope and verification](https://github.com/hpoenixf/fundlix/blob/v1.3.14/docs/handoffs/v1.3.14-optional-official-sources.md).\n\n## 中文\n\n显式配置的早报 Worker 可使用限量的美联储快照作为选材提示；默认不抓取、不启用。复制出来的资产情景导出可以离线校验，已保存的 Eval 对比可以输出为 Markdown。\n\n仅发布 GitHub，不升级托管环境、不发送早报，也不声称已通过真实早报交付验收。不包含仍在审的工作台功能。[范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.14/docs/handoffs/v1.3.14-optional-official-sources.md)。\n\nmacOS verification runs separately against the exact release commit; pending is not a pass."
 }

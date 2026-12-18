@@ -61,7 +61,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v1.3.13** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v1.3.14** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -72,9 +72,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v1.3.14](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.14) · Optional official sources and offline verification.** An opt-in Fed snapshot, offline portfolio export checks, and Markdown for saved Eval comparisons.
 - **[v1.3.13](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.13) · Workspace recovery, tool controls, and request usage.** Resume only eligible original runs, narrow the tools exposed to a turn, and see provider-reported usage without treating missing receipts as zero.
 - **[v1.3.12](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.12) · Runtime and Daily Brief diagnostics.** Keep raw tool inputs and exception text out of diagnostics, and distinguish report and email states without changing dispatch. [Scope and checks](https://github.com/hpoenixf/fundlix/blob/v1.3.12/docs/handoffs/v1.3.12-run-diagnostics.md)
-- **[v1.3.11](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.11) · Read-only Owner conversation timeline.** Signed-in owners can page through ordinary turns across conversations in their own Workspace and reopen the original answer without sending another request. [Scope and checks](https://github.com/hpoenixf/fundlix/blob/v1.3.11/docs/handoffs/v1.3.11-owner-timeline.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
