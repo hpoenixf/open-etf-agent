@@ -135,7 +135,7 @@ import {
   validateInteractionConfig
 } from '../human/interaction.mts';
 import { open, constants, rename, unlink, lstat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
