@@ -12,7 +12,7 @@ git -C "$repo" archive "$commit" | tar xf - -C "$out/source"
 (
   cd "$out/source"
   node_version=$(node -p 'process.versions.node')
-  [[ "$node_version" == '26.11.1' ]]
+  [[ "$node_version" == '26.15.1' ]]
   npm_version=$(npm --version)
   version=$(node -p 'require("./package.json").version')
   npm ci --ignore-scripts --no-audit --no-fund

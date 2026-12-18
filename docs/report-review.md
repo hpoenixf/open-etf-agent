@@ -6,7 +6,7 @@ Review a finished report without rewriting it. v0.28 adds an independent advisor
 
 ## Offline CLI
 
-Use Node 26.8.1–26.x. The source can be a report produced by the research or specialist workflow. Replace the directory and exact revision ID with those from its original receipt.
+Use Node 26.15.1–26.x. The source can be a report produced by the research or specialist workflow. Replace the directory and exact revision ID with those from its original receipt.
 
 ```sh
 node src/report-review-cli.mjs prepare --session output/review --source output/original-run --revision revision:sha256:HASH --request review-001

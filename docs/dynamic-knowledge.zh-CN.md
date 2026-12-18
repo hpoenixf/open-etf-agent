@@ -4,7 +4,7 @@
 
 Knowledge 复用已准入的页面向量，在原 Run 内编码新查询。本版主要增强 Knowledge；Session 与 Runtime 提供原有预算预留、执行权、截止时间和恢复机制。原 BM25 CLI 仍可无模型运行。
 
-支持 Node >=26.8.1 <27；本次实测 26.11.1。安装锁定的 Node 依赖，按[模型下载记录](../engineering/a20-local-embedding/model-download-receipt.json)、[Python 哈希锁](../engineering/a20-local-embedding/requirements.lock)准备公开 MIT `intfloat/multilingual-e5-small`，固定 revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`，并按[模型清单](../engineering/a20-local-embedding/model-manifest.json)验证文件。仓库不分发模型权重。
+支持 Node >=26.15.1 <27；本次实测 26.11.1。安装锁定的 Node 依赖，按[模型下载记录](../engineering/a20-local-embedding/model-download-receipt.json)、[Python 哈希锁](../engineering/a20-local-embedding/requirements.lock)准备公开 MIT `intfloat/multilingual-e5-small`，固定 revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`，并按[模型清单](../engineering/a20-local-embedding/model-manifest.json)验证文件。仓库不分发模型权重。
 
 ## 显式准入
 

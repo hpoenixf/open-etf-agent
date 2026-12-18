@@ -10,7 +10,7 @@ v0.31 offers a small local workflow: import explicitly selected text, search it 
 
 ## Run from the repository root
 
-Use the supported Node.js 26.8.1–26.x runtime and installed locked dependencies. These commands make no network requests:
+Use the supported Node.js 26.15.1–26.x runtime and installed locked dependencies. These commands make no network requests:
 
 ```sh
 mkdir -p research-example
