@@ -2806,7 +2806,8 @@ export async function submitResearchTask({
   skillId,
   geminiPublicSha256,
   enableOwnerClarification,
-  ownerMemoryCapture
+  ownerMemoryCapture,
+  requireUnusedRunId
 }: SubmitTask) {
   projectDir = await safeDirectory(projectDir);
   id(runId);
@@ -2847,6 +2848,7 @@ export async function submitResearchTask({
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
+  if (requireUnusedRunId && prior) fail('PROJECT_RUN_ID_IN_USE');
   // Never fall back to persistent mode when a retry omits a frozen opt-out.
   if (
     prior &&
@@ -3219,6 +3221,8 @@ export async function submitResearchTask({
         });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        // Do not adopt a concurrent attempt when the caller wants a new Run.
+        if (requireUnusedRunId) fail('PROJECT_RUN_ID_IN_USE');
         return submitResearchTask({
           ownerMemoryCapture,
           projectDir,
