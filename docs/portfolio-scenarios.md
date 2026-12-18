@@ -1,6 +1,12 @@
 # Portfolio scenario CLI
 
-Run a synthetic example without a server, model, or market feed:
+For a fresh checkout, check the [Node.js and npm requirements](../README.md#quickstart). From the repository root, install the locked dependencies once. This step may need network access.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+```
+
+After installation, run the synthetic example offline without a server, model, or market feed.
 
 ```sh
 npm run portfolio:scenario -- --example
