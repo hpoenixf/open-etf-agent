@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.14",
-  "reviewedSource": "29915cc8f1eb7ace73220554c7d67e54d50318fb",
+  "reviewedVersion": "1.4.0",
+  "reviewedSource": "50288f9f8bd5c7a7210a8e7b1339ce1db7c2b6bc",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.14-optional-official-sources.md",
+  "evidence": "docs/handoffs/v1.4.0-cli-usage-diagnostics.md",
   "layers": [
     {
       "id": "L1",
@@ -155,14 +155,14 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "en": "Compare evidence and track follow-ups",
-        "zh": "核对原始证据，跟进已确认事项"
+        "en": "Inspect new model usage fields",
+        "zh": "查看新请求回报的用量字段"
       },
       "boundary": {
-        "en": "Local CLI; follow-ups require PG",
-        "zh": "本地命令行；跟进项需 PostgreSQL"
+        "en": "Responses only; no backfill",
+        "zh": "仅直连 Responses；不补算旧记录"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/research-project/project.mts",
       "kind": "module",
       "article": {
@@ -237,7 +237,7 @@
         "en": "No live delivery qualification",
         "zh": "没有真实早报投递资格"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {
@@ -1162,7 +1162,7 @@
         "en": "Offline; not answer-quality scoring",
         "zh": "仅离线，不判断回答语义质量"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/public-eval-cli.mjs",
       "kind": "call-site",
       "article": {
@@ -1312,7 +1312,7 @@
         "en": "Local input; no hosted GUI",
         "zh": "仅本地输入；不含托管界面"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/portfolio-ledger/cli.mjs",
       "kind": "module",
       "article": {
