@@ -17,7 +17,7 @@
 
 [Try the no-key workspace](#try-workspace) or [run the offline CLI](#quickstart).
 
-[Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Module map](#module-map)
+[Product guide](https://hpoenixf.com/fundlix/) · [No setup: verify one IVV disclosure](https://hpoenixf.com/fundlix/try/#ivv-disclosure) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Module map](#module-map)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />

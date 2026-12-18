@@ -14,7 +14,6 @@ This directory owns the bilingual product introduction, trial and operator paths
 
 Open http://127.0.0.1:8080/. The pages use relative links that also work below the production mount. The automated check verifies the nested path and all exact generated outputs. No new package is needed.
 
-
 To preview the production mount locally, run these commands from the repository root instead:
 
     node docs-site/build.mjs
@@ -39,3 +38,13 @@ Fundlix owns the source. The existing canonical host checks out a reviewed Fundl
 The mascot and logo under public/assets are exact byte copies of the approved files from docs/assets/brand. Match the approved files after brand changes, and update the host's pinned asset hashes deliberately. Open Graph uses the existing 1254×1254 mascot PNG. Search metadata and sitemap point to hpoenixf.com; any robots.txt belongs at the host root, not in this mount.
 
 Layout references: [Actual Budget](https://actualbudget.org/) separates product explanation, a trial and manual setup. [OpenBB](https://docs.openbb.co/) routes readers by what they want to do. The site uses these ideas without copying their content, visual assets or feature claims.
+
+### IVV disclosure example
+
+The Try page and both READMEs link to one frozen SEC excerpt. Source and excerpt metadata live in ivv-disclosure.mjs; this was transcribed from the linked public filing. The excerpt SHA-256 covers only the normalized English lines, not the SEC HTML. It is independent of the CLI's default synthetic 7 bp demo and does not claim a live Agent result.
+
+    node --test docs-site/ivv-disclosure.test.mjs
+    node docs-site/build.mjs
+    node docs-site/check.mjs
+
+For manual checking at the production mount, open both localized Try pages on narrow and wide screens. Tab to the fee link, press Enter, and confirm the highlighted row says Total Annual Fund Operating Expenses, not Management Fee. Reload that URL and confirm the same row. Open the SEC link to check the disclosure date and both lines. When a real first-use study is run, use five new visitors and note how many independently locate the amount, date and evidence within 30 seconds. Do not count this as passed until observed.
