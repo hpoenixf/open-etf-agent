@@ -9,13 +9,27 @@ const artifact = process.argv[2];
 const root = realpathSync(artifact ?? process.cwd());
 const sources = join(root, artifact ? 'dist/src' : 'src');
 const home = mkdtempSync(join(root, '.quickstart-'));
-const env = { PATH: process.env.PATH, HOME: home, LANG: 'C' };
+// This smoke covers the zero-database Agent only, not the PostgreSQL Workspace.
+const env = {
+  PATH: process.env.PATH,
+  HOME: home,
+  LANG: 'C',
+  NODE_OPTIONS: '--no-experimental-sqlite'
+};
 const run = (file, args) =>
   execFileSync(file, args, { cwd: root, env, encoding: 'utf8', timeout: 20_000 });
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const load = (name) => import(pathToFileURL(join(sources, name)).href);
 
 try {
+  assert.equal(
+    run(process.execPath, [
+      '-e',
+      "process.stdout.write(String(!!process.getBuiltinModule('node:sqlite')))"
+    ]),
+    'false',
+    'standalone smoke runs with SQLite unavailable'
+  );
   if (artifact) {
     assert.equal(existsSync(join(root, 'src')), false, 'no source checkout inside the archive');
     assert.equal(existsSync(join(root, 'node_modules/typescript')), false, 'no dev compiler');

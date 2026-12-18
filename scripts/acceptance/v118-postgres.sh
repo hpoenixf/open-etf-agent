@@ -353,4 +353,31 @@ awk '
   /^# pass [0-9]+$/ { passed=$3 }
   END { exit !(tests > 0 && passed == tests) }
 ' "$fixture_dir/tests.tap"
+# The standalone reminders have a different role and do not use the
+# Workspace runtime connection. Preserve real interruption and confirmation
+# coverage in this existing, disposable PostgreSQL qualification.
+reminder_role="reminder_$suffix"
+reminder_password=$(openssl rand -hex 24)
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  printf '::add-mask::%s\n' "$reminder_password"
+fi
+admin_psql -d "$database" -v reminder_role="$reminder_role" -v reminder_password="$reminder_password" -v fixture_db="$database" <<'SQL'
+CREATE ROLE :"reminder_role" LOGIN PASSWORD :'reminder_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT CONNECT ON DATABASE :"fixture_db" TO :"reminder_role";
+SQL
+admin_psql -d "$database" -v reminder_role="$reminder_role" -f - < scripts/deploy/postgres-local-reminders.sql
+reminder_url="postgresql://$reminder_role:$reminder_password@${url#*@}"
+reminder_result=0
+env -i PATH="$PATH" LANG=C TMPDIR="$fixture_dir" \
+  OPEN_ETF_TEST_REMINDERS_POSTGRES_URL="$reminder_url" \
+  node --test --test-reporter=tap --test-concurrency=1 \
+  test/action-reminders-cli.test.mjs test/action-confirmation-cli.test.mjs test/action-confirmation-interrupt.test.mjs \
+  >"$fixture_dir/reminders.tap" 2>&1 || reminder_result=$?
+awk '/^# (tests|pass|fail|cancelled|skipped|todo) [0-9]+$/ || /^not ok [0-9]+ - /' "$fixture_dir/reminders.tap"
+if ((reminder_result)); then exit "$reminder_result"; fi
+awk '
+  /^# tests [0-9]+$/ { tests=$3 }
+  /^# pass [0-9]+$/ { passed=$3 }
+  END { exit !(tests > 0 && passed == tests) }
+' "$fixture_dir/reminders.tap"
 printf 'Verified commit %s\n' "$(git rev-parse HEAD)"

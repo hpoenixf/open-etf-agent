@@ -1,6 +1,8 @@
 # Confirm a public runtime operation
 
-The research CLI can preview a local reminder write, accept a decision tied to the displayed card, and read the result after reopening the process. Use a private, explicitly selected directory on a filesystem with atomic hard-link creation. Reopen the same directory after a process restart. The caller supplies the conversation ID and a stable message/draft ID. The confirmation journal stores the card fields and result there.
+The research CLI can preview a local reminder write, accept a decision tied to the displayed card, and read the result after reopening the process. Use a private, explicitly selected directory on a filesystem with atomic hard-link creation. Reopen the same directory after a process restart. The caller supplies the conversation ID and a stable message/draft ID. The confirmation journal stores the card fields and result there. Reminder rows and native execution receipts use a dedicated PostgreSQL schema. This is a single-operator POSIX CLI, not a hosted or shared-role interface.
+
+For a fresh local setup, have the PostgreSQL administrator create a dedicated non-owner role, then run `psql -X -v ON_ERROR_STOP=1 -v reminder_role=ROLE -f scripts/deploy/postgres-local-reminders.sql` (use `dist/scripts/deploy/postgres-local-reminders.sql` in the release archive). Set `OPEN_ETF_AGENT_REMINDERS_DATABASE_URL` using the authorized role through the environment or a protected secret manager. Keep the same private absolute directory, its `reminder-store.id` file, and the PostgreSQL database when reopening an action. The small file is generated on the first reminder write, contains only a random store identity, and prevents the old rows from appearing if a directory path is reused. An existing SQLite reminder directory is refused unchanged; there is no automatic conversion or deletion. To run the ordinary standalone Agent demo, no database or model key is needed.
 
 ```sh
 mkdir -p test-output
@@ -20,12 +22,12 @@ node src/research-cli.mjs reminder list --store "$store"
 
 For cancellation, invoke `action cancel --revision "$revision"` while the card is pending. The CLI accepts `add`, `acknowledge`, `defer`, and `mark-shown` with their existing reminder arguments. The outer `--store` selects the native target. The default expiry is 15 minutes. Set `--ttl-seconds` to a positive whole number to select another deadline. An edited operation needs a new draft ID. Reusing the same ID, intent and TTL returns the original preview and expiry.
 
-| State | What the caller can verify |
-| --- | --- |
-| `draft` | The immutable card is saved. An explicit confirmation with its revision is required for dispatch. |
-| `cancelled` / `expired` | The closed card cannot dispatch. A later confirm reads that decision. |
-| `executed` | The action completed. The result matches this scope, card revision and native request. |
-| `failed` | The executor established a definite refusal. The record includes its bounded domain error code. |
+| State                   | What the caller can verify                                                                                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `draft`                 | The immutable card is saved. An explicit confirmation with its revision is required for dispatch.                                                                                                                 |
+| `cancelled` / `expired` | The closed card cannot dispatch. A later confirm reads that decision.                                                                                                                                             |
+| `executed`              | The action completed. The result matches this scope, card revision and native request.                                                                                                                            |
+| `failed`                | The executor established a definite refusal. The record includes its bounded domain error code.                                                                                                                   |
 | `execution-unconfirmed` | A confirmation won. Its executor can still be active, or it could have stopped before recording a result. Inspect again to adopt a receipt that proves the same operation. A repeated confirm never redispatches. |
 
 If the native store is temporarily inaccessible after dispatch, inspection returns `execution-unconfirmed` with `recovery: "native-read-unavailable"`. Restore read access and inspect the same card again.

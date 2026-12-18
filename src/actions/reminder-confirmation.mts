@@ -1,7 +1,7 @@
 import { actionReminder, inspectReminderExecution, previewReminderWrite } from './reminders.mts';
 
 // These domain rejections occur before the native transaction commits an effect.
-// SQLite errors or interrupted dispatches have indeterminate outcomes.
+// Connection errors or interrupted dispatches have indeterminate outcomes.
 const declined = new Set([
   'REMINDER_NOT_FOUND',
   'REMINDER_STALE_OCCURRENCE',
@@ -9,6 +9,9 @@ const declined = new Set([
   'REMINDER_NOT_DUE',
   'REMINDER_DUE_NOT_LATER',
   'REMINDER_UNSAFE_STORE',
+  'REMINDER_POSTGRES_REQUIRED',
+  'REMINDER_POSTGRES_SCOPE',
+  'REMINDER_LEGACY_STORE_UNSUPPORTED',
   'REMINDER_CONFIRMATION_CONFLICT'
 ]);
 
@@ -19,7 +22,7 @@ type Draft = {
 };
 export function reminderConfirmationAdapter(store: string) {
   return {
-    id: 'reminder-write@1',
+    id: 'reminder-write@2',
     preview({ command, options }: Intent) {
       return { operation: command, parameters: previewReminderWrite(command, options) };
     },

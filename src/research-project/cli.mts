@@ -154,6 +154,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   action confirm|cancel --store DIR --conversation ID --id ID --revision CARD_SHA256
   reminder add --store DIR --text TEXT --due ISO_INSTANT [--reference TEXT]
   reminder list|due --store DIR
+    Reminder storage requires OPEN_ETF_AGENT_REMINDERS_DATABASE_URL and the dedicated schema.
   reminder mark-shown|acknowledge --store DIR --id ID --occurrence NUMBER
   reminder defer --store DIR --id ID --occurrence NUMBER --due ISO_INSTANT
   run report|serve --project DIR --run ID [--port NUMBER (serve only)]
@@ -575,7 +576,7 @@ export async function runResearchCli(
     if (command.startsWith('action ')) {
       if (typeof o.store !== 'string' || typeof o.conversation !== 'string')
         fail('CLI_REQUIRED_OPTION');
-      // Local action confirmations own the SQLite-backed reminder adapter.
+      // Local action confirmations dispatch through the dedicated PostgreSQL reminder adapter.
       const { reminderConfirmationAdapter } = await import('../actions/reminder-confirmation.mts');
       const actions = createActionConfirmations({
         directory: o.store,

@@ -1,14 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  writeFile
+} from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const past = '2000-11-25T09:00:00+08:00';
 const future = '2099-11-26T09:00:00+08:00';
+const postgres = process.env.OPEN_ETF_TEST_REMINDERS_POSTGRES_URL;
+const pgTest = (name, run) =>
+  test(name, { skip: !postgres && 'requires a disposable PostgreSQL reminder schema' }, run);
 const cliArgs = (store, command, args) => [
+  '--no-experimental-sqlite',
   'src/research-cli.mjs',
   'reminder',
   command,
@@ -16,7 +30,11 @@ const cliArgs = (store, command, args) => [
   store,
   ...args
 ];
-const options = { encoding: 'utf8', timeout: 15000 };
+const options = {
+  encoding: 'utf8',
+  timeout: 15000,
+  env: postgres ? { OPEN_ETF_AGENT_REMINDERS_DATABASE_URL: postgres } : {}
+};
 
 async function fixture(t) {
   await mkdir('test-output', { recursive: true });
@@ -73,7 +91,7 @@ test('unrelated research CLI commands parse with the local reminder database dis
   assert.deepEqual(await readdir(root), []);
 });
 
-test('A15 adds, lists, displays, defers and acknowledges across new CLI processes', async (t) => {
+pgTest('A15 adds, lists, displays, defers and acknowledges across new CLI processes', async (t) => {
   const root = await fixture(t);
   const store = join(root, 'reminders');
   const progress = join(root, 'daily-progress.json');
@@ -140,7 +158,7 @@ test('A15 rejects invalid and ambiguous inputs without creating local state', as
   await assert.rejects(lstat(store), { code: 'ENOENT' });
 });
 
-test('A15 concurrent CLI additions survive and linked storage is refused', async (t) => {
+pgTest('A15 concurrent CLI additions survive and linked storage is refused', async (t) => {
   const root = await fixture(t);
   const store = join(root, 'reminders');
   const created = await Promise.all(
@@ -160,10 +178,87 @@ test('A15 concurrent CLI additions survive and linked storage is refused', async
   assert.deepEqual(ids, created.map((item) => item.id).sort());
 
   const linkedStore = join(root, 'linked');
-  await mkdir(linkedStore);
+  await mkdir(linkedStore, { mode: 0o700 });
   await symlink(
     join(store, 'action-reminders.sqlite'),
     join(linkedStore, 'action-reminders.sqlite')
   );
   local(linkedStore).reject('REMINDER_UNSAFE_STORE', 'list');
+});
+
+test('valid reminder fails without PostgreSQL and never creates a local database', async (t) => {
+  const root = await fixture(t);
+  const store = join(root, 'unconfigured');
+  for (const args of [
+    cliArgs(store, 'list', []),
+    cliArgs(store, 'add', ['--text', 'Synthetic example', '--due', future])
+  ]) {
+    const result = spawnSync(process.execPath, args, { ...options, env: {} });
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(JSON.parse(result.stderr).error, 'REMINDER_POSTGRES_REQUIRED');
+    assert.equal(result.stdout, '');
+  }
+  assert.deepEqual(await readdir(root), []);
+});
+
+pgTest(
+  'existing reminder bytes are preserved, never migrated or mistaken for an empty store',
+  async (t) => {
+    const root = await fixture(t);
+    const store = join(root, 'legacy');
+    await mkdir(store, { mode: 0o700 });
+    const path = join(store, 'action-reminders.sqlite');
+    const sentinel = 'Synthetic presence-only legacy sentinel (not a database)';
+    await writeFile(path, sentinel, { mode: 0o600 });
+    const { reject } = local(store);
+    reject('REMINDER_LEGACY_STORE_UNSUPPORTED', 'list');
+    reject(
+      'REMINDER_LEGACY_STORE_UNSUPPORTED',
+      'add',
+      '--text',
+      'Synthetic example',
+      '--due',
+      future
+    );
+    assert.equal(await readFile(path, 'utf8'), sentinel);
+    const clean = local(join(root, 'new-scope'));
+    assert.deepEqual(clean.json('list'), { items: [] });
+    const reminder = clean.json('add', '--text', 'Synthetic example', '--due', future);
+    assert.deepEqual(clean.json('list'), { items: [reminder] });
+    assert.deepEqual(local(join(root, 'other-scope')).json('list'), { items: [] });
+    const identityPath = join(root, 'new-scope', 'reminder-store.id');
+    assert.deepEqual(await readdir(join(root, 'new-scope')), ['reminder-store.id']);
+    assert.match(await readFile(identityPath, 'utf8'), /^[a-f0-9]{64}\n$/);
+    assert.equal((await lstat(identityPath)).mode & 0o077, 0);
+  }
+);
+
+pgTest('recreating a reminder directory never resurrects the old records', async (t) => {
+  const root = await fixture(t);
+  const store = join(root, 'private-target');
+  const target = local(store);
+  const old = target.json('add', '--text', 'Synthetic old reminder', '--due', future);
+  assert.deepEqual(target.json('list'), { items: [old] });
+  await rename(store, join(root, 'retained-original'));
+  await mkdir(store, { mode: 0o700 });
+  assert.deepEqual(target.json('list'), { items: [] });
+  const fresh = target.json('add', '--text', 'Synthetic fresh reminder', '--due', future);
+  assert.deepEqual(target.json('list'), { items: [fresh] });
+});
+
+pgTest('a malformed or linked reminder namespace never creates or repairs a store', async (t) => {
+  const root = await fixture(t);
+  const store = join(root, 'malformed-scope');
+  const identity = join(store, 'reminder-store.id');
+  await mkdir(store, { mode: 0o700 });
+  const stale = 'synthetic malformed binding';
+  await writeFile(identity, stale, { mode: 0o600 });
+  const target = local(store);
+  target.reject('REMINDER_UNSAFE_STORE', 'list');
+  target.reject('REMINDER_UNSAFE_STORE', 'add', '--text', 'Must not save', '--due', future);
+  assert.equal(await readFile(identity, 'utf8'), stale);
+  const distinct = join(root, 'linked-scope');
+  await mkdir(distinct, { mode: 0o700 });
+  await symlink(identity, join(distinct, 'reminder-store.id'));
+  local(distinct).reject('REMINDER_UNSAFE_STORE', 'list');
 });

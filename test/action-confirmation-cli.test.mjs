@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import test from 'node:test';
+import nodeTest from 'node:test';
 import { promisify } from 'node:util';
 import { actionReminder, inspectReminderExecution } from '../src/actions/reminders.mts';
 
@@ -11,12 +11,21 @@ const exec = promisify(execFile);
 const due = '2099-11-01T08:00:00Z';
 const later = '2099-12-01T08:00:00Z';
 const cli = resolve('src/research-cli.mjs');
+const postgres = process.env.OPEN_ETF_TEST_REMINDERS_POSTGRES_URL;
+const test = (name, run) =>
+  nodeTest(name, { skip: !postgres && 'requires a disposable PostgreSQL reminder schema' }, run);
+if (postgres) process.env.OPEN_ETF_AGENT_REMINDERS_DATABASE_URL = postgres;
 
 async function setup(t) {
   const store = await realpath(await mkdtemp(join(tmpdir(), 'native-action-')));
   t.after(() => rm(store, { recursive: true, force: true }));
   async function run(...args) {
-    const { stdout } = await exec(process.execPath, [cli, ...args], { timeout: 30000 });
+    const flags =
+      args[0] === 'action' || args[0] === 'reminder' ? ['--no-experimental-sqlite'] : [];
+    const { stdout } = await exec(process.execPath, [...flags, cli, ...args], {
+      timeout: 30000,
+      env: postgres ? { OPEN_ETF_AGENT_REMINDERS_DATABASE_URL: postgres } : {}
+    });
     return JSON.parse(stdout);
   }
   async function action(which, id, ...args) {
