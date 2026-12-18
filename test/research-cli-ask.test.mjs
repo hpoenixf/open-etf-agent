@@ -4,6 +4,12 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import {
+  inspectResearchRequests,
+  validateResearchConfig
+} from '../src/research-project/project.mts';
+import { createOpenAIResponsesGateway } from '../src/providers/openai-responses.mts';
 
 const exec = promisify(execFile);
 const fixtureKey = 'fixture-only-value-not-a-credential';
@@ -19,7 +25,10 @@ const safeEnv = {
     ? { OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL }
     : {})
 };
-async function fixture(t) {
+const publicConfigFile = 'fixtures/research-cli-live-public-model.json';
+const publicConfig = JSON.parse(await readFile(publicConfigFile, 'utf8'));
+const pinned = publicConfig.gateway.model;
+async function fixture(t, cfg = 'fixtures/research-cli-live-text.json') {
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/npm-research-live-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -40,14 +49,7 @@ async function fixture(t) {
       return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', code: r.code };
     }
   };
-  const init = await invoke([
-    'project',
-    'init',
-    '--project',
-    project,
-    '--config',
-    'fixtures/research-cli-live-text.json'
-  ]);
+  const init = await invoke(['project', 'init', '--project', project, '--config', cfg]);
   assert.equal(init.code, 0, init.stderr);
   const args = (run) => [
     'run',
@@ -62,7 +64,8 @@ async function fixture(t) {
     '--approve-data',
     '--approve-cost'
   ];
-  const mock = (ok = true) =>
+  const target = cfg === publicConfigFile ? pinned : 'gpt-6.1-terra';
+  const mock = (ok = true, wireModel = target) =>
     'data:text/javascript,' +
     encodeURIComponent(`
     import assert from 'node:assert/strict';
@@ -73,13 +76,16 @@ async function fixture(t) {
       assert.equal(r.headers.authorization,'Bearer '+${JSON.stringify(fixtureKey)});
       assert.equal(r.body.includes(${JSON.stringify(fixtureKey)}),false);
       const b=JSON.parse(r.body);
+      assert.equal(b.model,${JSON.stringify(target)});
+      assert.deepEqual(b.include,${JSON.stringify(cfg === publicConfigFile ? undefined : ['reasoning.encrypted_content'])});
+      assert.equal(b.store,false);
       assert.deepEqual(b.tools??[],[]);
       assert.equal(b.stream,false);
       assert.equal(b.max_output_tokens,256);
       appendFileSync(${JSON.stringify(wire)},'1\\n',{mode:0o600});
       return ${
         ok
-          ? `Response.json({object:'response',status:'completed',model:b.model,output:[{type:'message',
+          ? `Response.json({object:'response',status:'completed',model:${JSON.stringify(wireModel)},output:[{type:'message',
           status:'completed',role:'assistant',content:[{type:'output_text',text:${JSON.stringify(publicAnswer)}}]}],
           usage:{input_tokens:9,output_tokens:5,total_tokens:14}})`
           : `Response.json({marker:'never-print-this-body',secret:${JSON.stringify(fixtureKey)}},{status:401})`
@@ -127,7 +133,12 @@ test('public run ask uses the original direct route, rules out fixture fallback 
     refused = concurrent.find((r) => r.code !== 0);
   assert.ok(good, JSON.stringify(concurrent));
   assert.equal(refused.code, 1);
-  assert.match(refused.stderr, /PROJECT_RUN_ID_IN_USE/);
+  // Process-local directory creation can lose the race before the Run is
+  // committed; after the winner commits, the duplicate is identified exactly.
+  assert.match(refused.stderr, /PROJECT_RUN_ID_IN_USE|EEXIST/);
+  const duplicate = await f.invoke(f.args('ask1'), f.mock(), fixtureKey);
+  assert.equal(duplicate.code, 1);
+  assert.match(duplicate.stderr, /PROJECT_RUN_ID_IN_USE/);
   const w = JSON.parse(good.stdout);
   assert.deepEqual(w.run.rootUsage, { model: 1, tool: 0 });
   assert.equal(w.output.answer.text, publicAnswer);
@@ -173,4 +184,90 @@ test('the ordinary offline CLI still runs with fetch blocked and cannot use its 
   const r = await call('--case', 'document-compare', '--output', dir);
   assert.match(r.stdout, /completed/);
   await assert.rejects(call('--live'), (e) => e.code !== 0 && e.stderr.includes('LIVE_BLOCKED'));
+});
+
+test('pinned public Responses runs through the normal CLI and refuses a lookalike response model', async (t) => {
+  const f = await fixture(t, publicConfigFile);
+  const good = await f.invoke(f.args('public-first'), f.mock(), fixtureKey);
+  assert.equal(good.code, 0, good.stderr || good.stdout);
+  const worked = JSON.parse(good.stdout);
+  assert.equal(worked.output.kind, 'published-answer');
+  assert.deepEqual(worked.run.rootUsage, { model: 1, tool: 0 });
+  assert.deepEqual(worked.usageDiagnostics[0].normalized, { input: 9, output: 5, total: 14 });
+  const original = await f.invoke([
+    'run',
+    'report',
+    '--project',
+    f.project,
+    '--run',
+    'public-first'
+  ]);
+  assert.equal(original.code, 0, original.stderr);
+  assert.equal(JSON.parse(original.stdout).answer.sha256, worked.output.answer.sha256);
+  if (process.env.OPEN_ETF_AGENT_RUNTIME_STORE === 'postgres') {
+    const [ticket] = await inspectResearchRequests(
+      {
+        projectDir: f.project,
+        runId: 'public-first',
+        reservations: [{ rootId: 'public-first', modelOrdinal: 1 }]
+      },
+      true
+    );
+    assert.equal(ticket.state, 'completed');
+    const receipt = ticket.usageReceipt;
+    assert.equal(
+      receipt.modelKey,
+      createHash('sha256')
+        .update(JSON.stringify(['responses', undefined, pinned]))
+        .digest('hex')
+    );
+    assert.deepEqual([receipt.input, receipt.output, receipt.total], [9, 5, 14]);
+  }
+  const nope = await f.invoke(f.args('public-mismatch'), f.mock(true, 'gpt-5.4-mini'), fixtureKey);
+  assert.equal(nope.code, 1);
+  const failed = JSON.parse(nope.stdout);
+  assert.notEqual(failed.run.status, 'completed');
+  assert.notEqual(failed.output.kind, 'published-answer');
+  assert.deepEqual(failed.usageDiagnostics, []);
+  assert.match(nope.stdout, /OPENAI_RESPONSES_MODEL_MISMATCH/);
+  assert.equal(await readFile(f.wire, 'utf8'), '1\n1\n');
+});
+
+test('public checkpoint accepts only the explicit text profile, documented snapshot and fixed secure route', async () => {
+  assert.equal(validateResearchConfig(publicConfig).gateway.model, pinned);
+  const old = JSON.parse(await readFile('fixtures/research-cli-live-text.json', 'utf8'));
+  assert.equal(validateResearchConfig(old).gateway.model, 'gpt-6.1-terra');
+  for (const bad of [
+    { ...publicConfig, openAIResponsesProfile: 'text-only@1' },
+    { ...publicConfig, capabilities: ['report', 'pdf'] },
+    { ...publicConfig, capabilities: ['report', 'working-memory'] },
+    { ...publicConfig, gateway: { ...publicConfig.gateway, model: 'gpt-5.4-mini' } },
+    { ...publicConfig, gateway: { ...publicConfig.gateway, model: 'gpt-6.1-terra' } },
+    {
+      ...publicConfig,
+      gateway: { ...publicConfig.gateway, endpoint: 'https://example.invalid/v1/responses' }
+    },
+    { ...publicConfig, gateway: { ...publicConfig.gateway, stream: true } },
+    { ...publicConfig, gateway: { ...publicConfig.gateway, apiKeyEnv: 'OTHER_SECRET' } }
+  ])
+    assert.throws(() => validateResearchConfig(bad));
+  let posts = 0;
+  const g = createOpenAIResponsesGateway({
+    pinnedTextModel: pinned,
+    apiKey: fixtureKey,
+    authorization: { providerApproved: true, dataApproved: true, costApproved: true },
+    maxOutputTokens: 256,
+    async fetchImpl() {
+      posts++;
+      throw Error('SYNTHETIC_MUST_NOT_SEND');
+    }
+  });
+  await assert.rejects(
+    g.next({
+      messages: [{ role: 'user', content: 'Fixture' }],
+      tools: [{ name: 'read_page', description: 'Fixture', parameters: { type: 'object' } }]
+    }),
+    { code: 'OPENAI_RESPONSES_PINNED_TEXT_ONLY' }
+  );
+  assert.equal(posts, 0);
 });

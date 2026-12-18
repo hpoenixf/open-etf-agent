@@ -79,7 +79,7 @@ export type ProjectConfig = {
     linkedPdf?: boolean;
     evidenceReadOutcomes?: boolean;
   };
-  openAIResponsesProfile?: 'text-only@1';
+  openAIResponsesProfile?: 'text-only@1' | 'text-only-pinned@1';
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
   ownerReasoningEffort?: string;
@@ -273,6 +273,7 @@ export type ChatOptions = ProjectTransport & {
   reasoningEffortProfile?: string;
 };
 export type DirectOptions = ProjectTransport & {
+  pinnedTextModel?: string;
   maxOutputTokens: number;
   maxInputBytes: number;
   ownerRecentContext?: RecentContextProjector;
