@@ -58,6 +58,7 @@ A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch def
    existing Worker lease, refuses the legacy directory and all nonempty or differently
    bound ledgers, then verifies the empty result on another connection. A missing file
    alone is not proof; startup will not silently initialize a pre-existing Project.
+
 5. For an already-bound PostgreSQL Project, read back task IDs, times, revisions,
    consent, occurrence history, digest status, and the original report identity with
    Web only. Verify accepted and unknown outbox receipts before enabling its Worker.
@@ -138,6 +139,33 @@ retains an append-only history of ratings and withdrawals keyed by the original
 Run, revision and digests, without copying answer text. A withdrawal adds a
 null rating rather than deleting history. A rating never invokes a model,
 edits a report, sends a notification, modifies memory, or changes a score.
+
+### Rate the same answer from a local terminal
+
+Use your existing private PostgreSQL Project and its authorizing local account.
+Use `npm run research -- project inspect --project /path/to/project` to read
+the Project's ID. Use the conversation and message IDs of the published answer
+(the Workspace history link ends in `#CONVERSATION~MESSAGE`). In a source
+checkout:
+
+```sh
+feedback() {
+  operation=$1
+  shift
+  node src/answer-feedback-cli.mjs "$operation" --project "$PROJECT" \
+    --project-id "$PROJECT_ID" --conversation "$CONVERSATION" --message "$MESSAGE" "$@"
+}
+feedback get
+# Use revision, bodySha256 and version from get; do not reuse stale values.
+feedback set --revision "$REVISION" --answer-sha256 "$BODY_SHA256" --version "$VERSION" --rating 5
+```
+
+Use `withdraw` with the same three checks and no rating. Re-read after an
+unknown result rather than replaying a stale change. The accepted ratings are 1,
+3 and 5, exactly as in Workspace; 2, 4 and free-form reasons are rejected. In a
+release archive the entry is `node dist/src/answer-feedback-cli.mjs`. This local
+CLI uses filesystem ownership and the existing PostgreSQL role, not a hosted
+browser login. Legacy `--session` databases are not opened, migrated or deleted.
 
 ## Replying to an existing research question
 
