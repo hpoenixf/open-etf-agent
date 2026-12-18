@@ -13,7 +13,7 @@
 ## Before you open a PR
 
 - With an issue, an optional title is `FLX-123: Short summary`. The `123` is the existing GitHub issue number, not an extra identifier you need to request.
-- Put `Refs #123` in the PR description for partial work. Use `Closes #123` only if merging into the default branch completes the issue. To create a visible link without closing the issue, also link the PR in **Development** when available. Use a draft PR when asking for early feedback.
+- Put `Refs #123` in the PR description for partial work; don't link the issue in **Development**. Reserve `Closes #123` or a manual **Development** link for a PR that completes the issue on merge into the default branch. Both close the issue. Use a draft PR when asking for early feedback.
 - Include how to reproduce or try the change, the exact test command, its result, and what was not tested. Prefer small, synthetic fixtures; never paste credentials, private holdings or unsanitized logs. The same review standard applies to AI-assisted work.
 
 <a id="checklist-zh"></a>
@@ -27,7 +27,7 @@
 ## 提 PR 前
 
 - 有关联 Issue 时，PR 标题可写 `FLX-123: 简述`。`123` 就是原 GitHub Issue 编号，不需要另行申请编号。
-- 部分完成在 PR 正文写 `Refs #123`；合入默认分支即可完整解决才写 `Closes #123`。想明确关联但不关单，也可以在 Issue 的 **Development** 区手动关联。想早点听反馈，可以开 Draft PR。
+- 部分完成只在 PR 正文写 `Refs #123`，不要通过 **Development** 手动关联。合入默认分支即可完整解决时，才用 `Closes #123` 或在 **Development** 区关联，两种都会关闭 Issue。想早点听反馈，可以开 Draft PR。
 - 贴上怎么复现或试用、运行了什么命令、结果如何、还有什么没测。优先用小型合成样本，别贴密钥、真实持仓或未脱敏日志。用 AI 辅助的改动也按同样标准评审。
 
 Adapted from [Apache Kafka’s contribution guide](https://cwiki.apache.org/confluence/spaces/KAFKA/pages/59689925/Contributing+Code+Changes): check for existing work, carry the issue identifier into review, and resolve the issue after merge. Fundlix uses GitHub Issues, not a separate tracker. / 借鉴 Kafka 的查重、编号和合入后结单做法；Fundlix 不另建工单系统。

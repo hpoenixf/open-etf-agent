@@ -12,9 +12,9 @@ are examples, not a list of unclaimed tasks.
 
 Every Fundlix issue has a shorthand based on its GitHub issue number: issue #123 is `FLX-123`. It is an alias, not a second numbering system. If useful, title the PR `FLX-123: short summary`.
 
-For ordinary, non-starter issues, you can open a PR directly without claiming first. Use GitHub's native association: `Refs #123` for partial work, or `Closes #123` only if merging into the default branch fully completes the issue. You can also link the PR manually in the issue's **Development** panel. A direct PR is reviewed normally; opening one does not reserve the issue. Starter issues still use the claiming process below, and previously opened unsolicited PRs are reviewed manually.
+For ordinary, non-starter issues, you can open a PR directly without claiming first. Use a plain reference such as `Refs #123` for partial work. Use `Closes #123` or manually link in **Development** only if merging into the default branch fully completes the issue: [both methods close the issue on merge](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue#about-linked-issues-and-pull-requests). A direct PR is reviewed normally; opening one does not reserve the issue. Starter issues still use the claiming process below, and previously opened unsolicited PRs are reviewed manually.
 
-每个 Fundlix Issue 的别名由 GitHub 编号直接决定：#123 就是 `FLX-123`，没有第二套编号。PR 标题可用 `FLX-123: 简述`。普通任务无需先认领，可以直接开 PR。部分完成写 `Refs #123`；只有 PR 合入默认分支后能完整关闭任务时，才写 `Closes #123`。也可以在 Issue 的 **Development** 区手动关联。先开 PR 不代表已认领；新人任务仍按下文流程，已经提交的未认领 PR 继续人工评审。
+每个 Fundlix Issue 的别名由 GitHub 编号直接决定：#123 就是 `FLX-123`，没有第二套编号。PR 标题可用 `FLX-123: 简述`。普通任务无需先认领，可以直接开 PR。部分完成只写普通引用 `Refs #123`。只有 PR 合入默认分支即可完整解决时，才写 `Closes #123` 或在 **Development** 区手动关联；两种正式关联都会在合并时关闭 Issue。先开 PR 不代表已认领；新人任务仍按下文流程，已经提交的未认领 PR 继续人工评审。
 
 ### Claim a starter issue / 认领新人任务
 
