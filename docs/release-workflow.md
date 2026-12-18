@@ -18,8 +18,9 @@ After the applicable qualification and review above, the sole publisher may use
 
 1. In **one same-repository release PR**, bump the stable package version and lockfile,
    update the reviewed module map as usual, and add or replace `.github/release.json`.
-   Its **only** keys are `publish` (boolean `true`), `version` (the new `x.y.z`, no `v`)
-   and `notes` (nonempty public Markdown). This is an explicit instruction to publish.
+   By default its **only** keys are `publish` (boolean `true`), `version` (the new `x.y.z`,
+   no `v`) and `notes` (nonempty public Markdown). A fourth key, `evalGate`, is allowed
+   only for the [optional Eval receipt gate](#optional-eval-receipt-gate) below.
    Do not include this file in ordinary PRs. Do not change workflows in a release PR.
 2. The repository owner merges that PR into `main` with a merge commit or squash.
    A direct push, a previous PR's checks, an unchanged request or a version bump
@@ -45,6 +46,82 @@ or releases; do not depend on bot-generated events for follow-up verification.
 See GitHub's [trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
 and [same-commit workflow calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
 Run `node --test test/release-workflow.test.mjs` offline to exercise the writer against a simulated API.
+
+## Optional Eval receipt gate
+
+Leave `evalGate` out for the ordinary process. It makes no extra API requests and does not
+need an Eval plan or receipt. The existing real-task and safety qualification above still applies.
+An interrupted publication cannot drop an Eval gate it previously opted into.
+
+To require Eval for a single release, for example `1.4.1`:
+
+1. **Register before running the batch.** In a separate reviewed change to `main`,
+   add `.github/eval-release/v1.4.1.plan.json`. Use the tested Fundlix source commit,
+   not a branch or the future release merge SHA. The first supported Eval profile is
+   the pinned [public v2 casebook](https://github.com/hpoenixf/fundlix-eval/blob/a00a25dde83b78a0e9b8048b40cf3c569eeeb0d6/examples/native/v1.4-cli-cases-v2.json).
+
+   ```json
+   {
+     "schema": "fundlix-eval-release-plan@1",
+     "version": "1.4.1",
+     "candidateSha": "<40-character Fundlix commit>",
+     "evalCommit": "a00a25dde83b78a0e9b8048b40cf3c569eeeb0d6",
+     "casebookSha256": "62edeb52c2a61d44620aa40679956967a6b0f0d78b645fb80a151929f6593fa9"
+   }
+   ```
+
+2. **Retain and score exact saved originals.** Run the ten registered questions from
+   that candidate using the ordinary live acceptance process, then score their original
+   CLI reports offline with the pinned Eval v2 profile. Do not discard misses, replay a
+   real request to obtain a better answer, use the bundled example reports, or rename a v1
+   score. From the reviewed originals, prepare `.github/eval-release/v1.4.1.receipt.json`
+   with this shape (illustrative only; the actual receipt needs all ten rows):
+
+   ```json
+   {
+     "schema": "fundlix-eval-release-receipt@1",
+     "source": "owner-attested-live-cli-originals",
+     "planSha256": "<64 lowercase hex characters for the exact registered plan file>",
+     "results": [
+       {
+         "caseId": "lantern-envelope",
+         "runCommitment": "<64 lowercase hex characters>",
+         "originalAnswerCommitment": "<64 lowercase hex characters>",
+         "passed": true
+       }
+     ]
+   }
+   ```
+
+   Use distinct run commitments, derived consistently from the original Run IDs with the
+   same private per-batch key. For example, HMAC-SHA256 over `run:` plus the exact ID
+   and separately over `answer:` plus the exact answer bytes. Keep the key, actual Run IDs,
+   prompts, answer bytes and raw Eval reports in the operator's private records. No billing
+   or user data belongs in the public receipt. A missing original makes this opt-in receipt
+   incomplete; a genuine original with a failing v2 score gets `passed: false`.
+
+3. **Add the receipt to the release PR**, and set
+   `"evalGate": {"receiptSha256": "<SHA-256 of this exact receipt file>"}` as the fourth
+   intent key. Hash the final bytes after formatting (`sha256sum` on Linux or
+   `shasum -a 256` on macOS); do not reformat either file after hashing. The approved PR
+   and final merge must contain identical receipt bytes. The plan must already exist on
+   the preceding `main` commit and remain unchanged.
+
+The publisher requires all ten registered cases, ten distinct run commitments and at
+least nine v2 passes. It compares all tracked non-release files from the tested candidate
+and the final merge by Git tree paths, types, modes and blob IDs. Only the enumerated
+release intent, plan and receipt, bilingual README/module/verification metadata and
+package manifest **root version fields** may differ. Dependencies, package scripts and
+other tracked files may not drift. Put any other release documentation in the candidate
+before testing. A gate failure prevents tag and Release writes. It never starts a model,
+Eval runner, or deployment.
+
+This is a consistency check on **owner-attested evidence**, not independent proof of a
+live provider call, answer authenticity, model quality or a settled bill. The hashes bind
+reviewed documents, not provider assertions. Registering separately makes the frozen plan
+inspectable before release; the publisher cannot infer when a remote model actually ran.
+Run `node --test test/release-workflow.test.mjs` to exercise the real publisher logic offline
+with simulated GitHub responses.
 
 ## Production server rollout after a stable release
 
