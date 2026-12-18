@@ -1,10 +1,15 @@
 """Offline contract checks for the optional Fed snapshot utility."""
+import json
 import runpy
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 from pathlib import Path
 
-api = runpy.run_path(Path(__file__).with_name('daily-official-fed-snapshot.py'))
+script = Path(__file__).with_name('daily-official-fed-snapshot.py').resolve()
+api = runpy.run_path(script)
 parse = api['records']
 retrieved = '2026-12-17T00:15:00Z'
 article = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261216a.htm'
@@ -23,6 +28,28 @@ class FedSnapshot(unittest.TestCase):
         self.assertEqual(rows[0]['summary'], 'Published decision.')
         self.assertEqual(rows[0]['publishedAt'], '2026-12-16T23:00:00Z')
         self.assertEqual(rows[0]['retrievedAt'], retrieved)
+
+    def test_offline_cli_keeps_article_and_retrieval_times_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rss = Path(directory) / 'fixture.xml'
+            rss.write_bytes(header + item() + footer)
+            cmd = [sys.executable, str(script), '--xml', str(rss)]
+            result = subprocess.run(cmd + ['--retrieved-at', retrieved],
+                                    cwd=directory, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = json.loads(result.stdout)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['publishedAt'], '2026-12-16T23:00:00Z')
+            self.assertEqual(rows[0]['retrievedAt'], retrieved)
+
+            for invalid in ([], ['--retrieved-at', '2026-12-17T00:15:00+07:00']):
+                with self.subTest(args=invalid):
+                    result = subprocess.run(cmd + invalid, cwd=directory,
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn('--retrieved-at', result.stderr)
+                    self.assertEqual(list(Path(directory).iterdir()), [rss])
 
     def test_omits_nonpublisher_undated_or_oversized_entry(self):
         invalid = [
