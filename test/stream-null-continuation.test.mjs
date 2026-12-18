@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createChatGateway, projectProviderProtocolDiagnostic } from '../src/providers/chat.mts';
 import { run } from '../src/composition/runtime.mts';
-import { readChatStream } from '../src/providers/stream.mts';
+import { readChatStream, projectStreamProtocolDiagnostic } from '../src/providers/stream.mts';
 const grant = { providerApproved: true, syntheticDataApproved: true, costApproved: true };
 const event = (x) => 'data: ' + JSON.stringify(x) + '\n\n';
 function fixture(nullable) {
@@ -233,4 +233,70 @@ test('null never creates or clears identity and cannot bypass final arguments or
     ]),
     (e) => projectProviderProtocolDiagnostic(e)?.reason === 'CALL_IDENTITY_OR_ARGUMENTS_TYPE'
   );
+});
+test('null continuations keep index-zero calls separate across interleaved responses', async (t) => {
+  const abort = new AbortController();
+  t.after(() => abort.abort());
+  const encoder = new TextEncoder();
+  const openResponse = (id, documentId) => {
+    let controller;
+    const body = new ReadableStream({
+      start(value) {
+        controller = value;
+      }
+    });
+    const progress = Promise.withResolvers();
+    const result = readChatStream(body, {
+      signal: abort.signal,
+      onProgress: progress.resolve
+    });
+    const write = (data) => controller.enqueue(encoder.encode(data));
+    const frame = (part, finish = null) =>
+      event({ choices: [{ index: 0, delta: { tool_calls: [part] }, finish_reason: finish }] });
+    write(
+      frame({
+        index: 0,
+        id,
+        type: 'function',
+        function: {
+          name: 'read_page',
+          arguments: '{"documentId":' + JSON.stringify(documentId) + ',"page":'
+        }
+      })
+    );
+    const started = Promise.race([
+      progress.promise,
+      result.then(() => assert.fail('response finished before its first fragment was observed'))
+    ]);
+    return {
+      started,
+      result,
+      finish(page) {
+        write(frame({ index: 0, id: null, function: { arguments: page + '}' } }, 'tool_calls'));
+        write('data: [DONE]\n\n');
+        controller.close();
+      }
+    };
+  };
+  const a = openResponse('call-a', 'atlas-a');
+  await a.started;
+  const b = openResponse('call-b', 'atlas-b');
+  await b.started;
+  b.finish(2);
+  const bResult = await b.result;
+  await assert.rejects(
+    raw([[first(0, null)], [end(0, null)]]),
+    (error) => projectStreamProtocolDiagnostic(error)?.reason === 'TOOL_FRAGMENT_ID'
+  );
+  a.finish(1);
+  const aResult = await a.result;
+  for (const [result, id, documentId, page] of [
+    [aResult, 'call-a', 'atlas-a', 1],
+    [bResult, 'call-b', 'atlas-b', 2]
+  ]) {
+    assert.equal(result.kind, 'calls');
+    assert.equal(result.calls.length, 1);
+    assert.equal(result.calls[0].id, id);
+    assert.deepEqual(result.calls[0].arguments, { documentId, page });
+  }
 });
