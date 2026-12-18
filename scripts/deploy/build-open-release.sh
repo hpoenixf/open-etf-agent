@@ -33,8 +33,27 @@ git -C "$repo" archive "$commit" | tar xf - -C "$out/source"
     --exclude=dist/src/live-evaluation-export.mjs
     --exclude=dist/fixtures/report-review-cases.json
   )
-  # Rewrite only the staged manifest: the deployed package has dist/ but no src/.
-  npm pkg set 'scripts.agent=node dist/src/agent/cli.mjs' 'scripts.workspace=node dist/src/gui-cli.mjs' 'scripts.gui=node dist/src/gui-cli.mjs'
+  # Rewrite only the staged manifest. Source-only developer commands and
+  # evaluation replay are not advertised by an archive without those files.
+  node --input-type=module <<'JS'
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+const file = 'package.json';
+const manifest = JSON.parse(readFileSync(file, 'utf8'));
+const runtime = {};
+for (const [alias, command] of Object.entries(manifest.scripts)) {
+  if (alias === 'eval') continue; // source-only evaluation replay
+  const source = /^node (src\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:mjs|mts))$/i.exec(command)?.[1];
+  if (!source) continue;
+  const target = 'dist/' + source;
+  if (!statSync(target).isFile()) throw new Error('Missing archive CLI target: ' + alias);
+  runtime[alias] = 'node ' + target;
+}
+for (const required of ['agent', 'research', 'workspace', 'gui']) {
+  if (!Object.hasOwn(runtime, required)) throw new Error('Missing archive CLI alias: ' + required);
+}
+manifest.scripts = runtime;
+writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+JS
   # Ship only build outputs, runtime dependencies, and required package metadata.
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner "${evaluation_only[@]}" -cf - \
     dist node_modules package.json package-lock.json release.receipt | gzip -n > "$out/open-etf-agent.tar.gz"

@@ -73,6 +73,7 @@ jobs:
           mkdir "$scratch/extracted"
           tar xzf "$scratch/out/open-etf-agent.tar.gz" -C "$scratch/extracted"
           node scripts/ci/quickstart-smoke.mjs "$scratch/extracted"
+          node scripts/ci/archive-cli-smoke.mjs "$scratch/extracted"
           bash scripts/acceptance/v118-postgres.sh --workspace-artifact "$scratch/extracted"
           for entry in src/public-eval-cli.mjs src/eval-replay.mjs src/eval-observation.mjs src/live-evaluation-export.mjs fixtures/report-review-cases.json; do
             test -f "dist/$entry"
