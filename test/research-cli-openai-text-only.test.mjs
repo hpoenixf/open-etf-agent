@@ -174,6 +174,7 @@ test('CLI completes an approved no-source text run with one Responses request an
   const worked = await cli(['run', 'work', ...route]);
   assert.equal(worked.code, 0, worked.err);
   assert.equal(worked.json.run.status, 'completed');
+  assert.equal(Object.hasOwn(worked.json, 'usageDiagnostics'), false);
   assert.deepEqual(worked.json.run.rootUsage, { model: 1, tool: 0 });
   assert.equal(worked.json.output.kind, 'published-answer');
   assert.equal(worked.json.output.answer.text, answer);
@@ -242,4 +243,84 @@ test('CLI completes an approved no-source text run with one Responses request an
   });
   assert.equal(result.run.status, 'completed', result.run.snapshot.code);
   assert.equal(globalThis.fetch.mock.callCount(), 2);
+});
+
+test('CLI diagnoses upstream usage without changing the answers, replaying work, or copying the wire', async (t) => {
+  assert.equal(Object.hasOwn(process.env, gateway.apiKeyEnv), false);
+  const f = await workspace(t, config);
+  let wireUsage;
+  let posts = 0;
+  const ignored = 'unrecognized-provider-payload-NEVER-EMIT';
+  const fields = { input: 'missing', output: 'missing', total: 'missing' };
+  const unknown = { input: null, output: null, total: null };
+  t.mock.method(globalThis, 'fetch', async (endpoint, options) => {
+    assert.equal(String(endpoint), gateway.endpoint);
+    assert.equal(options.headers.authorization, 'Bearer ' + fakeKey);
+    assert.equal(JSON.parse(options.body).stream, false);
+    posts++;
+    return Response.json({
+      object: 'response',
+      model: gateway.model,
+      status: 'completed',
+      unknown_root: ignored,
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: answer }]
+        }
+      ],
+      ...(wireUsage === undefined ? {} : { usage: wireUsage })
+    });
+  });
+  process.env[gateway.apiKeyEnv] = fakeKey;
+  t.after(() => delete process.env[gateway.apiKeyEnv]);
+
+  const cases = [
+    ['missing', undefined, fields, unknown],
+    ['null', null, fields, unknown],
+    ['non-object', [ignored], fields, unknown],
+    [
+      'object',
+      { input_tokens: '9', output_tokens: null, total_tokens: 0, nested_unknown: ignored },
+      { input: 'invalid', output: 'null', total: 'valid' },
+      { ...unknown, total: 0 }
+    ],
+    [
+      'object',
+      { ...usage, output_tokens_details: { reasoning_tokens: 3 }, nested_unknown: ignored },
+      { input: 'valid', output: 'valid', total: 'valid' },
+      { input: 9, output: 5, total: 14 }
+    ]
+  ];
+  for (const [index, [container, value, states, normalized]] of cases.entries()) {
+    wireUsage = value;
+    const runId = 'diagnose-usage-' + index;
+    const submitted = await submit(f, runId, ['--manifest', 'none'], approvals);
+    assert.equal(submitted.code, 0, submitted.err);
+    const args = ['run', 'work', '--project', f.projectDir, '--run', runId, '--usage-diagnostics'];
+    const worked = await cli(args);
+    assert.equal(worked.code, 0, worked.err);
+    assert.deepEqual(worked.json.usageDiagnostics, [
+      {
+        protocol: 'responses',
+        stream: false,
+        ordinal: 1,
+        wire: { container, ...states },
+        normalized
+      }
+    ]);
+    assert.equal(worked.json.output.answer.text, answer);
+    const raw = JSON.stringify(worked.json.usageDiagnostics);
+    for (const forbidden of [ignored, fakeKey, answer, question])
+      assert.ok(!raw.includes(forbidden));
+    assert.equal(posts, index + 1);
+    if (index === 0) {
+      const reopened = await cli(args);
+      assert.equal(reopened.code, 0, reopened.err);
+      assert.deepEqual(reopened.json.usageDiagnostics, []);
+      assert.equal(posts, 1);
+    }
+  }
 });
