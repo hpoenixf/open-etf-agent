@@ -19,6 +19,7 @@
     "temporal": "node src/temporal-cli.mjs",
     "research:template": "node src/research-suite/template-cli.mjs",
     "research:workbench": "node src/research-suite/workbench-cli.mjs",
+    "wealth:cashfloor": "node src/finance/cashfloor-cli.mts",
     "portfolio:scenario": "node src/portfolio-scenario-cli.mjs",
     "research": "node src/research-cli.mjs",
     "wind:fund": "node src/wind-fund-cli.mjs",
