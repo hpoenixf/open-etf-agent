@@ -41,6 +41,16 @@ no API key, database, mailbox or Workspace build. 改动前后各跑一次对应
 | ETF overlap / 持仓重叠度 | `node --test test/etf-compare.test.mjs` |
 | Null tool call ID / 流式调用 ID 为空 | `node --test --test-name-pattern="^null " test/stream-null-continuation.test.mjs` |
 
+After the install above, use the repository's pinned Prettier to check only the Node test file you changed.
+A formatting pass doesn't replace the behavior test. Run both commands with your file's path.
+按上面的步骤安装依赖后，用仓库锁定的 Prettier 只检查你改动的 Node 测试文件。
+格式检查通过不能替代行为测试。将下面两条命令中的路径换成你改动的文件，分别运行。
+
+```sh
+node node_modules/prettier/bin/prettier.cjs --check test/readme-release-check.test.mjs
+node --test test/readme-release-check.test.mjs
+```
+
 Check that the intended test actually ran, with no failures or skips. Link the issue in your PR,
 describe the behavior covered, and include the command and result. Never paste secrets or private data.
 确认目标用例确实执行且无失败、无跳过。PR 请关联 Issue，写清验证的行为、命令和结果，不贴密钥或私人数据。
