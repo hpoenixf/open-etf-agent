@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.3.13",
-  "reviewedSource": "5674486540cb93fc5432526d32ac794342b448cc",
+  "reviewedVersion": "1.3.14",
+  "reviewedSource": "29915cc8f1eb7ace73220554c7d67e54d50318fb",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.3.13-workspace-run-controls.md",
+  "evidence": "docs/handoffs/v1.3.14-optional-official-sources.md",
   "layers": [
     {
       "id": "L1",
@@ -230,14 +230,14 @@
       "group": "task",
       "name": "Daily Research Watch",
       "summary": {
-        "en": "Independent brief copy",
-        "zh": "独立简报窗口与可选副本"
+        "en": "Opt-in Fed source hints",
+        "zh": "按需提供美联储来源提示"
       },
       "boundary": {
-        "en": "Copy opt-in; fake-mail qualification",
-        "zh": "需显式启用副本，仅模拟邮件验收"
+        "en": "No live delivery qualification",
+        "zh": "没有真实早报投递资格"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/schedule/daily-watch.mts",
       "kind": "module",
       "article": {
@@ -1112,7 +1112,7 @@
         "en": "Account-authenticated PG only",
         "zh": "仅已登录的 PostgreSQL 工作台"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {
@@ -1155,14 +1155,14 @@
       "group": "task",
       "name": "CLI Delivery Eval",
       "summary": {
-        "en": "Replay and compare saved fixtures",
-        "zh": "回放并对比已保存的测评样本"
+        "en": "Offline compare and Markdown",
+        "zh": "离线对比与 Markdown"
       },
       "boundary": {
         "en": "Offline; not answer-quality scoring",
         "zh": "仅离线，不判断回答语义质量"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/public-eval-cli.mjs",
       "kind": "call-site",
       "article": {
@@ -1305,14 +1305,14 @@
       "group": "task",
       "name": "Owner Portfolio",
       "summary": {
-        "zh": "本地持仓、穿透与情景分析",
-        "en": "Local ledger, look-through, scenarios"
+        "en": "Local scenarios and export checks",
+        "zh": "本地情景与导出核验"
       },
       "boundary": {
-        "zh": "仅本地输入；不含托管界面",
-        "en": "Local input; no hosted GUI"
+        "en": "Local input; no hosted GUI",
+        "zh": "仅本地输入；不含托管界面"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/portfolio-ledger/cli.mjs",
       "kind": "module",
       "article": {

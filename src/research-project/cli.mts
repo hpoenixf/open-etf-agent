@@ -186,8 +186,10 @@ Work uses only the environment variable named by gateway.apiKeyEnv. Fixture proj
 cannot be executed by this CLI. Repeat work to resume the SAME run; do not resubmit.
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
---manifest none selects the existing source-free owner mode. It requires an
-owner-compatible Project and the same explicit live approvals as other runs.
+--manifest none selects a separately configured source-free mode. The native
+OpenAI text-only Project uses openAIResponsesProfile "text-only@1" and capabilities
+["report"]; no PDF, public fetch, memory, tools, or report artifact is attached.
+The OpenCode owner mode remains separate. Both require the usual live approvals.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file
 for submit --memory-intents. Memory mutations require an explicit one-time intent; revise/forget require revision.
 All options are single-use. Unknown options and positional arguments are rejected.

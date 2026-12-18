@@ -60,7 +60,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v1.3.13** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
+**审阅版本: v1.3.14** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -71,9 +71,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.3.14](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.14) · Optional official sources and offline verification。** 按需提供美联储快照，离线核验资产情景导出，并将已保存的 Eval 对比输出为 Markdown。
 - **[v1.3.13](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.13) · 工作台恢复、单轮工具权限与请求用量。** 仅恢复符合条件的原任务，收窄单轮可用工具，并查看服务商回报的用量，不把缺失回执当成零。
 - **[v1.3.12](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.12) · Runtime 与早晚报诊断。** 日志不写原始工具输入或异常原文；可区分报告与邮件状态，不改派发逻辑。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.12/docs/handoffs/v1.3.12-run-diagnostics.md)
-- **[v1.3.11](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.11) · Owner 对话时间线（只读）。** 已登录的用户可在自己的工作台跨会话翻看普通对话，打开原回答时不会发起新请求。 [范围与验收](https://github.com/hpoenixf/fundlix/blob/v1.3.11/docs/handoffs/v1.3.11-owner-timeline.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 

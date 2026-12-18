@@ -78,6 +78,7 @@ export type ProjectConfig = {
     linkedPdf?: boolean;
     evidenceReadOutcomes?: boolean;
   };
+  openAIResponsesProfile?: 'text-only@1';
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
   ownerReasoningEffort?: string;
