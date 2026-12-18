@@ -9,7 +9,7 @@
 
 ## 先完成零模型提交
 
-使用 Node.js 26.8.1–26.x 和仓库锁定依赖。在仓库根目录运行：
+使用 Node.js 26.15.1–26.x 和仓库锁定依赖。在仓库根目录运行：
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

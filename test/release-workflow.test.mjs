@@ -85,8 +85,8 @@ test('native macOS verifies the same release-intent push independently', () => {
   const nodeLanes = [...portable.matchAll(/os: ubuntu-latest\n\s+node: '([0-9.]+)'/g)].map(
     (entry) => entry[1]
   );
-  assert.deepEqual(nodeLanes, ['22.23.2', '24.12.0', '26.8.1', '26.11.1']);
-  assert.match(portable, /node: '26\.11\.1'\n\s+release: true/);
+  assert.deepEqual(nodeLanes, ['22.23.2', '24.12.0', '26.15.1']);
+  assert.match(portable, /node: '26\.15\.1'\n\s+release: true/);
   assert.equal(portable.match(/release: true/g).length, 1);
   assert.match(portable, /Build and extract the real release archive/);
   assert.match(macos, /runs-on: macos-15/);
@@ -97,6 +97,32 @@ test('native macOS verifies the same release-intent push independently', () => {
   assert.match(macos, /node scripts\/ci\/quickstart-smoke\.mjs/);
   assert.doesNotMatch(macos, /contents: write|secrets\.|continue-on-error|workflow_run/);
   for (const [, ref] of macos.matchAll(/uses: ([^\s]+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
+});
+
+test('build, launcher, pinned proxy and both Compose stages use the same patched Node 26', () => {
+  const file = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const manifest = JSON.parse(file('package.json'));
+  const lock = JSON.parse(file('package-lock.json'));
+  const selected = workflow('quickstart').match(/node: '(26\.[\d.]+)'\n\s+release: true/)?.[1];
+  assert.equal(selected, '26.15.1');
+  assert.equal(lock.packages[''].engines.node, manifest.engines.node);
+  assert.ok(manifest.engines.node.includes('>=' + selected + ' <27'));
+  assert.ok(file('scripts/deploy/build-open-release.sh').includes("== '" + selected + "'"));
+  assert.ok(
+    file('scripts/deploy/run-open-owner.sh').includes('/opt/node-' + selected + '/bin/node')
+  );
+  assert.ok(
+    file('src/web/platform-profile.mts').includes("process.versions.node !== '" + selected + "'")
+  );
+  const bases = [...file('scripts/compose/Dockerfile').matchAll(/^FROM (node:\S+)/gm)].map(
+    (entry) => entry[1]
+  );
+  assert.equal(bases.length, 2);
+  assert.equal(bases[0], bases[1]);
+  assert.ok(bases[0].startsWith('node:' + selected + '-bookworm-slim@sha256:'));
+  assert.match(bases[0], /@sha256:[a-f0-9]{64}$/);
+  assert.ok(workflow('compose-tryout').includes("node-version: '" + selected + "'"));
+  assert.ok(workflow('compose-tryout').includes(' = v' + selected + '\n'));
 });
 
 // Execute the inline writer itself, not a second implementation of the policy.

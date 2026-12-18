@@ -4,7 +4,7 @@
 
 Knowledge reuses the admitted page vectors and encodes a new query inside its original Run. The main enhancement is Knowledge; Session and Runtime supply the existing reservation, fence, deadline and recovery owners. The normal BM25 CLI remains available without a model.
 
-Use Node >=26.8.1 <27; actual qualification used 26.11.1. Install the locked Node dependencies. Obtain the public MIT `intfloat/multilingual-e5-small` revision `614241f622f53c4eeff9890bdc4f31cfecc418b3` and the exact Python environment described by [model/dependency provenance](../engineering/a20-local-embedding/model-download-receipt.json) and [hash-locked dependencies](../engineering/a20-local-embedding/requirements.lock). Weights are not distributed in this repository. Verify model files against [the manifest](../engineering/a20-local-embedding/model-manifest.json).
+Use Node >=26.15.1 <27; actual qualification used 26.11.1. Install the locked Node dependencies. Obtain the public MIT `intfloat/multilingual-e5-small` revision `614241f622f53c4eeff9890bdc4f31cfecc418b3` and the exact Python environment described by [model/dependency provenance](../engineering/a20-local-embedding/model-download-receipt.json) and [hash-locked dependencies](../engineering/a20-local-embedding/requirements.lock). Weights are not distributed in this repository. Verify model files against [the manifest](../engineering/a20-local-embedding/model-manifest.json).
 
 ## Admit explicitly
 

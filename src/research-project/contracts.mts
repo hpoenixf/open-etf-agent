@@ -79,7 +79,7 @@ export type ProjectConfig = {
     linkedPdf?: boolean;
     evidenceReadOutcomes?: boolean;
   };
-  openAIResponsesProfile?: 'text-only@1';
+  openAIResponsesProfile?: 'text-only@1' | 'text-only-pinned@1';
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
   ownerReasoningEffort?: string;
@@ -137,6 +137,7 @@ export type SubmitTask = TaskRef &
     sendImagePage?: number;
     dailyBriefBudget?: boolean;
     harness?: 'single-call@1';
+    requireUnusedRunId?: true;
     expectedConfigSha256?: string;
     expectedPostgresProjectId?: string;
     enableOwnerClarification?: boolean;
@@ -274,6 +275,7 @@ export type ChatOptions = ProjectTransport & {
   reasoningEffortProfile?: string;
 };
 export type DirectOptions = ProjectTransport & {
+  pinnedTextModel?: string;
   selectedImage?: import('../providers/visual-page-request.mts').SelectedImage;
   maxOutputTokens: number;
   maxInputBytes: number;

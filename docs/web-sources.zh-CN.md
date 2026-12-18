@@ -70,7 +70,7 @@ npm run research -- source compare --project ./research-project --selection ./co
 
 默认 `system-direct@1` 路线及其旧记录不变。操作者可以事前明确选择 `--network-profile platform-doh-pinned@1`，失败后绝不自动切换。这个独立 profile 已实现并正在离线核验，还没有通过实际公网采集。
 
-占有 acquisition 前只快照环境既有代理配置，不新增代理服务、凭据、全局 dispatcher 或信任设置。配置缺失、非法或 `NO_PROXY` 冲突/不支持时拒绝，而不是改成直连。当前明确核验的原生代理 API 目标为 Node 26.11.1，其他 runtime 对这个可选 profile 保守拒绝。
+占有 acquisition 前只快照环境既有代理配置，不新增代理服务、凭据、全局 dispatcher 或信任设置。配置缺失、非法或 `NO_PROXY` 冲突/不支持时拒绝，而不是改成直连。原生代理 API 固定使用 Node 26.15.1，其他 runtime 对这个可选 profile 保守拒绝。
 
 固定解析器是 Cloudflare DoH（`cloudflare-dns.com`，bootstrap `1.1.1.1`）。CONNECT 指向固定且验证过的 IP，同时保留原始 TLS/SNI/Host 身份。A 和 AAAA 两族都须返回有界、非截断、问题身份匹配的 NOERROR 回复。允许一族 NODATA；两族全空、CNAME/不支持的记录、错误回复或任何不安全地址都会拒绝。“完整答案集”仅指本次两族回复，不表示一个 DNS 域在所有时刻的全部可能地址。
 
