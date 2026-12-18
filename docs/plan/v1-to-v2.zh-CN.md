@@ -2,6 +2,20 @@
 
 # 从 v0.8 到 v2.0：CLI 优先，一次做好一个模块
 
+## Fundlix 2.0 当前计划：三条线并行验收
+
+沿用[财富与人生路线图](https://github.com/hpoenixf/fundlix/issues/274)及[里程碑 5](https://github.com/hpoenixf/fundlix/milestone/5)的范围。三条线并行推进；下面是验收目标，不代表功能已交付，也不承诺发版日期。
+
+- [影响力路线图](v2-impact.zh-CN.md) · [#427](https://github.com/hpoenixf/fundlix/issues/427)
+- [架构路线图](v2-architecture.zh-CN.md) · [#428](https://github.com/hpoenixf/fundlix/issues/428)
+- [业务路线图](v2-business.zh-CN.md) · [#429](https://github.com/hpoenixf/fundlix/issues/429)
+
+计划顺序（不承诺发布时间）：**1.5** 干净环境跑通离线及真实 CLI、免 Key SEC、冻结评测样例 → **1.6** 可重复研究、可续跑评测、已核实来源、现金底线与退休计算 → **1.7** 首个财富与人生双线闭环 → **1.8** 财务自由、城市对比及五个案例 → **1.9** 外部验证候选版（可选 RC） → **2.0** 三条线全部通过验收。
+
+1.5 和 1.6 是阶段目标，不必等整组做完才发。能独立使用、单独验收的改动可以先发，例如 1.5.0 先交付真实 CLI 和离线入口，SEC 或入门教程各自在 1.5.x 验收后发布。具体版本按实际范围和验收结果确定。
+
+以下带日期的安排与决策作为历史保留。2.0 是否就绪按上面的三个验收条件判断。
+
 [应用与生态集成路线图](application-integration-roadmap.zh-CN.md)（计划中；不替代主线模块排期）。
 
 [Engineering Lab 基础设施实验路线图](engineering-lab-roadmap.zh-CN.md)（独立可选的基础设施与分布式系统实验，不是产品发版前置条件）。

@@ -2,6 +2,20 @@
 
 # From v0.8 to v2.0: CLI first, one complete module at a time
 
+## Current Fundlix 2.0 plan: three parallel gates
+
+The [wealth and life roadmap](https://github.com/hpoenixf/fundlix/issues/274) and [milestone 5](https://github.com/hpoenixf/fundlix/milestone/5) define the scope. These gates run in parallel; they are acceptance targets, not shipped features or a release-date promise.
+
+- [Impact roadmap](v2-impact.md) · [#427](https://github.com/hpoenixf/fundlix/issues/427)
+- [Architecture roadmap](v2-architecture.md) · [#428](https://github.com/hpoenixf/fundlix/issues/428)
+- [Business roadmap](v2-business.md) · [#429](https://github.com/hpoenixf/fundlix/issues/429)
+
+Proposed release order (not release dates): **1.5** clean offline and real CLI start, no-key SEC, freeze fixtures → **1.6** repeatable research, resumable Eval, vetted sources, cash floor and retirement engine → **1.7** first complete wealth-and-life workflow → **1.8** FIRE, city comparisons and five cases → **1.9** external validation candidate (optional RC) → **2.0** all three gates pass.
+
+The 1.5 and 1.6 stages are goals, not bundled release gates. Ship independently useful slices as they qualify: for example, 1.5.0 could cover the real CLI and offline entry, with SEC or the tutorial in separate 1.5.x releases. Exact versions depend on scope and acceptance evidence.
+
+The dated plans and decisions below are historical records. Use the three gates above to judge 2.0 readiness.
+
 [Application and integration roadmap](application-integration-roadmap.md) (planned; does not replace the core module schedule).
 
 [Engineering Lab roadmap](engineering-lab-roadmap.md) (optional infrastructure and distributed systems experiments; not a product-release dependency).
