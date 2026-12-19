@@ -22,7 +22,7 @@ export type GatewayConfig = { provider: string; model: string; stream?: boolean 
       protocol: 'responses';
       endpoint: string;
       apiKeyEnv: string;
-      maxOutputTokens: number;
+      maxOutputTokens?: number;
     }
   | { mode: 'fixture'; protocol: 'fixture@1'; endpoint?: never; apiKeyEnv?: never }
 );
@@ -287,7 +287,7 @@ export type DirectOptions = ProjectTransport & {
   pinnedTextModel?: string;
   comparisonTextModel?: string;
   selectedImage?: import('../providers/visual-page-request.mts').SelectedImage;
-  maxOutputTokens: number;
+  maxOutputTokens?: number;
   maxInputBytes: number;
   ownerRecentContext?: RecentContextProjector;
   observeUsageShape?: (fact: OpenAIResponsesUsageDiagnostic) => void;

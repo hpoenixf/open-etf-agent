@@ -834,7 +834,10 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
               ? 'pinned-public'
               : 'default'
       ) ||
-      !integer(g.maxOutputTokens, 256, 32768) ||
+      (!(
+        input.openAIResponsesProfile === 'text-only-comparison@1' && g.maxOutputTokens === undefined
+      ) &&
+        !integer(g.maxOutputTokens, 256, 32768)) ||
       (isOpenAITextOnly(input)
         ? input.capabilities.length !== 1 || input.capabilities[0] !== 'report'
         : input.capabilities.length !== 2 || !input.capabilities.includes('pdf'))
@@ -979,11 +982,6 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     tool: 40,
     ...input.limits
   };
-  if (
-    input.openAIResponsesProfile === 'text-only-comparison@1' &&
-    (limits.model !== 1 || limits.maxRounds !== 1)
-  )
-    fail('PROJECT_OPENAI_RESPONSES_CONFIG');
   keys(limits, ['maxRounds', 'maxTools', 'timeoutMs', 'model', 'tool']);
   if (
     !integer(limits.maxRounds, 1, 100) ||

@@ -98,7 +98,7 @@ function comparisonDiagnostic(body: string, usage: Fields) {
     requestWithoutModelSha256: digest(rest),
     systemSha256: digest(rest.input.filter((m: Fields) => m.role === 'system')),
     toolsSha256: digest(rest.tools),
-    reasoningSha256: digest(rest.reasoning),
+    reasoningSha256: rest.reasoning === undefined ? null : digest(rest.reasoning),
     cachedInputTokens: cached !== null && input !== null && cached <= input ? cached : null
   };
 }
@@ -217,7 +217,7 @@ export function validateOpenAIReasoning(items: unknown): asserts items is readon
 
 function encode(
   { messages, tools, reasoningByCall = {}, finalOnly = false }: GatewayInput,
-  maxOutputTokens: number,
+  maxOutputTokens: number | undefined,
   model: string,
   standardTier?: true,
   selectedImage?: SelectedImage,
@@ -283,7 +283,7 @@ function encode(
     store: false,
     stream: false,
     ...(pinned ? {} : { include: ['reasoning.encrypted_content'] }),
-    ...(comparison || model === OPENAI_ASTRA_TEXT_MODEL ? { reasoning: { effort: 'low' } } : {}),
+    ...(!comparison && model === OPENAI_ASTRA_TEXT_MODEL ? { reasoning: { effort: 'low' } } : {}),
     max_output_tokens: maxOutputTokens,
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
@@ -437,10 +437,11 @@ export function createOpenAIResponsesGateway({
     typeof apiKey !== 'string' ||
     !apiKey ||
     /[\r\n]/.test(apiKey) ||
-    typeof maxOutputTokens !== 'number' ||
-    !Number.isSafeInteger(maxOutputTokens) ||
-    maxOutputTokens < 256 ||
-    maxOutputTokens > 32768 ||
+    (!(comparisonTextModel !== undefined && maxOutputTokens === undefined) &&
+      (typeof maxOutputTokens !== 'number' ||
+        !Number.isSafeInteger(maxOutputTokens) ||
+        maxOutputTokens < 256 ||
+        maxOutputTokens > 32768)) ||
     !Number.isSafeInteger(maxInputBytes) ||
     maxInputBytes < 1 ||
     maxInputBytes > CHAT_REQUEST_MAX_BYTES ||

@@ -82,11 +82,12 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeE
       const b=JSON.parse(r.body);
       assert.equal(b.model,${JSON.stringify(target)});
       assert.deepEqual(b.include,${JSON.stringify(compare || cfg === publicConfigFile || cfg === astraConfigFile ? undefined : ['reasoning.encrypted_content'])});
-      assert.deepEqual(b.reasoning,${JSON.stringify(compare || cfg === astraConfigFile ? { effort: 'low' } : undefined)});
+      assert.deepEqual(b.reasoning,${JSON.stringify(cfg === astraConfigFile ? { effort: 'low' } : undefined)});
       assert.equal(b.store,false);
       assert.deepEqual(b.tools??[],[]);
       assert.equal(b.stream,false);
-      assert.equal(b.max_output_tokens,256);
+      assert.equal(b.max_output_tokens,${JSON.stringify(config.gateway.maxOutputTokens)});
+      if (${compare}) assert.equal('reasoning' in b,false);
       appendFileSync(${JSON.stringify(wire)},'1\\n',{mode:0o600});
       return ${
         ok
@@ -406,7 +407,22 @@ test('comparison profile uses one uniform request shape, reopens originals and r
     await writeFile(file, JSON.stringify(config));
     assert.equal(validateResearchConfig(config).gateway.model, model);
     const f = await fixture(t, file);
-    const ok = await f.invoke(f.args('sample'), f.mock(), fixtureKey);
+    const execute = async (id, mock) => {
+      const submit = await f.invoke([
+        'run',
+        'submit',
+        ...f.args(id).slice(2),
+        '--manifest',
+        'none'
+      ]);
+      assert.equal(submit.code, 0, submit.stderr);
+      return f.invoke(
+        ['run', 'work', '--project', f.project, '--run', id, '--usage-diagnostics'],
+        mock,
+        fixtureKey
+      );
+    };
+    const ok = await execute('sample', f.mock());
     assert.equal(ok.code, 0, ok.stderr || ok.stdout);
     const result = JSON.parse(ok.stdout);
     assert.equal(result.output.kind, 'published-answer');
@@ -415,17 +431,14 @@ test('comparison profile uses one uniform request shape, reopens originals and r
     assert.equal(observed.cachedInputTokens, null);
     assert.match(observed.requestWithoutModelSha256, /^[a-f0-9]{64}$/);
     assert.equal(observed.toolsSha256, createHash('sha256').update('[]').digest('hex'));
-    assert.equal(
-      observed.reasoningSha256,
-      createHash('sha256').update('{"effort":"low"}').digest('hex')
-    );
+    assert.equal(observed.reasoningSha256, null);
     digests.add(observed.requestWithoutModelSha256);
     assert.ok(!JSON.stringify(observed).includes('hypothesis'));
     assert.deepEqual(result.run.rootUsage, { model: 1, tool: 0 });
     const report = await f.invoke(['run', 'report', '--project', f.project, '--run', 'sample']);
     assert.deepEqual(JSON.parse(report.stdout), result.output);
-    const bad = await f.invoke(f.args('mismatch'), f.mock(true, models[(i + 1) % 3]), fixtureKey);
-    assert.equal(bad.code, 1);
+    const bad = await execute('mismatch', f.mock(true, models[(i + 1) % 3]));
+    assert.notEqual(JSON.parse(bad.stdout).run.status, 'completed');
     assert.match(bad.stdout, /OPENAI_RESPONSES_MODEL_MISMATCH/);
     assert.notEqual(JSON.parse(bad.stdout).output.kind, 'published-answer');
     assert.equal(await readFile(f.wire, 'utf8'), '1\n1\n');
@@ -439,8 +452,7 @@ test('comparison profile uses one uniform request shape, reopens originals and r
     { ...template, gateway: { ...template.gateway, model: pinned } },
     { ...template, gateway: { ...template.gateway, endpoint: 'https://example.invalid' } },
     { ...template, gateway: { ...template.gateway, apiKeyEnv: 'OTHER_KEY' } },
-    { ...template, limits: { ...template.limits, model: 2 } },
-    { ...template, limits: { ...template.limits, maxRounds: 2 } }
+    { ...template, gateway: { ...template.gateway, maxOutputTokens: 0 } }
   ])
     assert.throws(() => validateResearchConfig(config));
 });
