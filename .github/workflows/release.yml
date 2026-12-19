@@ -140,7 +140,8 @@ jobs:
             typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
           if (isolatedRelease) {
             // Stage assesses this exact first parent. The only change allowed
-            // in the owner-approved publication merge is the release intent.
+            // in the owner-approved publication merge is the intent and the two
+            // generated release-list blocks.
             must(branch === 'release/' + version && candidateSha === before,
               'Release branch or tested candidate does not match this merge');
             const candidate = await api('commits/' + candidateSha);
@@ -149,11 +150,35 @@ jobs:
               api('git/trees/' + candidate.commit.tree.sha + '?recursive=1'),
               api('git/trees/' + commit.commit.tree.sha + '?recursive=1')
             ]);
+            const readmes = [
+              ['README.md', '**Three recent GitHub releases**'],
+              ['README.zh-CN.md', '**最近三个 GitHub 正式发布**']
+            ];
+            const allowed = new Set(['.github/' + intent, ...readmes.map(([path]) => path)]);
+            const stripReleaseList = (bytes, heading) => {
+              const body = bytes.toString('utf8');
+              const start = body.indexOf('\n' + heading + '\n\n');
+              must(start >= 0 && start === body.lastIndexOf('\n' + heading + '\n\n'),
+                'Expected one bilingual release block');
+              const from = start + heading.length + 3;
+              const to = body.indexOf('\n\n', from);
+              must(to > from, 'Missing bilingual release rows');
+              return body.slice(0, from) + body.slice(to);
+            };
+            for (const [path, heading] of readmes) {
+              const [oldReadme, newReadme, approvedReadme] = await Promise.all([
+                getFileBytes(path, before, 65536), getFileBytes(path, sha, 65536),
+                getFileBytes(path, pr.head.sha, 65536)
+              ]);
+              must(newReadme.equals(approvedReadme) &&
+                stripReleaseList(oldReadme, heading) === stripReleaseList(newReadme, heading),
+                'Publication merge changed more than the bilingual release list');
+            }
             const contentTree = (response, expectedSha) => {
               must(response.sha === expectedSha && response.truncated === false && Array.isArray(response.tree),
                 'Cannot compare a partial candidate tree');
               return Object.fromEntries(response.tree
-                .filter(file => file.type !== 'tree' && file.path !== '.github/' + intent)
+                .filter(file => file.type !== 'tree' && !allowed.has(file.path))
                 .map(file => [file.path, [file.type, file.mode, file.sha]]));
             };
             must(isDeepStrictEqual(

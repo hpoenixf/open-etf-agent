@@ -5,7 +5,7 @@
 
 1. Cut `release/<version>` from the reviewed scope, for example `release/1.4.3`. Keep unrelated development on `main`.
 2. Finish and test fixes on the release branch. Freeze the exact branch HEAD as the Stage candidate, then prepare an independent PostgreSQL project and the 3+3+4 batch. If the candidate changes, preserve old answers and qualify only the new, explicitly bound candidate. Do not substitute `main` for it.
-3. Open an intent-only PR into the release branch with `publish`, `version`, `notes`, and the Stage-tested `candidateSha` in `.github/release.json`. Keep the tested candidate at the target tip until the owner merges. The publisher runs the existing qualification workflows and requires every tracked file except the intent to match the tested first parent.
+3. Open a publication-only PR into the release branch with `publish`, `version`, `notes`, and the Stage-tested `candidateSha` in `.github/release.json`. Update only the two bilingual recent-release lists to name the new release, and keep the tested candidate at the target tip until the owner merges. The publisher runs the existing qualification workflows and requires all other bytes, including the rest of both READMEs, to match the tested first parent.
 4. Verify the public GitHub Release and its immutable tag. Only then merge the release branch back into `main` (preserve its ancestry and concurrent main changes). The main workflow verifies the published tag is in the back-merge and does not publish it again.
 
 先切 `release/版本号`，在该分支修复、验收并发布。核对正式 Release 和 tag 后再合回 `main`，保留 `main` 同期改动。回合不会重复发版。

@@ -222,6 +222,20 @@ function fixture(options = {}) {
         encoding: 'base64',
         content: encoded(value).toString('base64')
       });
+    const readme = /^contents\/(README(?:\.zh-CN)?\.md)\?ref=(.+)$/.exec(path);
+    if (readme) {
+      const zh = readme[1] === 'README.zh-CN.md';
+      const heading = zh ? '**最近三个 GitHub 正式发布**' : '**Three recent GitHub releases**';
+      const summary = readme[2] === sha && options.branchReadmeDrift ? 'unsanctioned' : 'Intro';
+      const entry = readme[2] === before ? 'old rows' : 'new rows';
+      return ok({
+        type: 'file',
+        encoding: 'base64',
+        content: Buffer.from(summary + '\n' + heading + '\n\n' + entry + '\n\nArchive\n').toString(
+          'base64'
+        )
+      });
+    }
     if (init.method === 'POST') {
       const body = JSON.parse(init.body);
       posts.push(path);
@@ -654,6 +668,7 @@ test('isolated release publishes only the Stage-tested first parent with unchang
     { intent: { candidateSha: candidate } },
     { branch: 'release/1.1.19' },
     { branchDrift: true },
+    { branchReadmeDrift: true },
     { branchTruncated: true },
     { moved: 1 },
     { workflowChange: true },
