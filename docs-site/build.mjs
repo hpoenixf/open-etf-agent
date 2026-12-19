@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { retirementExample } from './retirement.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -448,12 +449,13 @@ function pageContent(lang, i) {
       '<nav class="jump" aria-label="' +
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
-      [ivvRoute, 'try', 'verify', 'operate', 'limits']
+      [ivvRoute, 'retirement', 'try', 'verify', 'operate', 'limits']
         .map((id, j) =>
           link(
             '#' + id,
             [
               isZh ? '免安装体验' : 'No-setup demo',
+              isZh ? '停存一年' : 'Pause saving',
               c.trialTitle,
               c.verifyTitle,
               c.operateTitle,
@@ -481,6 +483,7 @@ function pageContent(lang, i) {
       intro(c, i),
       links +
         ivvExample(lang) +
+        retirementExample(lang, local(lang, i, isZh ? 'en' : 'zh', i)) +
         section(
           c.trialTitle,
           cols([
