@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 # Local workflow calls run the exact push SHA, not an earlier PR run or the
-# current tip of a moving branch. No workflow_run, artifacts or shared secrets.
+# current tip of a moving branch. No workflow_run or shared secrets.
 jobs:
   verify:
     uses: ./.github/workflows/verify.yml
@@ -41,6 +41,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      actions: read
     steps:
       # No checkout, dependency installation or execution of data from the PR.
       - name: Verify owner merge and publish once
@@ -52,6 +53,10 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
+          import { execFileSync } from 'node:child_process';
+          import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
           import { isDeepStrictEqual } from 'node:util';
           const { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo,
             GITHUB_REPOSITORY_ID: eventRepositoryId, GITHUB_REPOSITORY_OWNER: eventOwner,
@@ -72,10 +77,10 @@ jobs:
           const sameRepository = value => value?.id === repositoryId &&
             value.full_name === repo && value.owner?.login === owner;
 
-          async function api(path, data, optional = false) {
+          async function api(path, data, optional = false, method = data ? 'POST' : 'GET') {
             const result = await fetch('https://api.github.com/repos/' + repo + (path ? '/' + path : ''), {
               headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-              method: data ? 'POST' : 'GET', body: JSON.stringify(data),
+              method, body: JSON.stringify(data),
               signal: AbortSignal.timeout(15000), redirect: 'error'
             });
             if (optional && result.status === 404) return null;
@@ -95,6 +100,122 @@ jobs:
           const metadata = async ref => Object.fromEntries(
             (await api('contents/.github?ref=' + ref)).map(f => [f.name, f.sha])
           );
+          // An owner-approved intent may promote one Linux x64 candidate ZIP.
+          // No publisher checkout, candidate execution, arbitrary source URL, or archive extraction.
+          const bundleName = 'fundlix-linux-x64.tar.gz';
+          const checksumsName = 'SHA256SUMS';
+          const dig = bytes => createHash('sha256').update(bytes).digest('hex');
+          const sha256 = value => typeof value === 'string' &&
+            /^[a-f0-9]{64}$/.test(value) && value !== '0'.repeat(64);
+          const validId = value => Number.isSafeInteger(value) && value > 0;
+          const bundleLimit = 128 * 1024 * 1024;
+          const zipLimit = bundleLimit + 1024 * 1024;
+          const checksumBytes = expected => Buffer.from(expected + '  ' + bundleName + '\n');
+          function releaseAssetSpec(request) {
+            if (!Object.hasOwn(request, 'deploymentAsset')) return null;
+            const spec = request.deploymentAsset;
+            must(hash(request.candidateSha) && spec && typeof spec === 'object' &&
+              Object.keys(spec).length === 2 && validId(spec.artifactId) && sha256(spec.sha256),
+              'Invalid deployment asset intent');
+            return spec;
+          }
+          async function verifyAssets(release, spec, complete) {
+            must(validId(release.id), 'Invalid asset release identity');
+            const expected = new Map([[bundleName, spec.sha256],
+              [checksumsName, dig(checksumBytes(spec.sha256))]]);
+            const rows = await api('releases/' + release.id + '/assets?per_page=3');
+            must(Array.isArray(rows) && rows.length <= expected.size, 'Unexpected release assets');
+            const seen = new Set();
+            for (const asset of rows) {
+              must(expected.has(asset.name) && !seen.has(asset.name) && asset.state === 'uploaded' &&
+                asset.digest === 'sha256:' + expected.get(asset.name) && Number.isSafeInteger(asset.size) &&
+                (asset.name === bundleName ? asset.size > 0 && asset.size <= bundleLimit
+                  : asset.size === checksumBytes(spec.sha256).length),
+                'Existing release asset is incomplete or differs; never overwrite');
+              seen.add(asset.name);
+            }
+            must(!complete || seen.size === expected.size, 'Release assets are incomplete');
+            return seen;
+          }
+          async function fetchCandidateBundle(spec, candidateSha) {
+            const artifactPath = 'actions/artifacts/' + spec.artifactId;
+            const [artifact, workflow] = await Promise.all([
+              api(artifactPath), api('actions/workflows/quickstart.yml')
+            ]);
+            const origin = artifact.workflow_run;
+            must(artifact.id === spec.artifactId && artifact.expired === false &&
+              artifact.name === 'fundlix-release-linux-x64-' + candidateSha &&
+              validId(artifact.size_in_bytes) && artifact.size_in_bytes <= zipLimit &&
+              typeof artifact.digest === 'string' && artifact.digest.startsWith('sha256:') &&
+              sha256(artifact.digest.slice(7)) && validId(origin?.id) &&
+              origin.repository_id === repositoryId && origin.head_repository_id === repositoryId &&
+              origin.head_branch === branch && origin.head_sha === candidateSha &&
+              validId(workflow.id) && workflow.path === '.github/workflows/quickstart.yml',
+              'Not the approved candidate artifact');
+            const run = await api('actions/runs/' + origin.id);
+            must(run.id === origin.id && run.workflow_id === workflow.id &&
+              (run.event === 'push' || run.event === 'workflow_dispatch') &&
+              run.status === 'completed' &&
+              run.conclusion === 'success' && run.repository?.id === repositoryId &&
+              run.head_repository?.id === repositoryId && run.head_branch === branch &&
+              run.head_sha === candidateSha, 'Candidate artifact must come from successful Stage packaging');
+            const redirect = await fetch('https://api.github.com/repos/' + repo + '/' + artifactPath + '/zip', {
+              headers: { Authorization: 'Bearer ' + token }, redirect: 'manual',
+              signal: AbortSignal.timeout(15000)
+            });
+            must(redirect.status === 302 && redirect.headers.get('location'),
+              'Candidate artifact download requires Actions read and an unexpired redirect');
+            let target;
+            try { target = new URL(redirect.headers.get('location')); }
+            catch { throw new Error('Invalid candidate download redirect'); }
+            must(target.protocol === 'https:' && !target.username && !target.password && !target.port &&
+              !target.hash && (target.hostname === 'results-receiver.actions.githubusercontent.com' ||
+              /^[a-z0-9]+\.blob\.core\.windows\.net$/.test(target.hostname)),
+              'Unexpected candidate download host');
+            let download;
+            try {
+              // Never forward Authorization to a signed blob address or follow another redirect.
+              download = await fetch(target.href, { redirect: 'error', signal: AbortSignal.timeout(45000) });
+            } catch {
+              throw new Error('Candidate download failed');
+            }
+            must(download.ok && download.body, 'Candidate download failed');
+            const chunks = [];
+            let length = 0;
+            try {
+              for await (const chunk of download.body) {
+                length += chunk.byteLength;
+                if (length > artifact.size_in_bytes) break;
+                chunks.push(Buffer.from(chunk));
+              }
+            } catch { throw new Error('Candidate ZIP stream failed'); }
+            must(length <= artifact.size_in_bytes, 'Candidate ZIP exceeded its approved byte bound');
+            const zipped = Buffer.concat(chunks, length);
+            must(length === artifact.size_in_bytes && 'sha256:' + dig(zipped) === artifact.digest,
+              'Candidate ZIP digest mismatch');
+            const dir = mkdtempSync(join(tmpdir(), 'fundlix-promotion-'));
+            try {
+              const zip = join(dir, 'candidate.zip');
+              writeFileSync(zip, zipped, { mode: 0o600, flag: 'wx' });
+              const unzip = (args, maxBuffer) => execFileSync('/usr/bin/unzip', args, {
+                maxBuffer, timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'], env: { LC_ALL: 'C' }
+              });
+              const names = unzip(['-Z1', zip], 1024).toString('utf8').split('\n');
+              must(names.pop() === '', 'Invalid candidate ZIP entry list');
+              names.sort();
+              must(names.length === 2 && names[0] === checksumsName && names[1] === bundleName,
+                'Candidate ZIP must contain only the fixed bundle and checksum');
+              const checksum = unzip(['-p', zip, checksumsName], 256);
+              must(checksum.equals(checksumBytes(spec.sha256)), 'Candidate checksum differs from Stage');
+              const archive = unzip(['-p', zip, bundleName], bundleLimit);
+              must(archive.length > 2 && archive[0] === 31 && archive[1] === 139 &&
+                dig(archive) === spec.sha256, 'Candidate bundle differs from Stage');
+              return new Map([[bundleName, archive], [checksumsName, checksum]]);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          }
+
           must(sameRepository(await api('')), 'Unexpected repository identity at API target');
           const [old, current] = await Promise.all([metadata(before), metadata(sha)]);
           // Path filters alone are not proof of intent (e.g. a diff timeout).
@@ -103,6 +224,7 @@ jobs:
             process.exit(0);
           }
           const request = await getFile('.github/' + intent, sha);
+          const deployment = releaseAssetSpec(request);
           if (!isolatedRelease && Object.hasOwn(request, 'candidateSha')) {
             // The back-merge carries an already published intent; main must
             // neither recreate its release nor move its tag to the merge.
@@ -116,6 +238,7 @@ jobs:
               'Back-merge only an already published release');
             const ancestry = await api('compare/' + tagged + '...' + sha);
             must(ancestry.merge_base_commit?.sha === tagged, 'Published tag is not in this back-merge');
+            if (deployment) await verifyAssets(published, deployment, true);
             console.log('Already published from its release branch: ' + backTag);
             process.exit(0);
           }
@@ -136,7 +259,9 @@ jobs:
             return v.split('.').reduce((n, part) => n * 1000000000n + BigInt(part), 0n);
           };
           const hasEval = Object.hasOwn(request, 'evalGate');
-          must(publish === true && Object.keys(request).length === 3 + Number(hasEval) + Number(isolatedRelease) &&
+          must(!deployment || isolatedRelease, 'Deployment promotion requires its release branch');
+          must(publish === true && Object.keys(request).length ===
+              3 + Number(hasEval) + Number(isolatedRelease) + Number(Boolean(deployment)) &&
             typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
           if (isolatedRelease) {
             // Stage assesses this exact first parent. The only change allowed
@@ -329,6 +454,7 @@ jobs:
             must(release?.tag_name === tag && release.name === tag && release.body === notes &&
               release.draft === false && release.prerelease === false && release.published_at &&
               await checkedTag(), 'Release or tag missing or inconsistent; refuse to overwrite');
+            if (deployment) await verifyAssets(release, deployment, true);
             console.log('Verified ' + tag + ' at ' + sha);
           }
           async function stillCurrent(tagVerified = false) {
@@ -340,13 +466,68 @@ jobs:
           }
           // A POST may have succeeded even if its response was lost. Reconcile
           // with fresh reads; never blindly retry, patch, delete or force a ref.
-          async function createOnce(path, data, verify) {
+          async function writeOnce(write, verify) {
             let failure;
-            try { await api(path, data); } catch (error) { failure = error; }
-            try { await verify(); } catch (error) { throw failure ?? error; }
+            try { await write(); } catch (error) { failure = error; }
+            try { return await verify(); } catch (error) { throw failure ?? error; }
+          }
+          const createOnce = (path, data, verify) => writeOnce(() => api(path, data), verify);
+          async function requireDraft(id) {
+            const draft = await existing();
+            must(draft?.tag_name === tag && draft.name === tag && draft.body === notes &&
+              draft.draft === true && draft.prerelease === false && validId(draft.id) &&
+              (id === undefined || draft.id === id) && await checkedTag(),
+              'Existing draft differs from this approved release');
+            return draft;
+          }
+          async function promoteDeployment(prior) {
+            if (prior) {
+              const draft = await requireDraft(prior.id);
+              await verifyAssets(draft, deployment, false);
+            }
+            // Before any new tag or release write: prove workflow origin and exact Stage bytes.
+            const files = await fetchCandidateBundle(deployment, candidateSha);
+            if (!await checkedTag()) {
+              await stillCurrent();
+              await createOnce('git/refs', { ref: 'refs/tags/' + tag, sha },
+                async () => must(await checkedTag(), 'Tag not visible after write'));
+            }
+            await stillCurrent(true);
+            const draft = prior ? await requireDraft(prior.id) :
+              await createOnce('releases', {
+                tag_name: tag, target_commitish: sha, name: tag, body: notes,
+                draft: true, prerelease: false, generate_release_notes: false
+              }, requireDraft);
+            for (const [name, bytes] of files) {
+              await stillCurrent(true);
+              const seen = await verifyAssets(await requireDraft(draft.id), deployment, false);
+              if (seen.has(name)) continue;
+              await writeOnce(async () => {
+                const url = 'https://uploads.github.com/repos/' + repo + '/releases/' +
+                  draft.id + '/assets?name=' + encodeURIComponent(name);
+                const res = await fetch(url, {
+                  method: 'POST', body: bytes, redirect: 'error', signal: AbortSignal.timeout(45000),
+                  headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' }
+                });
+                must(res.ok, 'Release asset upload failed: HTTP ' + res.status);
+              }, async () => must(
+                (await verifyAssets(await requireDraft(draft.id), deployment, false)).has(name),
+                'Release asset was not verified after upload'));
+            }
+            await stillCurrent(true);
+            await verifyAssets(await requireDraft(draft.id), deployment, true);
+            await writeOnce(
+              () => api('releases/' + draft.id, { draft: false }, false, 'PATCH'),
+              async () => {
+                const published = await api('releases/tags/' + tag);
+                must(published?.id === draft.id, 'Published release changed identity');
+                await verifyRelease(published);
+              });
           }
           const prior = await existing();
-          if (prior) {
+          if (deployment && (!prior || prior.draft)) {
+            await promoteDeployment(prior);
+          } else if (prior) {
             await verifyRelease(prior);
           } else {
             if (!await checkedTag()) {
