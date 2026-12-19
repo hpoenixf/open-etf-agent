@@ -526,14 +526,17 @@ function pageContent(lang, i) {
       section(
         e.demoTitle,
         para(e.demoDetail) +
+          code('npm install @fundlix/eval@0.1.0\nnpx fundlix-eval batch demo demo-cli-batch') +
+          para(e.results) +
+          '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/eval', e.npm, 'button primary') + '</p>' +
+          para(e.sourceDemo) +
           code(
             'git clone ' + evalRepository + '.git\n' +
             'cd fundlix-eval\n' +
             'npm run demo:batch'
           ) +
-          para(e.results) +
           '<p class="actions">' +
-          link(evalRepository, e.github, 'button primary') +
+          link(evalRepository, e.github, 'button') +
           link(evalRepository + '/blob/main/examples/native/v1.4-cli-cases-v2.json', e.cases, 'button') +
           '</p>',
         'offline-demo'

@@ -107,7 +107,9 @@ export const copy = {
     evaluation: {
       demoTitle: 'Try ten questions without a key',
       demoDetail:
-        'Fundlix Eval is a separate, open-source tool. With Node.js 22 or newer, run the fictional batch below. After cloning the source, the demo needs no dependency installation, network, database or model.',
+        'Install @fundlix/eval in a Node.js 22+ project. The demo scores ten synthetic answers offline. To score your own JSON files, import evaluate and toMarkdown from the package.',
+      npm: 'View @fundlix/eval on npm',
+      sourceDemo: 'You can also run the same demo from source without installing dependencies.',
       results:
         'Open result.md for the criteria and verdicts, or result.json for machine-readable output, in the result directory printed by the command. These are synthetic answers. Even ten passes tell you nothing about whether an actual model ran or gave sound financial advice.',
       github: 'Open Fundlix Eval on GitHub',
@@ -316,7 +318,9 @@ export const copy = {
     evaluation: {
       demoTitle: '不用密钥，先跑十道题',
       demoDetail:
-        'Fundlix Eval 是独立的开源工具。用 Node.js 22 或更新版本跑下面的虚构题。下载源码后，不用装依赖、联网、连数据库，也不会调用模型。',
+        '在 Node.js 22 或更新版本的项目里安装 @fundlix/eval，就能离线评测十份合成答复。要给自己的 JSON 数据评分，可以从包中导入 evaluate 和 toMarkdown。',
+      npm: '在 npm 查看 @fundlix/eval',
+      sourceDemo: '也可以直接下载源码，免装依赖跑同一组样题。',
       results:
         '命令会打印结果目录。打开 result.md 看每题按什么规则得分，也可读 result.json 做对比。就算十题全过，也只说明这份合成样例过了规则，不能证明真实模型跑过或给出了可靠的理财判断。',
       github: '在 GitHub 查看 Fundlix Eval',
@@ -443,7 +447,7 @@ export const matrix = {
     roles: [
       ['Data layer', 'Check a value against its source, date and unit.', 'Try @fundlix/data'],
       ['Research workspace', 'Follow a claim back to its evidence and reopen the report.', 'Explore the workspace'],
-      ['Evaluation', 'Score saved answers and inspect the differences between runs.', 'Score ten examples'],
+      ['Evaluation', 'Score saved answers and inspect the differences between runs.', 'Try @fundlix/eval'],
       ['Engineering tools', 'Connect a change to its specification and review evidence.', 'Run a structure check']
     ],
     package: 'Local npm package · public release pending',
@@ -473,7 +477,7 @@ export const matrix = {
     roles: [
       ['数据层', '核对数值的来源、日期和单位，区分净值与成交价。', '试用 @fundlix/data'],
       ['研究工作台', '从报告里的结论回到原始证据，随时重开研究结果。', '查看工作台'],
-      ['评测工具', '给保存的回答评分，查看两次运行的差异。', '试评十道题'],
+      ['评测工具', '给保存的回答评分，查看两次运行的差异。', '试用 @fundlix/eval'],
       ['工程工具', '把一次改动的规格、决策和评审证据放在一起。', '运行一次结构检查']
     ],
     package: '可本地安装 · 尚未发布到 npm',
