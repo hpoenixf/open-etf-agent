@@ -37,6 +37,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'login.mts',
     'owner-memory.mts',
     'owner-timeline.mts',
+    'planning-panel.mts',
     'public-pdf-navigation.mts',
     'request-usage.mts',
     'saved-research.mts',
@@ -58,6 +59,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'request-usage',
     'saved-research',
     'schedule-management-page',
+    'planning-panel',
     'portfolio-intent',
     'public-pdf-navigation'
   ]) {

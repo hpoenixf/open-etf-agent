@@ -2134,3 +2134,95 @@ test(
     assert.equal(f.modelCalls(), 0);
   }
 );
+
+test(
+  'retirement workbench binds a transient calculation to only the signed-in workspace',
+  { skip: !postgres && 'requires disposable PostgreSQL' },
+  async (t) => {
+    const f = await fixture(t);
+    const { usageScope, capabilities } = (await f.read('/api/workspace')).body;
+    assert.ok(capabilities.includes('owner-planning'));
+    const call = (body, subject = subjects[0], scope = usageScope) =>
+      f.request('/api/owner/planning', {
+        subject,
+        method: 'POST',
+        headers: { [scopeHeader]: scope },
+        body
+      });
+    const plan = {
+      principal: '180000',
+      monthlySaving: '3000',
+      monthlySpending: '8000',
+      currentAge: 50,
+      stopAge: 60,
+      planThroughAge: 70,
+      pension: { kind: 'specified', fromAge: 65, monthly: '3000' }
+    };
+    const baseline = await call(plan);
+    assert.equal(baseline.status, 200);
+    assert.equal(baseline.body.gap, '24000000');
+    assert.match(baseline.headers['cache-control'], /no-store/);
+    assert.equal((await call(plan, subjects[1])).status, 412);
+    assert.notEqual((await call(plan, null)).status, 200);
+    assert.equal((await call({ ...plan, pension: undefined })).status, 400);
+    assert.equal((await call({ ...plan, save: true })).status, 400);
+    assert.equal((await call({ ...plan, firstYearIncomeLoss: '3001' })).status, 400);
+    const variant = await call({ ...plan, firstYearIncomeLoss: '1500' });
+    assert.equal(variant.body.comparison.delta, '1800000');
+    assert.deepEqual((await call(plan)).body, baseline.body);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+test(
+  'retirement workbench shares one baseline between two views and discards private notes',
+  { skip: !postgres || !playwright, timeout: 60000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { page, writes, responses } = await ownerBrowser(t, f, subjects[0]);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(origin + '/');
+      const open = async () => {
+        const entry = page.locator('#planning-link');
+        await entry.waitFor({ state: 'attached' });
+        if (!(await entry.isVisible())) await page.locator('#history-toggle').click();
+        await entry.click();
+      };
+      await open();
+      const dialog = page.locator('#planning-panel');
+      const click = (text) => dialog.getByRole('button', { name: text, exact: true }).click();
+      await click('人生');
+      await dialog.locator('textarea').fill('synthetic-private-note');
+      await click('财富');
+      await click('载入 50 万元合成家庭');
+      await dialog.getByText('原方案缺口 240,000 元').waitFor();
+      await click('人生');
+      await click('停存一年');
+      await dialog.getByText('调整后缺口 276,000 元，增加 36,000 元').waitFor();
+      await click('财富');
+      await dialog.getByText('逐月核对第 1–12 月').click();
+      await dialog.getByText('第 12 月 3,000 元 → 0 元', { exact: true }).waitFor();
+      assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'plan-' + width + '.png')
+        });
+      await click('恢复原方案');
+      await dialog.getByText('原方案缺口 240,000 元').waitFor();
+      assert.equal(await dialog.getByText(/调整后缺口/).count(), 0);
+      await dialog.getByText('为什么不能拿全部资产做养老本金？').click();
+      await dialog.getByText(/1500.00 元/).waitFor();
+      await click('关闭并清空');
+      await open();
+      assert.equal(await dialog.locator('textarea').inputValue(), '');
+      assert.equal(await dialog.getByLabel('养老可用本金（元）').inputValue(), '');
+      await click('关闭并清空');
+    }
+    assert.ok(writes.length >= 8 && writes.every((path) => path === '/api/owner/planning'));
+    assert.doesNotMatch(
+      JSON.stringify(responses.map((r) => r.requestBody)),
+      /synthetic-private-note/
+    );
+    assert.equal(f.modelCalls(), 0);
+  }
+);

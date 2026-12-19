@@ -1,3 +1,4 @@
+import { planningExamples, planningPreview } from '../finance/planning/workbench.mts';
 import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
 import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
@@ -374,6 +375,7 @@ const assets = new Map([
   ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']],
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
+  ['/planning-panel.mjs', ['planning-panel.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
   ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
@@ -1980,6 +1982,22 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      if (pathname === '/api/owner/planning') {
+        if (!authenticatedMount || !timelineScope) reject(404, 'NOT_FOUND');
+        if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const body = await inputFor(req);
+        try {
+          const view =
+            body?.example === true && Object.keys(body).length === 1
+              ? planningExamples()
+              : planningPreview(body);
+          return send(200, view, undefined, timelineHeaders);
+        } catch {
+          return send(400, { error: 'INVALID_PLANNING_INPUT' }, undefined, timelineHeaders);
+        }
+      }
       if (pathname === '/api/owner/household') {
         if (!householdEnabled || !postgresUrl || !timelineScope) reject(404, 'NOT_FOUND');
         if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
@@ -2143,7 +2161,7 @@ async function openWorkspace(
               'sources',
               'read-web-sources',
               ...(savedResearch ? ['owner-saved-research'] : []),
-              ...(authenticatedMount ? ['owner-timeline'] : []),
+              ...(authenticatedMount ? ['owner-timeline', 'owner-planning'] : []),
               ...(householdEnabled ? ['owner-household'] : []),
               ...((await home?.available(req, origin))
                 ? ['home-recommendations', 'home-recommendations-schedule']

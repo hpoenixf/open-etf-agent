@@ -1,3 +1,4 @@
+import { planningPanel } from './planning-panel.mts';
 import { privateHoldingIntent } from './portfolio-intent.mts';
 import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
@@ -2735,6 +2736,14 @@ async function load() {
   state.workspace = workspace;
   byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
   const portfolioScope = workspace.usageScope;
+  document.getElementById('planning-link')?.remove();
+  if (portfolioScope && workspace.capabilities.includes('owner-planning')) {
+    const button = make('button', '财富与人生试算', 'secondary');
+    button.id = 'planning-link';
+    button.onclick = () =>
+      planningPanel((body) => api('/api/owner/planning', body, 15000, portfolioScope));
+    byId('owner-timeline-link').after(button);
+  }
   if (
     portfolioScope &&
     workspace.capabilities.includes('owner-household') &&

@@ -377,3 +377,17 @@ dialog::backdrop{background:#14282480}
 #household-panel pre{white-space:pre-wrap;font-size:.85rem}
 #household-panel section:last-of-type{scroll-margin-top:5rem}
 #household-panel section:last-of-type p{margin:.5rem 0}
+
+#planning-link{width:100%;margin:.35rem 0}
+#planning-panel{width:min(94vw,39rem);max-width:none;max-height:90dvh;overflow:auto;padding:1.1rem;color:var(--ink);font-variant-numeric:tabular-nums}
+#planning-panel header{position:sticky;top:-1.1rem;background:var(--paper);padding:.5rem 0;z-index:1}
+#planning-panel button{margin:.2rem .25rem .2rem 0}
+#planning-panel header button:not([aria-pressed="true"]),#planning-panel form button[type=button]{background:transparent;color:var(--ink);border:1px solid var(--line)}
+#planning-panel header button:last-child{margin-left:auto}
+#planning-panel p{margin:.4rem 0;font-size:.9rem}
+#planning-panel [role=status]:not(:empty){margin:.8rem 0;padding:.8rem 1rem;border-left:4px solid #27745d;background:#edf6ed}
+#planning-panel .plan-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.15rem .8rem}
+#planning-panel label{font-size:.84rem}
+#planning-panel :is(input,textarea,select){display:block;margin:.25rem 0 .45rem;padding:.45rem;width:100%;min-width:0;font-size:1rem;border:1px solid var(--line);border-radius:.45rem}
+#planning-panel summary{cursor:pointer;color:#1a5f4c;font-size:.9rem;margin:.5rem 0}
+#planning-panel small{display:block;color:var(--muted)}
