@@ -3391,19 +3391,27 @@ export async function submitResearchTask({
   }
 }
 // Bounded enumeration of original immutable task records, not a second job queue.
-export async function listResearchScheduledTasks({ projectDir }: ProjectRef) {
+export async function listResearchRunIds(
+  { projectDir }: ProjectRef,
+  limitError = 'PROJECT_RUN_SCAN_LIMIT'
+) {
   await inspectResearchProject({ projectDir });
-  const entries = await readdir(join(projectDir, 'tasks'), { withFileTypes: true });
+  const entries = await readdir(await safeDirectory(join(projectDir, 'tasks')), {
+    withFileTypes: true
+  });
   const files = entries.filter(
     (e) => e.name.endsWith('.json') && !e.name.endsWith('.schedule.json')
   );
-  if (files.length > 256) fail('PROJECT_SCHEDULE_SCAN_LIMIT');
-  const ids = files
+  if (files.length > 256) fail(limitError);
+  return files
     .map((e) => {
       if (!e.isFile() || e.isSymbolicLink()) fail('PROJECT_UNSAFE_FILE');
       return id(e.name.slice(0, -5));
     })
     .sort();
+}
+export async function listResearchScheduledTasks({ projectDir }: ProjectRef) {
+  const ids = await listResearchRunIds({ projectDir }, 'PROJECT_SCHEDULE_SCAN_LIMIT');
   const items = [];
   for (const runId of ids) {
     const definition = await readTask(projectDir, runId);

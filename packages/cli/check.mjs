@@ -1,6 +1,8 @@
+import { checkResearch } from './check-research.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
@@ -14,6 +16,7 @@ import { tmpdir } from 'node:os';
 const run = (bin, ...args) => execFileSync(bin, args, { encoding: 'utf8' }).trim();
 const revision = run('git', 'rev-parse', 'HEAD');
 const out = run(process.execPath, 'packages/cli/build.mjs');
+const preview = join(process.cwd(), 'dist', 'cli-preview');
 const dir = mkdtempSync(join(tmpdir(), 'fundlix-cli-'));
 console.log('Smoke artifacts', dir);
 process.chdir(dir);
@@ -23,6 +26,11 @@ assert(
     ({ path }) => !/(^|\/)(\.env|runs|test|deploy|node_modules)(\/|\.|$)|\.mts$/.test(path)
   )
 );
+assert.equal(
+  JSON.parse(run('npx', '--yes', '--package=./' + pack.filename, 'fundlix', 'doctor')).node,
+  process.version
+);
+assert.equal(pack.name, '@fundlix/cli');
 const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund'];
 run(
   'npm',
@@ -34,6 +42,7 @@ run(
   './' + pack.filename
 );
 const standalone = join(dir, 'isolated/bin/fundlix');
+assert.equal(run(standalone, '--version'), pack.version);
 const optional = 'isolated/lib/node_modules/@fundlix/cli/node_modules/@fundlix/data';
 if (existsSync(optional)) renameSync(optional, optional + '.held');
 assert.equal(JSON.parse(run(standalone, 'doctor')).data, false);
@@ -56,6 +65,7 @@ for (const item of demo.cases) {
 assert.match(run(cli, 'research', '--help'), /project init/);
 assert.equal(spawnSync(cli, ['demo', '--live']).status, 2);
 assert.equal(spawnSync(cli, ['data', 'missing.json']).status, 1);
+checkResearch(cli);
 const row = json('data', '--json');
 assert(row.synthetic);
 assert.equal(row.result.observation.source.reference, 'synthetic:unit-nav');
@@ -112,13 +122,51 @@ const evaluate = (path) => {
   return JSON.parse(readFileSync(path + '/result.json', 'utf8')).summary;
 };
 assert.equal(evaluate('scores').pass, 1);
+save('research-cases.json', {
+  schema: 'fundlix-eval-cases@1',
+  cases: [
+    {
+      id: 'nav-definition',
+      version: '1',
+      prompt: 'What is a unit NAV? 单位净值是什么？',
+      rubric: {
+        version: '1',
+        passPoints: 1,
+        criteria: [
+          {
+            id: 'original',
+            label: 'Exact synthetic response',
+            points: 1,
+            acceptedLines: ['A synthetic test answer.']
+          }
+        ],
+        redLines: []
+      }
+    }
+  ]
+});
+run(
+  'node_modules/.bin/fundlix-eval',
+  'evaluate',
+  'research-cases.json',
+  'research-answers.json',
+  'research-scores'
+);
+assert.equal(JSON.parse(readFileSync('research-scores/result.json', 'utf8')).summary.pass, 1);
 save('missing.json', { schema: answers.schema, answers: [] });
 run('node_modules/.bin/fundlix-eval', 'evaluate', 'cases.json', 'missing.json', 'unscored');
 assert.equal(JSON.parse(readFileSync('unscored/result.json', 'utf8')).summary.unscored, 1);
 const change = 'openspec/changes/cli';
 mkdirSync(change, { recursive: true });
 const now = new Date().toISOString();
-const artifacts = ['install.json', report, 'answers.json', 'scores/result.json'];
+const artifacts = [
+  'install.json',
+  report,
+  'answers.json',
+  'scores/result.json',
+  'research-answers.json',
+  'research-scores/result.json'
+];
 writeFileSync(
   change + '/tasks.md',
   artifacts.map((file, i) => '- [x] 1.' + (i + 1) + ' [check-only] Check ' + file).join('\n')
@@ -158,4 +206,7 @@ assert.deepEqual(JSON.parse(missing.stdout).issues, [
   'task 1.2: missing ordered CHECK observation with a local artifact'
 ]);
 renameSync(report + '.held', report);
+mkdirSync(preview, { recursive: true });
+copyFileSync(pack.filename, join(preview, pack.filename));
+console.log('Tested tarball', join(preview, pack.filename));
 console.log('Passed offline CLI, Data, Eval and Suite checks', row.runId);

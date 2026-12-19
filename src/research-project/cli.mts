@@ -130,7 +130,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
   schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
-  run ask --project DIR --run NEW_ID --question TEXT_FILE --approve-provider --approve-data --approve-cost [--key-stdin]
+  run ask --project DIR --run NEW_ID --question TEXT_FILE|- --approve-provider --approve-data --approve-cost [--key-stdin]
       Submit and execute one new source-free direct Responses Run. No fixture or fallback.
       A failed or ambiguous call is not retried; inspect/read back the original Run.
   run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics] [--eval-batch DIR] [--key-stdin]
@@ -445,6 +445,27 @@ export function parseResearchArguments(args: readonly string[]): Parsed {
     fail(options.manifest ? 'CLI_SOURCE_SCOPE_CONFLICT' : 'CLI_REQUIRED_OPTION');
   return { command, options } as Invocation;
 }
+function decodeText(bytes: Uint8Array) {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    fail('CLI_INVALID_UTF8');
+  }
+  if (!text.trim() || text.includes('\0')) fail('CLI_EMPTY_OR_BINARY_TEXT');
+  return text;
+}
+async function questionPipe(input: KeyInput) {
+  if (input.isTTY) fail('CLI_QUESTION_PIPE_REQUIRED');
+  const bytes = Buffer.alloc(16000);
+  let count = 0;
+  for await (const chunk of input) {
+    if (chunk.byteLength > bytes.length - count) fail('CLI_UNSAFE_TEXT_FILE');
+    bytes.set(chunk, count);
+    count += chunk.byteLength;
+  }
+  return decodeText(bytes.subarray(0, count));
+}
 async function textFile(path: string, limit: number) {
   await safeDirectory(dirname(resolve(path)));
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -459,14 +480,7 @@ async function textFile(path: string, limit: number) {
       count += bytesRead;
     }
     if (count > limit) fail('CLI_UNSAFE_TEXT_FILE');
-    let text;
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, count));
-    } catch {
-      fail('CLI_INVALID_UTF8');
-    }
-    if (!text.trim() || text.includes('\0')) fail('CLI_EMPTY_OR_BINARY_TEXT');
-    return text;
+    return decodeText(bytes.subarray(0, count));
   } finally {
     await file.close();
   }
@@ -1074,7 +1088,9 @@ export async function runResearchCli(
       if (ask && project) {
         if (!secret.trim() || secret !== secret.trim() || /[\r\n]/.test(secret))
           fail('CLI_API_KEY_ENV_INVALID');
-        const question = localQuestion ?? (await textFile(o.question!, 16000));
+        const question =
+          localQuestion ??
+          (o.question === '-' ? await questionPipe(stdin) : await textFile(o.question!, 16000));
         if (question.includes(secret)) fail('CLI_API_KEY_IN_QUESTION');
         await submitResearchTask({
           projectDir,

@@ -3,6 +3,7 @@ import { dirname, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripTypeScriptTypes } from 'node:module';
 import ts from 'typescript';
+import { version } from './version.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 process.chdir(root);
@@ -69,7 +70,16 @@ writeFileSync(
   JSON.stringify(
     {
       name: '@fundlix/cli',
-      version: '1.7.0-alpha.0',
+      version,
+      description:
+        'Run Fundlix research, inspect local observations and export saved answers for Eval',
+      repository: {
+        type: 'git',
+        url: 'git+https://github.com/hpoenixf/fundlix.git',
+        directory: 'packages/cli'
+      },
+      bugs: { url: 'https://github.com/hpoenixf/fundlix/issues' },
+      publishConfig: { access: 'public', tag: 'next' },
       type: 'module',
       license,
       bin: { fundlix: entry },
