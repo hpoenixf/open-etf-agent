@@ -1,3 +1,4 @@
+import { portfolioPostgresFixture } from './fixtures/portfolio-postgres.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -10,6 +11,7 @@ const exec = promisify(execFile),
   cli = fileURLToPath(new URL('../src/portfolio-ledger/cli.mjs', import.meta.url));
 const fixture = (name) =>
   readFile(new URL('../fixtures/portfolio-ledger/' + name + '.json', import.meta.url), 'utf8');
+portfolioPostgresFixture();
 async function setup(t) {
   const root = await mkdtemp(join(tmpdir(), 'portfolio-cli-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -95,4 +97,15 @@ test('CLI preserves incomplete NAV and private input failures; no user-supplied 
     (e) => e.code === 2 && /INVALID_PORTFOLIO_OPTIONS/.test(e.stderr)
   );
   assert.equal((await invoke('history')).versions.length, 0);
+});
+
+test('missing PostgreSQL configuration rejects without creating the store', async (t) => {
+  const { store } = await setup(t);
+  const env = { ...process.env };
+  delete env.OPEN_ETF_AGENT_PORTFOLIO_DATABASE_URL;
+  await assert.rejects(
+    exec(process.execPath, [cli, 'history', '--store', store], { env }),
+    (e) => e.code === 2 && JSON.parse(e.stderr).code === 'PORTFOLIO_POSTGRES_REQUIRED'
+  );
+  await assert.rejects((await import('node:fs/promises')).lstat(store), { code: 'ENOENT' });
 });

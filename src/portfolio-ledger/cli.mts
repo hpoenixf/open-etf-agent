@@ -3,7 +3,7 @@ import { createPortfolioLedger } from './store.mts';
 import { createPortfolioConversationTool } from './query.mts';
 import { readPrivatePortfolioJson } from './statement.mts';
 
-const usage = `Portfolio lifecycle (local OS owner only)
+const usage = `Portfolio lifecycle (local OS owner + explicitly configured PostgreSQL)
   node src/portfolio-ledger/cli.mjs preflight --store /private/ledger --input /private/statement.json
   node src/portfolio-ledger/cli.mjs inspect --store /private/ledger --draft DRAFT
   node src/portfolio-ledger/cli.mjs review --store /private/ledger --draft DRAFT --hash INPUT_SHA --ack /private/review.json
@@ -17,7 +17,8 @@ const usage = `Portfolio lifecycle (local OS owner only)
 
 Acknowledgement file: {"acknowledge":["ANOMALY:account/fund", ...]}.
 Explicit review and confirmation are separate commands; neither imports by itself.
-Private input and composition files require mode 0600. Store directory requires 0700.
+OPEN_ETF_AGENT_PORTFOLIO_DATABASE_URL must use a dedicated runtime role. Setup: docs/portfolio-ledger.md.
+Private input and composition files require mode 0600. Fresh identity directory requires 0700. No SQLite migration.
 `;
 const specifications: Record<string, string[]> = {
   preflight: ['input'],
