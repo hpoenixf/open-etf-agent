@@ -1,5 +1,6 @@
 [English](README.md) | **简体中文**
 
+- [v1.4.2 · 原答验收与发版核对](../handoffs/v1.4.2-release-preflight.md)
 - [v1.4.1 · Astra CLI 与离线评测](../handoffs/v1.4.1-astra-cli-eval.md)
 - [v1.4.0 · 研究 CLI 用量诊断与离线评测](../handoffs/v1.4.0-cli-usage-diagnostics.md)
 - [v1.3.14 · 可选官方来源与离线验证](../handoffs/v1.3.14-optional-official-sources.md)

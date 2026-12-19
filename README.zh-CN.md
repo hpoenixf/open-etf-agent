@@ -60,7 +60,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v1.4.1** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
+**审阅版本: v1.4.2** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -71,9 +71,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.4.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.2) · 原答验收与发版核对。** 冻结十题，回读并评分，不重发已完成的问题。[范围和验收](docs/handoffs/v1.4.2-release-preflight.md)
 - **[v1.4.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.1) · Astra CLI 与离线评测。** 可显式选择 GPT-6.3 Astra 纯文本模式，对保存的原答离线评分。[范围和验收](docs/handoffs/v1.4.1-astra-cli-eval.md)
 - **[v1.4.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.0) · 研究 CLI 用量诊断与离线评测。** 查看 Responses 实际回报了哪些 token 字段，不改写原答，不把缺失值填零。[使用独立 Eval 离线评分](https://github.com/hpoenixf/fundlix-eval/tree/835f25606173fb33803b2909d09a762d53244f2b)。 [范围与验收](docs/handoffs/v1.4.0-cli-usage-diagnostics.md)
-- **[v1.3.14](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.14) · Optional official sources and offline verification。** 按需提供美联储快照，离线核验资产情景导出，并将已保存的 Eval 对比输出为 Markdown。
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 

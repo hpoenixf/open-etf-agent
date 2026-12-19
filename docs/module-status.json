@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.4.1",
-  "reviewedSource": "bebae49f39158065104c857b4a5b7087bc74abae",
+  "reviewedVersion": "1.4.2",
+  "reviewedSource": "62c3359e4cf9e04eb7484a40c07e4f57c7ecdc27",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.4.1-astra-cli-eval.md",
+  "evidence": "docs/handoffs/v1.4.2-release-preflight.md",
   "layers": [
     {
       "id": "L1",
@@ -155,15 +155,15 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "en": "Direct text-only Astra profile",
-        "zh": "Astra 直连纯文本模式"
+        "en": "Optional CLI original handoff",
+        "zh": "按需交接 CLI 原答"
       },
       "boundary": {
-        "en": "Explicit profile; original CLI answers",
-        "zh": "显式启用；原 Run 回读"
+        "en": "Same Run and question; no judge call",
+        "zh": "同 Run、同题；不调用评审模型"
       },
       "status": "enhanced",
-      "source": "src/research-project/project.mts",
+      "source": "src/research-project/eval-handoff.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-research-project-workshop",
