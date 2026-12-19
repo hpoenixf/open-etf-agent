@@ -6,6 +6,13 @@ const repo = 'hpoenixf/fundlix'
 const repoId = 1434437757
 const apiRoot = '/repos/' + repo
 const webRoot = 'https://github.com/' + repo
+const closeProofQuery = 'query LatestFundlixClosure($number: Int!) {' +
+  ' repository(owner: "hpoenixf", name: "fundlix") {' +
+  ' nameWithOwner isPrivate issue(number: $number) {' +
+  ' number state timelineItems(last: 1, itemTypes: [CLOSED_EVENT, REOPENED_EVENT]) {' +
+  ' nodes { __typename ... on ClosedEvent {' +
+  ' createdAt closer { __typename ... on PullRequest { id number repository { nameWithOwner } } }' +
+  ' } } } } } }'
 const maintainer = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 const contributor = new Set(['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'CONTRIBUTOR'])
 const claimReplies = new Set([
@@ -135,7 +142,33 @@ async function associatedIssues(api, pr) {
   return issues.filter(Boolean)
 }
 
-function prBody(phase, pr, links) {
+async function confirmsClosure(lookupClose, pr, link) {
+  const issue = link.issue
+  if (!link.closes || issue.state !== 'closed' || issue.state_reason !== 'completed' ||
+      !instant(issue.closed_at) || Date.parse(issue.closed_at) < Date.parse(pr.merged_at) ||
+      typeof pr.node_id !== 'string' || pr.node_id.length === 0) return false
+  try {
+    const result = await lookupClose(link.id)
+    if (!result || (result.errors !== undefined &&
+        (!Array.isArray(result.errors) || result.errors.length !== 0))) return false
+    const repository = result.data?.repository
+    const evidence = repository?.issue
+    const nodes = evidence?.timelineItems?.nodes
+    const newest = nodes?.[0]
+    const closer = newest?.closer
+    return repository?.nameWithOwner === repo && repository.isPrivate === false &&
+      evidence?.number === link.id && evidence.state === 'CLOSED' &&
+      Array.isArray(nodes) && nodes.length === 1 && newest?.__typename === 'ClosedEvent' &&
+      instant(newest.createdAt) && Date.parse(newest.createdAt) === Date.parse(issue.closed_at) &&
+      closer?.__typename === 'PullRequest' && closer.id === pr.node_id &&
+      closer.number === pr.number && closer.repository?.nameWithOwner === repo
+  } catch {
+    // A missing or unavailable attribution is not proof that this PR caused the closure.
+    return false
+  }
+}
+
+function prBody(phase, pr, links, confirmed) {
   const issueLink = x => '[#' + x.id + '](' + webRoot + '/issues/' + x.id + ')'
   if (phase === 'received') {
     const checks = '[Checks](' + webRoot + '/pull/' + pr.number + '/checks)'
@@ -143,16 +176,13 @@ function prBody(phase, pr, links) {
     return 'Thanks for opening this PR!' + draft + ' See ' + checks +
       ' for CI; fork checks may still be waiting for approval. If not already included, please add the test command, result, and any limits to the PR description.'
   }
-  const confirmed = links.filter(x => x.closes && x.issue.state === 'closed' &&
-    x.issue.state_reason === 'completed' && instant(x.issue.closed_at) &&
-    Date.parse(x.issue.closed_at) >= Date.parse(pr.merged_at))
   const followUp = links.filter(x => !confirmed.includes(x))
   return 'Merged. Thanks for contributing!' +
     (confirmed.length ? ' Closed issue' + (confirmed.length === 1 ? '' : 's') + ': ' + confirmed.map(issueLink).join(', ') + '.' : '') +
     (followUp.length ? ' Related follow-up: ' + followUp.map(issueLink).join(', ') + '.' : '')
 }
 
-async function replyToPull(event, { api }) {
+async function replyToPull(event, { api, lookupClose = async () => null }) {
   const opening = event?.action === 'opened' || event?.action === 'ready_for_review'
   const closing = event?.action === 'closed' && event?.pull_request?.merged === true
   const payload = event?.pull_request
@@ -179,22 +209,23 @@ async function replyToPull(event, { api }) {
   }
   const links = await associatedIssues(api, pr)
   if (!links.length) return 'unlinked'
-  return postOnce(api, path, marker, prBody(phase, pr, links), seen)
+  const confirmed = closing
+    ? (await Promise.all(links.map(async link => await confirmsClosure(lookupClose, pr, link) ? link : null))).filter(Boolean)
+    : []
+  return postOnce(api, path, marker, prBody(phase, pr, links, confirmed), seen)
 }
 
-export async function runLifecycle(eventName, event, { repository, api, note }) {
+export async function runLifecycle(eventName, event, { repository, api, note, lookupClose }) {
   if (repository !== repo || !matchRepo(event?.repository)) return 'invalid-repository'
   if (eventName === 'issue_comment') return replyToClaim(event, { api, note })
-  if (eventName === 'pull_request_target') return replyToPull(event, { api })
+  if (eventName === 'pull_request_target') return replyToPull(event, { api, lookupClose })
   return 'ignored'
 }
 
 async function main() {
   const { GITHUB_EVENT_PATH, GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_STEP_SUMMARY } = process.env
   const event = JSON.parse(await readFile(GITHUB_EVENT_PATH, 'utf8'))
-  const api = async (path, { method = 'GET', body, allowMissing, complete } = {}) => {
-    if (!path.startsWith(apiRoot + '/') && !path.startsWith('/search/issues?'))
-      throw new Error('Unexpected GitHub lifecycle path')
+  const request = async (path, { method = 'GET', body, allowMissing, complete } = {}) => {
     const response = await fetch('https://api.github.com' + path, {
       method,
       headers: {
@@ -213,9 +244,19 @@ async function main() {
     const json = await response.json()
     return complete && !Array.isArray(json) ? null : json
   }
+  const api = (path, options) => {
+    if (!path.startsWith(apiRoot + '/') && !path.startsWith('/search/issues?'))
+      throw new Error('Unexpected GitHub lifecycle path')
+    return request(path, options)
+  }
+  // GraphQL transports this fixed public read query via POST. No event
+  // content becomes a query; the issue number is a typed variable.
+  const lookupClose = id => request('/graphql', {
+    method: 'POST', body: { query: closeProofQuery, variables: { number: id } }
+  })
   const note = text => appendFile(GITHUB_STEP_SUMMARY, text + '\n')
   const result = await runLifecycle(GITHUB_EVENT_NAME, event, {
-    repository: GITHUB_REPOSITORY, api, note
+    repository: GITHUB_REPOSITORY, api, note, lookupClose
   })
   await note('Contributor lifecycle: ' + result)
 }

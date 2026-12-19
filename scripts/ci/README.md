@@ -36,7 +36,10 @@ An external contributor's PR targeting `main` can get one receipt on opening
 or becoming ready for review, and one thank-you after the API confirms it merged.
 An explicit same-repository issue reference (or a structured `FLX-123:` title)
 must resolve to a real issue. A `Refs` or `Partial` reference never counts as
-closing the issue. A closed but unmerged PR does not get a merge reply.
+closing the issue. A closed but unmerged PR does not get a merge reply. A merge
+reply attributes an issue closure only when GitHub's latest close event explicitly
+identifies this exact pull request. A later close time on its own proves nothing;
+an unavailable, partial or conflicting timeline is shown only as related follow-up.
 
 Privileged jobs use only the trusted default-branch checkout and public GitHub
 metadata. They never run the fork's code, install its dependencies, change

@@ -11,6 +11,8 @@ const owner = { login: 'hpoenixf', type: 'User' }
 const bot = { login: 'github-actions[bot]', type: 'Bot' }
 const created_at = '2026-12-18T12:00:00Z'
 const merged_at = '2026-12-18T13:00:00Z'
+const closed_at = '2026-12-18T13:00:01Z'
+const pullNode = 'PR_example'
 const steward = (body, when = created_at) => ({ user: owner, author_association: 'OWNER', body, created_at: when })
 const claim = () => ({
   action: 'created', repository: metadata, issue: { number: 17 }, sender: alice,
@@ -22,16 +24,30 @@ const issue = (options = {}) => ({
   labels: [{ name: 'good first issue' }], assignees: [], ...options
 })
 const pull = (options = {}) => ({
-  id: 1950, number: 50, title: 'Add a regression', body: '## Change\n\nCloses #17',
+  id: 1950, node_id: pullNode, number: 50, title: 'Add a regression', body: '## Change\n\nCloses #17',
   base: { repo: metadata, ref: 'main' }, head: { repo: { full_name: 'alice-reader/fundlix' } },
   author_association: 'CONTRIBUTOR', user: alice, state: 'open', draft: false, locked: false,
   merged: false, created_at, ...options
 })
 const mergedPull = options => pull({ state: 'closed', merged: true, merged_at, ...options })
 const event = (pr, action = 'opened') => ({ action, repository: metadata, number: 50, pull_request: pr })
+const closeEvent = (options = {}) => ({
+  __typename: 'ClosedEvent',
+  createdAt: closed_at,
+  closer: { __typename: 'PullRequest', id: pullNode, number: 50, repository: { nameWithOwner: repository } },
+  ...options
+})
+const closeProof = (node = closeEvent(), issue = {}, extra = {}) => ({
+  data: { repository: {
+    nameWithOwner: repository,
+    isPrivate: false,
+    issue: { number: 17, state: 'CLOSED', timelineItems: { nodes: [node] }, ...issue }
+  } },
+  ...extra
+})
 const postsOf = (writes, path) => writes.filter(([route]) => route === path).map(([, req]) => req.body.body)
 function fixture(options = {}) {
-  const reads = [], writes = [], notes = []
+  const reads = [], writes = [], notes = [], closeReads = []
   const attempt = claim()
   const liveIssue = issue(options.issue)
   const livePull = pull(options.pr)
@@ -76,10 +92,14 @@ function fixture(options = {}) {
     throw Error('Unexpected API read: ' + path)
   }
   const run = (name, value) => runLifecycle(name, value, {
-    repository, api, note: text => notes.push(text)
+    repository, api, note: text => notes.push(text), lookupClose: async number => {
+      closeReads.push(number)
+      if (options.closureReadFails) throw Error('timeline not readable')
+      return options.closure
+    }
   })
   return {
-    reads, writes, notes, liveIssue, livePull, run,
+    reads, writes, notes, closeReads, liveIssue, livePull, run,
     claim: (value = attempt) => run('issue_comment', value),
     pr: (value = livePull, action) => run('pull_request_target', event(value, action)),
     claimPosts: () => postsOf(writes, root + '/issues/17/comments'),
@@ -201,16 +221,45 @@ test('a maintainer comment or submitted review supersedes an automated receipt',
   }
 })
 
-test('an actually merged PR gets a separate one-time thank-you only after reading the live issue', async () => {
-  const f = fixture({ issue: {
-    state: 'closed', state_reason: 'completed', closed_at: '2026-12-18T13:00:01Z'
-  } })
+test('only the latest GitHub close event with the exact PR identity attributes closure', async () => {
+  const f = fixture({
+    issue: { state: 'closed', state_reason: 'completed', closed_at },
+    closure: closeProof()
+  })
   assert.equal(await f.pr(), 'replied')
+  assert.deepEqual(f.closeReads, [])
   Object.assign(f.livePull, mergedPull())
   assert.equal(await f.pr(undefined, 'closed'), 'replied')
   assert.match(f.prPosts()[1], /Merged\. Thanks.*Closed issue: \[#17\]/u)
   assert.equal(await f.pr(undefined, 'closed'), 'already-replied')
   assert.equal(f.prPosts().length, 2)
+  assert.deepEqual(f.closeReads, [17])
+})
+
+test('a later closure by another actor, stale or partial evidence, reopen, and unavailable timeline never claim closure', async () => {
+  const exact = closeEvent()
+  for (const overrides of [
+    {},
+    { closureReadFails: true },
+    { closure: closeProof(closeEvent({ closer: null })) },
+    { closure: closeProof(closeEvent({ closer: { ...exact.closer, id: 'PR_other' } })) },
+    { closure: closeProof(closeEvent({ closer: { ...exact.closer, number: 51 } })) },
+    { closure: closeProof(closeEvent({ closer: { ...exact.closer, repository: { nameWithOwner: 'other/fundlix' } } })) },
+    { closure: closeProof(closeEvent({ createdAt: merged_at })) },
+    { closure: closeProof({ __typename: 'ReopenedEvent' }) },
+    { closure: closeProof(exact, { state: 'OPEN' }) },
+    { closure: closeProof(exact, { number: 18 }) },
+    { closure: closeProof(exact, {}, { errors: [{ message: 'partial' }] }) },
+    { closure: closeProof(), pr: mergedPull({ node_id: null }) }
+  ]) {
+    const f = fixture({
+      issue: { state: 'closed', state_reason: 'completed', closed_at },
+      pr: mergedPull(), ...overrides
+    })
+    assert.equal(await f.pr(undefined, 'closed'), 'replied')
+    assert.match(f.prPosts()[0], /^Merged\. Thanks.*Related follow-up: \[#17\]/u)
+    assert.doesNotMatch(f.prPosts()[0], /Closed issue/u)
+  }
 })
 
 test('partial, still-open, and preexisting closures are links, not closure claims', async () => {
