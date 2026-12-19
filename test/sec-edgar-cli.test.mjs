@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { createSecEdgarReader, SecEdgarError } from '../src/finance/sec-edgar-annual-revenue.mts';
-import { createSecEdgarReader as packageReader } from '../packages/fundlix-data/src/index.mts';
+import { createSecEdgarReader as packageReader } from '@fundlix/data';
 import { runSecEdgar } from '../src/sec-edgar-cli.mjs';
 import {
   period,

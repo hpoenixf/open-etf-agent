@@ -39,6 +39,8 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
+安装时会自动带上 Fundlix Data。运行 `npm run data` 即可离线查看 ETF 样例，也可以[切换自己的数据源](docs/fund-data.md)。
+
 **看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
 
 <a id="try-workspace"></a>

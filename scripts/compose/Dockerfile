@@ -7,7 +7,6 @@ COPY docs ./docs
 COPY fixtures ./fixtures
 COPY src ./src
 COPY scripts ./scripts
-COPY packages/fundlix-data/src/sec-edgar-annual-revenue.mts ./packages/fundlix-data/src/sec-edgar-annual-revenue.mts
 RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM node:26.15.1-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e

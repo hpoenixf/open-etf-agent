@@ -22,6 +22,7 @@
     "wealth:cashfloor": "node src/finance/cashfloor-cli.mts",
     "portfolio:scenario": "node src/portfolio-scenario-cli.mjs",
     "research": "node src/research-cli.mjs",
+    "data": "fundlix-data",
     "wind:fund": "node src/wind-fund-cli.mjs",
     "docs:sync": "node scripts/sync-module-map.mjs",
     "docs:check": "node scripts/sync-module-map.mjs --check && node scripts/check-readme-release.mjs && node docs-site/check.mjs",
@@ -34,6 +35,7 @@
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@fundlix/data": "1.0.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "ipaddr.js": "2.5.0",
     "parse5": "8.1.0",

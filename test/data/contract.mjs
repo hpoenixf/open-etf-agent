@@ -8,13 +8,13 @@ import {
   fundObservation,
   readHiThinkUnitNav,
   createSecEdgarReader
-} from '../src/index.mts';
+} from '@fundlix/data';
 
 const fixture = () =>
   JSON.parse(
-    readFileSync(new URL('../examples/fund-observations.v1.json', import.meta.url), 'utf8')
+    readFileSync(new URL('../../fixtures/fund-observations.v1.json', import.meta.url), 'utf8')
   );
-const cli = fileURLToPath(new URL('../src/cli.mts', import.meta.url));
+const cli = fileURLToPath(new URL('../../node_modules/.bin/fundlix-data', import.meta.url));
 const run = (args = [], input) =>
   spawnSync(process.execPath, ['--no-experimental-sqlite', cli, ...args], {
     encoding: 'utf8',
