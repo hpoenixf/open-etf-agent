@@ -682,7 +682,8 @@ test(
 
 const rehearsalScript = resolve('scripts/release-preflight-rehearse.mjs');
 const rehearsalObserverRoot = fixtureObserver && dirname(dirname(resolve(fixtureObserver)));
-const outputDirective = 'Output contract: exactly one physical line, without Markdown or extra text.';
+const outputDirective =
+  'Output contract: exactly one physical line, without Markdown or extra text.';
 const canRehearse = exactEval && rehearsalObserverRoot;
 
 function rehearsalFixture(t, { version = '2.0.7', stalePackage = false, changePrompt } = {}) {
@@ -699,10 +700,14 @@ function rehearsalFixture(t, { version = '2.0.7', stalePackage = false, changePr
   const request = { ...candidate.request, version, candidateSha: git('rev-parse', 'HEAD') };
   const book = {
     ...casebook,
-    cases: [...cases].reverse().map(c => !newIds.includes(c.id) ? c : {
-      ...c,
-      prompt: changePrompt?.(c) ?? c.prompt + '\n' + outputDirective
-    })
+    cases: [...cases].reverse().map((c) =>
+      !newIds.includes(c.id)
+        ? c
+        : {
+            ...c,
+            prompt: changePrompt?.(c) ?? c.prompt + '\n' + outputDirective
+          }
+    )
   };
   const req = join(work, 'request.json');
   const bankFile = join(work, 'source-casebook.json');
@@ -711,17 +716,23 @@ function rehearsalFixture(t, { version = '2.0.7', stalePackage = false, changePr
   const refFile = join(work, 'upstream-ref.txt');
   writeFileSync(req, toBytes(request));
   writeFileSync(bankFile, toBytes(book));
-  const built = spawnSync(process.execPath, [
-    script, 'build', repo, resolve(exactEval), req, bankFile
-  ], { encoding: 'utf8', timeout: 12000 });
+  const built = spawnSync(
+    process.execPath,
+    [script, 'build', repo, resolve(exactEval), req, bankFile],
+    { encoding: 'utf8', timeout: 12000 }
+  );
   assertStatus(built, 0);
   writeFileSync(planFile, built.stdout);
   const plan = readJson(planFile);
-  const lookup = new Map(book.cases.map(c => [c.id, c]));
+  const lookup = new Map(book.cases.map((c) => [c.id, c]));
   const fixtureBody = {
     schema: 'fundlix-release-rehearsal-fixtures@1',
     cases: plan.cases.map(({ caseId, caseVersion, rubricVersion, promptSha256, rubricSha256 }) => ({
-      caseId, caseVersion, rubricVersion, promptSha256, rubricSha256,
+      caseId,
+      caseVersion,
+      rubricVersion,
+      promptSha256,
+      rubricSha256,
       positive: lookup.get(caseId).rubric.criteria[0].acceptedLines[0],
       negative: 'Deliberately wrong synthetic fixture.'
     }))
@@ -730,13 +741,34 @@ function rehearsalFixture(t, { version = '2.0.7', stalePackage = false, changePr
   writeFileSync(fixtureFile, toBytes(fixtureBody));
   writeFileSync(refFile, refText);
   return {
-    ...candidate, repo, scratch, work, plan, planFile, fixtureFile, fixtureBody, refFile,
+    ...candidate,
+    repo,
+    scratch,
+    work,
+    plan,
+    planFile,
+    fixtureFile,
+    fixtureBody,
+    refFile,
     refText,
     rehearse(observerRoot = rehearsalObserverRoot, ...proof) {
-      return spawnSync(process.execPath, [
-        rehearsalScript, repo, resolve(exactEval), observerRoot, req, bankFile, planFile,
-        fixtureFile, refFile, scratch, ...proof
-      ], { encoding: 'utf8', timeout: 20000, env: { PATH: process.env.PATH } });
+      return spawnSync(
+        process.execPath,
+        [
+          rehearsalScript,
+          repo,
+          resolve(exactEval),
+          observerRoot,
+          req,
+          bankFile,
+          planFile,
+          fixtureFile,
+          refFile,
+          scratch,
+          ...proof
+        ],
+        { encoding: 'utf8', timeout: 20000, env: { PATH: process.env.PATH } }
+      );
     }
   };
 }
@@ -761,13 +793,16 @@ test(
     assert.equal(proof.evalObserverCommit, '5784d8239bef35aae05135d39d3674c36889354c');
     assert.equal(proof.modelCalls, 0);
     assert.equal(proof.cases, 10);
-    assert.deepEqual(proof.scenarios.map(s => [s.name, s.verdict, s.verified]), [
-      ['positive', 'pass', 10],
-      ['wrong-or-missing', 'fail', 10],
-      ['terminal-zh-period', 'pass', 10],
-      ['internal-newline', 'fail', 10],
-      ['conflicting-extra-value', 'fail', 10]
-    ]);
+    assert.deepEqual(
+      proof.scenarios.map((s) => [s.name, s.verdict, s.verified]),
+      [
+        ['positive', 'pass', 10],
+        ['wrong-or-missing', 'fail', 10],
+        ['terminal-zh-period', 'pass', 10],
+        ['internal-newline', 'fail', 10],
+        ['conflicting-extra-value', 'fail', 10]
+      ]
+    );
     assert.deepEqual(readdirSync(f.scratch), []);
     assert.equal(f.git('status', '--porcelain'), '');
     const repeated = f.rehearse();
@@ -884,24 +919,27 @@ test(
   }
 );
 
-test(
-  'rehearsal never executes an altered observer dependency',
-  { skip: !canRehearse },
-  (t) => {
-    const f = rehearsalFixture(t);
-    const fake = join(f.work, 'untrusted-observer');
-    for (const p of ['integrations/observe.mjs', 'src/evaluate.mjs', 'src/native-report-adapter.mjs']) {
-      const dest = join(fake, p);
-      mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
-      const b = readFileSync(join(rehearsalObserverRoot, p));
-      writeFileSync(dest, p.endsWith('native-report-adapter.mjs') ? Buffer.concat([
-        b, Buffer.from('\nthrow Error("untrusted source must not run");\n')
-      ]) : b);
-    }
-    const r = f.rehearse(fake);
-    assertStatus(r, 1);
-    assert.match(r.stderr, /EVAL_OBSERVER_SOURCE_MISMATCH/);
-    assert.equal(r.stdout, '');
-    assert.deepEqual(readdirSync(f.scratch), []);
+test('rehearsal never executes an altered observer dependency', { skip: !canRehearse }, (t) => {
+  const f = rehearsalFixture(t);
+  const fake = join(f.work, 'untrusted-observer');
+  for (const p of [
+    'integrations/observe.mjs',
+    'src/evaluate.mjs',
+    'src/native-report-adapter.mjs'
+  ]) {
+    const dest = join(fake, p);
+    mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+    const b = readFileSync(join(rehearsalObserverRoot, p));
+    writeFileSync(
+      dest,
+      p.endsWith('native-report-adapter.mjs')
+        ? Buffer.concat([b, Buffer.from('\nthrow Error("untrusted source must not run");\n')])
+        : b
+    );
   }
-);
+  const r = f.rehearse(fake);
+  assertStatus(r, 1);
+  assert.match(r.stderr, /EVAL_OBSERVER_SOURCE_MISMATCH/);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(readdirSync(f.scratch), []);
+});
