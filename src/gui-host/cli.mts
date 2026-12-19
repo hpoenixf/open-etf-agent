@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { startLocalGui, startLocalScheduledWorker } from './server.mts';
+import { disabledWorkerReason, startLocalGui, startLocalScheduledWorker } from './server.mts';
 import { readProjectJson } from '../research-project/project.mts';
 import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
 
@@ -90,7 +90,7 @@ try {
     typeof e.code === 'string' &&
     /^[A-Z][A-Z0-9_]{1,80}$/.test(e.code)
       ? e.code
-      : null;
+      : disabledWorkerReason(e);
   process.stderr.write(
     'GUI_START_FAILED: ' +
       (code ??

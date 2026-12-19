@@ -393,6 +393,14 @@ class RequestError extends Error {
     this.status = status;
   }
 }
+// RequestError messages are private to the host except for this startup refusal.
+export function disabledWorkerReason(error: unknown) {
+  return error instanceof RequestError &&
+    error.status === 400 &&
+    error.message === 'SCHEDULED_WORKER_NOT_CONFIGURED'
+    ? 'SCHEDULED_WORKER_NOT_CONFIGURED'
+    : null;
+}
 function reject(status: number, code: string): never {
   throw new RequestError(status, code);
 }
