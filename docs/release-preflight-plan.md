@@ -1,0 +1,89 @@
+# Freeze the next release's ten questions
+
+This first slice of [#499](https://github.com/hpoenixf/fundlix/issues/499) builds or verifies a **local, offline planning artifact**. It does not run Fundlix, score an answer, authenticate GitHub PR/Issue links, gate publication, or change the existing publisher's opt-in schema. A verified plan is not release qualification.
+
+## Inputs and commands
+
+Use the previous official stable tag and the candidate's full commit from a complete local Fundlix checkout. For Eval use the public [pinned source](https://github.com/hpoenixf/fundlix-eval/tree/5d5c7f2f83ba06f8aa537e71c360c398e110284a), already available locally. Both selector module files are byte-pinned and only that verified code is loaded. No dependencies or network are needed by this tool.
+
+The request uses `fundlix-release-preflight-request@2` and these fields:
+
+| Field                                    | Required value                                                                                                                                                                                                                      |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`, `previousTag`, `candidateSha` | Proposed stable version, previous `vX.Y.Z` tag, and full candidate SHA. The baseline's package must match its tag. The candidate package may still carry the baseline version, or already carry the proposed version.               |
+| `poolVersion`, `seed`, `poolCaseIds`     | Versioned public pool label, a seed committed before dispatch, and at least three eligible distinct IDs. Exclude the fixed and change cases.                                                                                        |
+| `changes`                                | Exactly four distinct objects with `caseId`, full first-parent `commit`, repo-relative changed `path`, and a concise observable `assertion`. A path must be changed by the specified commit and still appear in the final net diff. |
+
+The casebook uses the public Eval casebook schema. Every eligible case uses rubric v2's single optional terminal Chinese full stop. The same three fundamentals (`lantern-envelope`, `asof-stale`, `missing-holdings`) must keep their pinned public v2 IDs, prompt contents and rubric contents. The three pool draws use Eval's existing deterministic selection, not a new randomizer.
+
+```sh
+# Use absolute paths; PLAN must not already exist.
+(umask 077; set -C; node scripts/release-preflight-plan.mjs build \
+  "$FUNDLIX_CHECKOUT" "$PINNED_EVAL_CHECKOUT" "$REQUEST" "$CASEBOOK" > "$PLAN")
+node scripts/release-preflight-plan.mjs verify \
+  "$FUNDLIX_CHECKOUT" "$PINNED_EVAL_CHECKOUT" "$REQUEST" "$CASEBOOK" "$PLAN"
+```
+
+The plan binds the previous tag and its commit, candidate commit/tree, exact casebook bytes, deterministic draw, and ten IDs with question/rubric hashes. Review and retain it before dispatch; the tool cannot prove when someone froze it. Do not replace a failed case, change the seed after seeing answers, or treat this tool as authority to call a provider. Plan metadata fixes Astra, one request per case, and the existing per-version ceiling.
+
+A path/commit check demonstrates traceability, not that the test assertion captures the change's behavior. The reviewer still checks the roadmap, actual behavior, and the separately verified PR/Issue index. Changes that land through squash/merge are bound to their actual first-parent commit, not a side-branch SHA. Do not conflate this `fundlix-release-preflight-plan@2` artifact with the publisher's existing fixed `fundlix-eval-release-plan@1` gate.
+
+## Prepare an opt-in native Eval batch
+
+After freezing the plan, use the **same full question bank bytes** to prepare a new private batch. The tool re-verifies the plan and each case prompt and rubric, then copies only its selected cases in plan order. `tasks.casebookSha256` is the digest of the projected `release-casebook.json`, not of the complete source bank. It also creates the pre-bound `manifest.json`, question files and an empty `reports/` directory. The manifest appears last; this command never submits a question or grades anything.
+
+```sh
+node scripts/release-preflight-plan.mjs prepare-native \
+  "$FUNDLIX_CHECKOUT" "$PINNED_EVAL_CHECKOUT" "$REQUEST" "$CASEBOOK" "$PLAN" \
+  "$NEW_PRIVATE_BATCH" "$UNIQUE_RUN_PREFIX"
+node "$OBSERVER_CHECKOUT/integrations/observe.mjs" once "$NEW_PRIVATE_BATCH" \
+  --casebook release-casebook.json
+```
+
+Use an observer build supporting `--casebook` ([Eval #49](https://github.com/hpoenixf/fundlix-eval/pull/49)); substitute `watch` for `once` to score originals as they arrive. With the [opt-in CLI handoff](https://github.com/hpoenixf/fundlix/pull/500), the operator can add `--eval-batch "$NEW_PRIVATE_BATCH"` to an already authorized submission or to `run report` when reading back that same Run. Use only each task's original `runId` and verbatim question file. Do not resubmit a question to fill in a report. The observer's answer verification and offline score do not read provider billing or change the ten-case denominator. No commands here grant spending, permit file sharing, operate on archived batches, or change the fixed-casebook publisher gate.
+
+## Provider-free verification
+
+```sh
+node --test test/release-preflight-plan.test.mjs
+FUNDLIX_PREFLIGHT_TEST_EVAL="$PINNED_EVAL_CHECKOUT" \
+  node --test test/release-preflight-plan.test.mjs
+```
+
+The second command additionally exercises generation and byte-identical verification through the CLI with officially pinned Eval bytes and local synthetic Git/data fixtures. The Eval checkout supplies its public `examples/native/v1.4-cli-cases-v2.json` example for those tests. To also exercise the producer and observer against one synthetic report, point `FUNDLIX_PREFLIGHT_TEST_HANDOFF` at the reviewed CLI `eval-handoff.mts` and `FUNDLIX_PREFLIGHT_TEST_OBSERVER` at a reviewed Eval `integrations/observe.mjs` with `--casebook` enabled. These optional tests do not call the answering model.
+
+## Review scope and produce notes
+
+Use the latest official stable tag, the packaging candidate and the applicable roadmap (for v1.4.2, review #427, #428 and #429). A later roadmap or compatibility item is not part of the candidate merely because it is linked. Check merged and reverted work against the final diff; record independently unverified paths, migration/upgrade notes and exclusions. Fundlix Data is deferred from v1.4.2, and SQLite cleanup is not a blocking dependency. This review and the independent optional fixed-casebook publish gate remain separate.
+
+Once the candidate package's version actually matches the plan, use:
+
+```sh
+node scripts/release-scope-notes.mjs notes "$FUNDLIX_CHECKOUT" "$PLAN" "$SCOPED_EVIDENCE"
+```
+
+`SCOPED_EVIDENCE` schema `fundlix-release-notes-request@1` has `version`, `candidateSha`, `planSha256` (exact verified plan bytes), `roadmap` (Issue numbers), `pulls`, `issues`, `entries`, and `unverified` (plain statements). Prepare it from the **authorized GitHub read and real diff**, not PR-title similarity:
+
+- Every pull has `number`, canonical `url`, `merged: true`, actual `mergeCommit` in the first-parent range, and explicit `links` of `{issue, relation: "closes"|"refs"}`. Use an empty links list only after checking; render that as **No linked Issue**. Every Issue mentioned, including roadmap entries, has one separate `{number, url}` record from the same repository. No unrelated or duplicate records.
+- Every first-parent commit has one `{commit, pr, category, title, paths}` entry. Leave `pr: null` for a confirmed direct commit, never to hide a merged PR. Use one of Features, Fixes, Compatibility, Deprecations, Verification, or **Not shipped**. Exclude reverted/unfinished changes from the shipped groups. Shipped paths must be changed by the commit and still in the net diff; reviewers must still check retained behavior when multiple commits touch a path.
+- This offline cross-check cannot attest who gathered GitHub metadata or whether prose faithfully represents the diff. Tags and GitHub data still need independent readback by the sole publisher. Keep the notes in the released checkout and link the actual tag, not moving `main`. If adding notes changes the candidate, review and re-pin the final revision; do not claim a pre-notes commit is the tagged source.
+
+## Report the three counts without importing previous usage
+
+```sh
+node scripts/release-scope-notes.mjs report "$PLAN" "$RESULT_ROWS"
+```
+
+`RESULT_ROWS` uses schema `fundlix-release-case-results@1` and the same `version`, `candidateSha`, `planSha256`, with one `rows` record for every frozen case, including not sent and unknown. A row is:
+
+```json
+{
+  "caseId": "one-frozen-case",
+  "runId": null,
+  "dispatch": "not-sent",
+  "original": null,
+  "eval": { "verdict": "unscored", "answerSha256": null, "rubricSha256": null }
+}
+```
+
+Other dispatch states are `sent` (confirmed) and `unknown` (not counted as sent). Use `original: {runId, answerSha256}` only for an independently read-back same-Run answer. A scored row's Eval verdict (`pass`/`fail`) binds to that answer hash and the frozen rubric hash. Report sent/original answers/Eval passes separately, alongside planned and unknown. No raw answer, token counts, receipt lookup, price, or previous-version budget belongs in the report. The 100 Astra requests are a **new per-version ceiling** and one request per case remains the cap; neither the plan nor this report authorizes spending, retries, or release.

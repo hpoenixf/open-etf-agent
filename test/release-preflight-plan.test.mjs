@@ -1,0 +1,490 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { buildPlan } from '../scripts/release-preflight-plan.mjs';
+
+const sourceFolder = resolve('test-output');
+const script = resolve('scripts/release-preflight-plan.mjs');
+const fixed = ['lantern-envelope', 'asof-stale', 'missing-holdings'];
+const bank = ['bank-a', 'bank-b', 'bank-c', 'bank-d', 'bank-e', 'bank-f'];
+const newIds = ['change-a', 'change-b', 'change-c', 'change-d'];
+const toBytes = (v) => Buffer.from(JSON.stringify(v));
+const simpleRubric = {
+  version: '2',
+  lineMatch: 'single-line-optional-terminal-zh-period',
+  passPoints: 1,
+  criteria: [{ id: 'one', label: 'one line', points: 1, acceptedLines: ['answer'] }],
+  redLines: []
+};
+const exactEval = process.env.FUNDLIX_PREFLIGHT_TEST_EVAL;
+const cases = [...fixed, ...bank, ...newIds].map((id) => ({
+  id,
+  version: '1',
+  prompt: 'Public synthetic prompt for ' + id,
+  rubric: simpleRubric
+}));
+if (exactEval) {
+  const source = JSON.parse(
+    readFileSync(join(exactEval, 'examples/native/v1.4-cli-cases-v2.json'))
+  );
+  for (let i = 0; i < fixed.length; i++) cases[i] = source.cases.find((c) => c.id === fixed[i]);
+}
+const casebook = { schema: 'fundlix-eval-cases@1', cases };
+
+function fixture(t) {
+  mkdirSync(sourceFolder, { recursive: true, mode: 0o700 });
+  const repo = mkdtempSync(join(sourceFolder, 'release-plan-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, {
+      encoding: 'utf8',
+      cwd: repo,
+      env: {
+        PATH: process.env.PATH,
+        LANG: 'C',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_ALLOW_PROTOCOL: '',
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_NO_LAZY_FETCH: '1'
+      }
+    }).trim();
+  const put = (path, contents) => writeFileSync(join(repo, path), contents);
+  const commit = (message) => {
+    git('add', '.');
+    git('commit', '-qm', message);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Public fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  put('package.json', '{"version":"1.4.1"}\n');
+  commit('Fixture tag base');
+  git('tag', 'v1.4.1');
+  git('tag', 'v1.4.0'); // deliberately does not match package version at the tag
+  const changes = newIds.map((caseId, i) => {
+    const path = 'changed-' + (i + 1) + '.md';
+    put(path, 'Public change ' + (i + 1) + '\n');
+    return {
+      caseId,
+      commit: commit('Invented first-parent change ' + (i + 1)),
+      path,
+      assertion: 'Show changed synthetic behavior ' + (i + 1)
+    };
+  });
+  const request = {
+    schema: 'fundlix-release-preflight-request@2',
+    version: '1.4.2',
+    previousTag: 'v1.4.1',
+    candidateSha: git('rev-parse', 'HEAD'),
+    poolVersion: 'fixture-pool-1',
+    seed: 'dec19-public-example',
+    poolCaseIds: [...bank],
+    changes
+  };
+  const evaluate = (
+    r = request,
+    b = casebook,
+    evalRoot = exactEval ?? join(repo, 'missing-eval')
+  ) => buildPlan({ repo, evalRoot, request: r, casebookBytes: toBytes(b) });
+  return { repo, git, put, commit, request, evaluate };
+}
+
+test('reject stale/unsupported version and require baseline package identity', async (t) => {
+  const { request, evaluate } = fixture(t);
+  await assert.rejects(evaluate({ ...request, version: '1.4.1' }), /VERSION_BASELINE_MISMATCH/);
+  await assert.rejects(
+    evaluate({ ...request, previousTag: 'v1.4.0' }),
+    /PACKAGE_VERSION_DOES_NOT_MATCH_BASELINE_OR_REQUEST/
+  );
+  await assert.rejects(
+    evaluate({ ...request, candidateSha: 'b'.repeat(40) }),
+    /LOCAL_GIT_EVIDENCE_NOT_AVAILABLE/
+  );
+});
+
+test('require three bank cases, four assertions and no cross-group or within-group duplicates', async (t) => {
+  const { request, evaluate } = fixture(t);
+  await assert.rejects(
+    evaluate({ ...request, poolCaseIds: bank.slice(0, 2) }),
+    /INVALID_SEEDED_POOL/
+  );
+  await assert.rejects(
+    evaluate({ ...request, poolCaseIds: [...bank, 'asof-stale'] }),
+    /OVERLAPPING_OR_DUPLICATE_CASE_IDS/
+  );
+  await assert.rejects(
+    evaluate({ ...request, changes: request.changes.slice(0, 3) }),
+    /INVALID_FOUR_CHANGE_CASES/
+  );
+  await assert.rejects(
+    evaluate({
+      ...request,
+      changes: request.changes.map((r, i) => (i ? r : { ...r, assertion: '' }))
+    }),
+    /INVALID_FOUR_CHANGE_CASES/
+  );
+  await assert.rejects(
+    evaluate({
+      ...request,
+      changes: request.changes.map((r, i) => (i ? r : { ...r, caseId: newIds[1] }))
+    }),
+    /OVERLAPPING_OR_DUPLICATE_CASE_IDS/
+  );
+});
+
+test('reject stale commit, fabricated change path, and a reverted path', async (t) => {
+  const { repo, git, commit, request, evaluate } = fixture(t);
+  const prior = git('rev-parse', 'v1.4.1');
+  await assert.rejects(
+    evaluate({
+      ...request,
+      changes: request.changes.map((r, i) => (i ? r : { ...r, commit: prior }))
+    }),
+    /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/
+  );
+  await assert.rejects(
+    evaluate({
+      ...request,
+      changes: request.changes.map((r, i) => (i ? r : { ...r, path: 'changed-2.md' }))
+    }),
+    /CHANGE_PATH_NOT_IN_COMMIT_AND_NET_DIFF/
+  );
+  rmSync(join(repo, 'changed-1.md'));
+  const latest = commit('Revert changed-1');
+  await assert.rejects(
+    evaluate({ ...request, candidateSha: latest }),
+    /CHANGE_PATH_NOT_IN_COMMIT_AND_NET_DIFF/
+  );
+});
+
+test('a side commit is not first-parent evidence, even after a merge', async (t) => {
+  const { git, put, commit, request, evaluate } = fixture(t);
+  git('switch', '-qc', 'work', request.changes[0].commit);
+  put('side.md', 'synthetic side change');
+  const side = commit('side PR source');
+  git('switch', '-q', 'main');
+  git('merge', '--no-ff', '-qm', 'merge fixture branch', 'work');
+  await assert.rejects(
+    evaluate({
+      ...request,
+      candidateSha: git('rev-parse', 'HEAD'),
+      changes: request.changes.map((r, i) => (i ? r : { ...r, commit: side, path: 'side.md' }))
+    }),
+    /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/
+  );
+});
+
+test('do not execute a substituted selector even when the path is supplied explicitly', async (t) => {
+  const { repo, request, evaluate } = fixture(t);
+  const path = join(repo, 'fake-eval');
+  mkdirSync(join(path, 'src'), { recursive: true });
+  writeFileSync(join(path, 'src', 'frozen-selection.mjs'), "throw Error('UNREVIEWED_EVAL_RAN');\n");
+  await assert.rejects(evaluate(request, casebook, path), /EVAL_SELECTION_SOURCE_MISMATCH/);
+});
+
+test(
+  'exact Eval builds 3+3+4 deterministically and preserves one request per question',
+  { skip: !exactEval },
+  async (t) => {
+    const { request, evaluate } = fixture(t);
+    const one = await evaluate(),
+      two = await evaluate({
+        ...request,
+        poolCaseIds: [...request.poolCaseIds].reverse(),
+        changes: [...request.changes].reverse()
+      });
+    assert.deepEqual(one, two);
+    const reordered = await evaluate(request, { ...casebook, cases: [...cases].reverse() });
+    assert.deepEqual(one.selection, reordered.selection);
+    assert.notEqual(one.eval.casebookSha256, reordered.eval.casebookSha256);
+    const modified = cases.map((c) =>
+      c.id === fixed[0] ? { ...c, prompt: c.prompt + ' changed' } : c
+    );
+    await assert.rejects(
+      evaluate(request, { ...casebook, cases: modified }),
+      /FIXED_FUNDAMENTAL_CONTENT_CHANGED/
+    );
+    const relabelled = cases.map((c) =>
+      c.id === fixed[1] ? { ...c, rubric: { ...c.rubric, passPoints: c.rubric.passPoints + 1 } } : c
+    );
+    await assert.rejects(
+      evaluate(request, { ...casebook, cases: relabelled }),
+      /FIXED_FUNDAMENTAL_CONTENT_CHANGED/
+    );
+    assert.deepEqual(
+      one.cases.map((x) => x.group),
+      [
+        'fixed',
+        'fixed',
+        'fixed',
+        'seeded',
+        'seeded',
+        'seeded',
+        'change',
+        'change',
+        'change',
+        'change'
+      ]
+    );
+    assert.equal(new Set(one.cases.map((x) => x.caseId)).size, 10);
+    assert.deepEqual(
+      one.cases.slice(0, 3).map((x) => x.caseId),
+      fixed
+    );
+    assert.equal(one.profile.maxRequestsPerCase, 1);
+    assert.equal(one.profile.maxRequestsPerVersion, 100);
+    assert.equal(one.profile.model, 'gpt-6.3-astra');
+    assert.ok(
+      one.cases
+        .slice(6)
+        .every((x) => one.candidateSha !== one.previousSha && x.change.commit && x.change.path)
+    );
+    assert.ok(!JSON.stringify(one).includes('Public synthetic prompt'));
+    await assert.rejects(
+      evaluate(request, {
+        ...casebook,
+        cases: cases.map((c, i) => (i ? c : { ...c, rubric: { ...c.rubric, version: '1' } }))
+      }),
+      /EXPECTED_TERMINAL_PERIOD_RUBRIC_V2/
+    );
+  }
+);
+
+test(
+  'public CLI freezes and verifies exact bytes; changed seed or fabricated choice fails closed',
+  { skip: !exactEval },
+  (t) => {
+    const { repo, request } = fixture(t);
+    const req = join(repo, 'request.json'),
+      book = join(repo, 'casebook.json'),
+      out = join(repo, 'frozen.json');
+    const run = (mode, ...rest) =>
+      spawnSync(process.execPath, [script, mode, repo, resolve(exactEval), req, book, ...rest], {
+        encoding: 'utf8',
+        timeout: 12000
+      });
+    writeFileSync(req, toBytes(request));
+    writeFileSync(book, toBytes(casebook));
+    const built = run('build');
+    assertStatus(built, 0);
+    writeFileSync(out, built.stdout);
+    const frozen = JSON.parse(readFileSync(out, 'utf8'));
+    const good = run('verify', out);
+    assertStatus(good, 0);
+    assert.equal(JSON.parse(good.stdout).planned, 10);
+    writeFileSync(req, toBytes({ ...request, seed: 'changed-since-freeze' }));
+    const seed = run('verify', out);
+    assertStatus(seed, 1);
+    assert.match(seed.stderr, /FROZEN_PLAN_MISMATCH/);
+    writeFileSync(req, toBytes(request));
+    frozen.cases[3].caseId = 'invented-case';
+    writeFileSync(out, JSON.stringify(frozen, null, 2) + '\n');
+    const wrong = run('verify', out);
+    assertStatus(wrong, 1);
+    assert.match(wrong.stderr, /FROZEN_PLAN_MISMATCH/);
+  }
+);
+function assertStatus(r, code) {
+  assert.equal(r.status, code, r.error?.message ?? r.stderr);
+}
+
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const fixtureObserver = process.env.FUNDLIX_PREFLIGHT_TEST_OBSERVER;
+const fixtureHandoff = process.env.FUNDLIX_PREFLIGHT_TEST_HANDOFF;
+function nativeFixture(t) {
+  const { repo, request } = fixture(t);
+  const req = join(repo, 'request.json'),
+    source = join(repo, 'pin-source.json'),
+    plan = join(repo, 'plan.json');
+  const batch = join(repo, 'native-batch');
+  // Freeze from a bank whose order is deliberately different from 3+3+4.
+  const bankDoc = { ...casebook, cases: [...cases].reverse() };
+  const run = (mode, ...rest) =>
+    spawnSync(process.execPath, [script, mode, repo, resolve(exactEval), req, source, ...rest], {
+      encoding: 'utf8',
+      timeout: 12000,
+      env: { PATH: process.env.PATH }
+    });
+  writeFileSync(req, toBytes(request));
+  writeFileSync(source, toBytes(bankDoc));
+  const built = run('build');
+  assertStatus(built, 0);
+  writeFileSync(plan, built.stdout);
+  return { repo, bankDoc, source, plan, batch, run };
+}
+
+test(
+  'prepare-native projects the verified 3+3+4 order, binds projected bytes, and never reuses a batch',
+  { skip: !exactEval },
+  (t) => {
+    const f = nativeFixture(t),
+      plan = readJson(f.plan);
+    const result = f.run('prepare-native', f.plan, f.batch, 'v142-synthetic');
+    assertStatus(result, 0);
+    const output = JSON.parse(result.stdout),
+      tasks = readJson(join(f.batch, 'tasks.json'));
+    const manifest = readJson(join(f.batch, 'manifest.json'));
+    const projected = readFileSync(join(f.batch, 'release-casebook.json'));
+    assert.equal(tasks.casebookSha256, hash(projected));
+    assert.equal(output.casebookSha256, tasks.casebookSha256);
+    assert.notEqual(tasks.casebookSha256, plan.eval.casebookSha256);
+    assert.equal(plan.eval.casebookSha256, hash(readFileSync(f.source)));
+    const ordered = plan.cases.map((x) => x.caseId);
+    assert.deepEqual(
+      manifest.cases.map((x) => x.caseId),
+      ordered
+    );
+    assert.deepEqual(
+      tasks.tasks.map((x) => x.caseId),
+      ordered
+    );
+    assert.deepEqual(JSON.parse(projected), {
+      schema: f.bankDoc.schema,
+      cases: ordered.map((id) => f.bankDoc.cases.find((x) => x.id === id))
+    });
+    for (const [i, row] of manifest.cases.entries()) {
+      const expected = plan.cases[i],
+        task = tasks.tasks[i];
+      assert.deepEqual(row, {
+        caseId: expected.caseId,
+        caseVersion: expected.caseVersion,
+        rubricVersion: expected.rubricVersion,
+        promptSha256: expected.promptSha256,
+        runId: 'v142-synthetic-' + expected.caseId,
+        report: null
+      });
+      assert.equal(task.runId, row.runId);
+      assert.equal(task.action, 'submit');
+      assert.equal(hash(readFileSync(join(f.batch, task.questionFile))), row.promptSha256);
+      assert.equal(task.reportFile, 'reports/' + row.caseId + '.report.json');
+      assert.equal(existsSync(join(f.batch, task.reportFile)), false);
+    }
+    for (const path of [f.batch, join(f.batch, 'questions'), join(f.batch, 'reports')])
+      assert.equal(statSync(path).mode & 0o077, 0);
+    const duplicate = f.run('prepare-native', f.plan, f.batch, 'another-prefix');
+    assertStatus(duplicate, 1);
+    assert.match(duplicate.stderr, /NATIVE_BATCH_MUST_BE_NEW/);
+    assert.deepEqual(readJson(join(f.batch, 'manifest.json')), manifest);
+  }
+);
+
+test(
+  'prepare-native rejects changed bank, prompt, rubric, forged selection or bad Run prefix before writing',
+  { skip: !exactEval },
+  (t) => {
+    const f = nativeFixture(t),
+      original = readFileSync(f.plan);
+    const first = readJson(f.plan).cases[3].caseId;
+    for (const update of [
+      (book) => (book.cases.find((c) => c.id === first).prompt += '!'),
+      (book) =>
+        (book.cases.find((c) => c.id === first).rubric.criteria[0].acceptedLines = ['other']),
+      (book) => book.cases.reverse()
+    ]) {
+      const bank = structuredClone(f.bankDoc);
+      update(bank);
+      writeFileSync(f.source, toBytes(bank));
+      const r = f.run('prepare-native', f.plan, f.batch, 'v142-synthetic');
+      assertStatus(r, 1);
+      assert.match(r.stderr, /FROZEN_PLAN_MISMATCH/);
+      assert.equal(existsSync(f.batch), false);
+    }
+    writeFileSync(f.source, toBytes(f.bankDoc));
+    const forged = readJson(f.plan);
+    forged.cases[0].rubricSha256 = 'f'.repeat(64);
+    writeFileSync(f.plan, JSON.stringify(forged, null, 2) + '\n');
+    const r = f.run('prepare-native', f.plan, f.batch, 'v142-synthetic');
+    assertStatus(r, 1);
+    assert.match(r.stderr, /FROZEN_PLAN_MISMATCH/);
+    writeFileSync(f.plan, original);
+    const invalid = f.run('prepare-native', f.plan, f.batch, '../unsafe');
+    assertStatus(invalid, 1);
+    assert.match(invalid.stderr, /NATIVE_RUN_PREFIX_INVALID/);
+    assert.equal(existsSync(f.batch), false);
+  }
+);
+
+test(
+  'same projected release casebook reaches the public observer; only one synthetic original can pass',
+  { skip: !exactEval || !fixtureObserver },
+  async (t) => {
+    const f = nativeFixture(t);
+    assertStatus(f.run('prepare-native', f.plan, f.batch, 'v142-synthetic'), 0);
+    const runObserver = () =>
+      spawnSync(
+        process.execPath,
+        [resolve(fixtureObserver), 'once', f.batch, '--casebook', 'release-casebook.json'],
+        { encoding: 'utf8', timeout: 12000, env: { PATH: process.env.PATH } }
+      );
+    let observed = runObserver();
+    assertStatus(observed, 0);
+    const rows = JSON.parse(observed.stdout).rows;
+    assert.equal(rows.length, 10);
+    assert.ok(rows.every((row) => row.state === 'pending'));
+    const task = readJson(join(f.batch, 'tasks.json')).tasks[0],
+      runId = task.runId;
+    assert.equal(task.caseId, 'lantern-envelope');
+    const text = 'Remaining: 285 tokens。';
+    const receipt = {
+      schemaVersion: 'publication-receipt@1',
+      runId,
+      rootId: runId,
+      blockId: 'answer',
+      revision: 1,
+      deliveryOrdinal: 1,
+      payloadHash: hash('synthetic payload'),
+      bindingHash: hash('synthetic binding')
+    };
+    const report = {
+      kind: 'published-answer',
+      status: 'completed',
+      runId,
+      publicationStatus: 'published',
+      publication: { receipt, content: { text } },
+      answer: {
+        text,
+        bytes: Buffer.byteLength(text),
+        sha256: hash(text),
+        verification: 'at-publication'
+      }
+    };
+    if (fixtureHandoff) {
+      const { handoffOriginal } = await import(pathToFileURL(resolve(fixtureHandoff)));
+      const prompt = readFileSync(join(f.batch, task.questionFile), 'utf8');
+      const redact = (s) => s;
+      await assert.rejects(handoffOriginal(f.batch, runId, prompt + '!', report, redact), {
+        code: 'CLI_EVAL_QUESTION_NOT_BOUND'
+      });
+      assert.equal(existsSync(join(f.batch, task.reportFile)), false);
+      await handoffOriginal(f.batch, runId, prompt, report, redact);
+      const bytes = readFileSync(join(f.batch, task.reportFile));
+      await handoffOriginal(f.batch, runId, prompt, report, redact);
+      assert.deepEqual(readFileSync(join(f.batch, task.reportFile)), bytes);
+    } else {
+      writeFileSync(join(f.batch, task.reportFile), toBytes(report), { mode: 0o600 });
+    }
+    observed = runObserver();
+    assertStatus(observed, 0);
+    const scores = JSON.parse(observed.stdout).rows;
+    assert.equal(scores[0].runId, runId);
+    assert.equal(scores[0].state, 'pass');
+    assert.ok(scores.slice(1).every((row) => row.state === 'pending'));
+    const reopened = runObserver();
+    assertStatus(reopened, 0);
+    assert.equal(reopened.stdout, observed.stdout);
+  }
+);
