@@ -817,7 +817,7 @@ function deploymentFixture(options = {}) {
   const run = {
     id: 74,
     workflow_id: 73,
-    event: 'workflow_dispatch',
+    event: 'push',
     status: 'completed',
     conclusion: 'success',
     repository: { id: repositoryId },

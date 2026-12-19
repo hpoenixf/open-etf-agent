@@ -69,11 +69,18 @@ test('a replaced sidecar receipt cannot certify another candidate', (t) => {
   assert.equal(existsSync(output), false);
 });
 
-test('the existing CI uploads only from the manual release candidate lane', () => {
+test('the existing CI uploads only from the isolated release candidate lane', () => {
   const file = new URL('../.github/workflows/quickstart.yml', import.meta.url);
   const yaml = readFileSync(file, 'utf8');
   const staging = yaml.split('- name: Prepare the immutable candidate download\n')[1];
-  assert.match(staging, /matrix.release == true && github.event_name == 'workflow_dispatch'/);
+  assert.match(staging, /matrix.release == true &&/);
+  assert.match(staging, /github.event_name == 'workflow_dispatch'/);
+  assert.match(
+    staging,
+    /github.event_name == 'push' && !github.event.forced && !github.event.deleted/
+  );
+  assert.match(staging, /publication intent already matches this version/);
+  assert.match(staging, /outputs.asset_dir != ''/);
   assert.match(staging, /startsWith\(github.ref, 'refs\/heads\/release\/'\)/);
   assert.match(staging, /commit=\$GITHUB_SHA/);
   assert.match(staging, /cli-install-smoke.sh "\$BUILD_DIR"/);

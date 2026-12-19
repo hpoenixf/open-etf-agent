@@ -154,7 +154,8 @@ jobs:
               'Not the approved candidate artifact');
             const run = await api('actions/runs/' + origin.id);
             must(run.id === origin.id && run.workflow_id === workflow.id &&
-              run.event === 'workflow_dispatch' && run.status === 'completed' &&
+              (run.event === 'push' || run.event === 'workflow_dispatch') &&
+              run.status === 'completed' &&
               run.conclusion === 'success' && run.repository?.id === repositoryId &&
               run.head_repository?.id === repositoryId && run.head_branch === branch &&
               run.head_sha === candidateSha, 'Candidate artifact must come from successful Stage packaging');

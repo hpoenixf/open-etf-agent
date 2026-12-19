@@ -46,8 +46,9 @@ state stay outside the release directory.
 
 ### Obtain a candidate archive without rebuilding it on a server
 
-On `release/<version>`, run the **Clean Agent and Workspace Quickstart**
-workflow manually for the frozen commit. The existing Linux x64 / Node
+A source change on `release/<version>` runs **Clean Agent and Workspace Quickstart**
+for that candidate commit. A maintainer can rerun the same branch workflow
+manually if needed before qualification. The existing Linux x64 / Node
 26.15.1 lane builds and tests one distribution. Its Actions artifact
 `fundlix-release-linux-x64-<commit>` contains only
 `fundlix-linux-x64.tar.gz` and `SHA256SUMS`. The tarball is the unchanged

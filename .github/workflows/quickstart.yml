@@ -16,6 +16,9 @@ on:
       - scripts/browser-assets.mjs
       - package*.json
       - src/**/*.mts
+  push:
+    branches: ['release/*']
+    paths-ignore: ['.github/release.json', 'README.md', 'README.zh-CN.md']
   workflow_dispatch:
 
 permissions:
@@ -86,7 +89,9 @@ jobs:
           printf 'build_dir=%s\n' "$scratch/out" >> "$GITHUB_OUTPUT"
       - name: Prepare the immutable candidate download
         if: >-
-          matrix.release == true && github.event_name == 'workflow_dispatch' &&
+          matrix.release == true &&
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'push' && !github.event.forced && !github.event.deleted)) &&
           github.repository_id == '1434437757' && github.repository_owner == 'hpoenixf' &&
           (github.repository == 'hpoenixf/fundlix' || github.repository == 'hpoenixf/open-etf-agent') &&
           startsWith(github.ref, 'refs/heads/release/')
@@ -98,6 +103,11 @@ jobs:
           set -euo pipefail
           build_version=$(sed -n 's/^version=//p' "$BUILD_DIR/release.receipt")
           [[ "$GITHUB_REF_NAME" == "release/$build_version" ]]
+          # Publication-metadata merges may call this workflow too; they do not create a new asset.
+          if node -e 'const r = require("./.github/release.json"); process.exit(r.version === process.argv[1] && r.publish === true ? 0 : 1)' "$build_version"; then
+            echo "Official publication intent already matches this version; nothing to stage again."
+            exit 0
+          fi
           grep -Fxq "commit=$GITHUB_SHA" "$BUILD_DIR/release.receipt"
           grep -Fxq "tree=$(git rev-parse 'HEAD^{tree}')" "$BUILD_DIR/release.receipt"
           scratch=$(mktemp -d "$RUNNER_TEMP/fundlix-download.XXXXXX")
@@ -111,7 +121,7 @@ jobs:
           bash scripts/ci/cli-install-smoke.sh "$BUILD_DIR"
           printf 'asset_dir=%s\n' "$scratch/assets" >> "$GITHUB_OUTPUT"
       - name: Save the candidate download for Stage and promotion
-        if: steps.candidate-download.outcome == 'success'
+        if: steps.candidate-download.outcome == 'success' && steps.candidate-download.outputs.asset_dir != ''
         id: candidate-bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
