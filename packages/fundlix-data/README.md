@@ -34,6 +34,35 @@ FUNDLIX_SEC_USER_AGENT='Your Name you@your-domain.example' \
 - **Wind**：按[Wind 官方基金工具文档](https://github.com/Wind-Alice/AliceMarket/blob/ab8fa4cfc7904fa28d2a7297cd293d192eda3b5e/skills/wind-mcp-skill/references/fund.md)和[Fundlix 现有 Wind 指南](https://github.com/hpoenixf/fundlix/blob/main/docs/wind-fund-mcp.zh-CN.md)核许可，由本人在本机配置 `WIND_API_KEY`。当前 Wind 仍走 Fundlix 原 CLI（`npm run wind:fund -- --help`）；独立包未移入 Wind，不承诺免费。已有接口是场内未复权日收盘价，不拿来回答场外单位净值。
 - **给编码助手的指令**：先跑安装后的无 Key demo；如用户选 SEC，只向 SEC 官方传用户确认的联系人；如用户选同花顺或 Wind，让用户在本地通过官方授权，绝不要求他把 Key 粘贴进聊天、日志、模型、截图或 Git。核对出处、观测日和指标口径；权限拿不到或限流就保留失败状态，不能代申请、自动订阅、猜基金代码或回填虚假值。仅保存用户有权使用的最少结果，不把软件许可证当数据授权。
 
+## 基金重仓与历史股债持仓
+
+从包入口导入 `readHiThinkHoldings`。本人确认授权、额度及完整代码后才传入 Key。以下为调用示例，不会由默认命令执行。
+
+```js
+import { readHiThinkHoldings } from '@fundlix/data';
+const options = {
+  thscode: process.env.VERIFIED_THSCODE,
+  apiKey: process.env.HITHINK_FINANCE_API_KEY
+};
+const latest = await readHiThinkHoldings(options);
+const historical = await readHiThinkHoldings({
+  ...options,
+  history: { asset: 'stock', reportType: 'quarter', end: '2026-06-30' },
+  knownBy: '2026-07-31'
+});
+```
+
+[最新重仓](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/fund/portfolio-holdings.md)只请求一次，保留股票、债券和基金三种资产。[历史查询](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/fund/fund-portfolio.md)先查对应的股票或债券（`bond`）报告期列表，匹配后才发第二个请求。两种查询均不保证完整持仓，未覆盖部分不能按零计算。权重保留百分数原值，最新重仓分母为基金资产净值，历史接口未明确分母，保留 null。指定上海日期 `knownBy` 后，披露日未知、晚于截止日或有更晚修改时整份结果不提供持仓。省略该参数仅描述目前能读到的报告。
+
+**管理人原表抽查**。易方达标普500指数证券投资基金（LOF）两期报告 §5.4.1 均列出 Apple Inc（AAPL US）。用公允价值除以 §3.1 的 A、C 类期末基金资产净值之和，金额单位为人民币元。
+
+| 报告期末 | 报告送出日 | 公允价值 | 合计净资产 | 复算及原表 |
+| --- | --- | ---: | ---: | ---: |
+| [2026-06-30](https://cdn.efunds.com.cn/owch/data/bulletin/20260721/%E6%98%93%E6%96%B9%E8%BE%BE%E6%A0%87%E6%99%AE500%E6%8C%87%E6%95%B0%E8%AF%81%E5%88%B8%E6%8A%95%E8%B5%84%E5%9F%BA%E9%87%91%EF%BC%88LOF%EF%BC%892026%E5%B9%B4%E7%AC%AC2%E5%AD%A3%E5%BA%A6%E6%8A%A5%E5%91%8A.pdf) | 2026-07-21 | 99,584,626.27 | 1,666,915,417.68 | 5.97% |
+| [2026-09-30](https://cdn.efunds.com.cn/owch/data/bulletin/20261027/%E6%98%93%E6%96%B9%E8%BE%BE%E6%A0%87%E6%99%AE500%E6%8C%87%E6%95%B0%E8%AF%81%E5%88%B8%E6%8A%95%E8%B5%84%E5%9F%BA%E9%87%91%EF%BC%88LOF%EF%BC%892026%E5%B9%B4%E7%AC%AC3%E5%AD%A3%E5%BA%A6%E6%8A%A5%E5%91%8A.pdf) | 2026-10-27 | 109,349,225.12 | 1,641,400,472.86 | 6.66% |
+
+以上为管理人报告复算。同花顺接口只做了注入响应测试，未验证真实权限、字段覆盖或数值一致性。
+
 ## 2.0 候选成熟度
 
 本目录可单独迁移：`src/` + `examples/` + `test/` + `package.json` + `package-lock.json` + `tsconfig.json` + 本文与许可证。现阶段是真实 SEC 接口代码、一个同花顺首例候选、供应商无关数据契约与合成回归，未发包。正式拆仓仍需 npm 名称/所有权与发布授权、独立 CI、发布产物来源及版本兼容、至少一笔已授权同花顺值对照管理人同日同份额披露，记录价格/净值、币种和精度。Wind 原生适配、多源比对、持仓穿透、默认付费、全市场覆盖和数据再分发不是本切片。

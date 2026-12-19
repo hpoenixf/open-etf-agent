@@ -16,3 +16,4 @@ export type {
 export { readHiThinkUnitNav } from './hithink-nav.mts';
 
 export { createSecEdgarReader, SecEdgarError } from './sec-edgar-annual-revenue.mts';
+export { readHiThinkHoldings, type HoldingsRequest } from './hithink-holdings.mts';
