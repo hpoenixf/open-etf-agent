@@ -77,9 +77,10 @@ function fixture(t, topology = 'direct') {
   if (overlapping) put('overlap.md', 'Original shared content\n');
   commit('Fixture common base');
   let sideBase;
+  const olderTopologies = ['outside-base', 'nested-base', 'duplicate-base', 'foreign-base'];
   if (topology !== 'direct') {
     git('switch', '-qc', 'stable-release');
-    if (topology === 'outside-base') {
+    if (olderTopologies.includes(topology)) {
       put('shared.md', 'Merged to main as a side commit, not its first parent\n');
       sideBase = commit('Earlier release-side ancestor');
     }
@@ -91,9 +92,32 @@ function fixture(t, topology = 'direct') {
   git('tag', 'v1.4.1');
   git('tag', 'v1.4.0'); // deliberately does not match package version at the tag
   let boundary = null,
-    mainChange = null;
+    mainChange = null,
+    olderBoundary = null;
   if (topology !== 'direct') {
     git('switch', '-q', 'main');
+    if (sideBase && topology !== 'outside-base') {
+      const baseTree = git('rev-parse', sideBase + '^{tree}');
+      const second =
+        topology === 'foreign-base'
+          ? git('commit-tree', baseTree, '-p', sideBase, '-m', 'Same tree, different second parent')
+          : sideBase;
+      git('merge', '--no-ff', '-qm', 'Bring stable ancestor over as exact second parent', second);
+      olderBoundary = git('rev-parse', 'HEAD');
+      if (topology === 'duplicate-base') {
+        const duplicate = git(
+          'commit-tree',
+          baseTree,
+          '-p',
+          olderBoundary,
+          '-p',
+          sideBase,
+          '-m',
+          'Fabricated duplicate older merge'
+        );
+        git('update-ref', 'refs/heads/main', duplicate);
+      }
+    }
     if (
       [
         'different-tree',
@@ -101,7 +125,7 @@ function fixture(t, topology = 'direct') {
         'conflict',
         'fabricated',
         'empty-tree',
-        'outside-base'
+        ...olderTopologies
       ].includes(topology)
     ) {
       put('main-only.md', 'An unrelated concurrent change\n');
@@ -115,7 +139,8 @@ function fixture(t, topology = 'direct') {
       }
       mainChange = commit('Additional main work');
     }
-    if (sideBase) git('merge', '--no-ff', '-qm', 'Bring over shared ancestry only', sideBase);
+    if (topology === 'outside-base')
+      git('merge', '--no-ff', '-qm', 'Bring over shared ancestry only', sideBase);
     if (topology === 'foreign-parent') {
       git('switch', '-qc', 'foreign-release');
       put('stable.md', 'Published fixture contents\n');
@@ -183,7 +208,7 @@ function fixture(t, topology = 'direct') {
     b = casebook,
     evalRoot = exactEval ?? join(repo, 'missing-eval')
   ) => buildPlan({ repo, evalRoot, request: r, casebookBytes: toBytes(b) });
-  return { repo, git, put, commit, request, evaluate, prior, boundary, mainChange };
+  return { repo, git, put, commit, request, evaluate, prior, boundary, mainChange, olderBoundary };
 }
 
 test('reject stale/unsupported version and require baseline package identity', async (t) => {
@@ -324,13 +349,29 @@ test('retain actual main commits in clean unlike back-merges, including identica
   }
 });
 
+test('successive stable back-merges preserve the original first-parent main change', async (t) => {
+  if (!exactEval) return t.skip('Requires existing pinned public Eval checkout');
+  const { request, evaluate, mainChange, olderBoundary, boundary } = fixture(t, 'nested-base');
+  request.changes[0].commit = mainChange;
+  request.changes[0].path = 'main-only.md';
+  const plan = await evaluate();
+  assert.equal(plan.cases.find((row) => row.caseId === newIds[0]).change.commit, mainChange);
+  for (const forbidden of [olderBoundary, boundary]) {
+    const fake = structuredClone(request);
+    fake.changes[0].commit = forbidden;
+    await assert.rejects(evaluate(fake), /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/);
+  }
+});
+
 test('foreign, conflicting, fabricated and malformed back-merge trees fail closed', async (t) => {
   for (const [topology, reason] of [
     ['foreign-parent', /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/],
     ['conflict', /RELEASE_BACKMERGE_PATH_CONFLICT/],
     ['fabricated', /RELEASE_BACKMERGE_TREE_MISMATCH/],
     ['empty-tree', /RELEASE_BACKMERGE_TREE_INVALID/],
-    ['outside-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/]
+    ['outside-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/],
+    ['foreign-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/],
+    ['duplicate-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/]
   ]) {
     const { evaluate } = fixture(t, topology);
     await assert.rejects(evaluate(), reason, topology);

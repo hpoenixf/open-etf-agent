@@ -231,8 +231,26 @@ function firstParentReleaseRange(repo, prior, candidate) {
   require(main?.sha === anchor.parents[0], noBoundary);
   const base = line(git(repo, 'merge-base', '--all', main.sha, prior));
   require(hex.test(base), 'RELEASE_BACKMERGE_BASE_NOT_UNIQUE');
-  const from = history.findIndex((row, i) => i > anchor.index && row.sha === base);
-  require(from > anchor.index, 'RELEASE_BACKMERGE_BASE_NOT_ON_MAIN');
+  let from = history.findIndex((row, i) => i > anchor.index && row.sha === base);
+  if (from === -1) {
+    // A prior stable tag may itself have reached main via a real back-merge.
+    // Admit only one exact second-parent match, never merely equivalent bytes.
+    const earlier = history.flatMap((row, i) =>
+      i > anchor.index && row.parents.length === 2 &&
+      row.parents[1] === base && row.parents[0] !== base ? [i] : []
+    );
+    require(earlier.length === 1, 'RELEASE_BACKMERGE_BASE_NOT_ON_MAIN');
+    from = earlier[0];
+    const bridge = history[from], bridgeMain = history[from + 1];
+    const commonTree = line(git(repo, 'rev-parse', '--verify', base + '^{tree}'));
+    require(bridgeMain?.sha === bridge.parents[0] && hex.test(commonTree) &&
+      bridge.tree === commonTree, 'RELEASE_BACKMERGE_BASE_NOT_ON_MAIN');
+    const bridgeBase = line(git(repo, 'merge-base', '--all', bridgeMain.sha, base));
+    require(hex.test(bridgeBase), 'RELEASE_BACKMERGE_BASE_NOT_UNIQUE');
+    const bridgeBaseTree = line(git(repo, 'rev-parse', '--verify', bridgeBase + '^{tree}'));
+    require(hex.test(bridgeBaseTree), 'RELEASE_BACKMERGE_TREE_INVALID');
+    verifyCleanBackMerge(repo, bridgeBaseTree, bridgeMain.tree, commonTree, bridge.tree);
+  }
   verifyCleanBackMerge(repo, history[from].tree, main.tree, stableTree, anchor.tree);
   // Keep main's own commits after the common base, but never attribute a
   // case or a PR to the mechanical release anchor or the tag-side commits.
