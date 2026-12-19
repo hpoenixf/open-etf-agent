@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -19,6 +19,31 @@ try {
   if (artifact) {
     assert.equal(existsSync(join(root, 'src')), false, 'no source checkout inside the archive');
     assert.equal(existsSync(join(root, 'node_modules/typescript')), false, 'no dev compiler');
+    const cashInput = run(process.execPath, [
+      join(root, 'dist/fixtures/planning-comparison/examples.mjs'),
+      'cash'
+    ]);
+    const compare = join(sources, 'finance/planning/compare-cli.mts');
+    const invoke = (mode, input) =>
+      spawnSync(process.execPath, [compare, mode, '-'], {
+        cwd: root,
+        env,
+        input,
+        encoding: 'utf8',
+        timeout: 20_000
+      });
+    const cash = invoke('cash', cashInput);
+    assert.equal(cash.status, 0, 'packaged cash scenario runs');
+    const saved = JSON.parse(cash.stdout);
+    assert.equal(saved.result.original.result.monthlyAdditional, '1500.00');
+    assert.equal(saved.result.original.retirementGapCents, 50_000);
+    const verified = invoke('verify', cash.stdout);
+    assert.equal(verified.status, 0);
+    assert.equal(verified.stdout.trim(), 'Verified planning-comparison@1');
+    saved.result.original.retirementGapCents += 1;
+    const tampered = invoke('verify', JSON.stringify(saved));
+    assert.equal(tampered.status, 1, 'a changed cent must invalidate the saved result');
+    assert.match(tampered.stderr, /inconsistent receipt/);
   }
   const browserFiles = ['gui.mjs', 'financial-chart-view.mjs', 'guest.mjs', 'login.mjs'];
   for (const name of browserFiles) {
