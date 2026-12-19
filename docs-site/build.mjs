@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chapters, copy, navOrder, slugs } from './content.mjs';
+import { chapters, copy, matrix, navOrder, slugs } from './content.mjs';
 import { checkedIvvDisclosure, feePercentage, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
@@ -103,6 +103,11 @@ function overview(lang) {
     c.demoLine,
     c.limits,
     '',
+    matrix[lang].title,
+    matrix[lang].relation,
+    ...projects.map(([, name], j) => name + ' · ' + matrix[lang].roles[j][1]),
+    '@fundlix/data · ' + matrix[lang].package,
+    '',
     ...navOrder.map((i) => c.labels[i] + ': ' + url(lang, i)),
     c.github + ': ' + repository,
     ''
@@ -202,7 +207,7 @@ function ivvExample(lang) {
 function intro(c, i) {
   const [title, description, label] = c.headings[i];
   return (
-    '<div class="intro"><div class="shell"><div class="eyebrow">' +
+    '<div class="intro"><div class="shell"><div class="eyebrow' + (i === 7 ? ' package-name' : '') + '">' +
     text(label) +
     '</div><h1>' +
     text(title) +
@@ -210,6 +215,70 @@ function intro(c, i) {
     para(description) +
     '</div></div>'
   );
+}
+
+const dataRepository = repository + '-data';
+const dataRevision = '50f0d2c9c2e05be946ede497e84a73c10ae66d1d';
+const projects = [
+  [7, 'Fundlix Data', 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0'],
+  [1, 'Fundlix', 'M4 3h12v6M4 3v18h9M8 8h4M8 12h2M20 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 18l3 3'],
+  [5, 'Fundlix Eval', 'M3 21h18M6 17v-6m6 6V8m6 9v-3M13 4l3 3 5-5'],
+  [6, 'Agent Engineering Suite', 'M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7']
+];
+
+function productMatrix(lang, i) {
+  const m = matrix[lang];
+  const cells = projects.map(([target, name, icon], j) => {
+    const [role, task, action] = m.roles[j];
+    return '<a class="project" href="' + local(lang, i, lang, target) + (target === 1 ? '#capabilities' : '') + '">' +
+      '<span class="role"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icon + '"/></svg>' +
+      text(role) + '</span><strong>' + name + '</strong><span>' + text(task) +
+      '</span><span class="go">' + text(action) + ' <span aria-hidden="true">→</span></span></a>';
+  });
+  return section(m.title, para(m.relation) + '<div class="projects">' + cells.join('') + '</div>', 'ecosystem');
+}
+
+function dataPage(lang, inner) {
+  const m = matrix[lang];
+  const zh = lang === 'zh';
+  const guide = dataRepository + '/blob/' + dataRevision + (zh ? '/README.zh-CN.md' : '/README.md');
+  const day = '2026-12-16';
+  const period = '?startPeriod=' + day + '&endPeriod=' + day + '&format=';
+  const sources = [
+    ['Bank of Canada', 'https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?start_date=' + day + '&end_date=' + day, '1 USD', '1.4470 CAD'],
+    ['ECB', 'https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A' + period + 'csvdata', '1 EUR', '1.0704 USD'],
+    ['Bundesbank', 'https://api.statistiken.bundesbank.de/rest/data/BBEX3/D.USD.EUR.BB.AC.000' + period + 'csv', '1 EUR', '1.0704 USD']
+  ];
+  const table = '<figure class="rates"><figcaption>' + text(m.example) + '</figcaption>' +
+    sources.map(([name, href, base, value]) => '<div>' + link(href, name + ' ↗') +
+      '<span>' + base + '</span><strong>' + value + '</strong></div>').join('') +
+    '<small>' + text(m.note) + '</small></figure>';
+  const install = [
+    'git clone ' + dataRepository + '.git',
+    'cd fundlix-data',
+    'git checkout --detach ' + dataRevision,
+    'npm ci --ignore-scripts',
+    'npm run verify:package',
+    'npm pack --ignore-scripts',
+    'mkdir ../fundlix-consumer && cd ../fundlix-consumer',
+    'npm init -y',
+    'npm install --offline --ignore-scripts ../fundlix-data/fundlix-data-0.1.0.tgz',
+    './node_modules/.bin/fundlix-data'
+  ];
+  return [
+    intro(copy[lang], 7),
+    section(m.install, '<div class="split"><div>' + tag(m.package, 'pilot') +
+      para(m.installHint) + code(install.join('\n')) + para(m.offline) + '</div>' +
+      '<div>' + table + '<p class="actions">' + link(dataRepository, m.github, 'button primary') +
+      link('https://www.npmjs.com/org/fundlix', '@fundlix ↗', 'button') + '</p></div></div>', 'install') +
+    section(m.live, para(m.liveHint) + code('./node_modules/.bin/fundlix-data boc-usd-cad --on ' + day +
+      '\n./node_modules/.bin/fundlix-data check-eur-usd --on ' + day), 'reference-rates') +
+    section(m.funds, cols(m.types.map(([name, detail]) => card(name, detail)), true) +
+      '<p class="actions">' + link(guide, m.guide + ' →') + '</p>', 'metrics') +
+    section(m.status, para(m.progress) + '<p class="actions">' +
+      link(repository + '/issues/481', m.roadmap) + link(dataRepository + '/blob/' + dataRevision + '/RELEASE.md', m.receipt) +
+      link(inner(0) + '#ecosystem', m.title + ' →') + '</p>', 'release')
+  ];
 }
 
 function pageContent(lang, i) {
@@ -231,6 +300,7 @@ function pageContent(lang, i) {
   const issues = repository + '/issues/new/choose';
   const story = c.scenario;
 
+  if (i === 7) return dataPage(lang, inner);
   if (i === 0) {
     const [title, description] = c.headings[0];
     const hero =
@@ -283,7 +353,7 @@ function pageContent(lang, i) {
       'operate'
     );
     const limits = section(c.limitsTitle, para(c.limits), 'limits');
-    return [hero, home + proof + operate + limits];
+    return [hero, productMatrix(lang, i) + home + proof + operate + limits];
   }
 
   if (i === 1) {
@@ -296,13 +366,14 @@ function pageContent(lang, i) {
     const label = isZh ? '看官方步骤' : 'See the official guide';
     return [
       intro(c, i),
-      section(
+      productMatrix(lang, i) + section(
         c.currentTitle,
         cols(
           c.features.map(([title, detail], j) =>
             card(title, detail, '<p>' + link(links[j], label + ' →') + '</p>', tag(c.stage[0]))
           )
-        )
+        ),
+        'capabilities'
       ) +
         section(
           c.optionalTitle,
@@ -421,6 +492,8 @@ function pageContent(lang, i) {
     ];
     return [
       intro(c, i),
+      section(matrix[lang].status, para(matrix[lang].progress) +
+        link(inner(7) + '#release', matrix[lang].roadmap + ' →'), 'data-roadmap') +
       section(
         c.roadmapTitle,
         cols(
@@ -513,6 +586,7 @@ function pageContent(lang, i) {
           c.evaluation.companionTitle,
           para(c.evaluation.companion) +
             '<p class="actions">' +
+            link(inner(7), 'Fundlix Data') +
             link(inner(2), c.evaluation.product) +
             link(inner(5), s.eval) +
             '</p>',

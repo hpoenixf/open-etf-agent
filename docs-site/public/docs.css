@@ -10,3 +10,29 @@ pre{background:#132923;color:#f5f9f3;padding:.83rem 1rem;border-radius:8px;overf
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
 .filing-table{width:min(100%,43rem);border-collapse:collapse;margin:1rem 0}.filing-table caption{text-align:left;font-weight:750}.filing-table th,.filing-table td{border-bottom:1px solid var(--line);padding:.5rem .65rem;text-align:left;overflow-wrap:anywhere}.filing-table th:last-child,.filing-table td{text-align:right;white-space:nowrap}.filing-table tr{scroll-margin-top:1rem}.filing-table tr:target,.filing-table tr:focus{outline:3px solid var(--leaf);outline-offset:-2px;background:var(--pale)}.filing-digest{overflow-wrap:anywhere}
+
+/* Each project has its own entry and can be tried independently. */
+.projects{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#b8cdbf;border:1px solid #b8cdbf;border-radius:15px;margin-top:1.4rem;overflow:hidden}
+.project{display:flex;flex-direction:column;gap:.65rem;padding:1.35rem;background:var(--white);color:var(--sub);font-size:.96rem;text-decoration:none}
+.project strong{font-size:1.32rem;letter-spacing:-.025em;line-height:1.25;color:var(--ink)}
+.project .role,.project .go{display:flex;align-items:center;gap:.55rem;color:var(--leaf);font-weight:720;font-size:.86rem}
+.project svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.project .go{padding-top:.6rem;margin-top:auto;justify-content:space-between}
+.go span{font-size:1.25rem}
+.project:first-child{background:var(--dark);color:#e0ede3}
+.project:first-child strong{color:white}
+.project:first-child .role,.project:first-child .go{color:var(--gold)}
+.project:focus-visible{outline-offset:-5px}
+.project:hover .go,.project:focus-visible .go{text-decoration:underline}
+.rates{margin:0;padding:clamp(1rem,2vw,1.8rem);border-radius:14px;color:white;background:var(--dark);font-variant-numeric:tabular-nums}
+.rates figcaption{color:var(--gold);font-weight:720;padding-bottom:1rem}
+.rates div{display:grid;grid-template-columns:1fr auto auto;gap:1rem;align-items:center;padding-block:.85rem;border-top:1px solid #426256}
+.rates a{color:white}
+.rates span,.rates small{color:#d1e5da}
+.rates small{display:block;margin-top:.8rem}
+#install .split{gap:clamp(1rem,3vw,2.6rem);align-items:start}
+#install .tag{margin-bottom:.8rem}
+#install pre,#reference-rates pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:1060px){.projects{grid-template-columns:repeat(2,minmax(0,1fr))}.head{flex-wrap:wrap;gap:0;padding:.45rem 0}.utilities{margin-left:auto}.nav{order:3;flex:0 0 100%;margin:0;flex-wrap:wrap}.nav a{padding:.38rem .5rem}#install .split{grid-template-columns:1fr;min-width:0}#install .split>div{min-width:0}}
+@media(max-width:630px){.projects{grid-template-columns:1fr}.project{padding:1rem;gap:.35rem}.project .go{padding-top:0}.nav{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}.nav a{font-size:.8rem;padding-inline:.15rem}.rates div{column-gap:.45rem;font-size:.83rem}.rates a{overflow-wrap:anywhere}}
+.intro .package-name{text-transform:none;letter-spacing:.06em}

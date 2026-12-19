@@ -4,7 +4,8 @@ This directory owns the bilingual product introduction, trial and operator paths
 
 - English: production path /fundlix/
 - 简体中文: production path /fundlix/zh-CN/
-- Both languages: home, product, trial, Eval, Suite, roadmap and selected reading.
+- Both languages: home, product, trial, Data, Eval, Suite, roadmap and selected reading.
+- Data: /fundlix/data/ and /fundlix/zh-CN/data/. Keep the local package commands pinned until a public registry install is verified. The home and product pages link all four projects under #ecosystem.
 - Eval: /fundlix/eval/ and /fundlix/zh-CN/eval/. Suite: /fundlix/suite/ and /fundlix/zh-CN/suite/, with a developer entry under product/#developer-suite.
 
 ## Edit, check and preview

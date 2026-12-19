@@ -1,7 +1,7 @@
 export const copy = {
   en: {
     language: 'en',
-    labels: ['Home', 'Product', 'Try it', 'Roadmap', 'Reading', 'Eval', 'Suite'],
+    labels: ['Home', 'Product', 'Try it', 'Roadmap', 'Reading', 'Eval', 'Suite', 'Data'],
     skip: 'Skip to content',
     nav: 'Product navigation',
     docs: 'Fundlix · Open-source product',
@@ -47,6 +47,11 @@ export const copy = {
         'A smaller way to try Agent Engineering Suite.',
         'Run one check on a fictional change. See what evidence a review can verify and what still calls for a human judgment.',
         'Agent Engineering Suite: one local demo'
+      ],
+      [
+        'Where did this number come from?',
+        'Fundlix Data keeps the date, unit and source with each observation. Try a public exchange rate, then check how a fund’s unit NAV differs from its closing price.',
+        'Fundlix Data · @fundlix/data'
       ]
     ],
     mascot: 'Xiaoling, the Fundlix mascot',
@@ -119,7 +124,7 @@ export const copy = {
         'This page does not run your model, accept uploads or present a live leaderboard. The public Eval tool does not provide automatic model judging or a hosted human adjudication queue. The scoring rules check regressions, not investment suitability.',
       companionTitle: 'Build, run, and verify',
       companion:
-        'Use Fundlix for research, Fundlix Eval to score documented behavior, and Agent Engineering Suite to structure the engineering work behind a change.',
+        'Fundlix Data preserves sources. Fundlix turns research into reports, Eval checks saved answers, and Suite records how a change was verified.',
       product: 'Try Fundlix',
       suite: 'Try one small Suite example'
     },
@@ -213,7 +218,7 @@ export const copy = {
   },
   zh: {
     language: 'zh-CN',
-    labels: ['首页', '产品能力', '试用与文档', '愿景与路线', '精选阅读', '评测', 'Suite'],
+    labels: ['首页', '产品能力', '试用与文档', '愿景与路线', '精选阅读', '评测', 'Suite', '数据层'],
     skip: '跳到正文',
     nav: '产品导航',
     docs: 'Fundlix · 开源产品',
@@ -259,6 +264,11 @@ export const copy = {
         '不用装整套，先试一次工程检查。',
         '拿一个虚构改动走一遍：哪些证据可以自动核对，哪些判断还得留给评审人？',
         'Agent Engineering Suite：本机试用'
+      ],
+      [
+        '这个数字从哪来？',
+        'Fundlix Data 把日期、单位和出处留在每条记录里。先查一次公开汇率，再看如何区分基金单位净值和场内收盘价。',
+        'Fundlix Data · @fundlix/data'
       ]
     ],
     mascot: 'Fundlix 吉祥物小翎',
@@ -323,7 +333,7 @@ export const copy = {
         '本站不代跑模型，不收报告上传，也没有实时排行榜。公开 Eval 尚不提供自动模型判分或在线人工复核队列。规则用于发现回归，不判断投资建议是否适合某个人。',
       companionTitle: '三个工具，各做一件事',
       companion:
-        'Fundlix 做研究，Fundlix Eval 给有记录的运行评分，Agent Engineering Suite 则帮开发者把一次改动的规格和验证说清楚。',
+        'Fundlix Data 保留数据出处，Fundlix 生成研究报告，Eval 核对保存的回答，Suite 记录工程改动的规格和验证过程。',
       product: '去试用 Fundlix',
       suite: '只试 Suite 的一个小例子'
     },
@@ -416,11 +426,75 @@ export const copy = {
     readingLink: '去技术站读原文 ↗'
   }
 };
-export const slugs = ['', 'product/', 'try/', 'roadmap/', 'reading/', 'eval/', 'suite/'];
-export const navOrder = [0, 1, 2, 5, 6, 3, 4];
+export const slugs = ['', 'product/', 'try/', 'roadmap/', 'reading/', 'eval/', 'suite/', 'data/'];
+export const navOrder = [0, 1, 7, 5, 6, 2, 3, 4];
 export const chapters = [
   'open-etf-agent-verify-and-reopen-research',
   'agent-independent-evolution-panorama',
   'agent-comparison-eligible-pairs',
   '017-prompt-to-answer-six-layer-panorama-v3'
 ];
+
+
+export const matrix = {
+  en: {
+    title: 'The Fundlix ecosystem',
+    relation: 'Start with a dated observation, trace it through a report, then evaluate the saved answer. Suite helps developers document and verify changes across the projects. Each tool runs independently.',
+    roles: [
+      ['Data layer', 'Check a value against its source, date and unit.', 'Try @fundlix/data'],
+      ['Research workspace', 'Follow a claim back to its evidence and reopen the report.', 'Explore the workspace'],
+      ['Evaluation', 'Score saved answers and inspect the differences between runs.', 'Score ten examples'],
+      ['Engineering tools', 'Connect a change to its specification and review evidence.', 'Run a structure check']
+    ],
+    package: 'Local npm package · public release pending',
+    github: 'View the source',
+    install: 'Install the local package',
+    installHint: 'Use Node.js 24.24.0 and npm. This example builds a pinned source revision, installs its tarball in a new project and runs a synthetic ETF example offline.',
+    offline: 'The example reports a unit NAV of 1.2345 and a separate closing price of 1.3200 for the same ETF and day. The default query selects NAV. Neither number is a live quote.',
+    live: 'Check a real observation without a key',
+    liveHint: 'From the consumer directory, ask the Bank of Canada for CAD per US dollar. Then compare USD per euro through two channels that publish the same ECB reference rate.',
+    example: 'Reference observations · 16 Dec 2026',
+    note: 'These dated observations were checked on 19 Dec 2026. The two European channels share one fixing. Missing dates stay missing.',
+    funds: 'Which fund number do you need?',
+    types: [
+      ['Unit NAV', 'Match the fund, share class, currency and valuation day. With personal HiThink access you can query a month of values. An undated snapshot cannot establish a valuation date.'],
+      ['Exchange close', 'The existing Fundlix Wind tool reads unadjusted closes for listed funds. It requires your own entitlement. A close cannot fill a gap in NAV.'],
+      ['Disclosed holdings', 'Check the reporting period and publication date. A top holdings list is partial. A historical view excludes disclosures that were late or could not be dated.']
+    ],
+    guide: 'Provider setup and usage',
+    status: 'What is ready for 2.0?',
+    progress: 'The standalone repository builds an installable tarball. The Fundlix SEC CLI passed compatibility checks with synthetic filings. A public npm release, adoption of that registry version by Fundlix and a same-day HiThink comparison with the fund manager remain open.',
+    roadmap: 'Track the data roadmap',
+    receipt: 'Check the installation tests'
+  },
+  zh: {
+    title: 'Fundlix 产品矩阵',
+    relation: '从一条有出处的数据开始，在工作台生成研究报告，再用 Eval 复核保存的回答。开发者可以用 Suite 记录和验证各项目的改动。四个工具都能单独使用。',
+    roles: [
+      ['数据层', '核对数值的来源、日期和单位，区分净值与成交价。', '试用 @fundlix/data'],
+      ['研究工作台', '从报告里的结论回到原始证据，随时重开研究结果。', '查看工作台'],
+      ['评测工具', '给保存的回答评分，查看两次运行的差异。', '试评十道题'],
+      ['工程工具', '把一次改动的规格、决策和评审证据放在一起。', '运行一次结构检查']
+    ],
+    package: '可本地安装 · 尚未发布到 npm',
+    github: '查看独立仓库',
+    install: '在空项目里安装本地 npm 包',
+    installHint: '以下示例使用 Node.js 24.24.0 和 npm。先从固定提交构建安装包，再在新目录里安装。最后一条命令只读取包内的合成样例。',
+    offline: '同一只 ETF、同一天，样例里的单位净值是 1.2345，场内收盘价是 1.3200。默认查询返回单位净值。两个数都来自合成样例。',
+    live: '免 Key 核对一条真实数据',
+    liveHint: '在刚建好的目录里，先查加拿大央行公布的美元兑加元参考汇率。第二条命令会从欧洲央行和德国联邦银行分别查询同一笔欧元参考汇率。',
+    example: '历史参考汇率 · 2026 年 12 月 16 日',
+    note: '这些数值核对于 2026 年 12 月 19 日。两个欧洲渠道采用同一份欧洲央行定盘数据。遇到缺失日期，程序会保留缺值。',
+    funds: '查基金时，该用哪个数字？',
+    types: [
+      ['场外单位净值', '先对齐基金代码、份额、币种和净值日。持有同花顺授权可查近一个月的记录。没有日期的快照只能提示更新。'],
+      ['场内收盘价', 'Fundlix 现有的 Wind 工具可按本人授权读取场内基金未复权收盘价。遇到净值缺失，保留缺值。'],
+      ['披露持仓', '先看报告期，再看披露日。重仓名单只覆盖部分持仓。历史复盘会排除当时尚未披露或披露日期不明的记录。']
+    ],
+    guide: '查看数据源配置与用法',
+    status: '数据层离 2.0 还有多远？',
+    progress: '独立仓库已能构建本地安装包。Fundlix 的 SEC 命令行已用合成财报通过兼容测试。接下来还要用同花顺与基金管理人的同日披露核对净值、公开发布 npm 包，并让 Fundlix 使用该固定版本。',
+    roadmap: '跟踪数据层路线图',
+    receipt: '查看安装验证步骤'
+  }
+};

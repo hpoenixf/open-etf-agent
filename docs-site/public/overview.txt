@@ -10,11 +10,20 @@ What you should be able to check
 Synthetic materials · no model key needed for either trial
 The bundled example uses synthetic data. It does not place trades, access a hosted account or send mail. The result is for research and education, not investment advice.
 
+The Fundlix ecosystem
+Start with a dated observation, trace it through a report, then evaluate the saved answer. Suite helps developers document and verify changes across the projects. Each tool runs independently.
+Fundlix Data · Check a value against its source, date and unit.
+Fundlix · Follow a claim back to its evidence and reopen the report.
+Fundlix Eval · Score saved answers and inspect the differences between runs.
+Agent Engineering Suite · Connect a change to its specification and review evidence.
+@fundlix/data · Local npm package · public release pending
+
 Home: https://hpoenixf.com/fundlix/
 Product: https://hpoenixf.com/fundlix/product/
-Try it: https://hpoenixf.com/fundlix/try/
+Data: https://hpoenixf.com/fundlix/data/
 Eval: https://hpoenixf.com/fundlix/eval/
 Suite: https://hpoenixf.com/fundlix/suite/
+Try it: https://hpoenixf.com/fundlix/try/
 Roadmap: https://hpoenixf.com/fundlix/roadmap/
 Reading: https://hpoenixf.com/fundlix/reading/
 GitHub: https://github.com/hpoenixf/fundlix
