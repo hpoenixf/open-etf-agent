@@ -11,7 +11,7 @@ const sha = 'a'.repeat(64),
   rubric = 'b'.repeat(64);
 const repoUrl = 'https://github.com/hpoenixf/fundlix';
 const script = resolve('scripts/release-scope-notes.mjs');
-function make(t) {
+function make(t, backMerge = false) {
   const scratch = resolve('test-output');
   mkdirSync(scratch, { recursive: true, mode: 0o700 });
   const repo = mkdtempSync(join(scratch, 'release-scope-'));
@@ -38,8 +38,19 @@ function make(t) {
   git('config', 'user.name', 'Synthetic reviewer');
   git('config', 'user.email', 'fixture@example.invalid');
   put('package.json', '{"version":"1.4.1"}\n');
+  let boundary = null;
+  if (backMerge) {
+    commit('Shared fixture');
+    git('switch', '-qc', 'stable-release');
+    put('published.md', 'Fixture published content');
+  }
   const previousSha = commit('Released fixture');
   git('tag', 'v1.4.1');
+  if (backMerge) {
+    git('switch', '-q', 'main');
+    git('merge', '--no-ff', '-qm', 'Back-merge release', 'stable-release');
+    boundary = git('rev-parse', 'HEAD');
+  }
   const paths = ['runtime.md', 'lookup.md', 'validation.md', 'configuration.md'];
   const changes = paths.map((p, i) => {
     put(p, 'synthetic change ' + i);
@@ -158,7 +169,7 @@ function make(t) {
   rows[3].runId = 'run-3';
   rows[3].dispatch = 'sent';
   const report = { schema: 'fundlix-release-case-results@1', ...identity, rows };
-  return { repo, plan, planBytes, evidence, report, put, git, commit, identity };
+  return { repo, plan, planBytes, evidence, report, put, git, commit, identity, boundary };
 }
 
 test('notes cover first-parent range and show closures, references, no link, direct change and excluded work', (t) => {
@@ -172,6 +183,23 @@ test('notes cover first-parent range and show closures, references, no link, dir
   assert.match(text, /## Not shipped[\s\S]*Reverted fixture work/);
   assert.doesNotMatch(text.split('## Not shipped')[0], /Reverted fixture work/);
   assert.match(text, /## Not verified[\s\S]*No provider or deployment attempted/);
+});
+
+test('same-tree stable back-merge is not a notes entry and outside the PR scope', (t) => {
+  const { repo, planBytes, evidence, boundary } = make(t, true);
+  const notes = releaseNotes({ repo, planBytes, evidence });
+  assert.ok(JSON.stringify(notes).includes('#601'));
+  assert.equal(JSON.stringify(notes).includes(boundary), false);
+  const extra = { ...evidence.entries[0], pr: null, commit: boundary };
+  assert.throws(
+    () => releaseNotes({ repo, planBytes, evidence: { ...evidence, entries: [...evidence.entries, extra] } }),
+    /SCOPE_FIRST_PARENT_COVERAGE/
+  );
+  const pulls = [{ ...evidence.pulls[0], mergeCommit: boundary }, ...evidence.pulls.slice(1)];
+  assert.throws(
+    () => releaseNotes({ repo, planBytes, evidence: { ...evidence, pulls } }),
+    /PR_STALE_OR_INVALID/
+  );
 });
 
 test('version, tree, stale PR, wrong PR links, missing/duplicate issues and unreviewed scope fail closed', (t) => {
