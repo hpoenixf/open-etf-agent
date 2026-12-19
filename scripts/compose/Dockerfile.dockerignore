@@ -8,6 +8,9 @@
 !docs/**
 !fixtures/
 !fixtures/**
+!packages/
+!packages/data-bridge/
+!packages/data-bridge/**
 !src/
 !src/**
 !scripts/
