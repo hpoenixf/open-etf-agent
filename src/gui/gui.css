@@ -356,3 +356,15 @@ dialog::backdrop{background:#14282480}
 .material-preflight ul{list-style:none;margin:0;padding:0;max-height:11rem;overflow:auto}
 .material-preflight li{padding:.45rem 0;border-block-start:1px solid var(--line);overflow-wrap:anywhere}
 .material-preflight pre{margin:.3rem 0;white-space:pre-wrap;font-size:.8rem}
+#private-holdings {width:min(94vw,36rem);max-height:80dvh;overflow:auto;overflow-wrap:anywhere}
+#private-holdings li {padding:.55rem 0;border-bottom:1px solid #d4d9d1}
+#private-holdings code {font-size:.78rem}
+#portfolio-panel{width:min(94vw,40rem);max-width:none;max-height:85dvh;overflow:auto;overflow-wrap:anywhere}
+#portfolio-panel form{display:flex;flex-wrap:wrap;gap:.5rem}
+#portfolio-panel input{min-width:0;flex:1 1 7rem;width:8rem}
+#portfolio-panel select,#portfolio-panel input{padding:.5rem;border:1px solid #ccd8d2;border-radius:.5rem}
+#portfolio-panel p button{margin-inline-start:.5rem;font-size:.8rem}
+#portfolio-panel h4{margin:.85rem 0 .3rem;color:#225649}
+#portfolio-panel details{border-bottom:1px solid #ccd8d2;padding:.5rem 0}
+#portfolio-panel summary{cursor:pointer}
+#portfolio-panel pre{white-space:pre-wrap;font:inherit}
