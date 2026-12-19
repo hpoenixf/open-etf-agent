@@ -48,7 +48,7 @@ export async function runAgentCli(
   }
   if (args.length === 1 && args[0] === '--help') {
     process.stdout.write(
-      'Agent CLI: --list | --case <id> | --observe <directory> [--summary] | --task <question> [--output <directory>] [--fixture-mcp]. For --task, supply JSONL model proposals on stdin.\n'
+      'Agent CLI: --list | --case <id> | --observe <directory> [--summary] | --task <question> [--output <directory>] [--fixture-mcp | --data-config <trusted-file> [--data-skill <id:sha256>]]. For --task, supply JSONL model proposals on stdin.\n'
     );
     return;
   }
@@ -56,6 +56,8 @@ export async function runAgentCli(
     const [, question, ...rest] = args;
     if (!question?.trim() || question.startsWith('--'))
       throw new Error('INVALID_ARGUMENT: --task needs a question');
+    let dataConfig: string | undefined;
+    const dataSkills: string[] = [];
     let outputRoot,
       withMcp = false;
     for (let i = 0; i < rest.length; i++) {
@@ -66,9 +68,16 @@ export async function runAgentCli(
         !rest[i + 1].startsWith('--')
       )
         outputRoot = rest[++i];
+      else if (rest[i] === '--data-config' && !dataConfig && rest[i + 1]) dataConfig = rest[++i];
+      else if (rest[i] === '--data-skill' && rest[i + 1]) dataSkills.push(rest[++i]);
       else if (rest[i] === '--fixture-mcp' && !withMcp) withMcp = true;
-      else throw new Error('INVALID_ARGUMENT: --task accepts only --output and --fixture-mcp');
+      else
+        throw new Error(
+          'INVALID_ARGUMENT: --task accepts --output, --fixture-mcp, --data-config and --data-skill'
+        );
     }
+    if ((withMcp && dataConfig) || (!dataConfig && dataSkills.length))
+      throw new Error('INVALID_DATA_OPTIONS');
     const controller = new AbortController();
     const cancel = () => controller.abort();
     process.once('SIGINT', cancel);
@@ -80,6 +89,8 @@ export async function runAgentCli(
           question,
           outputRoot,
           withMcp,
+          dataConfig,
+          dataSkills,
           input: process.stdin,
           output: process.stdout,
           signal: controller.signal

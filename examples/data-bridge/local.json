@@ -1,0 +1,11 @@
+{
+  "allowModel": true,
+  "maxReads": 8,
+  "connections": {
+    "local": {
+      "enabled": true,
+      "type": "local",
+      "file": "../../packages/data-bridge/example.json"
+    }
+  }
+}

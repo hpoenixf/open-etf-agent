@@ -9,6 +9,8 @@ type Task = Readonly<{
   question: string;
   outputRoot?: string;
   withMcp: boolean;
+  dataConfig?: string;
+  dataSkills?: string[];
   input: Readable;
   output: Writable;
   signal: AbortSignal;
@@ -40,6 +42,8 @@ export async function runStdioTask({
   question,
   outputRoot,
   withMcp,
+  dataConfig,
+  dataSkills,
   input,
   output,
   signal
@@ -49,8 +53,11 @@ export async function runStdioTask({
     if (!output.write(JSON.stringify(frame) + '\n')) await once(output, 'drain');
   };
   let extension;
+  let data: Awaited<ReturnType<typeof import('../data/session.mjs').openDataSession>> | undefined;
   const abortRead = () => input.destroy();
   try {
+    if (dataConfig)
+      data = await (await import('../data/session.mjs')).openDataSession(dataConfig, dataSkills);
     if (withMcp) {
       const { prepareSkillMcp } = await import('../mcp/extensions.mts');
       extension = await prepareSkillMcp({ signal });
@@ -59,19 +66,17 @@ export async function runStdioTask({
       question,
       outputRoot,
       signal,
-      extensions: extension?.extensions ?? [],
-      allowedTools: [
-        'read_page',
-        'calculate_change',
-        'save_report',
-        ...(withMcp ? ['mcp_read_page'] : [])
-      ],
+      extensions: data?.extensions ?? extension?.extensions ?? [],
+      allowedTools: data
+        ? data.extensions.map((t) => t.name)
+        : ['read_page', 'calculate_change', 'save_report', ...(withMcp ? ['mcp_read_page'] : [])],
       gateway: {
         mode: 'local-stdio',
         async next({ messages, tools, signal: turn }: Turn) {
           turn.throwIfAborted();
           turn.addEventListener('abort', abortRead, { once: true });
           try {
+            data?.observe(messages);
             await send({ type: 'model-input', messages, tools });
             const frame = await frames.next();
             if (frame.done) throw new Error('AGENT_DRIVER_CLOSED');
@@ -82,11 +87,13 @@ export async function runStdioTask({
         }
       }
     });
-    await send({ type: 'result', result });
+    const saved = data && completed(result) ? await data.save(result) : {};
+    await send({ type: 'result', result: { ...result, ...saved } });
     return completed(result);
   } finally {
     input.destroy();
     await frames.return();
+    await data?.close();
     await extension?.close();
   }
 }

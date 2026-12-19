@@ -1,3 +1,4 @@
+import { LEGACY_CLOSE_TOOL } from '../data/tools.mts';
 export {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
@@ -39,7 +40,8 @@ const toolPolicies = new Map<string, ToolPolicy>([
     'public_web_read',
     'public_web_continue',
     'public_web_linked_pdf_page',
-    'wind_fund_daily_close',
+    'query_data',
+    LEGACY_CLOSE_TOOL,
     'knowledge_query',
     'memory_search',
     'memory_read'

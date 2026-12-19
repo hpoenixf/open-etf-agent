@@ -1,6 +1,7 @@
+import { LEGACY_CLOSE_TOOL } from '../data/tools.mts';
 import { fetchWindFundDailyClose } from '../adapters/wind/wind-fund.mjs';
 
-export const OWNER_WIND_TOOL_NAMES = Object.freeze(['wind_fund_daily_close']);
+export const OWNER_WIND_TOOL_NAMES = Object.freeze([LEGACY_CLOSE_TOOL]);
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }
@@ -155,3 +156,5 @@ export async function openOwnerWind({
   };
   return { extensions: [tool], close };
 }
+
+export { validate as validateWindQuery, verifyResult as verifyWindResult };

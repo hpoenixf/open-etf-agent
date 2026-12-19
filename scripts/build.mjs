@@ -39,7 +39,8 @@ async function checkBrowserTree(directory) {
 await mkdir('dist', { recursive: true }); await safeDirectory('dist');
 try {
   await checkBrowserTree(browserOutput);
-  for (const folder of ['src', 'fixtures']) await copyTree(folder, join('dist', folder));
+  for (const folder of ['src', 'fixtures', 'packages/data-bridge'])
+    await copyTree(folder, join('dist', folder));
 } finally {
   await syntax.close();
 }

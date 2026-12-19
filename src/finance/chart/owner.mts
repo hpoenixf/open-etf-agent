@@ -1,3 +1,4 @@
+import { LEGACY_CLOSE_TOOL } from '../../data/tools.mts';
 import { createHash } from 'node:crypto';
 import {
   CHART_TOOL_NAME,
@@ -211,7 +212,7 @@ function committed(run: ChartRun | null | undefined, name: string): ChartReceipt
   return list.filter((x) => !dups.has(x.callId));
 }
 function readWindEvidence(run: ChartRun, receiptId: string) {
-  for (const result of committed(run, 'wind_fund_daily_close')) {
+  for (const result of committed(run, LEGACY_CLOSE_TOOL)) {
     if (!record(result.value) || result.value.chartEvidenceReceiptId !== receiptId) continue;
     const { chartEvidenceReceiptId, ...value } = result.value;
     const receipt = windEvidence(run.runId, result.callId, value);

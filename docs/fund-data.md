@@ -4,6 +4,24 @@
 
 The standard install includes @fundlix/data 1.0.0 with zero additional transitive dependencies. These commands use local files only. The included figures are synthetic.
 
+[不安装官方 SDK，直接使用自有数据研究和生成图表](data-research.zh-CN.md)
+
+## Minimal and standard installation
+
+The standard `npm ci` includes the optional Data SDK. The legacy `npm run data` command and SEC reader use that SDK. Install without optional packages when you want the rest of the application without the SDK, then start the Agent CLI directly.
+
+The Data Bridge is also a standalone SDK-free package. It can be packed and installed into an empty ESM project without installing any dependencies. Run this from the repository to verify that path.
+
+```sh
+npm ci --omit=optional
+node src/agent/cli.mjs --list
+npm pack ./packages/data-bridge
+```
+
+In a scratch project, install the resulting tarball and import `createBridge` and `localProvider` from `@fundlix/data-bridge`. The bridge accepts local fixture data with no network or SDK. The optional adapter at `src/data/official.mjs` dynamically imports `@fundlix/data` only when `officialProvider` is called. It accepts an explicit local SDK fixture and returns the provider interface expected by the bridge. The host must keep that adapter disabled unless it intentionally enables the SDK.
+
+The standard installation preserves the SEC CLI and the `npm run data` behavior. Under `--omit=optional`, those SDK-backed entry points are unavailable, while `node src/agent/cli.mjs --list` and local Data Bridge startup continue to work.
+
 ```sh
 npm run data
 npm run data -- --input fixtures/fund-observations.v1.json

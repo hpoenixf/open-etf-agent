@@ -21,9 +21,12 @@ test('the standard lockfile installs the exact public Data package and exposes i
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
   const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
   const name = '@fundlix/data';
-  const version = manifest.dependencies[name];
+  const version = manifest.optionalDependencies[name];
+  assert.equal(manifest.dependencies[name], undefined);
+  assert.equal(lock.packages[''].optionalDependencies[name], version);
   const pkg = lock.packages['node_modules/' + name];
   assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(pkg.optional, true);
   assert.equal(pkg.version, version);
   assert.equal(pkg.resolved, 'https://registry.npmjs.org/@fundlix/data/-/data-' + version + '.tgz');
   assert.match(pkg.integrity, /^sha512-/);

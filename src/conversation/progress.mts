@@ -1,3 +1,4 @@
+import { LEGACY_CLOSE_TOOL, DATA_TOOL_LABELS } from '../data/tools.mts';
 import { createHash } from 'node:crypto';
 import { readConversationTurn } from './service.mts';
 import { readResearchPublication, readResearchReport } from '../research-project/project.mts';
@@ -62,7 +63,8 @@ const TOOLS = Object.freeze({
   public_web_search_yuanbao: '腾讯元宝网页搜索',
   public_web_read: '读取公开网页',
   public_web_continue: '继续读取已取得的网页',
-  wind_fund_daily_close: '查询 Wind 基金日收盘价',
+  ...DATA_TOOL_LABELS,
+  [LEGACY_CLOSE_TOOL]: '查询 Wind 基金日收盘价',
   read_page: '读取所选资料',
   read_pdf_page: '读取 PDF 文字',
   read_pdf_cell: '核对 PDF 表格',

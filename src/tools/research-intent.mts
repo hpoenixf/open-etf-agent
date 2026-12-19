@@ -1,3 +1,4 @@
+import { LEGACY_CLOSE_TOOL } from '../data/tools.mts';
 import { createHash } from 'node:crypto';
 export const AUTO_RESEARCH_INTENT = 'auto-intent@1';
 export const DEEP_RESEARCH_CONTRACT = 'deep-evidence@1';
@@ -138,7 +139,8 @@ const EVIDENCE_NAMES = new Set<unknown>([
   'read_page',
   'read_pdf_page',
   'public_web_read',
-  'wind_fund_daily_close'
+  'query_data',
+  LEGACY_CLOSE_TOOL
 ]);
 export const hasResearchEvidence = (
   tools: readonly (string | { readonly name?: unknown } | null | undefined)[]

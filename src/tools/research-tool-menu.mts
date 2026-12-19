@@ -1,3 +1,4 @@
+import { LEGACY_CLOSE_TOOL, DATA_TOOL_LABELS } from '../data/tools.mts';
 import {
   hasResearchEvidence,
   readResearchIntent,
@@ -13,7 +14,7 @@ const families = Object.freeze({
   'web-read': ['public_web_read'],
   'web-search': ['public_web_search'],
   'linked-pdf': ['public_web_linked_pdf_page'],
-  'market-data': ['wind_fund_daily_close'],
+  'market-data': [LEGACY_CLOSE_TOOL],
   calculation: ['calculate_change'],
   chart: [
     'compute_chart_formula',
@@ -45,6 +46,7 @@ type ProjectionPhase = Readonly<{ controlled: boolean; rounds: number }>;
 type EligibleTool = Readonly<{ name: string }>;
 
 const controls = [
+  ...Object.keys(DATA_TOOL_LABELS),
   'ask_response',
   'update_research_needs',
   'read_note',
