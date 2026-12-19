@@ -1606,7 +1606,10 @@ async function drive(
                 dailyGuidance,
                 advisory,
                 filingSources,
-                requiredCitations
+                requiredCitations,
+                dailyBudget && !controller.signal.aborted && Date.now() < deadlineAt
+                  ? options.dailyPublisherPass?.(state.messages)
+                  : undefined
               ])
                 if (content) {
                   const guided: History = [

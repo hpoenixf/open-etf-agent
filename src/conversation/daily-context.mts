@@ -122,7 +122,7 @@ export function extendedBriefWindow(request: string, date: string, rawBrief: unk
   return { hours: brief.windowHours, start: shanghai(start), end: shanghai(cutoff) };
 }
 export type ExtendedWindow = ReturnType<typeof extendedBriefWindow>;
-function briefNewsBounds(request: string, date: string, brief: Brief) {
+export function briefNewsBounds(request: string, date: string, brief: Brief) {
   const { asOf } = brief;
   const label = dailyBriefLabel(request);
   if (!label) return;
