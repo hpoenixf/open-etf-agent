@@ -138,6 +138,8 @@ for (const prefix of ['', zh]) {
   const evalHtml = docs.get(evalPage);
   const productHtml = docs.get(productPage);
   const suiteHtml = docs.get(suitePage);
+  for (const fragment of ['npm install @fundlix/eval@0.1.0', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
+    assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
   assert.ok(evalHtml.includes('npm run demo:batch'), evalPage + ' runnable offline sample');
   assert.ok(evalHtml.includes('result.md') && evalHtml.includes('result.json'), evalPage + ' what to open');
   assert.ok(evalHtml.includes('href="https://github.com/hpoenixf/fundlix-eval"'), evalPage + ' public Eval');
