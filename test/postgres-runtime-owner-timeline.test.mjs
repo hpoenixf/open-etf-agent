@@ -1335,19 +1335,48 @@ test(
     assert.deepEqual(repeat.body, first.body);
     assert.equal((await post({ ...submit, rating: 1 })).status, 409);
     assert.equal((await get(b, sibling)).body.rating, null);
-    const cold = async () => {
-      const { stdout } = await promisify(execFile)(
+    const execute = promisify(execFile);
+    const cli = async (operation, write, project = projectId, useDatabase = true) => {
+      const options = [
+        '--project',
+        projectDir,
+        '--project-id',
+        project,
+        '--conversation',
+        conversationId,
+        '--message',
+        messageId
+      ];
+      if (write)
+        options.push(
+          '--revision',
+          String(write.revision),
+          '--answer-sha256',
+          write.bodySha256,
+          '--version',
+          String(write.version)
+        );
+      if (operation === 'set') options.push('--rating', String(write.rating));
+      const { stdout } = await execute(
         process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          "import {ownerAnswerFeedback} from './src/feedback/workspace.mts';console.log(JSON.stringify(await ownerAnswerFeedback(JSON.parse(process.argv[1]))))",
-          JSON.stringify({ projectDir, projectId, conversationId, messageId })
-        ],
-        { timeout: 12000 }
+        ['--no-experimental-sqlite', 'src/answer-feedback-cli.mjs', operation, ...options],
+        {
+          timeout: 12000,
+          env: useDatabase
+            ? {
+                OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+                OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: postgres
+              }
+            : {}
+        }
       );
       return JSON.parse(stdout);
     };
+    const cold = () => cli('get');
+    await assert.rejects(cli('get', undefined, projectId, false), {
+      code: 2,
+      stderr: 'PROJECT_POSTGRES_URL_REQUIRED\n'
+    });
     assert.deepEqual(await cold(), first.body);
     const retract = { ...first.body, rating: null };
     const withdrawn = await post(retract);
@@ -1355,6 +1384,36 @@ test(
     assert.deepEqual((await post(retract)).body, withdrawn.body);
     assert.equal((await post(submit)).status, 409);
     assert.deepEqual(await cold(), withdrawn.body);
+    for (const rating of [2, 4])
+      await assert.rejects(cli('set', { ...withdrawn.body, rating }), {
+        code: 2,
+        stderr: 'ANSWER_FEEDBACK_RATING_MUST_BE_1_3_5\n'
+      });
+    const other = await inspectResearchProject({ projectDir: f.projectDir(b) });
+    await assert.rejects(cli('get', undefined, other.projectId), {
+      code: 2,
+      stderr: 'PROJECT_POSTGRES_BINDING_MISMATCH\n'
+    });
+    await assert.rejects(cli('set', { ...withdrawn.body, bodySha256: '0'.repeat(64), rating: 3 }), {
+      code: 2,
+      stderr: 'ANSWER_FEEDBACK_STALE\n'
+    });
+    const notHelpful = { ...withdrawn.body, rating: 1 };
+    const cliFirst = await cli('set', notHelpful);
+    assert.deepEqual(cliFirst, { ...notHelpful, version: 3 });
+    assert.deepEqual(await cli('set', notHelpful), cliFirst);
+    assert.deepEqual((await get()).body, cliFirst);
+    const cliRequest = { ...cliFirst, rating: 3 };
+    const fromCli = await cli('set', cliRequest);
+    assert.deepEqual(fromCli, { ...cliRequest, version: 4 });
+    assert.deepEqual((await get()).body, fromCli);
+    const siblingView = await get(b, sibling);
+    assert.equal(siblingView.body.rating, null);
+    assert.equal(siblingView.body.version, 0);
+    const cliWithdraw = await cli('withdraw', fromCli);
+    assert.deepEqual(cliWithdraw, { ...fromCli, version: 5, rating: null });
+    assert.deepEqual((await get()).body, cliWithdraw);
+    await assert.rejects(cli('set', cliRequest), { code: 2, stderr: 'ANSWER_FEEDBACK_STALE\n' });
     if (playwright) {
       const { context, page, writes } = await ownerBrowser(t, f, a);
       await page.goto(
@@ -1364,13 +1423,13 @@ test(
       await card.getByText('评价这条回答', { exact: true }).click();
       await card.getByRole('button', { name: '有帮助', exact: true }).click();
       await card.getByText('已保存：有帮助。', { exact: true }).waitFor();
-      assert.deepEqual(await cold(), { ...target, version: 3, rating: 5 });
+      assert.deepEqual(await cold(), { ...target, version: 6, rating: 5 });
       await page.reload();
       await card.getByText('评价这条回答', { exact: true }).click();
       await card.getByText('已保存：有帮助。', { exact: true }).waitFor();
       await card.getByRole('button', { name: '撤回评价', exact: true }).click();
       await card.getByText('评价已撤回。', { exact: true }).waitFor();
-      assert.deepEqual(await cold(), { ...target, version: 4, rating: null });
+      assert.deepEqual(await cold(), { ...target, version: 7, rating: null });
       assert.deepEqual(writes, [url, url]);
       await context.close();
     }

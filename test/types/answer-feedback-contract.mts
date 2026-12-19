@@ -1,26 +1,12 @@
-import type { answerFeedback, FeedbackRecord } from '../../src/feedback/answer-feedback.mts';
-declare const run: typeof answerFeedback;
-const session = 'fixture';
-const identity = await run({ action: 'identity', session, runId: 'root' });
-const submission = {
-  action: 'submit',
-  session,
-  key: 'fixture',
-  runId: 'root',
-  rating: 4,
-  revision: identity.receipt.revision,
-  expectedHash: identity.receipt.payloadHash
-} as const;
-const feedback: FeedbackRecord = await run(submission);
-void run({ action: 'read', session, key: feedback.clientKey });
-void run({ action: 'withdraw', session, key: feedback.clientKey });
-// @ts-expect-error A publication identity is not a feedback record.
-void identity.rating;
-// @ts-expect-error Submission needs the expected original hash.
-void run({ action: 'submit', session, key: 'x', rating: 4, revision: 1, runId: 'root' });
-// @ts-expect-error Only three publication revisions exist.
-void run({ ...submission, revision: 4 });
-// @ts-expect-error Feedback ratings are one to five.
-void run({ ...submission, rating: 0 });
-// @ts-expect-error A withdrawal must name the original client key.
-void run({ action: 'withdraw', session });
+import type { ownerAnswerFeedback, WorkspaceFeedback } from '../../src/feedback/workspace.mts';
+declare const run: typeof ownerAnswerFeedback;
+const target = { projectDir: 'fixture', projectId: 'id', conversationId: 'a', messageId: 'b' };
+const base: WorkspaceFeedback = await run(target);
+void run(target, { ...base, rating: 5 } satisfies WorkspaceFeedback);
+void run(target, { ...base, rating: null } satisfies WorkspaceFeedback);
+// @ts-expect-error Public PostgreSQL feedback uses only 1, 3 and 5.
+const badRating: WorkspaceFeedback = { ...base, rating: 4 };
+// @ts-expect-error No free-form feedback reason is stored.
+const reason: WorkspaceFeedback = { ...base, reason: 'ignored' };
+// @ts-expect-error A feedback operation must explicitly target a Project and turn.
+void run({ projectDir: 'fixture', messageId: 'b' });
