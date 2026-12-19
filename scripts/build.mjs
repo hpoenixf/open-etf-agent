@@ -59,7 +59,7 @@ await copyFile(previewSource,previewTarget);
 // Package the explicit PostgreSQL migration without altering the portfolio preview or worker.
 const deployDirectory = join(workerDirectory, 'deploy');
 await mkdir(deployDirectory, {recursive:true}); await safeDirectory(deployDirectory);
-for (const migration of ['postgres-runtime.sql', 'postgres-research-delivery.sql', 'postgres-daily-watch.sql', 'postgres-jaeger-receipts.sql', 'postgres-research-follow-ups.sql', 'postgres-request-usage.sql', 'postgres-answer-feedback.sql']) {
+for (const migration of ['postgres-runtime.sql', 'postgres-research-delivery.sql', 'postgres-daily-watch.sql', 'postgres-jaeger-receipts.sql', 'postgres-research-follow-ups.sql', 'postgres-request-usage.sql', 'postgres-answer-feedback.sql', 'postgres-local-portfolio.sql']) {
 const migrationSource = join('scripts','deploy',migration);
 const migrationTarget = join(deployDirectory,migration);
 if (!(await lstat(migrationSource)).isFile()) throw new Error('Build accepts an ordinary PostgreSQL migration only');

@@ -1,9 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, lstat, chmod, symlink } from 'node:fs/promises';
+import {
+  mkdtemp,
+  readFile,
+  rm,
+  lstat,
+  chmod,
+  symlink,
+  writeFile,
+  mkdir,
+  rename,
+  readdir
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { portfolioPostgresFixture } from './fixtures/portfolio-postgres.mjs';
+const admin = portfolioPostgresFixture();
 import { createPortfolioLedger } from '../src/portfolio-ledger/store.mjs';
 import { createPortfolioConversationTool } from '../src/portfolio-ledger/query.mjs';
 
@@ -299,12 +311,11 @@ test('conversational queries return historical facts and immutable evidence, nev
 test('private storage refuses symlinks, permissive mode and corrupted confirmed data without resetting history', async (t) => {
   const { ledger, dir, directory } = await local(t);
   const imported = await importSnapshot(ledger, await fixture('january'));
-  const path = join(directory, 'portfolio.sqlite');
-  const db = new DatabaseSync(path);
-  db.prepare("UPDATE portfolio_versions SET input_json='{}' WHERE id=?").run(
-    imported.version.versionId
+  const synthetic = await admin().query(
+    "UPDATE open_etf_local_portfolio.versions SET input_json='{}' WHERE id=$1 AND draft_id=$2",
+    [imported.version.versionId, imported.version.draftId]
   );
-  db.close();
+  assert.equal(synthetic.rowCount, 1);
   await assert.rejects(ledger.overview(owner), /STORE_CORRUPT/);
   assert.equal((await ledger.history(owner)).versions.length, 1);
   await chmod(directory, 0o755);
@@ -319,4 +330,43 @@ test('private storage refuses symlinks, permissive mode and corrupted confirmed 
     authorize: () => ({ kind: 'owner', ownerId, workspaceId, portfolioAccess: true })
   });
   await assert.rejects(alias.overview(owner), /Unsafe directory/);
+});
+
+test('existing SQLite database or sidecar is never opened, changed, or converted', async (t) => {
+  const { ledger, directory } = await local(t);
+  await mkdir(directory, { mode: 0o700 });
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    const sentinel = join(directory, 'portfolio.sqlite' + suffix);
+    await writeFile(sentinel, 'synthetic sentinel', { mode: 0o600 });
+    await assert.rejects(ledger.history(owner), /PORTFOLIO_LEGACY_STORE_UNSUPPORTED/);
+    assert.deepEqual(await readdir(directory), ['portfolio.sqlite' + suffix]);
+    assert.equal(await readFile(sentinel, 'utf8'), 'synthetic sentinel');
+    await rm(sentinel);
+  }
+});
+test('a fresh private directory at the old pathname cannot inherit an existing portfolio', async (t) => {
+  const { ledger, directory, reopen } = await local(t);
+  await importSnapshot(ledger, await fixture('january'));
+  await rename(directory, directory + '.saved');
+  assert.deepEqual(await reopen().overview(owner), { status: 'empty' });
+  await rename(directory, directory + '.new');
+  await rename(directory + '.saved', directory);
+  assert.equal((await reopen().history(owner)).versions.length, 1);
+});
+
+test('one runtime role keeps two distinct private stores separate and cannot reopen either as a different owner', async (t) => {
+  const first = await local(t);
+  const second = await local(t);
+  const added = await importSnapshot(first.ledger, await fixture('january'));
+  assert.equal((await first.reopen().history(owner)).versions.length, 1);
+  assert.deepEqual(await second.ledger.overview(owner, { versionId: added.version.versionId }), {
+    status: 'empty'
+  });
+  const foreign = createPortfolioLedger({
+    directory: first.directory,
+    ownerId: 'other',
+    workspaceId,
+    authorize: () => ({ kind: 'owner', ownerId: 'other', workspaceId, portfolioAccess: true })
+  });
+  await assert.rejects(foreign.history(owner), /PORTFOLIO_SCOPE_MISMATCH/);
 });

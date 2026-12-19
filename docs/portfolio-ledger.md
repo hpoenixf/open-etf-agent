@@ -1,8 +1,21 @@
 # Private portfolio lifecycle CLI and read-only conversation tools
 
-The v1.0.26 candidate extends the v1.0.14 read-only portfolio foundation. It adds private immutable import versions, explicit anomaly review, dated comparisons and a read-only conversational adapter. All example account identifiers and amounts under `fixtures/portfolio-ledger` are synthetic. The implementation never fetches account balances or sends holdings to a model.
+The standalone ledger adds private immutable import versions, explicit anomaly review, dated comparisons and a read-only conversational adapter. All example account identifiers and amounts under `fixtures/portfolio-ledger` are synthetic. The implementation never fetches account balances or sends holdings to a model.
 
 Use a [supported Node.js version](../README.md#quickstart) and the repository's locked installation. After `npm run build`, the same entry is `node dist/src/portfolio-ledger/cli.mjs`. Run `node src/portfolio-ledger/cli.mjs help` for all commands. Keep the store outside this checkout, with mode 0700; input, review and composition files require mode 0600 and must belong to the local OS user. The CLI has no owner/visitor override flag.
+
+## Fresh PostgreSQL store (single operator)
+
+The persistent ledger needs a dedicated non-owner PostgreSQL role and a fresh schema. For a new installation, a database administrator runs:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v portfolio_role=YOUR_RUNTIME_ROLE \
+  -f scripts/deploy/postgres-local-portfolio.sql
+```
+
+Point `OPEN_ETF_AGENT_PORTFOLIO_DATABASE_URL` at that database using the runtime role (not the schema owner). Do not put a password in shell history. The CLI never installs the schema itself. Its private local `--store` directory holds an identity, not the holdings; the same directory, owner/workspace and database are required to reopen the ledger. A new directory at the same path starts empty. This is not a cross-host identity or shared, multi-tenant login. No migration or SQLite fallback is provided: do not point the new CLI at an old store. An old database or sidecar is left untouched.
+
+If you only want to try Fundlix without a database, use `npm run agent -- --case document-compare`; that demonstration does not persist a portfolio.
 
 ## Import and review
 
@@ -39,4 +52,4 @@ The host creates `createPortfolioLedger({directory,ownerId,workspaceId,authorize
 
 ## Acceptance and handoff
 
-Run `node --test test/portfolio-ledger-*.test.mjs`. This uses synthetic data, actual local SQLite transactions, new CLI processes and eight competing confirmers. The acceptance includes disordered dates, duplicate content, same-date corrections, missing NAV/values, overlapping funds, unchanged old reads, scope rejection before I/O and damaged-store refusal. It does not claim a real user's accounts, hosted authentication, a PostgreSQL migration or production rollout. Merge validation must bind the tool to the selected real owner/workspace and verify a denied visitor plus historical query on its persistent store.
+With native PostgreSQL server binaries installed (`pg_config --bindir` or an explicit `OPEN_ETF_TEST_PG_BIN`), run `node --test test/portfolio-ledger-*.test.mjs`. It starts temporary localhost-only PostgreSQL clusters with disposable restricted roles. This uses synthetic data, actual PostgreSQL transactions, new CLI processes and eight competing confirmers. The acceptance includes disordered dates, duplicate content, same-date corrections, missing NAV/values, overlapping funds, unchanged old reads, scope rejection before I/O and damaged-store refusal. It does not claim a real user's accounts, hosted authentication, a PostgreSQL migration or production rollout. Merge validation must bind the tool to the selected real owner/workspace and verify a denied visitor plus historical query on its persistent store.
