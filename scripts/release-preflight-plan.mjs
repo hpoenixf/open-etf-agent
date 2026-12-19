@@ -57,10 +57,10 @@ function read(path, maxBytes) {
 }
 const doc = (b) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b));
 
-function git(repo, ...args) {
+function gitOutput(repo, encoding, ...args) {
   const r = spawnSync('git', args, {
     cwd: repo,
-    encoding: 'utf8',
+    encoding,
     timeout: 5000,
     maxBuffer: 2 * 1024 * 1024,
     env: {
@@ -77,6 +77,7 @@ function git(repo, ...args) {
   require(r.status === 0, 'LOCAL_GIT_EVIDENCE_NOT_AVAILABLE');
   return r.stdout;
 }
+const git = (repo, ...args) => gitOutput(repo, 'utf8', ...args);
 const line = (v) => v.trim();
 const paths = (repo, a, b) =>
   new Set(
@@ -108,9 +109,84 @@ const boundedText = (v, n) =>
   v.length <= n &&
   !/[\r\n\u0000-\u001f]/u.test(v);
 
+// Unlike the release-evidence path allowlist, this must see every committed
+// path. Read canonical tree entries as NUL-delimited bytes, without checkout,
+// rename heuristics, filters or writing Git objects.
+function treeLeaves(repo, tree, malformed) {
+  const bytes = gitOutput(repo, 'buffer', 'ls-tree', '-r', '-t', '-z', '--full-tree', tree);
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const leaves = new Map(),
+    directories = new Set(),
+    previous = new Map();
+  let start = 0,
+    count = 0;
+  while (start < bytes.length) {
+    const end = bytes.indexOf(0, start);
+    const tab = bytes.indexOf(9, start);
+    require(end > start &&
+      tab > start &&
+      tab < end &&
+      end - tab <= 4097 &&
+      ++count <= 16384, malformed);
+    const entry = bytes.subarray(start, tab).toString('latin1');
+    const match =
+      /^(040000 tree|100644 blob|100755 blob|120000 blob|160000 commit) ([a-f0-9]{40})$/u.exec(
+        entry
+      );
+    require(match && match[2] !== '0'.repeat(40), malformed);
+    let path;
+    try {
+      path = decoder.decode(bytes.subarray(tab + 1, end));
+    } catch {
+      require(false, malformed);
+    }
+    require(!/[\u0000-\u001f\u007f\\]/u.test(path) &&
+      path
+        .split('/')
+        .every((p) => p && p !== '.' && p !== '..' && p.toLowerCase() !== '.git'), malformed);
+    const split = path.lastIndexOf('/');
+    const parent = split < 0 ? '' : path.slice(0, split);
+    const isTree = match[1] === '040000 tree';
+    const key = Buffer.from(path.slice(split + 1) + (isTree ? '/' : ''));
+    const last = previous.get(parent);
+    require((!parent || directories.has(parent)) &&
+      !leaves.has(path) &&
+      !directories.has(path) &&
+      (!last || Buffer.compare(last, key) < 0), malformed);
+    previous.set(parent, key);
+    if (isTree) directories.add(path);
+    else leaves.set(path, entry);
+    start = end + 1;
+  }
+  // Git normally tracks no empty directories. Reject an explicitly inserted
+  // empty tree so equality of the selected leaves also proves tree structure.
+  require([...directories].every((p) => previous.has(p)), malformed);
+  return leaves;
+}
+
+function verifyCleanBackMerge(repo, baseTree, mainTree, stableTree, actualTree) {
+  const [base, main, stable, actual] = [baseTree, mainTree, stableTree, actualTree].map((tree) =>
+    treeLeaves(repo, tree, 'RELEASE_BACKMERGE_TREE_INVALID')
+  );
+  for (const path of new Set([
+    ...base.keys(),
+    ...main.keys(),
+    ...stable.keys(),
+    ...actual.keys()
+  ])) {
+    const b = base.get(path),
+      m = main.get(path),
+      s = stable.get(path);
+    require(m === s || m === b || s === b, 'RELEASE_BACKMERGE_PATH_CONFLICT');
+    const expected = m === s ? m : m === b ? s : m;
+    require(actual.get(path) === expected, 'RELEASE_BACKMERGE_TREE_MISMATCH');
+  }
+}
+
 // Both readers use the exact stable tag plus the same bounded first-parent
 // attribution range. A content-identical release back-merge is a boundary,
-// never a new release change. A side branch alone is not a release boundary.
+// never a new release change. A differing back-merge must independently
+// prove its exact tree; a side branch alone is not a release boundary.
 function firstParentReleaseRange(repo, prior, candidate) {
   const noBoundary = 'STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY';
   require(hex.test(prior) && hex.test(candidate) && prior !== candidate, noBoundary);
@@ -146,9 +222,21 @@ function firstParentReleaseRange(repo, prior, candidate) {
   require(backMerges.length === 1 && backMerges[0].index > 0, noBoundary);
   const anchor = backMerges[0];
   const stableTree = line(git(repo, 'rev-parse', '--verify', prior + '^{tree}'));
-  require(hex.test(stableTree) && anchor.tree === stableTree, noBoundary);
+  require(hex.test(stableTree), noBoundary);
   git(repo, 'merge-base', '--is-ancestor', prior, candidate);
-  return history.slice(0, anchor.index).map((row) => row.sha);
+  const newer = history.slice(0, anchor.index);
+  if (anchor.tree === stableTree) return newer.map((row) => row.sha);
+
+  const main = history[anchor.index + 1];
+  require(main?.sha === anchor.parents[0], noBoundary);
+  const base = line(git(repo, 'merge-base', '--all', main.sha, prior));
+  require(hex.test(base), 'RELEASE_BACKMERGE_BASE_NOT_UNIQUE');
+  const from = history.findIndex((row, i) => i > anchor.index && row.sha === base);
+  require(from > anchor.index, 'RELEASE_BACKMERGE_BASE_NOT_ON_MAIN');
+  verifyCleanBackMerge(repo, history[from].tree, main.tree, stableTree, anchor.tree);
+  // Keep main's own commits after the common base, but never attribute a
+  // case or a PR to the mechanical release anchor or the tag-side commits.
+  return [...newer, ...history.slice(anchor.index + 1, from)].map((row) => row.sha);
 }
 
 export const releasePlanEvidence = Object.freeze({

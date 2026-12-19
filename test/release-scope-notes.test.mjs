@@ -38,7 +38,8 @@ function make(t, backMerge = false) {
   git('config', 'user.name', 'Synthetic reviewer');
   git('config', 'user.email', 'fixture@example.invalid');
   put('package.json', '{"version":"1.4.1"}\n');
-  let boundary = null;
+  let boundary = null,
+    mainChange = null;
   if (backMerge) {
     commit('Shared fixture');
     git('switch', '-qc', 'stable-release');
@@ -48,6 +49,10 @@ function make(t, backMerge = false) {
   git('tag', 'v1.4.1');
   if (backMerge) {
     git('switch', '-q', 'main');
+    if (backMerge === 'different-tree') {
+      put('main-only.md', 'Main-owned work between release and back-merge');
+      mainChange = commit('Main-only scope (#604)');
+    }
     git('merge', '--no-ff', '-qm', 'Back-merge release', 'stable-release');
     boundary = git('rev-parse', 'HEAD');
   }
@@ -87,7 +92,18 @@ function make(t, backMerge = false) {
       rubricVersion: '2',
       promptSha256: sha,
       rubricSha256: rubric,
-      ...(i >= 6 ? { change: changes[i - 6] } : {})
+      ...(i >= 6
+        ? {
+            change:
+              i === 6 && mainChange
+                ? {
+                    path: 'main-only.md',
+                    commit: mainChange,
+                    assertion: 'Review concurrent main work'
+                  }
+                : changes[i - 6]
+          }
+        : {})
     }))
   };
   const planBytes = Buffer.from(JSON.stringify(plan)),
@@ -114,9 +130,21 @@ function make(t, backMerge = false) {
         { issue: 452, relation: 'refs' }
       ]),
       makePr(602, changes[1].commit, []),
-      makePr(603, reverted, [])
+      makePr(603, reverted, []),
+      ...(mainChange ? [makePr(604, mainChange, [])] : [])
     ],
     entries: [
+      ...(mainChange
+        ? [
+            {
+              commit: mainChange,
+              pr: 604,
+              category: 'Features',
+              title: 'Retained main-only work',
+              paths: ['main-only.md']
+            }
+          ]
+        : []),
       ...changes.map((c, i) => ({
         commit: c.commit,
         pr: i < 2 ? 601 + i : null,
@@ -204,6 +232,18 @@ test('same-tree stable back-merge is not a notes entry and outside the PR scope'
   assert.throws(
     () => releaseNotes({ repo, planBytes, evidence: { ...evidence, pulls } }),
     /PR_STALE_OR_INVALID/
+  );
+});
+
+test('notes require real concurrent-main PRs while omitting the clean unlike back-merge', (t) => {
+  const { repo, planBytes, evidence, boundary } = make(t, 'different-tree');
+  const notes = releaseNotes({ repo, planBytes, evidence });
+  assert.match(notes, /Retained main-only work[\s\S]*PR \[#604\]/u);
+  assert.ok(!notes.includes(boundary));
+  const missing = { ...evidence, entries: evidence.entries.filter((r) => r.pr !== 604) };
+  assert.throws(
+    () => releaseNotes({ repo, planBytes, evidence: missing }),
+    /SCOPE_FIRST_PARENT_COVERAGE/
   );
 });
 
