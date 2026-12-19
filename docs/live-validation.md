@@ -1,5 +1,7 @@
 # Explicit, bounded live validation
 
+**For new Fundlix releases, follow the [current release acceptance workflow](release-workflow.md#release-acceptance-for-new-fundlix-versions).** The pinned runner, old shared-ledger rules and dated campaigns below describe historical validation and evidence reuse for those campaigns. They are not steps in the current per-release Astra and original-answer workflow; in particular, they add no usage or receipt requirement to new release acceptance.
+
 Default `npm test`, `npm run build` and `npm run demo` remain offline. The explicit runner requires **your own** provider, synthetic-data and cost authorization; no previous operator's private ceiling is inherited. No command reads a real config or starts a request by default.
 
 Use Node 26.11.1. Select a clean baseline repository root checked out at one of the fixed original or read-back remote commits in `scripts/live-version-pins.json`; do not overwrite uncommitted work. The CLI never switches revisions itself. Every source/fixture blob is checked before code import. Published and original commits have different IDs but independently verified identical trees. Unknown commits, wrong version selections, dirty worktrees and non-root directories are rejected before network dispatch.
@@ -22,6 +24,7 @@ Tests inject a test-owned Git identity/status executable while hashing an immuta
 
 <a id="release-qualification"></a>
 <a id="fresh-v07-v18-campaign-20261103"></a>
+
 ## 2026-11-03 · Explicit fresh v0.7–v0.18 campaign
 
 This dated user-directed campaign overrides evidence-reuse shortcuts **for v0.7 through v0.18 only**. Execute **ten fresh real-provider tasks for each version**, in version order starting with v0.7, on that version's fixed applicable source and supported real workflow. Earlier successful tasks, old ten-task receipts, the v0.17/v0.18 five-task cohorts and unfinished supplements remain historical evidence; none supplies this campaign's numerator or replaces a new task.
@@ -49,6 +52,7 @@ Record the plan in the existing version's Spec/verification evidence, not a seco
 - How Runtime task completion, required-mechanism coverage and anomaly handling will be assessed **separately**. Model factual correctness, prose quality, relevance and usefulness may be recorded as optional content observations, but do not enter this recheck's success numerator, denominator or release decision. Do not introduce a semantic grader or require answer-quality review to finish Runtime acceptance.
 
 <a id="normal-end-to-end-floor-at-least-80"></a>
+
 ### Normal end-to-end gate: exactly ten real tasks, at least nine successes
 
 An eligible success satisfies all three mechanical conditions within the frozen deadline and limits: **(1)** the original Runtime receives and accepts a valid response from the selected model/provider, **(2)** it completes the pre-registered basic workflow and required mechanisms for that version, and **(3)** it actually publishes an answer/report with original-output evidence and successful readback. HTTP 200, process exit, a terminal Run or a tool call alone is insufficient. Missing required output or unreadable delivery fails the workflow; model factual or wording mistakes in a successfully delivered answer are not Runtime failures. Safely stopping without completing the required basic workflow demonstrates exception handling, not normal completion. A valid model refusal is judged by these same mechanical conditions, not by whether the evaluator likes its content.
@@ -97,7 +101,6 @@ A release decision links the complete frozen normal batch, separate anomaly/safe
 - `runPinnedValidation` injects the controlled transport into the exact frozen Gateway/Runtime. It checks real report bytes after return and retains typed proposal-shape diagnostics without logging arbitrary text or authorization headers.
 
 The [first-batch record](verification/live-v01-v05-first-batch.md) distinguishes Runtime behavior, actual file receipts, subscription billing and historical model-prose observations. Its Runtime-only acceptance policy was the historical 2026-10-27 scope; the dated release amendment above now governs normal real-task qualification and earlier-version rechecks. This legacy runner by itself makes no task-success-rate or semantic-success assertion.
-
 
 ## Mechanical publication decision and fixture-only boundaries
 

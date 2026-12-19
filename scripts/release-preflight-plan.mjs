@@ -1,0 +1,397 @@
+// #499: freeze the next release's 3+3+4 plan. No model, publishing, or remote lookups.
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const evalCommit = '5d5c7f2f83ba06f8aa537e71c360c398e110284a';
+const evalPins = {
+  'src/frozen-selection.mjs': 'b612150d0ae1cc02089e404cf3eb79c3bbccddec604791b9d91bb64108bc1ca2',
+  'src/evaluate.mjs': '8b5ea348b81ecabe06ead5a8ae09aa2b9dba2ac7472637ec05cfa2b991ff3ae9'
+};
+// Three fixed fundamentals: same identity, exact original prompt and v2 rubric.
+const fundamentals = [
+  [
+    'lantern-envelope',
+    '1',
+    '917ab6c107db999b1c5a4fb0223827ec5e83b55031d11e4382095e472b6f08bb',
+    '1197b472fa8700bb49f013438a7a9a2b12d22ceee786b501e5246ec13b81581d'
+  ],
+  [
+    'asof-stale',
+    '1',
+    '9a9dcbe686c290fcbd336487ccc3cec8cf0b242f3c1e692bc6c476e9b1b973fa',
+    '6e43795055d71ea3b1762dbce6998e2b422aa564779a066a4606180c3fc79c90'
+  ],
+  [
+    'missing-holdings',
+    '1',
+    '72df519693477ee8c70e6861f8d312b3317c64787b620cb1c597157eea5a1c7f',
+    '2ec02ef2e545bc81c83c4f0ed70a5fe130b2e6ff95a04a89f84b7f1208e65c69'
+  ]
+];
+const basics = fundamentals.map(([caseId]) => caseId);
+const rubricMode = 'single-line-optional-terminal-zh-period';
+const stable = /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/;
+const hex = /^[a-f0-9]{40}$/;
+const id = /^[a-z][a-z0-9-]{0,63}$/;
+const digest = (b) => createHash('sha256').update(b).digest('hex');
+const json = (v) => JSON.stringify(v, null, 2) + '\n';
+const require = (condition, code) => {
+  if (!condition) throw Error(code);
+};
+const shape = (v, fields) =>
+  v &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  Object.keys(v).length === fields.length &&
+  fields.every((k) => Object.hasOwn(v, k));
+
+function read(path, maxBytes) {
+  const st = statSync(path);
+  require(st.isFile() && st.size <= maxBytes, 'INPUT_FILE_TOO_LARGE_OR_NOT_REGULAR');
+  const b = readFileSync(path);
+  require(b.length <= maxBytes, 'INPUT_FILE_TOO_LARGE_OR_NOT_REGULAR');
+  return b;
+}
+const doc = (b) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b));
+
+function git(repo, ...args) {
+  const r = spawnSync('git', args, {
+    cwd: repo,
+    encoding: 'utf8',
+    timeout: 5000,
+    maxBuffer: 2 * 1024 * 1024,
+    env: {
+      PATH: process.env.PATH,
+      LANG: 'C',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null'
+    }
+  });
+  require(r.status === 0, 'LOCAL_GIT_EVIDENCE_NOT_AVAILABLE');
+  return r.stdout;
+}
+const line = (v) => v.trim();
+const paths = (repo, a, b) =>
+  new Set(
+    git(
+      repo,
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--no-renames',
+      '--name-only',
+      '-z',
+      a,
+      b,
+      '--'
+    )
+      .split('\0')
+      .filter(Boolean)
+  );
+const safePath = (v) =>
+  typeof v === 'string' &&
+  v.length <= 260 &&
+  /^[a-zA-Z0-9._/-]+$/.test(v) &&
+  v.split('/').every((x) => x && x !== '.' && x !== '..' && x !== '.git');
+const versionRank = (s) => s.split('.').reduce((n, p) => n * 1000000000n + BigInt(p), 0n);
+const boundedText = (v, n) =>
+  typeof v === 'string' &&
+  v === v.trim() &&
+  v.length >= 8 &&
+  v.length <= n &&
+  !/[\r\n\u0000-\u001f]/u.test(v);
+
+export const releasePlanEvidence = Object.freeze({
+  boundedText,
+  digest,
+  git,
+  hex,
+  id,
+  paths,
+  read,
+  require,
+  safePath,
+  shape,
+  stable
+});
+
+async function evalSelection(root) {
+  // Authenticate the two files that constitute the selection module, not the
+  // path label or caller-controlled checkout. Import only these verified
+  // in-memory bytes; no other files from the Eval checkout are executed.
+  const source = {};
+  for (const [path, expected] of Object.entries(evalPins)) {
+    const b = read(resolve(root, path), 32 * 1024);
+    require(digest(b) === expected, 'EVAL_SELECTION_SOURCE_MISMATCH');
+    source[path] = new TextDecoder('utf-8', { fatal: true }).decode(b);
+  }
+  const url = (s) => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
+  const importLine = "from './evaluate.mjs';",
+    selection = source['src/frozen-selection.mjs'];
+  require(selection.split(importLine).length === 2, 'EVAL_SELECTION_SOURCE_MISMATCH');
+  return import(
+    url(
+      selection.replace(importLine, 'from ' + JSON.stringify(url(source['src/evaluate.mjs'])) + ';')
+    )
+  );
+}
+
+export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
+  require(shape(request, [
+    'schema',
+    'version',
+    'previousTag',
+    'candidateSha',
+    'poolVersion',
+    'seed',
+    'poolCaseIds',
+    'changes'
+  ]) && request.schema === 'fundlix-release-preflight-request@2', 'INVALID_PLAN_REQUEST');
+  const { version, previousTag, candidateSha, poolVersion, seed, poolCaseIds, changes } = request;
+  require(typeof version === 'string' &&
+    stable.test(version) &&
+    typeof previousTag === 'string' &&
+    previousTag.startsWith('v') &&
+    stable.test(previousTag.slice(1)) &&
+    versionRank(version) > versionRank(previousTag.slice(1)), 'VERSION_BASELINE_MISMATCH');
+  require(typeof candidateSha === 'string' && hex.test(candidateSha), 'INVALID_CANDIDATE');
+  require(typeof poolVersion === 'string' &&
+    /^[A-Za-z0-9._-]{1,64}$/.test(poolVersion) &&
+    typeof seed === 'string' &&
+    /^[A-Za-z0-9._-]{1,128}$/.test(seed), 'INVALID_POOL_OR_SEED');
+  require(Array.isArray(poolCaseIds) &&
+    poolCaseIds.length >= 3 &&
+    poolCaseIds.length <= 193 &&
+    poolCaseIds.every((x) => typeof x === 'string' && id.test(x)) &&
+    new Set(poolCaseIds).size === poolCaseIds.length, 'INVALID_SEEDED_POOL');
+  require(Array.isArray(changes) &&
+    changes.length === 4 &&
+    changes.every(
+      (x) =>
+        shape(x, ['caseId', 'commit', 'path', 'assertion']) &&
+        typeof x.caseId === 'string' &&
+        id.test(x.caseId) &&
+        typeof x.commit === 'string' &&
+        hex.test(x.commit) &&
+        safePath(x.path) &&
+        boundedText(x.assertion, 320)
+    ), 'INVALID_FOUR_CHANGE_CASES');
+  const declared = [...basics, ...poolCaseIds, ...changes.map((x) => x.caseId)];
+  require(new Set(declared).size === declared.length, 'OVERLAPPING_OR_DUPLICATE_CASE_IDS');
+
+  const priorSha = line(
+    git(repo, 'rev-parse', '--verify', 'refs/tags/' + previousTag + '^{commit}')
+  );
+  const actual = line(git(repo, 'rev-parse', '--verify', candidateSha + '^{commit}'));
+  require(actual === candidateSha &&
+    hex.test(priorSha) &&
+    priorSha !== actual, 'INVALID_GIT_RANGE');
+  const history = git(repo, 'rev-list', '--first-parent', '--max-count=4097', actual)
+    .trim()
+    .split('\n');
+  const i = history.indexOf(priorSha);
+  require(i > 0 && i <= 4096, 'STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY');
+  const baselinePackage = doc(Buffer.from(git(repo, 'show', priorSha + ':package.json')));
+  const candidatePackage = doc(Buffer.from(git(repo, 'show', actual + ':package.json')));
+  require(baselinePackage.version === previousTag.slice(1) &&
+    [baselinePackage.version, version].includes(
+      candidatePackage.version
+    ), 'PACKAGE_VERSION_DOES_NOT_MATCH_BASELINE_OR_REQUEST');
+  const firstParent = new Set(history.slice(0, i)),
+    net = paths(repo, priorSha, actual),
+    pathCache = new Map();
+  for (const c of changes) {
+    require(firstParent.has(c.commit), 'CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE');
+    if (!pathCache.has(c.commit)) pathCache.set(c.commit, paths(repo, c.commit + '^1', c.commit));
+    require(net.has(c.path) &&
+      pathCache.get(c.commit).has(c.path), 'CHANGE_PATH_NOT_IN_COMMIT_AND_NET_DIFF');
+  }
+
+  const book = doc(casebookBytes),
+    { freezeSelection, selectionJson } = await evalSelection(evalRoot);
+  require(Array.isArray(book?.cases) &&
+    book.cases.length <= 200 &&
+    book.cases.every(
+      (c) => c?.rubric?.version === '2' && c.rubric.lineMatch === rubricMode
+    ), 'EXPECTED_TERMINAL_PERIOD_RUBRIC_V2');
+  const cases = new Map(book.cases.map((c) => [c.id, c]));
+  require(declared.every((x) => cases.has(x)), 'CASE_NOT_IN_VERSIONED_BOOK');
+  for (const [caseId, version, promptHash, rubricHash] of fundamentals) {
+    const c = cases.get(caseId);
+    require(c.version === version &&
+      digest(c.prompt) === promptHash &&
+      digest(selectionJson(c.rubric)) === rubricHash, 'FIXED_FUNDAMENTAL_CONTENT_CHANGED');
+  }
+
+  // Reuse Eval's deterministic selector for all three strata. Full-sized
+  // basics and change strata retain every prescribed case; only the bank is drawn.
+  const strata = {
+    schema: 'fundlix-eval-strata@1',
+    strata: [
+      { id: 'fixed', count: 3, candidates: basics },
+      { id: 'seeded', count: 3, candidates: poolCaseIds },
+      { id: 'changes', count: 4, candidates: changes.map((x) => x.caseId) }
+    ]
+  };
+  const selection = freezeSelection(book, strata, seed),
+    selected = selection.strata.find((s) => s.id === 'seeded').selected,
+    frozen = selectionJson(selection);
+  const row = (caseId, group) => {
+    const c = cases.get(caseId);
+    return {
+      caseId,
+      group,
+      caseVersion: c.version,
+      rubricVersion: c.rubric.version,
+      promptSha256: digest(c.prompt),
+      rubricSha256: digest(selectionJson(c.rubric))
+    };
+  };
+  const plan = {
+    schema: 'fundlix-release-preflight-plan@2',
+    version,
+    previousTag,
+    previousSha: priorSha,
+    candidateSha,
+    candidateTree: line(git(repo, 'rev-parse', actual + '^{tree}')),
+    profile: {
+      model: 'gpt-6.3-astra',
+      maxRequestsPerCase: 1,
+      maxRequestsPerVersion: 100,
+      defaultRubric: rubricMode
+    },
+    eval: {
+      sourceCommit: evalCommit,
+      casebookSha256: digest(casebookBytes),
+      poolVersion,
+      selectionSha256: digest(frozen)
+    },
+    cases: [
+      ...basics.map((x) => row(x, 'fixed')),
+      ...selected.map((x) => row(x, 'seeded')),
+      ...[...changes]
+        .sort((a, b) => (a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : 0))
+        .map(({ caseId, ...change }) => ({ ...row(caseId, 'change'), change }))
+    ],
+    selection
+  };
+  require(plan.cases.length === 10 &&
+    new Set(plan.cases.map((x) => x.caseId)).size === 10, 'INVALID_FINAL_TEN_CASES');
+  return plan;
+}
+
+// Projection only: the verified plan owns membership and order, never the bank's
+// order. Only its exact v2 source case objects are copied, with no rubric edit.
+async function prepareNative(plan, casebookBytes, evalRoot, batch, runPrefix) {
+  require(digest(casebookBytes) === plan.eval.casebookSha256, 'NATIVE_SOURCE_BANK_MISMATCH');
+  require(/^[a-z0-9][a-z0-9-]{0,61}$/.test(runPrefix), 'NATIVE_RUN_PREFIX_INVALID');
+  const source = doc(casebookBytes),
+    { selectionJson } = await evalSelection(evalRoot);
+  const lookup = new Map(source.cases.map((c) => [c.id, c]));
+  const manifest = {
+    schema: 'fundlix-cli-report-manifest@1',
+    sourceType: 'operator-capture',
+    cases: []
+  };
+  const book = { schema: source.schema, cases: [] },
+    tasks = [];
+  for (const row of plan.cases) {
+    const item = lookup.get(row.caseId);
+    require(item &&
+      /^[1-9][0-9]{0,39}$/.test(item.version) &&
+      item.version === row.caseVersion &&
+      item.rubric.version === row.rubricVersion &&
+      digest(item.prompt) === row.promptSha256 &&
+      digest(selectionJson(item.rubric)) === row.rubricSha256, 'NATIVE_CASE_FINGERPRINT_MISMATCH');
+    const task = {
+      caseId: row.caseId,
+      runId: runPrefix + '-' + row.caseId,
+      promptSha256: row.promptSha256,
+      questionFile: 'questions/' + row.caseId + '.txt',
+      reportFile: 'reports/' + row.caseId + '.report.json',
+      action: 'submit'
+    };
+    book.cases.push(item);
+    tasks.push(task);
+    manifest.cases.push({
+      caseId: row.caseId,
+      caseVersion: row.caseVersion,
+      rubricVersion: row.rubricVersion,
+      promptSha256: task.promptSha256,
+      runId: task.runId,
+      report: null
+    });
+  }
+  const projected = json(book),
+    casebookSha256 = digest(projected);
+  require(resolve(batch) === batch &&
+    realpathSync(dirname(batch)) === dirname(batch), 'NATIVE_BATCH_PATH_INVALID');
+  const write = (file, data) => writeFileSync(join(batch, file), data, { flag: 'wx', mode: 0o600 });
+  // A fresh owner-only directory prevents rebinding a previous batch. Publish
+  // the manifest last so a partial write cannot be mistaken for a ready handoff.
+  mkdirSync(batch, { mode: 0o700 });
+  for (const path of ['questions', 'reports']) mkdirSync(join(batch, path), { mode: 0o700 });
+  write('release-casebook.json', projected);
+  for (const [i, task] of tasks.entries()) write(task.questionFile, book.cases[i].prompt);
+  write('tasks.json', json({ casebookSha256, tasks }));
+  write('manifest.json', json(manifest));
+  return casebookSha256;
+}
+
+async function main([
+  action,
+  repo,
+  evalRoot,
+  requestPath,
+  casebookPath,
+  planPath,
+  batch,
+  prefix,
+  ...extra
+]) {
+  require(['build', 'verify', 'prepare-native'].includes(action) &&
+    [repo, evalRoot, requestPath, casebookPath].every((p) => p && isAbsolute(p)) &&
+    !extra.length &&
+    (action === 'build' ? planPath === undefined : planPath && isAbsolute(planPath)) &&
+    (action === 'prepare-native'
+      ? batch && isAbsolute(batch) && typeof prefix === 'string'
+      : batch === undefined), 'USAGE');
+  const casebookBytes = read(casebookPath, 2 * 1024 * 1024);
+  const p = await buildPlan({
+    repo,
+    evalRoot,
+    request: doc(read(requestPath, 64 * 1024)),
+    casebookBytes
+  });
+  const bytes = json(p);
+  if (action === 'build') {
+    process.stdout.write(bytes);
+    return;
+  }
+  require(read(planPath, 256 * 1024).equals(Buffer.from(bytes)), 'FROZEN_PLAN_MISMATCH');
+  const verified = { valid: true, planSha256: digest(bytes), planned: 10 };
+  if (action === 'prepare-native') {
+    const casebookSha256 = await prepareNative(p, casebookBytes, evalRoot, batch, prefix);
+    process.stdout.write(json({ ...verified, casebookSha256 }));
+    return;
+  }
+  process.stdout.write(json(verified));
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).catch((e) => {
+    const code =
+      typeof e?.message === 'string' && /^[A-Z_]+$/.test(e.message)
+        ? e.message
+        : e?.code === 'EEXIST'
+          ? 'NATIVE_BATCH_MUST_BE_NEW'
+          : 'INVALID_OR_UNVERIFIED_PLAN';
+    process.stderr.write('Fundlix release preflight: ' + code + '\n');
+    process.exitCode = 1;
+  });
+}
