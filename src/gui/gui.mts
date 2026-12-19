@@ -1,3 +1,4 @@
+import { privateHoldingIntent } from './portfolio-intent.mts';
 import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
@@ -682,9 +683,247 @@ function formDraft(): Draft {
     ...selectedTurnSkill()
   };
 }
+
+type Interest = { market: string; code: string; share: string };
+type Panel = {
+  scope: { items: { fund: Interest; origins: string[] }[] };
+  unresolved: number | null;
+  versions?: { version: string; asOf: string }[];
+  board?: {
+    asOf: string;
+    version: string;
+    covered: number;
+    total: number;
+    counts: Record<string, number>;
+    items: {
+      key: string;
+      group: string;
+      reasons: string[];
+      evidence: { id: string; text: string }[];
+    }[];
+    pending: { source: string; received: string; fund: Interest }[];
+  };
+};
+function portfolioPanel(scope: string) {
+  const dialog = make('dialog');
+  dialog.id = 'portfolio-panel';
+  dialog.setAttribute('aria-label', '自选与复盘');
+  const close = make('button', '关闭', 'secondary');
+  close.onclick = () => dialog.close();
+  const header = make('header');
+  header.append(make('h2', '自选与复盘'), close);
+  const body = make('section');
+  dialog.append(header, body);
+  const hide = () => {
+    if (document.hidden) dialog.close();
+  };
+  dialog.onclose = () => {
+    document.removeEventListener('visibilitychange', hide);
+    dialog.remove();
+  };
+  document.addEventListener('visibilitychange', hide);
+  document.body.append(dialog);
+  dialog.showModal();
+  let busy = false;
+  async function refresh(request: unknown) {
+    if (busy) return;
+    busy = true;
+    body.replaceChildren(make('p', '读取中…'));
+    try {
+      const data = await api<Panel>('/api/owner/portfolio/panel', request, 12000, scope);
+      if (!dialog.open) return;
+      body.replaceChildren(make('p', '自选只记录研究兴趣，不计入持仓金额或风险权重。', 'muted'));
+      const form = make('form'),
+        market = make('select'),
+        code = make('input'),
+        share = make('input');
+      market.setAttribute('aria-label', '市场');
+      for (const name of ['SSE', 'SZSE', 'CN-OTC', 'HKEX']) market.add(new Option(name, name));
+      code.placeholder = '基金代码';
+      code.required = true;
+      code.pattern = '[0-9]{5,6}';
+      code.setAttribute('aria-label', '基金代码');
+      share.placeholder = '份额类别';
+      share.required = true;
+      share.setAttribute('aria-label', '份额类别');
+      share.maxLength = 12;
+      form.append(market, code, share, make('button', '加入自选'));
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        void refresh({
+          action: 'add',
+          fund: { market: market.value, code: code.value, share: share.value.trim().toUpperCase() }
+        });
+      };
+      body.append(form, make('h3', '研究范围 · ' + data.scope.items.length));
+      if (data.unresolved === null)
+        body.append(make('p', '持仓未授权或不可用，仅显示自选。', 'muted'));
+      else if (data.unresolved)
+        body.append(make('p', data.unresolved + ' 项持仓缺少明确市场或份额，暂未合并。', 'muted'));
+      for (const { fund, origins } of data.scope.items) {
+        const line = make(
+          'p',
+          fund.market +
+            ' ' +
+            fund.code +
+            ' ' +
+            fund.share +
+            ' · ' +
+            origins.map((x) => (x === 'manual' ? '手动自选' : '已确认持仓')).join('、')
+        );
+        if (origins.includes('manual')) {
+          const remove = make('button', '移除自选', 'secondary');
+          remove.onclick = () => void refresh({ action: 'remove', fund });
+          line.append(remove);
+        }
+        body.append(line);
+      }
+      const b = data.board;
+      if (!b) {
+        body.append(make('p', '暂无获准查看的复盘报告。', 'muted'));
+        return;
+      }
+      const versions = make('select');
+      versions.setAttribute('aria-label', '复盘日期');
+      for (const v of data.versions ?? [])
+        versions.add(new Option(v.asOf + ' · ' + v.version, v.version));
+      versions.value = b.version;
+      versions.onchange = () => void refresh({ action: 'view', version: versions.value });
+      body.append(make('h3', '复盘 · 资料覆盖 ' + b.covered + ' / ' + b.total), versions);
+      const labels: Record<string, string> = {
+        review: '需核对',
+        changed: '已有变化',
+        unchanged: '无变化',
+        insufficient: '资料不足',
+        breach: '硬约束超限'
+      };
+      for (const group of ['review', 'changed', 'unchanged', 'insufficient']) {
+        body.append(make('h4', labels[group] + ' · ' + b.counts[group]));
+        for (const r of b.items.filter((r) => r.group === group)) {
+          const details = make('details');
+          details.append(
+            make('summary', r.key + ' · ' + r.reasons.map((k) => labels[k]).join('、'))
+          );
+          for (const source of r.evidence)
+            details.append(make('strong', source.id), make('pre', source.text));
+          body.append(details);
+        }
+      }
+      for (const arrival of b.pending)
+        body.append(
+          make(
+            'p',
+            '待复核 · ' + arrival.fund.code + ' · ' + arrival.source + ' · ' + arrival.received
+          )
+        );
+    } catch {
+      body.replaceChildren(make('p', '未能读取或修改自选，请核对登录、市场、代码和份额。'));
+    } finally {
+      busy = false;
+    }
+  }
+  void refresh({ action: 'view' });
+}
+type LocalHoldings = {
+  status: string;
+  message?: string;
+  answer?: string;
+  scopeLabel?: string;
+  snapshots?: {
+    asOf: string;
+    currency: string;
+    versionId: string;
+    complete: boolean;
+    missingValue: number;
+    missingUnits: number;
+    missingNav: number;
+  }[];
+  rows?: { accountId: string; fundCode: string; units: string | null; valueCents: number | null }[];
+  changes?: { rowId: string; shareDelta: string | null; totalDeltaCents: number | null }[];
+};
+async function localHoldings(question: string, scope: string) {
+  const data = await api<LocalHoldings>('/api/owner/portfolio/query', { question }, 12000, scope);
+  if (data.status !== 'available') {
+    message(data.message ?? '无法读取持仓，未调用模型。');
+    return;
+  }
+  const dialog = make('dialog');
+  dialog.id = 'private-holdings';
+  dialog.setAttribute('aria-label', '本地持仓核对');
+  const header = make('header'),
+    close = make('button', '关闭', 'secondary');
+  close.type = 'button';
+  close.onclick = () => dialog.close();
+  header.append(make('h2', '已确认持仓'), close);
+  dialog.append(
+    header,
+    make('p', '仅本机核对 · ' + data.scopeLabel + ' · 未调用模型', 'muted'),
+    make('p', data.answer)
+  );
+  const money = (v: number | null) => (v === null ? '金额未知' : (v / 100).toFixed(2) + ' 元');
+  const list = make('ul');
+  for (const r of data.rows ?? [])
+    list.append(
+      make(
+        'li',
+        r.accountId +
+          ' · ' +
+          r.fundCode +
+          ' · ' +
+          (r.units ?? '未知') +
+          ' 份 · ' +
+          money(r.valueCents)
+      )
+    );
+  for (const r of data.changes ?? [])
+    list.append(
+      make(
+        'li',
+        r.rowId +
+          ' · 份额变化 ' +
+          (r.shareDelta ?? '未知') +
+          ' · 金额变化 ' +
+          money(r.totalDeltaCents)
+      )
+    );
+  dialog.append(list);
+  for (const v of data.snapshots ?? []) {
+    dialog.append(
+      make(
+        'p',
+        v.asOf +
+          ' · ' +
+          v.currency +
+          ' · ' +
+          (v.complete ? '完整' : '部分') +
+          ' · 缺金额 ' +
+          v.missingValue +
+          '、缺份额 ' +
+          v.missingUnits +
+          '、缺净值 ' +
+          v.missingNav
+      ),
+      make('code', v.versionId)
+    );
+  }
+  const dismiss = () => {
+    if (document.hidden) dialog.close();
+  };
+  dialog.onclose = () => {
+    document.removeEventListener('visibilitychange', dismiss);
+    dialog.remove();
+  };
+  document.addEventListener('visibilitychange', dismiss);
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function saveDraft(draft = formDraft(), id = state.conversation) {
   if (!state.workspace) return;
   try {
+    if (state.workspace.usageScope && privateHoldingIntent(draft.question)) {
+      window.localStorage.removeItem(draftKey(id));
+      return;
+    }
     if (
       draft.question ||
       draft.materialSelectionId ||
@@ -2228,6 +2467,13 @@ async function load() {
   if (workspace.projectId !== state.workspace?.projectId) state.readSources.clear();
   state.workspace = workspace;
   byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
+  const portfolioScope = workspace.usageScope;
+  if (portfolioScope && !document.getElementById('portfolio-link')) {
+    const button = make('button', '自选与复盘', 'secondary');
+    button.id = 'portfolio-link';
+    button.onclick = () => portfolioPanel(portfolioScope);
+    byId('owner-timeline-link').after(button);
+  }
   byId('owner-timeline-link').hidden = !workspace.capabilities.includes('owner-timeline');
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
   byId('material-preflight').hidden = !materialsAvailable();
@@ -2832,6 +3078,23 @@ byId('composer').addEventListener('submit', async (e) => {
     return;
   const q = byId('question');
   if (!q.value.trim() && !state.pending) return;
+  const portfolioScope = state.workspace?.usageScope;
+  if (!state.pending && portfolioScope && privateHoldingIntent(q.value)) {
+    state.submitting = true;
+    controls();
+    message();
+    try {
+      await localHoldings(q.value, portfolioScope);
+      q.value = '';
+      saveDraft();
+    } catch {
+      message('本地持仓不可用，请检查登录和授权。未调用模型。');
+    } finally {
+      state.submitting = false;
+      controls();
+    }
+    return;
+  }
   if (!state.pending && (materialsEditing || (chosenMaterials && !materialsReady))) return;
   const file = !state.pending && !byId('pdf-picker').hidden ? byId('pdf-file').files?.[0] : null;
   if (file && selectedAnswer) {

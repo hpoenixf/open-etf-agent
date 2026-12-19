@@ -58,6 +58,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'request-usage',
     'saved-research',
     'schedule-management-page',
+    'portfolio-intent',
     'public-pdf-navigation'
   ]) {
     const source = await readFile(

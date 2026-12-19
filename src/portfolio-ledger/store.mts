@@ -1,9 +1,10 @@
+import { approval, selection, correction, restoration } from './restore.mts';
 import { DatabaseSync } from 'node:sqlite';
 import { lstat, open } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ensureSafeDirectory } from '../storage/files.mts';
+import { ensureSafeDirectory, safeDirectory } from '../storage/files.mts';
 import { readPrivatePortfolioJson } from './statement.mts';
 import {
   canonical,
@@ -128,8 +129,8 @@ export function createPortfolioLedger<Context = unknown>({
     if (!Number.isSafeInteger(at) || at < 0) fail('INVALID_PORTFOLIO_CLOCK');
     return at;
   }
-  async function connect() {
-    await ensureSafeDirectory(directory);
+  async function connect(readOnly = false) {
+    await (readOnly ? safeDirectory : ensureSafeDirectory)(directory);
     const stat = await lstat(directory);
     if (
       typeof process.getuid !== 'function' ||
@@ -142,6 +143,7 @@ export function createPortfolioLedger<Context = unknown>({
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
       return null;
     });
+    if (!fileStat && readOnly) fail('PORTFOLIO_VERSION_NOT_FOUND');
     if (!fileStat) {
       try {
         const h = await open(path, 'wx', 0o600);
@@ -158,7 +160,7 @@ export function createPortfolioLedger<Context = unknown>({
       (fileStat.mode & 0o077) !== 0
     )
       fail('UNSAFE_PORTFOLIO_DATABASE');
-    const db = new DatabaseSync(path);
+    const db = new DatabaseSync(path, { readOnly });
     try {
       db.exec('PRAGMA busy_timeout=1000;');
       // Concurrent first opens may race while changing the journal mode before
@@ -166,7 +168,7 @@ export function createPortfolioLedger<Context = unknown>({
       // for that PRAGMA. Retry only this idempotent local initialization, never
       // an external effect, import transaction or an unknown confirmation.
       const until = Date.now() + 5000;
-      for (;;) {
+      while (!readOnly) {
         try {
           db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
           db.exec(SQL);
@@ -196,9 +198,9 @@ export function createPortfolioLedger<Context = unknown>({
       throw error;
     }
   }
-  async function operation<T>(context: Context, fn: (db: DatabaseSync) => T) {
+  async function operation<T>(context: Context, fn: (db: DatabaseSync) => T, readOnly = false) {
     if (!(await admitted(context))) return { status: 'denied' as const };
-    const db = await connect();
+    const db = await connect(readOnly);
     try {
       return await fn(db);
     } finally {
@@ -218,7 +220,7 @@ export function createPortfolioLedger<Context = unknown>({
   }
   function audit(
     db: DatabaseSync,
-    kind: 'preflight' | 'review' | 'confirm' | 'cancel',
+    kind: 'preflight' | 'review' | 'confirm' | 'cancel' | 'restore',
     draftId: string,
     versionId: string | null,
     detail: Record<string, unknown> = {}
@@ -288,8 +290,11 @@ export function createPortfolioLedger<Context = unknown>({
       input.asOf !== row.as_of
     )
       fail('PORTFOLIO_STORE_CORRUPT');
-    const inspected = inspectPortfolioInput(input);
+    const { correction: metadata, ...payload } = input;
+    const restored = metadata === undefined ? undefined : correction.parse(metadata);
+    const inspected = inspectPortfolioInput(payload);
     return {
+      ...(restored ? { correction: restored } : {}),
       versionId: textColumn(row.id),
       inputSha256: textColumn(row.input_sha),
       asOf: textColumn(row.as_of),
@@ -299,6 +304,66 @@ export function createPortfolioLedger<Context = unknown>({
       reviewSha256: textColumn(row.review_sha),
       input: inspected.input
     };
+  }
+  function planRestore(db: DatabaseSync, raw: unknown) {
+    const request = selection.parse(raw);
+    const source = getVersion(db, { versionId: request.source });
+    if (!source) fail('PORTFOLIO_VERSION_NOT_FOUND');
+    const current = getVersion(db, { asOf: source.asOf });
+    if (!current) fail('PORTFOLIO_VERSION_NOT_FOUND');
+    return restoration(request, source, current);
+  }
+  async function previewRestore(context: Context, raw: unknown) {
+    return operation(
+      context,
+      (db) => ({ status: 'preview' as const, ...planRestore(db, raw).preview }),
+      true
+    );
+  }
+  async function confirmRestore(context: Context, raw: unknown) {
+    return operation(context, (db) =>
+      transaction(db, () => {
+        const { confirm, preview, ...request } = approval.parse(raw);
+        const operationId = 'restore:' + digest({ confirm, preview, ...request });
+        const existing = db
+          .prepare('SELECT id FROM portfolio_versions WHERE draft_id=?')
+          .get(operationId);
+        if (existing)
+          return {
+            status: 'confirmed' as const,
+            duplicate: true,
+            versionId: textColumn(existing.id)
+          };
+        const plan = planRestore(db, request);
+        if (preview !== plan.preview.preview)
+          return { status: 'stale' as const, current: plan.preview };
+        const versionId = 'portfolio:' + plan.sha;
+        const revision = db
+          .prepare('SELECT MAX(revision)+1 AS revision FROM portfolio_versions WHERE as_of=?')
+          .get(plan.stored.asOf);
+        db.prepare('INSERT INTO portfolio_versions VALUES(?,?,?,?,?,?,?,?)').run(
+          versionId,
+          plan.sha,
+          plan.stored.asOf,
+          intColumn(revision?.revision),
+          canonical(plan.stored),
+          instant(),
+          operationId,
+          preview
+        );
+        audit(db, 'restore', operationId, versionId, plan.stored.correction);
+        return { status: 'confirmed' as const, duplicate: false, versionId };
+      })
+    );
+  }
+  async function confirmedVersions(context: Context) {
+    return operation(context, (db) => ({
+      status: 'available' as const,
+      versions: db
+        .prepare('SELECT id FROM portfolio_versions ORDER BY as_of DESC,revision DESC')
+        .all()
+        .map((row) => getVersion(db, { versionId: textColumn(row.id) })!)
+    }));
   }
   async function prepare(context: Context, input: unknown) {
     if (!(await admitted(context))) return { status: 'denied' as const };
@@ -512,6 +577,9 @@ export function createPortfolioLedger<Context = unknown>({
     }));
   }
   return Object.freeze({
+    previewRestore,
+    confirmRestore,
+    confirmedVersions,
     prepare,
     prepareFile,
     review,

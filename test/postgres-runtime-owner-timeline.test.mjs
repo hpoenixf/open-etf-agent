@@ -1742,3 +1742,179 @@ test(
     assert.equal(f.modelCalls(), 5);
   }
 );
+
+test(
+  'portfolio desk keeps local reads separate from owner messages and validates session scope',
+  { skip: !postgres, timeout: 60000 },
+  async (t) => {
+    const wire = [];
+    const f = await fixture(t, 1, (m) => wire.push(m)),
+      [a, b] = subjects;
+    const { projectId, usageScope } = (await f.read('/api/workspace', a)).body;
+    const path = '/api/owner/portfolio/query';
+    const question = '上个月末我有哪些基金？';
+    const post = (subject, body = { question }, url = path) =>
+      f.request(url, { method: 'POST', subject, body, headers: { [scopeHeader]: usageScope } });
+    assert.equal((await post(null)).status, 401);
+    assert.equal((await post(b)).status, 412);
+    assert.equal((await post(a)).body.status, 'denied');
+    const { funds, publication } = await import('../fixtures/portfolio-desk/demo.mjs');
+    const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
+    const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
+    raw.accounts.length = 1;
+    raw.asOf = '2020-01-31';
+    for (const p of raw.accounts[0].positions) p.navDate = raw.asOf;
+    const { input } = inspectPortfolioInput(raw);
+    const grant = join(f.root, 'portfolio-' + projectId + '.json');
+    await writeFile(
+      grant,
+      JSON.stringify({
+        schemaVersion: 'confirmed-portfolio-read@1',
+        projectId,
+        expiresAt: Date.now() + 300000,
+        identities: funds,
+        versions: [{ input, versionId: 'portfolio:' + digest(input), revision: 1 }]
+      }),
+      { mode: 0o600 }
+    );
+    await writeFile(
+      join(f.root, 'review-' + projectId + '.json'),
+      JSON.stringify(publication(projectId)),
+      { mode: 0o600 }
+    );
+    const result = await post(a);
+    assert.equal(result.body.status, 'available');
+    assert.equal(result.body.snapshots[0].asOf, raw.asOf);
+    assert.equal(result.body.rows.length, 2);
+    assert.equal(result.body.externalCalls, 0);
+    assert.equal((await post(a, { question: '查看持仓并删除全部' })).body.status, 'read-only');
+    const conversationId = 'desk-privacy';
+    await createConversation({ projectDir: f.projectDir(a), conversationId });
+    const messages = '/api/conversations/' + conversationId + '/messages';
+    assert.equal((await post(a, { question, messageId: 'private' }, messages)).status, 400);
+    assert.equal(f.modelCalls(), 0);
+    await rm(grant);
+    assert.equal((await post(a)).body.status, 'denied');
+    f.allowFixtureModel();
+    assert.equal(
+      (await post(a, { question: 'Public fixture.', messageId: 'ordinary' }, messages)).status,
+      202
+    );
+    for (let n = 0; n < 160 && !wire.length; n++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(f.modelCalls(), 1);
+    assert.doesNotMatch(JSON.stringify(wire), /synthetic-a|上个月末|000001|2020-01-31/);
+  }
+);
+
+test(
+  'portfolio desk browser reopens interests and inspects historical reports offline',
+  { skip: !postgres || !playwright, timeout: 60000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { projectId } = (await f.read('/api/workspace')).body;
+    const { publication } = await import('../fixtures/portfolio-desk/demo.mjs');
+    await writeFile(
+      join(f.root, 'review-' + projectId + '.json'),
+      JSON.stringify(publication(projectId)),
+      { mode: 0o600 }
+    );
+    const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
+    const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
+    const { input } = inspectPortfolioInput(raw);
+    await writeFile(
+      join(f.root, 'portfolio-' + projectId + '.json'),
+      JSON.stringify({
+        schemaVersion: 'confirmed-portfolio-read@1',
+        projectId,
+        expiresAt: Date.now() + 300000,
+        versions: [{ input, versionId: 'portfolio:' + digest(input), revision: 1 }]
+      }),
+      { mode: 0o600 }
+    );
+    const { chromium } = await import(playwright);
+    const browser = await chromium.launch({
+      executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
+      headless: true
+    });
+    t.after(() => browser.close());
+    for (const width of [390, 1280]) {
+      const ctx = await browser.newContext({
+        viewport: { width, height: 760 },
+        isMobile: width === 390,
+        serviceWorkers: 'block'
+      });
+      await ctx.addCookies([
+        {
+          name: '__Secure-open-etf-account.session_token',
+          value: subjects[0],
+          url: origin,
+          secure: true,
+          httpOnly: true
+        }
+      ]);
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
+      const failures = [];
+      page.on('pageerror', (e) => failures.push(e.message));
+      await page.route('**/*', async (route) => {
+        const req = route.request(),
+          url = new URL(req.url());
+        if (url.origin !== origin) {
+          failures.push(url.origin);
+          return route.abort();
+        }
+        const h = await req.allHeaders(),
+          headers = { Cookie: h.cookie };
+        if (h[scopeHeader]) headers[scopeHeader] = h[scopeHeader];
+        if (req.method() === 'POST' && !url.pathname.startsWith('/api/owner/portfolio/'))
+          failures.push(url.pathname);
+        const res = await f.request(url.pathname + url.search, {
+          method: req.method(),
+          headers,
+          body: req.postData() ? req.postDataJSON() : undefined
+        });
+        return route.fulfill({ status: res.status, headers: res.headers, body: res.raw });
+      });
+      const open = async () => {
+        await page.locator('#portfolio-link').waitFor({ state: 'attached' });
+        if (!(await page.locator('#portfolio-link').isVisible()))
+          await page.locator('#history-toggle').click();
+        await page.locator('#portfolio-link').click();
+        await page.getByText('复盘 · 资料覆盖 3 / 4').waitFor();
+      };
+      await page.goto(origin + '/');
+      await open();
+      await page.getByLabel('基金代码', { exact: true }).fill('510001');
+      await page.getByLabel('份额类别', { exact: true }).fill('A');
+      await page.getByText('加入自选', { exact: true }).click();
+      await page.getByText(/510001 A/).waitFor();
+      await page.reload();
+      await open();
+      await page.locator('#portfolio-panel summary').first().click();
+      await page.getByText(/hard-v1/).waitFor();
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'board-' + width + '.png')
+        });
+      await page.getByLabel('复盘日期').selectOption('board-1');
+      await page.getByText('无变化 · 4').waitFor();
+      await page.getByText('移除自选', { exact: true }).click();
+      await page.getByText('研究范围 · 0').waitFor();
+      await page.locator('#portfolio-panel header button').click();
+      await page.reload();
+      await page.locator('#portfolio-link').waitFor({ state: 'attached' });
+      await page.locator('#question').fill('全部账户 2030-01-31 持仓');
+      await page.locator('#send').click();
+      await page.locator('#private-holdings').waitFor();
+      assert.match(await page.locator('#private-holdings').innerText(), /synthetic-a/);
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'query-' + width + '.png')
+        });
+      await page.locator('#private-holdings button').click();
+      assert.deepEqual(failures, []);
+      await ctx.close();
+    }
+    assert.equal(f.modelCalls(), 0);
+  }
+);

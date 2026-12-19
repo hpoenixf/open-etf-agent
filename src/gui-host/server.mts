@@ -1,3 +1,6 @@
+import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
+import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
+import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readOwnerRequestUsage } from './owner-request-usage.mts';
 import { readBrowserAsset } from './browser-assets.mts';
@@ -370,6 +373,7 @@ const assets = new Map([
   ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']],
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
+  ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
   ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
   ['/answer-feedback.mjs', ['answer-feedback.mjs', 'text/javascript']],
@@ -1974,6 +1978,29 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      if (pathname === '/api/owner/portfolio/query' || pathname === '/api/owner/portfolio/panel') {
+        if (!authenticatedMount || !timelineScope) reject(404, 'NOT_FOUND');
+        if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const body = await inputFor(req);
+        if (pathname === '/api/owner/portfolio/panel') {
+          try {
+            return send(
+              200,
+              await workspacePanel(projectDir, demo.projectId, body),
+              undefined,
+              timelineHeaders
+            );
+          } catch {
+            return send(400, { error: 'INVALID_PORTFOLIO_REQUEST' }, undefined, timelineHeaders);
+          }
+        }
+        if (!body || Object.keys(body).join() !== 'question' || typeof body.question !== 'string')
+          reject(400, 'INVALID_PORTFOLIO_QUERY');
+        const result = await workspaceQuery(projectDir, demo.projectId, body.question);
+        return send(200, result, undefined, timelineHeaders);
+      }
       const feedbackMatch = feedbackPath.exec(target);
       if (feedbackMatch) {
         if (!feedbackEnabled || !timelineScope) reject(404, 'NOT_FOUND');
@@ -2512,6 +2539,8 @@ async function openWorkspace(
             input.skillId !== undefined)
         )
           reject(400, 'GUI_GEMINI_PUBLIC_SCOPE');
+        if (authenticatedMount && privateHoldingIntent(input.question))
+          reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
         const inputKey = workKey(conversationId, input.messageId);
         reserve(inputKey);
         try {

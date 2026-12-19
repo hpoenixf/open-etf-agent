@@ -17,6 +17,7 @@ const browserAssets = new Map(
     'home-recommendations',
     'schedule-management-page',
     'saved-research',
+    'portfolio-intent',
     'public-pdf-navigation',
     'guest',
     'gui'
@@ -43,7 +44,7 @@ const vendorSource = new URL('../src/gui/' + vendor, import.meta.url);
 // dist/src as native TypeScript with its pinned vendored dependency.
 export const browserOnlyTypeSources = new Set(
   [...browserAssets]
-    .filter(([name]) => name !== 'markdown')
+    .filter(([name]) => name !== 'markdown' && name !== 'portfolio-intent')
     .map(([, { typed }]) => fileURLToPath(typed))
 );
 
