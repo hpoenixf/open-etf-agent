@@ -79,7 +79,8 @@ export type ProjectConfig = {
     linkedPdf?: boolean;
     evidenceReadOutcomes?: boolean;
   };
-  openAIResponsesProfile?: 'text-only@1' | 'text-only-pinned@1' | 'text-only-astra@1';
+  openAIResponsesProfile?:
+    'text-only@1' | 'text-only-pinned@1' | 'text-only-astra@1' | 'text-only-comparison@1';
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
   ownerReasoningEffort?: string;
@@ -284,6 +285,7 @@ export type ChatOptions = ProjectTransport & {
 };
 export type DirectOptions = ProjectTransport & {
   pinnedTextModel?: string;
+  comparisonTextModel?: string;
   selectedImage?: import('../providers/visual-page-request.mts').SelectedImage;
   maxOutputTokens: number;
   maxInputBytes: number;

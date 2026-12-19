@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "research-project@1",
+  "gateway": {
+    "mode": "live",
+    "provider": "openai-direct",
+    "protocol": "responses",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "model": "gpt-6-luna",
+    "apiKeyEnv": "ETF_OPENAI_API_KEY",
+    "maxOutputTokens": 256
+  },
+  "openAIResponsesProfile": "text-only-comparison@1",
+  "capabilities": ["report"],
+  "limits": { "model": 1, "maxRounds": 1, "maxTools": 1, "tool": 1, "timeoutMs": 45000 }
+}

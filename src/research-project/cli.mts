@@ -135,6 +135,7 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics] [--eval-batch DIR]
       Usage diagnostics are opt-in for direct Responses. Shows only new responses' usage
       field states and parsed token counts; null means unknown, not unbilled.
+      Comparison mode also reports the validated model and request digests, never raw inputs.
   Optional --eval-batch DIR on run ask/work/report saves the verified original for a pre-bound local Eval batch.
   run inspect|cancel --project DIR --run ID
   child list --project DIR --run ID
@@ -201,7 +202,7 @@ Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
 --manifest none selects a separately configured source-free mode. The native
 OpenAI text-only Project uses an explicit openAIResponsesProfile
-("text-only@1", "text-only-pinned@1", or "text-only-astra@1") and capabilities
+("text-only@1", "text-only-pinned@1", "text-only-astra@1", or "text-only-comparison@1") and capabilities
 ["report"]; no PDF, public fetch, memory, tools, or report artifact is attached.
 The OpenCode owner mode remains separate. Both require the usual live approvals.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file

@@ -66,8 +66,9 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeE
     '--approve-data',
     '--approve-cost'
   ];
-  const target =
-    cfg === astraConfigFile ? 'gpt-6.3-astra' : cfg === publicConfigFile ? pinned : 'gpt-6.1-terra';
+  const config = JSON.parse(await readFile(cfg, 'utf8'));
+  const target = config.gateway.model;
+  const compare = config.openAIResponsesProfile === 'text-only-comparison@1';
   const mock = (ok = true, wireModel = target) =>
     'data:text/javascript,' +
     encodeURIComponent(`
@@ -80,8 +81,8 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeE
       assert.equal(r.body.includes(${JSON.stringify(fixtureKey)}),false);
       const b=JSON.parse(r.body);
       assert.equal(b.model,${JSON.stringify(target)});
-      assert.deepEqual(b.include,${JSON.stringify(cfg === publicConfigFile || cfg === astraConfigFile ? undefined : ['reasoning.encrypted_content'])});
-      assert.deepEqual(b.reasoning,${JSON.stringify(cfg === astraConfigFile ? { effort: 'low' } : undefined)});
+      assert.deepEqual(b.include,${JSON.stringify(compare || cfg === publicConfigFile || cfg === astraConfigFile ? undefined : ['reasoning.encrypted_content'])});
+      assert.deepEqual(b.reasoning,${JSON.stringify(compare || cfg === astraConfigFile ? { effort: 'low' } : undefined)});
       assert.equal(b.store,false);
       assert.deepEqual(b.tools??[],[]);
       assert.equal(b.stream,false);
@@ -388,4 +389,92 @@ test('the opt-in Eval handoff saves the pre-bound original and report replay mak
   assert.match(refused.stderr, /CLI_EVAL_QUESTION_NOT_BOUND/);
   assert.deepEqual(await readFile(outputFile), bytes);
   assert.equal(await readFile(f.wire, 'utf8'), '1\n');
+});
+
+test('comparison profile uses one uniform request shape, reopens originals and rejects model substitution', async (t) => {
+  const models = ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.3-astra'];
+  await mkdir('test-output', { recursive: true });
+  const dir = await mkdtemp(resolve('test-output/comparison-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const template = JSON.parse(await readFile('fixtures/research-cli-comparison.json', 'utf8'));
+  assert.equal(template.openAIResponsesProfile, 'text-only-comparison@1');
+  assert.equal(template.gateway.model, models[0]);
+  const digests = new Set();
+  for (const [i, model] of models.entries()) {
+    const config = { ...template, gateway: { ...template.gateway, model } };
+    const file = join(dir, 'config-' + i + '.json');
+    await writeFile(file, JSON.stringify(config));
+    assert.equal(validateResearchConfig(config).gateway.model, model);
+    const f = await fixture(t, file);
+    const ok = await f.invoke(f.args('sample'), f.mock(), fixtureKey);
+    assert.equal(ok.code, 0, ok.stderr || ok.stdout);
+    const result = JSON.parse(ok.stdout);
+    assert.equal(result.output.kind, 'published-answer');
+    const observed = result.usageDiagnostics[0].comparison;
+    assert.equal(observed.model, model);
+    assert.equal(observed.cachedInputTokens, null);
+    assert.match(observed.requestWithoutModelSha256, /^[a-f0-9]{64}$/);
+    assert.equal(observed.toolsSha256, createHash('sha256').update('[]').digest('hex'));
+    assert.equal(
+      observed.reasoningSha256,
+      createHash('sha256').update('{"effort":"low"}').digest('hex')
+    );
+    digests.add(observed.requestWithoutModelSha256);
+    assert.ok(!JSON.stringify(observed).includes('hypothesis'));
+    assert.deepEqual(result.run.rootUsage, { model: 1, tool: 0 });
+    const report = await f.invoke(['run', 'report', '--project', f.project, '--run', 'sample']);
+    assert.deepEqual(JSON.parse(report.stdout), result.output);
+    const bad = await f.invoke(f.args('mismatch'), f.mock(true, models[(i + 1) % 3]), fixtureKey);
+    assert.equal(bad.code, 1);
+    assert.match(bad.stdout, /OPENAI_RESPONSES_MODEL_MISMATCH/);
+    assert.notEqual(JSON.parse(bad.stdout).output.kind, 'published-answer');
+    assert.equal(await readFile(f.wire, 'utf8'), '1\n1\n');
+  }
+  assert.equal(digests.size, 1);
+  for (const config of [
+    { ...template, capabilities: ['report', 'child'] },
+    { ...template, openAIResponsesProfile: 'text-only@1' },
+    { ...template, openAIResponsesProfile: 'text-only-astra@1' },
+    { ...template, gateway: { ...template.gateway, model: 'gpt-6-luna-healthcare' } },
+    { ...template, gateway: { ...template.gateway, model: pinned } },
+    { ...template, gateway: { ...template.gateway, endpoint: 'https://example.invalid' } },
+    { ...template, gateway: { ...template.gateway, apiKeyEnv: 'OTHER_KEY' } },
+    { ...template, limits: { ...template.limits, model: 2 } },
+    { ...template, limits: { ...template.limits, maxRounds: 2 } }
+  ])
+    assert.throws(() => validateResearchConfig(config));
+});
+
+test('comparison transport isolates the fixed models from existing routes and tools', async () => {
+  const options = {
+    apiKey: fixtureKey,
+    authorization: { providerApproved: true, dataApproved: true, costApproved: true },
+    maxOutputTokens: 256
+  };
+  for (const patch of [
+    { comparisonTextModel: 'gpt-6-luna', pinnedTextModel: pinned },
+    { comparisonTextModel: 'gpt-6-luna-healthcare' },
+    { comparisonTextModel: 'gpt-6-luna', standardTier: true },
+    { comparisonTextModel: 'gpt-6.1-terra', ownerRecentContext: () => undefined }
+  ])
+    assert.throws(() => createOpenAIResponsesGateway({ ...options, ...patch }), {
+      code: 'OPENAI_RESPONSES_PINNED_MODEL_INVALID'
+    });
+  const requests = [];
+  const g = createOpenAIResponsesGateway({
+    ...options,
+    comparisonTextModel: 'gpt-6.1-terra',
+    async fetchImpl(url, r) {
+      requests.push(r);
+      throw Error('unexpected');
+    }
+  });
+  await assert.rejects(
+    g.next({
+      messages: [{ role: 'user', content: 'Fixture' }],
+      tools: [{ name: 'read_page', description: 'Fixture', parameters: { type: 'object' } }]
+    }),
+    { code: 'OPENAI_RESPONSES_PINNED_TEXT_ONLY' }
+  );
+  assert.equal(requests.length, 0);
 });
