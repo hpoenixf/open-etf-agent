@@ -1,6 +1,23 @@
 name: Local synthetic Compose tryout
 
 on:
+  push:
+    branches: ['release/*']
+    paths:
+      - .github/workflows/compose-tryout.yml
+      - compose.yaml
+      - compose.preview.yaml
+      - docs/compose-preview.md
+      - scripts/compose/**
+      - scripts/ci/compose-tryout-smoke.mjs
+      - scripts/build*.mjs
+      - scripts/browser-assets.mjs
+      - scripts/sync-module-map.mjs
+      - scripts/deploy/postgres-runtime.sql
+      - src/**
+      - fixtures/**
+      - packages/data-bridge/**
+      - package*.json
   pull_request:
     paths:
       - .github/workflows/compose-tryout.yml
