@@ -48,8 +48,9 @@ export const OPENAI_RESPONSES_MODEL = 'gpt-6.1-terra';
 // Exact documented public snapshot, not a mutable alias. This is intentionally
 // restricted to the new text-only route; PDF and fallback identities stay fixed.
 const publicTextModel = 'gpt-5.4-mini-2026-03-17';
-const isPublicTextModel = (value: unknown): value is typeof publicTextModel =>
-  value === publicTextModel;
+export const OPENAI_ASTRA_TEXT_MODEL = 'gpt-6.3-astra';
+const isPinnedTextModel = (value: unknown) =>
+  value === publicTextModel || value === OPENAI_ASTRA_TEXT_MODEL;
 export const OPENAI_OWNER_REQUEST_BYTES = 500 * 1024;
 // Use the registered wire identity, not the failover policy. A primary Responses
 // route never selects an alternate or consumes a Go credential.
@@ -120,10 +121,18 @@ function sameRoute(gateway: unknown, model = route.model): gateway is Fields {
   );
 }
 
-export function matchesOpenAIResponsesRoute(gateway: unknown, pinnedText = false) {
-  const model = closed(gateway) && isPublicTextModel(gateway.model) ? gateway.model : null;
+export function matchesOpenAIResponsesRoute(
+  gateway: unknown,
+  textRoute: 'default' | 'pinned-public' | 'astra' = 'default'
+) {
+  const expected =
+    textRoute === 'astra'
+      ? OPENAI_ASTRA_TEXT_MODEL
+      : textRoute === 'pinned-public'
+        ? publicTextModel
+        : OPENAI_RESPONSES_MODEL;
   return (
-    (pinnedText ? model !== null && sameRoute(gateway, model) : sameRoute(gateway)) &&
+    sameRoute(gateway, expected) &&
     closed(gateway) &&
     gateway.endpoint === route.endpoint &&
     gateway.apiKeyEnv === route.credentialRef &&
@@ -245,6 +254,7 @@ function encode(
     store: false,
     stream: false,
     ...(pinned ? {} : { include: ['reasoning.encrypted_content'] }),
+    ...(model === OPENAI_ASTRA_TEXT_MODEL ? { reasoning: { effort: 'low' } } : {}),
     max_output_tokens: maxOutputTokens,
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
@@ -410,7 +420,7 @@ export function createOpenAIResponsesGateway({
     fail('OPENAI_RESPONSES_CONFIG_INVALID');
   if (
     pinnedTextModel !== undefined &&
-    (!isPublicTextModel(pinnedTextModel) ||
+    (!isPinnedTextModel(pinnedTextModel) ||
       selectedImage ||
       privateReference ||
       ownerRecentContext ||

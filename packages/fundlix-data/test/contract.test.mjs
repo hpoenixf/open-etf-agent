@@ -218,3 +218,47 @@ test('missing Key, exact-date absent, no data, independent HTTP/business denials
   });
   assert.equal(secCalls, 0);
 });
+
+test('a feeder share, its sibling and the target ETF never substitute for one another', () => {
+  const { query, observations } = fixture();
+  const target = { market: 'SSE', code: '999991', shareClass: null };
+  const a = { market: 'CN-OTC', code: '999992', shareClass: 'A' };
+  const c = { ...a, code: '999993', shareClass: 'C' };
+  const rows = [target, a, c].map((fund, i) => ({
+    ...observations[0],
+    fund,
+    value: String(i + 1)
+  }));
+  const select = (fund, data = rows) => selectFundObservation({ ...query, fund }, data);
+  assert.equal(select(a).observation.value, '2');
+  assert.equal(select(c).observation.value, '3');
+  assert.equal(select(target, rows.slice(1)).status, 'missing');
+  assert.equal(select(a, [rows[0], rows[2]]).status, 'missing');
+  for (const fund of [
+    { ...a, shareClass: null },
+    { ...a, code: '12X' }
+  ])
+    assert.throws(() => select(fund), /FUND_DATA_INVALID_CONTRACT/);
+});
+
+test('a synthetic offshore holiday leaves a gap even when the local market is open', async () => {
+  const read = (on) =>
+    readHiThinkUnitNav({
+      ...navInput,
+      on,
+      now: () => new Date('2026-07-06T06:00:00Z'),
+      fetchImpl: async () =>
+        json({
+          code: 0,
+          data: { item: [{ nav_date: Date.parse('2026-07-02T00:00:00+08:00'), unit_nav: 1.25 }] }
+        })
+    });
+  const prior = await read('2026-07-02');
+  assert.equal(prior.observation.observedOn, '2026-07-02');
+  assert.equal(prior.observation.retrievedAt, '2026-07-06T06:00:00.000Z');
+  for (const date of ['2026-07-03', '2026-07-06']) {
+    const gap = await read(date);
+    assert.equal(gap.status, 'missing');
+    assert.equal(gap.observation, null);
+  }
+});

@@ -26,6 +26,8 @@ const safeEnv = {
     : {})
 };
 const publicConfigFile = 'fixtures/research-cli-live-public-model.json';
+const astraConfigFile = 'fixtures/research-cli-live-astra.json';
+const astraConfig = JSON.parse(await readFile(astraConfigFile, 'utf8'));
 const publicConfig = JSON.parse(await readFile(publicConfigFile, 'utf8'));
 const pinned = publicConfig.gateway.model;
 async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeEnv = safeEnv) {
@@ -64,7 +66,8 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeE
     '--approve-data',
     '--approve-cost'
   ];
-  const target = cfg === publicConfigFile ? pinned : 'gpt-6.1-terra';
+  const target =
+    cfg === astraConfigFile ? 'gpt-6.3-astra' : cfg === publicConfigFile ? pinned : 'gpt-6.1-terra';
   const mock = (ok = true, wireModel = target) =>
     'data:text/javascript,' +
     encodeURIComponent(`
@@ -77,7 +80,8 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeE
       assert.equal(r.body.includes(${JSON.stringify(fixtureKey)}),false);
       const b=JSON.parse(r.body);
       assert.equal(b.model,${JSON.stringify(target)});
-      assert.deepEqual(b.include,${JSON.stringify(cfg === publicConfigFile ? undefined : ['reasoning.encrypted_content'])});
+      assert.deepEqual(b.include,${JSON.stringify(cfg === publicConfigFile || cfg === astraConfigFile ? undefined : ['reasoning.encrypted_content'])});
+      assert.deepEqual(b.reasoning,${JSON.stringify(cfg === astraConfigFile ? { effort: 'low' } : undefined)});
       assert.equal(b.store,false);
       assert.deepEqual(b.tools??[],[]);
       assert.equal(b.stream,false);
@@ -285,4 +289,103 @@ test('public checkpoint accepts only the explicit text profile, documented snaps
     { code: 'OPENAI_RESPONSES_PINNED_TEXT_ONLY' }
   );
   assert.equal(posts, 0);
+});
+
+test('Astra CLI exact model: one original, bound usage, fail closed on Terra', async (t) => {
+  assert.equal(validateResearchConfig(astraConfig).gateway.model, 'gpt-6.3-astra');
+  for (const bad of [
+    { ...astraConfig, openAIResponsesProfile: 'text-only-pinned@1' },
+    { ...astraConfig, openAIResponsesProfile: 'text-only@1' },
+    { ...astraConfig, capabilities: ['report', 'pdf'] },
+    { ...astraConfig, gateway: { ...astraConfig.gateway, model: 'gpt-6.2-astra' } }
+  ])
+    assert.throws(() => validateResearchConfig(bad));
+  const f = await fixture(t, astraConfigFile);
+  const good = await f.invoke(f.args('public-first'), f.mock(), fixtureKey);
+  assert.equal(good.code, 0, good.stderr || good.stdout);
+  const worked = JSON.parse(good.stdout);
+  assert.equal(worked.output.kind, 'published-answer');
+  assert.deepEqual(worked.run.rootUsage, { model: 1, tool: 0 });
+  assert.deepEqual(worked.usageDiagnostics[0].normalized, { input: 9, output: 5, total: 14 });
+  const original = await f.invoke([
+    'run',
+    'report',
+    '--project',
+    f.project,
+    '--run',
+    'public-first'
+  ]);
+  assert.equal(original.code, 0, original.stderr);
+  assert.equal(JSON.parse(original.stdout).answer.sha256, worked.output.answer.sha256);
+  if (process.env.OPEN_ETF_AGENT_RUNTIME_STORE === 'postgres') {
+    const [ticket] = await inspectResearchRequests(
+      {
+        projectDir: f.project,
+        runId: 'public-first',
+        reservations: [{ rootId: 'public-first', modelOrdinal: 1 }]
+      },
+      true
+    );
+    assert.equal(ticket.state, 'completed');
+    const receipt = ticket.usageReceipt;
+    assert.equal(
+      receipt.modelKey,
+      createHash('sha256')
+        .update(JSON.stringify(['responses', undefined, 'gpt-6.3-astra']))
+        .digest('hex')
+    );
+    assert.deepEqual([receipt.input, receipt.output, receipt.total], [9, 5, 14]);
+  }
+  const nope = await f.invoke(f.args('public-mismatch'), f.mock(true, 'gpt-6.1-terra'), fixtureKey);
+  assert.equal(nope.code, 1);
+  const failed = JSON.parse(nope.stdout);
+  assert.notEqual(failed.run.status, 'completed');
+  assert.notEqual(failed.output.kind, 'published-answer');
+  assert.deepEqual(failed.usageDiagnostics, []);
+  assert.match(nope.stdout, /OPENAI_RESPONSES_MODEL_MISMATCH/);
+  assert.equal(await readFile(f.wire, 'utf8'), '1\n1\n');
+});
+
+test('the opt-in Eval handoff saves the pre-bound original and report replay makes no model request', async (t) => {
+  const f = await fixture(t),
+    batch = join(f.dir, 'eval-batch'),
+    reports = join(batch, 'reports'),
+    runId = 'eval-1';
+  await mkdir(batch, { mode: 0o700 });
+  await mkdir(reports, { mode: 0o700 });
+  const manifest = {
+    schema: 'fundlix-cli-report-manifest@1',
+    sourceType: 'operator-capture',
+    cases: [
+      {
+        caseId: 'fixture-a',
+        caseVersion: '1',
+        rubricVersion: '2',
+        runId,
+        promptSha256: createHash('sha256')
+          .update(await readFile(f.q))
+          .digest('hex'),
+        report: null
+      }
+    ]
+  };
+  await writeFile(join(batch, 'manifest.json'), JSON.stringify(manifest));
+  const run = await f.invoke([...f.args(runId), '--eval-batch', batch], f.mock(), fixtureKey);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.stderr, '');
+  const outputFile = join(reports, 'fixture-a.report.json'),
+    bytes = await readFile(outputFile);
+  assert.deepEqual(JSON.parse(bytes), JSON.parse(run.stdout).output);
+  const read = ['run', 'report', '--project', f.project, '--run', runId, '--eval-batch', batch];
+  const replay = await f.invoke(read);
+  assert.equal(replay.code, 0, replay.stderr);
+  assert.equal(replay.stderr, '');
+  assert.deepEqual(await readFile(outputFile), bytes);
+  manifest.cases[0].promptSha256 = '0'.repeat(64);
+  await writeFile(join(batch, 'manifest.json'), JSON.stringify(manifest));
+  const refused = await f.invoke(read);
+  assert.equal(refused.code, 0);
+  assert.match(refused.stderr, /CLI_EVAL_QUESTION_NOT_BOUND/);
+  assert.deepEqual(await readFile(outputFile), bytes);
+  assert.equal(await readFile(f.wire, 'utf8'), '1\n');
 });

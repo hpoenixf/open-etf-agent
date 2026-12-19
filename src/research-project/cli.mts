@@ -24,6 +24,7 @@ import {
 import { open, constants } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
 import { safeDirectory } from '../storage/files.mts';
+import { handoffOriginal } from './eval-handoff.mts';
 import {
   openProjectSpecialists,
   maintainResearchUnknownCapacity,
@@ -131,9 +132,10 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   run ask --project DIR --run NEW_ID --question TEXT_FILE --approve-provider --approve-data --approve-cost
       Submit and execute one new source-free direct Responses Run. No fixture or fallback.
       A failed or ambiguous call is not retried; inspect/read back the original Run.
-  run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics]
+  run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics] [--eval-batch DIR]
       Usage diagnostics are opt-in for direct Responses. Shows only new responses' usage
       field states and parsed token counts; null means unknown, not unbilled.
+  Optional --eval-batch DIR on run ask/work/report saves the verified original for a pre-bound local Eval batch.
   run inspect|cancel --project DIR --run ID
   child list --project DIR --run ID
   child cancel --project DIR --run ID --child ID
@@ -198,7 +200,8 @@ cannot be executed by this CLI. Repeat work to resume the SAME run; do not resub
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
 --manifest none selects a separately configured source-free mode. The native
-OpenAI text-only Project uses openAIResponsesProfile "text-only@1" or "text-only-pinned@1" and capabilities
+OpenAI text-only Project uses an explicit openAIResponsesProfile
+("text-only@1", "text-only-pinned@1", or "text-only-astra@1") and capabilities
 ["report"]; no PDF, public fetch, memory, tools, or report artifact is attached.
 The OpenCode owner mode remains separate. Both require the usual live approvals.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file
@@ -306,13 +309,21 @@ const specifications = {
     'knowledge-vectors?',
     'skill?'
   ],
-  'run ask': ['project', 'run', 'question', 'approve-provider', 'approve-data', 'approve-cost'],
-  'run work': ['project', 'run', 'embedding-runtime?', 'usage-diagnostics?'],
+  'run ask': [
+    'project',
+    'run',
+    'question',
+    'approve-provider',
+    'approve-data',
+    'approve-cost',
+    'eval-batch?'
+  ],
+  'run work': ['project', 'run', 'embedding-runtime?', 'usage-diagnostics?', 'eval-batch?'],
   'run inspect': ['project', 'run'],
   'run memory': ['project', 'run'],
   'run cancel': ['project', 'run'],
   'run respond': ['project', 'run', 'question-id', 'response-id', 'text'],
-  'run report': ['project', 'run'],
+  'run report': ['project', 'run', 'eval-batch?'],
   'run serve': ['project', 'run', 'port?'],
   'report compare-etf': ['project', 'run', 'start', 'as-of'],
   'report read-etf': ['project', 'run', 'digest'],
@@ -572,6 +583,19 @@ export async function runResearchCli(
       return 0;
     }
     const { command, options: o } = parsed;
+    async function offerToEval(projectDir: string, runId: string, output: unknown) {
+      if (typeof o['eval-batch'] !== 'string') return;
+      try {
+        const { definition } = await inspectResearchTask({ projectDir, runId });
+        await handoffOriginal(o['eval-batch'], runId, definition.question, output, (s) =>
+          redact(s, secret)
+        );
+      } catch (e) {
+        stderr.write(
+          'Eval handoff unavailable: ' + researchError(e).error + '; original run unchanged.\n'
+        );
+      }
+    }
     if (command.startsWith('action ')) {
       if (typeof o.store !== 'string' || typeof o.conversation !== 'string')
         fail('CLI_REQUIRED_OPTION');
@@ -1060,6 +1084,7 @@ export async function runResearchCli(
         });
         const result = await readableWorkResult(projectDir, runId);
         emit(diagnostics ? { ...result, usageDiagnostics: diagnostics } : result);
+        await offerToEval(projectDir, runId, result.output);
         if (
           ask &&
           (result.run?.status !== 'completed' ||
@@ -1106,7 +1131,9 @@ export async function runResearchCli(
       return 0;
     }
     if (command === 'run report' || command === 'report inspect') {
-      emit(await readResearchOutput({ projectDir, runId }));
+      const output = await readResearchOutput({ projectDir, runId });
+      emit(output);
+      await offerToEval(projectDir, runId, output);
       return 0;
     }
     if (command.endsWith(' serve')) {
