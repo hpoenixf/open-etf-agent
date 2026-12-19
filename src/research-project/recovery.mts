@@ -34,6 +34,10 @@ function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }
 
+export function modelOutcomeUnknown(state: { phase: string; gatewayOutcome?: string }) {
+  return state.phase === 'model-reserved' || state.gatewayOutcome === 'unknown';
+}
+
 // This is an observation of the original Session. Runtime/Session continue to
 // own the only transition and debit authorities.
 export function classifyResearchRecovery(
@@ -78,7 +82,7 @@ export function classifyResearchRecovery(
       canResume: false,
       leaseUntil: run.leaseUntil
     };
-  if (state.phase === 'model-reserved' || state.gatewayOutcome === 'unknown')
+  if (modelOutcomeUnknown(state))
     return { ...common, action: 'read-only', reason: 'model-outcome-unknown', canResume: false };
   if (state.unknownEffects?.length || state.partialEffects?.length)
     return { ...common, action: 'read-only', reason: 'tool-outcome-unknown', canResume: false };
