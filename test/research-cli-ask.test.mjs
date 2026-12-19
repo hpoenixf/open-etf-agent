@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
@@ -94,6 +94,34 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeE
   `);
   return { dir, project, q, wire, invoke, args, mock };
 }
+
+test('preflight distinguishes the CLI binding from Workbench, with no request or Run', async (t) => {
+  const f = await fixture(t, publicConfigFile, {
+    ...safeEnv,
+    ETF_GUI_PROVIDER_KEY: 'synthetic-workbench-only-value'
+  });
+  const before = await readdir(f.project, { recursive: true });
+  const args = ['run', 'preflight', '--project', f.project];
+  const missing = await f.invoke(args);
+  assert.equal(missing.code, 1);
+  assert.equal(JSON.parse(missing.stderr).error, 'CLI_API_KEY_ENV_REQUIRED');
+  const malformed = await f.invoke(args, noFetch, ' synthetic-bad-space ');
+  assert.equal(malformed.code, 1);
+  assert.equal(JSON.parse(malformed.stderr).error, 'CLI_API_KEY_ENV_INVALID');
+
+  const okay = await f.invoke(args, noFetch, fixtureKey);
+  assert.equal(okay.code, 0, okay.stderr);
+  assert.deepEqual(JSON.parse(okay.stdout), {
+    status: 'local-check-passed',
+    credentialEnv: 'ETF_OPENAI_API_KEY',
+    model: pinned,
+    providerAuthorization: 'not-checked'
+  });
+  assert.equal(okay.stderr, '');
+  assert.ok(!JSON.stringify([missing, malformed, okay]).includes(fixtureKey));
+  assert.equal((await f.invoke([...args, '--run', 'anything'])).code, 1);
+  assert.deepEqual(await readdir(f.project, { recursive: true }), before);
+});
 
 test('public run ask uses the original direct route, rules out fixture fallback and does not replay an ID', async (t) => {
   const f = await fixture(t);
