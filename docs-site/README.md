@@ -4,7 +4,8 @@ This directory owns the bilingual product introduction, trial and operator paths
 
 - English: production path /fundlix/
 - 简体中文: production path /fundlix/zh-CN/
-- Both languages: home, product, trial, roadmap and selected reading.
+- Both languages: home, product, trial, Eval, Suite, roadmap and selected reading.
+- Eval: /fundlix/eval/ and /fundlix/zh-CN/eval/. Suite: /fundlix/suite/ and /fundlix/zh-CN/suite/, with a developer entry under product/#developer-suite.
 
 ## Edit, check and preview
 
@@ -34,6 +35,8 @@ Change localized copy in content.mjs and shared layout/SEO in build.mjs, regener
 ## Publishing contract
 
 Fundlix owns the source. The existing canonical host checks out a reviewed Fundlix commit and verifies the explicit public file allowlist and SHA-256 values before copying to /fundlix/. The authoring files never ship in the public directory. Do not publish a competing site or change DNS to ship docs. Product docs publication does not deploy the application.
+
+This tree has 20 public files, including four new Eval and Suite pages. When publishing this revision, the host must recognize both new routes in each language in its explicit allowlist and verify them on the canonical domain. Do not change the host pin before the Fundlix source is merged and reviewed. The Suite link is a local demo, not an npm registry release or application deployment.
 
 The mascot and logo under public/assets are exact byte copies of the approved files from docs/assets/brand. Match the approved files after brand changes, and update the host's pinned asset hashes deliberately. Open Graph uses the existing 1254×1254 mascot PNG. Search metadata and sitemap point to hpoenixf.com; any robots.txt belongs at the host root, not in this mount.
 

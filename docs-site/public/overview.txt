@@ -13,6 +13,8 @@ The bundled example uses synthetic data. It does not place trades, access a host
 Home: https://hpoenixf.com/fundlix/
 Product: https://hpoenixf.com/fundlix/product/
 Try it: https://hpoenixf.com/fundlix/try/
+Eval: https://hpoenixf.com/fundlix/eval/
+Suite: https://hpoenixf.com/fundlix/suite/
 Roadmap: https://hpoenixf.com/fundlix/roadmap/
 Reading: https://hpoenixf.com/fundlix/reading/
 GitHub: https://github.com/hpoenixf/fundlix

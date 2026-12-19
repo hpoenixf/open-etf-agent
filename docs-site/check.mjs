@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copy, slugs } from './content.mjs';
+import { copy, navOrder, slugs } from './content.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
@@ -62,8 +62,8 @@ for (const [page, html] of docs) {
     );
     return destination;
   });
-  const expectedTabs = slugs.map((slug) => base + (chinese ? zh : '') + slug);
-  assert.deepEqual(tabs.sort(), expectedTabs.sort(), label + ' product destinations');
+  const expectedTabs = navOrder.map((index) => base + (chinese ? zh : '') + slugs[index]);
+  assert.deepEqual(tabs, expectedTabs, label + ' product destinations and order');
   assert.ok(html.includes('<link rel="canonical" href="' + label + '">'), label);
   assert.ok(html.includes('hreflang="en" href="' + base + route + '"'), label);
   assert.ok(html.includes('hreflang="zh-CN" href="' + base + zh + route + '"'), label);
@@ -79,7 +79,8 @@ for (const [page, html] of docs) {
     assert.ok(overview.startsWith('Fundlix · ' + localized.headings[0][0] + '\n'), label + ' text title');
     assert.ok(overview.includes('\n' + localized.headings[0][1] + '\n'), label + ' text description');
     assert.ok(overview.includes('\n' + localized.demoLine + '\n' + localized.limits + '\n'), label + ' text limits');
-    assert.ok(overview.includes(label + 'try/\n') && overview.includes(label + 'roadmap/\n'), label + ' text links');
+    for (const slug of ['try/', 'eval/', 'suite/', 'roadmap/'])
+      assert.ok(overview.includes(label + slug + '\n'), label + ' text links: ' + slug);
     assert.ok(!/<\/?[a-z]/i.test(overview), label + ' overview is plain text');
     const images = [...html.matchAll(/<img\s+([^>]+)>/g)];
     const mascot = images.filter(([, attributes]) => {
@@ -116,6 +117,44 @@ for (const [page, html] of docs) {
     for (const id of ['try', 'verify', 'operate', 'limits'])
       assert.ok(html.includes('id="' + id + '"'), label);
   }
+}
+
+for (const prefix of ['', zh]) {
+  const evalPage = prefix + 'eval/';
+  const productPage = prefix + 'product/';
+  const suitePage = prefix + 'suite/';
+  const evalHtml = docs.get(evalPage);
+  const productHtml = docs.get(productPage);
+  const suiteHtml = docs.get(suitePage);
+  const hasLink = (html, page, exact) =>
+    [...html.matchAll(/\bhref="([^"]+)"/g)].some(([, href]) => new URL(href, base + page).href === exact);
+  assert.ok(evalHtml.includes('npm run demo:batch'), evalPage + ' runnable offline sample');
+  assert.ok(evalHtml.includes('result.md') && evalHtml.includes('result.json'), evalPage + ' what to open');
+  assert.ok(evalHtml.includes('href="https://github.com/hpoenixf/fundlix-eval"'), evalPage + ' public Eval');
+  for (const id of ['offline-demo', 'real-runs', 'not-live', 'companions'])
+    assert.ok(evalHtml.includes('id="' + id + '"'), evalPage + ' status boundary: ' + id);
+  assert.ok(
+    hasLink(evalHtml, evalPage, base + suitePage),
+    evalPage + ' links to the Suite example in its own language'
+  );
+  assert.ok(
+    hasLink(productHtml, productPage, base + evalPage),
+    productPage + ' links back to the matching Eval'
+  );
+  assert.ok(productHtml.includes('id="developer-suite"'), productPage + ' Suite entry');
+  assert.ok(
+    hasLink(productHtml, productPage, base + suitePage) &&
+      hasLink(docs.get(prefix), prefix, base + suitePage) &&
+      hasLink(suiteHtml, suitePage, base + evalPage),
+    suitePage + ' discoverable from home and product; links to Eval in its own language'
+  );
+  assert.ok(
+    suiteHtml.includes('node bin/agent-engineering-suite.mjs demo') &&
+      suiteHtml.includes('href="https://github.com/hpoenixf/agent-engineering-suite"') &&
+      suiteHtml.includes('href="https://github.com/hpoenixf/agent-engineering-suite/blob/main/docs/npm-preview.md"'),
+    suitePage + ' runnable source demo, public repo and local package preview guide'
+  );
+  assert.ok(!/\bnpx\s+(?:-y\s+)?agent-engineering-suite\b/.test(suiteHtml), suitePage);
 }
 
 const publicIvv = checkedIvvDisclosure();
@@ -182,5 +221,6 @@ assert.match(
   /<title[^>]*>Fundlix<\/title>/
 );
 console.log(
-  '10 canonical pages, 16 allowlisted files, reciprocal locales, plain-text overviews, nested links, legacy anchors, sitemap and assets verified'
+  pages.length + ' canonical pages, ' + expectedFiles.length +
+    ' allowlisted files, reciprocal locales, plain-text overviews, nested links, Eval and Suite, legacy anchors, sitemap and assets verified'
 );
