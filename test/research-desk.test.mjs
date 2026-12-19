@@ -166,3 +166,16 @@ test('CLI compares only explicitly selected local files, previews and projects a
   assert.equal(JSON.parse(cli('preview', files[2])).items.length, 4);
   assert.equal(JSON.parse(cli('sources', files[3], '-', 'archive')).chosen, 'backup');
 });
+test('the source receipt separates observation lag from retrieval time and hides an old quote', () => {
+  const example = structuredClone(samples[4]);
+  Object.assign(example.backup.observation, {
+    observedOn: '2026-06-29',
+    retrievedAt: '2026-06-30T08:02:00.000Z'
+  });
+  const receipt = sourceChoice(example, permit);
+  assert.equal(receipt.retrievalGapMs, 120000);
+  assert.equal(receipt.sources[1].observationLagDays, 1);
+  assert.equal(receipt.sources[1].mismatch, 'observation-date');
+  assert.equal(receipt.sources[1].value, undefined);
+  assert.equal(receipt.chosen, 'primary');
+});
