@@ -2,7 +2,7 @@ name: Publish approved GitHub Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/*']
     paths: ['.github/release.json']
 
 permissions:
@@ -29,7 +29,8 @@ jobs:
       needs.postgres.result == 'success' && needs.memory.result == 'success' &&
       github.repository_id == '1434437757' && github.repository_owner == 'hpoenixf' &&
       (github.repository == 'hpoenixf/open-etf-agent' || github.repository == 'hpoenixf/fundlix') &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
       github.sha == github.event.after && !github.event.forced &&
       !github.event.created && !github.event.deleted
     runs-on: ubuntu-latest
@@ -53,7 +54,12 @@ jobs:
           import { createHash } from 'node:crypto';
           import { isDeepStrictEqual } from 'node:util';
           const { GITHUB_SHA: sha, BEFORE: before, GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo,
-            GITHUB_REPOSITORY_ID: eventRepositoryId, GITHUB_REPOSITORY_OWNER: eventOwner } = process.env;
+            GITHUB_REPOSITORY_ID: eventRepositoryId, GITHUB_REPOSITORY_OWNER: eventOwner,
+            GITHUB_REF: eventRef } = process.env;
+          const match = /^refs\/heads\/(main|release\/(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8}))$/.exec(eventRef ?? '');
+          if (!match) throw new Error('Unsupported release branch');
+          const branch = match[1];
+          const isolatedRelease = branch !== 'main';
           const repositoryId = 1434437757;
           const owner = 'hpoenixf';
           const intent = 'release.json';
@@ -96,30 +102,69 @@ jobs:
             console.log('No new release request.');
             process.exit(0);
           }
+          const request = await getFile('.github/' + intent, sha);
+          if (!isolatedRelease && Object.hasOwn(request, 'candidateSha')) {
+            // The back-merge carries an already published intent; main must
+            // neither recreate its release nor move its tag to the merge.
+            must(typeof request.version === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(request.version)
+              && hash(request.candidateSha), 'Invalid back-merge release intent');
+            const backTag = 'v' + request.version;
+            const published = await api('releases/tags/' + backTag);
+            const tagged = (await api('commits/' + backTag)).sha;
+            must(published.tag_name === backTag && published.published_at &&
+              !published.draft && !published.prerelease && published.body === request.notes && hash(tagged),
+              'Back-merge only an already published release');
+            const ancestry = await api('compare/' + tagged + '...' + sha);
+            must(ancestry.merge_base_commit?.sha === tagged, 'Published tag is not in this back-merge');
+            console.log('Already published from its release branch: ' + backTag);
+            process.exit(0);
+          }
           must(hash(current.workflows) && current.workflows === old.workflows, 'Merge workflow changes separately');
           const commit = await api('commits/' + sha);
-          must(commit.sha === sha && commit.parents[0]?.sha === before, 'Not one main merge');
+          must(commit.sha === sha && commit.parents[0]?.sha === before, 'Not one authorized branch merge');
           const prs = (await api('commits/' + sha + '/pulls')).filter(p => p.merge_commit_sha === sha);
           must(prs.length === 1 && Number.isSafeInteger(prs[0].number), 'Expected one merged PR');
           const pr = await api('pulls/' + prs[0].number);
-          must(pr.merged && pr.merge_commit_sha === sha && pr.base.ref === 'main' &&
+          must(pr.merged && pr.merge_commit_sha === sha && pr.base.ref === branch &&
             sameRepository(pr.base.repo) && sameRepository(pr.head.repo) &&
             pr.merged_by?.login === owner && hash(pr.head.sha), 'Expected owner-approved merge');
           must((await metadata(pr.head.sha))[intent] === current[intent], 'Release request changed');
-          const request = await getFile('.github/' + intent, sha);
-          const { version, notes, publish } = request;
+          const { version, notes, publish, candidateSha } = request;
           const rank = v => {
             must(typeof v === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(v),
               'Expected a stable x.y.z version');
             return v.split('.').reduce((n, part) => n * 1000000000n + BigInt(part), 0n);
           };
           const hasEval = Object.hasOwn(request, 'evalGate');
-          must(publish === true && Object.keys(request).length === (hasEval ? 4 : 3) &&
+          must(publish === true && Object.keys(request).length === 3 + Number(hasEval) + Number(isolatedRelease) &&
             typeof notes === 'string' && notes.trim() && notes.length <= 50000, 'Invalid release request');
+          if (isolatedRelease) {
+            // Stage assesses this exact first parent. The only change allowed
+            // in the owner-approved publication merge is the release intent.
+            must(branch === 'release/' + version && candidateSha === before,
+              'Release branch or tested candidate does not match this merge');
+            const candidate = await api('commits/' + candidateSha);
+            must(candidate.sha === candidateSha, 'Unexpected Stage candidate');
+            const [testedTree, publishTree] = await Promise.all([
+              api('git/trees/' + candidate.commit.tree.sha + '?recursive=1'),
+              api('git/trees/' + commit.commit.tree.sha + '?recursive=1')
+            ]);
+            const contentTree = (response, expectedSha) => {
+              must(response.sha === expectedSha && response.truncated === false && Array.isArray(response.tree),
+                'Cannot compare a partial candidate tree');
+              return Object.fromEntries(response.tree
+                .filter(file => file.type !== 'tree' && file.path !== '.github/' + intent)
+                .map(file => [file.path, [file.type, file.mode, file.sha]]));
+            };
+            must(isDeepStrictEqual(
+              contentTree(testedTree, candidate.commit.tree.sha),
+              contentTree(publishTree, commit.commit.tree.sha)
+            ), 'Publication merge changed a tested file');
+          }
           const previousVersion = (await getFile('package.json', before)).version;
           must(rank(version) >= rank(previousVersion) &&
             (await getFile('package.json', sha)).version === version, 'Expected matching release version');
-          if (version === previousVersion) {
+          if (version === previousVersion && !isolatedRelease) {
             // A prior approved release request may have merged its version bump
             // without publishing (for example, after cancelled CI). The new
             // intent still needs a distinct owner-approved merge. Downstream
@@ -131,6 +176,7 @@ jobs:
             must(!Object.hasOwn(previousRequest, 'evalGate') || hasEval,
               'Do not remove the Eval gate in a recovery intent');
           }
+          if (isolatedRelease) must(previousVersion === version, 'Stage tested a different version');
           const lock = await getFile('package-lock.json', sha);
           must(lock.version === version && lock.packages?.['']?.version === version,
             'Expected both package-lock.json root versions to match');
@@ -261,9 +307,9 @@ jobs:
             console.log('Verified ' + tag + ' at ' + sha);
           }
           async function stillCurrent(tagVerified = false) {
-            must((await api('git/ref/heads/main')).object.sha === sha, tagVerified
-              ? 'Superseded main; review partial tag ' + tag + ' at ' + sha + ' manually. Never retag.'
-              : 'Superseded main commit');
+            must((await api('git/ref/heads/' + branch)).object.sha === sha, tagVerified
+              ? 'Superseded release branch; review partial tag ' + tag + ' at ' + sha + ' manually. Never retag.'
+              : 'Superseded release commit');
             const latest = (await api('releases/latest')).tag_name;
             must(latest.startsWith('v') && rank(latest.slice(1)) < rank(version), 'Not a newer release');
           }

@@ -44,6 +44,8 @@ npm run agent -- --case document-compare
 **看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
 
 <a id="try-workspace"></a>
+使用自己的 Key：[本机管道和 OpenBao 示例](docs/research-project.zh-CN.md#可选通过本机管道使用自己的-key)。
+
 ## 试用投研工作台
 
 源码目录中运行 `docker compose up --build --wait`，打开 [本机工作台](http://127.0.0.1:19876)。需要 Docker Engine 28+ 与支持 `--wait` 的 Compose v2；自带隔离的 PostgreSQL，不公开数据库端口。示例不调用模型、不发邮件、不读取真实账户，也不是共享在线 Demo。
@@ -62,7 +64,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v1.4.2** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
+**审阅版本: v1.4.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->

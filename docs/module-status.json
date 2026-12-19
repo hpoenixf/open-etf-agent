@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.4.2",
-  "reviewedSource": "62c3359e4cf9e04eb7484a40c07e4f57c7ecdc27",
+  "reviewedVersion": "1.4.3",
+  "reviewedSource": "b078ce08bdb0e001e386d3a0f2a2797179d5f422",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.4.2-release-preflight.md",
+  "evidence": "docs/handoffs/v1.4.3-release-preflight.md",
   "layers": [
     {
       "id": "L1",
@@ -155,12 +155,12 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "en": "Optional CLI original handoff",
-        "zh": "按需交接 CLI 原答"
+        "en": "Opt-in key and original handoff",
+        "zh": "按需使用 CLI 凭据并交接原答"
       },
       "boundary": {
-        "en": "Same Run and question; no judge call",
-        "zh": "同 Run、同题；不调用评审模型"
+        "en": "Explicit key, same Run, no judge",
+        "zh": "显式输入凭据、同 Run 交接；不调用评审模型"
       },
       "status": "enhanced",
       "source": "src/research-project/eval-handoff.mts",

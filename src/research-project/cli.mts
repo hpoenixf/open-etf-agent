@@ -6,13 +6,14 @@ import type {
   SubmitTask
 } from './contracts.mts';
 import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
+import { readProviderKey, type KeyInput } from '../providers/byok-input.mts';
 
 type Sink = { write(text: string): unknown };
 type Signals = {
   on(signal: 'SIGINT' | 'SIGTERM', listener: () => void): unknown;
   off(signal: 'SIGINT' | 'SIGTERM', listener: () => void): unknown;
 };
-type ResearchIO = { stdout?: Sink; stderr?: Sink; signals?: Signals };
+type ResearchIO = { stdout?: Sink; stderr?: Sink; signals?: Signals; stdin?: KeyInput };
 import { openResearchMaterials as openResearchMaterialsImpl } from './materials.mts';
 import {
   confirmScheduledTask,
@@ -129,10 +130,10 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
   schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
-  run ask --project DIR --run NEW_ID --question TEXT_FILE --approve-provider --approve-data --approve-cost
+  run ask --project DIR --run NEW_ID --question TEXT_FILE --approve-provider --approve-data --approve-cost [--key-stdin]
       Submit and execute one new source-free direct Responses Run. No fixture or fallback.
       A failed or ambiguous call is not retried; inspect/read back the original Run.
-  run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics] [--eval-batch DIR]
+  run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics] [--eval-batch DIR] [--key-stdin]
       Usage diagnostics are opt-in for direct Responses. Shows only new responses' usage
       field states and parsed token counts; null means unknown, not unbilled.
       Comparison mode also reports the validated model and request digests, never raw inputs.
@@ -196,7 +197,9 @@ vectors. knowledge read-page uses a hit's documentId, revision, page and SHA256.
 --query accepts up to 512 UTF-8 bytes. These commands write no Run or report.
 Submit does not call a model. Live submit requires all three explicit approvals:
 configured provider, selected source/question/Memory data, and configured cost limit.
-Work uses only the environment variable named by gateway.apiKeyEnv. Fixture projects
+Work normally uses the environment variable named by gateway.apiKeyEnv. Explicit
+--key-stdin on run ask/work accepts one credential from a local pipe instead,
+without reading the environment variable or falling back if stdin is invalid. Fixture projects
 cannot be executed by this CLI. Repeat work to resume the SAME run; do not resubmit.
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
@@ -317,9 +320,17 @@ const specifications = {
     'approve-provider',
     'approve-data',
     'approve-cost',
-    'eval-batch?'
+    'eval-batch?',
+    'key-stdin?'
   ],
-  'run work': ['project', 'run', 'embedding-runtime?', 'usage-diagnostics?', 'eval-batch?'],
+  'run work': [
+    'project',
+    'run',
+    'embedding-runtime?',
+    'usage-diagnostics?',
+    'eval-batch?',
+    'key-stdin?'
+  ],
   'run inspect': ['project', 'run'],
   'run memory': ['project', 'run'],
   'run cancel': ['project', 'run'],
@@ -361,7 +372,8 @@ const flagNames = [
   'approve-public-fetch',
   'confirm-owner',
   'approve-due-read',
-  'usage-diagnostics'
+  'usage-diagnostics',
+  'key-stdin'
 ] as const;
 const flags = new Set<string>(flagNames);
 type Command = keyof typeof specifications;
@@ -573,7 +585,12 @@ function redact(text: string, secret?: string) {
 }
 export async function runResearchCli(
   args: readonly string[],
-  { stdout = process.stdout, stderr = process.stderr, signals = process }: ResearchIO = {}
+  {
+    stdout = process.stdout,
+    stderr = process.stderr,
+    signals = process,
+    stdin = process.stdin
+  }: ResearchIO = {}
 ) {
   let secret: string | undefined;
   const emit = (v: unknown) => stdout.write(redact(JSON.stringify(v), secret) + '\n');
@@ -1025,10 +1042,9 @@ export async function runResearchCli(
     if (command === 'run work' || command === 'run ask') {
       const ask = command === 'run ask';
       const project = ask ? await inspectResearchProject({ projectDir }) : null;
-      const config = project
-        ? project.config
-        : (await inspectResearchTask({ projectDir, runId })).definition.config;
-      if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+      const definition = ask ? null : (await inspectResearchTask({ projectDir, runId })).definition;
+      const config = project?.config ?? definition?.config;
+      if (config?.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
       if (
         ask &&
         (config.gateway.protocol !== 'responses' ||
@@ -1041,12 +1057,24 @@ export async function runResearchCli(
         ask || o['usage-diagnostics'] ? [] : null;
       if (diagnostics && config.gateway.protocol !== 'responses')
         fail('CLI_USAGE_DIAGNOSTICS_RESPONSES_ONLY');
-      secret = process.env[config.gateway.apiKeyEnv];
-      if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+      let localQuestion: string | undefined;
+      if (o['key-stdin']) {
+        if (Object.hasOwn(process.env, config.gateway.apiKeyEnv))
+          fail('CLI_API_KEY_SOURCE_CONFLICT');
+        if (ask) {
+          if (o.question === '-') fail('CLI_QUESTION_FILE_REQUIRED');
+          localQuestion = await textFile(o.question!, 16000);
+        }
+        secret = await readProviderKey(stdin);
+        if (definition?.question.includes(secret)) fail('CLI_API_KEY_IN_QUESTION');
+      } else {
+        secret = process.env[config.gateway.apiKeyEnv];
+        if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+      }
       if (ask && project) {
         if (!secret.trim() || secret !== secret.trim() || /[\r\n]/.test(secret))
           fail('CLI_API_KEY_ENV_INVALID');
-        const question = await textFile(o.question!, 16000);
+        const question = localQuestion ?? (await textFile(o.question!, 16000));
         if (question.includes(secret)) fail('CLI_API_KEY_IN_QUESTION');
         await submitResearchTask({
           projectDir,

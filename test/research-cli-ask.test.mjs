@@ -38,15 +38,15 @@ async function fixture(t, cfg = 'fixtures/research-cli-live-text.json', runtimeE
     q = join(dir, 'question.txt'),
     wire = join(dir, 'wire.txt');
   await writeFile(q, 'In one sentence, distinguish a hypothesis from a conclusion.');
-  const invoke = async (args, preload = noFetch, credential) => {
+  const invoke = async (args, preload = noFetch, credential, input) => {
     const env = { ...runtimeEnv, ...(credential ? { ETF_OPENAI_API_KEY: credential } : {}) };
     try {
-      const r = await exec(
-        process.execPath,
-        ['--import', preload, 'src/research-cli.mjs', ...args],
-        { env, timeout: 20000 }
-      );
-      return { ...r, code: 0 };
+      const run = exec(process.execPath, ['--import', preload, 'src/research-cli.mjs', ...args], {
+        env,
+        timeout: 20000
+      });
+      if (input !== undefined) run.child.stdin.end(input);
+      return { ...(await run), code: 0 };
     } catch (r) {
       return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', code: r.code };
     }
@@ -489,4 +489,32 @@ test('comparison transport isolates the fixed models from existing routes and to
     { code: 'OPENAI_RESPONSES_PINNED_TEXT_ONLY' }
   );
   assert.equal(requests.length, 0);
+});
+
+test('text-only CLI consumes a piped user key only on explicit approval, without persisting or echoing it', async (t) => {
+  const f = await fixture(t);
+  const args = (run) => [...f.args(run), '--key-stdin'];
+  const reject = async (run, input, code, ambient) => {
+    const r = await f.invoke(args(run), noFetch, ambient, input);
+    assert.equal(r.code, 1);
+    assert.equal(JSON.parse(r.stderr).error, code);
+    assert.ok(!JSON.stringify(r).includes(fixtureKey));
+    await assert.rejects(stat(join(f.project, 'tasks', run + '.json')), { code: 'ENOENT' });
+  };
+  await reject('conflict', fixtureKey, 'CLI_API_KEY_SOURCE_CONFLICT', fixtureKey);
+  await reject('empty-key', '', 'CLI_API_KEY_STDIN_REQUIRED');
+  await reject('extra-line', fixtureKey + '\n\n', 'CLI_API_KEY_STDIN_INVALID');
+  const questionPipe = args('question-pipe');
+  questionPipe[questionPipe.indexOf('--question') + 1] = '-';
+  const rejectedQuestion = await f.invoke(questionPipe, noFetch, undefined, fixtureKey);
+  assert.equal(JSON.parse(rejectedQuestion.stderr).error, 'CLI_QUESTION_FILE_REQUIRED');
+  await assert.rejects(stat(f.wire), { code: 'ENOENT' });
+  const worked = await f.invoke(args('stdin-works'), f.mock(), undefined, fixtureKey + '\n');
+  assert.equal(worked.code, 0, worked.stderr || worked.stdout);
+  assert.equal(JSON.parse(worked.stdout).output.answer.text, publicAnswer);
+  assert.equal(await readFile(f.wire, 'utf8'), '1\n');
+  assert.ok(!JSON.stringify(worked).includes(fixtureKey));
+  assert.ok(
+    !(await readFile(join(f.project, 'tasks', 'stdin-works.json'), 'utf8')).includes(fixtureKey)
+  );
 });
