@@ -826,13 +826,18 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     if (
       !matchesOpenAIResponsesRoute(
         g,
-        input.openAIResponsesProfile === 'text-only-astra@1'
-          ? 'astra'
-          : input.openAIResponsesProfile === 'text-only-pinned@1'
-            ? 'pinned-public'
-            : 'default'
+        input.openAIResponsesProfile === 'text-only-comparison@1'
+          ? 'comparison'
+          : input.openAIResponsesProfile === 'text-only-astra@1'
+            ? 'astra'
+            : input.openAIResponsesProfile === 'text-only-pinned@1'
+              ? 'pinned-public'
+              : 'default'
       ) ||
-      !integer(g.maxOutputTokens, 256, 32768) ||
+      (!(
+        input.openAIResponsesProfile === 'text-only-comparison@1' && g.maxOutputTokens === undefined
+      ) &&
+        !integer(g.maxOutputTokens, 256, 32768)) ||
       (isOpenAITextOnly(input)
         ? input.capabilities.length !== 1 || input.capabilities[0] !== 'report'
         : input.capabilities.length !== 2 || !input.capabilities.includes('pdf'))
@@ -1416,7 +1421,8 @@ export function isOpenAITextOnly(config: ConfigInput) {
   return (
     config.openAIResponsesProfile === 'text-only@1' ||
     config.openAIResponsesProfile === 'text-only-pinned@1' ||
-    config.openAIResponsesProfile === 'text-only-astra@1'
+    config.openAIResponsesProfile === 'text-only-astra@1' ||
+    config.openAIResponsesProfile === 'text-only-comparison@1'
   );
 }
 
@@ -1950,10 +1956,12 @@ async function assemble(
             ? createOpenAIResponsesGateway({
                 ...transport,
                 observeUsageShape: observeOpenAIResponsesUsage,
-                ...(config.openAIResponsesProfile === 'text-only-pinned@1' ||
-                config.openAIResponsesProfile === 'text-only-astra@1'
-                  ? { pinnedTextModel: config.gateway.model }
-                  : {}),
+                ...(config.openAIResponsesProfile === 'text-only-comparison@1'
+                  ? { comparisonTextModel: config.gateway.model }
+                  : config.openAIResponsesProfile === 'text-only-pinned@1' ||
+                      config.openAIResponsesProfile === 'text-only-astra@1'
+                    ? { pinnedTextModel: config.gateway.model }
+                    : {}),
                 selectedImage,
                 maxOutputTokens: config.gateway.maxOutputTokens,
                 maxInputBytes: OPENAI_OWNER_REQUEST_BYTES

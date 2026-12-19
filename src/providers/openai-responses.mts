@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   visualPacket,
   visualStage,
@@ -36,6 +37,7 @@ type ResponsesConfig = TransportOptions & {
   observeUsageShape?: (fact: OpenAIResponsesUsageDiagnostic) => void;
   standardTier?: true;
   pinnedTextModel?: string;
+  comparisonTextModel?: string;
 };
 type InputItem =
   | ReasoningItem
@@ -49,6 +51,8 @@ export const OPENAI_RESPONSES_MODEL = 'gpt-6.1-terra';
 // restricted to the new text-only route; PDF and fallback identities stay fixed.
 const publicTextModel = 'gpt-5.4-mini-2026-03-17';
 export const OPENAI_ASTRA_TEXT_MODEL = 'gpt-6.3-astra';
+const isComparisonModel = (model: unknown): model is string =>
+  model === 'gpt-6-luna' || model === OPENAI_RESPONSES_MODEL || model === OPENAI_ASTRA_TEXT_MODEL;
 const isPinnedTextModel = (value: unknown) =>
   value === publicTextModel || value === OPENAI_ASTRA_TEXT_MODEL;
 export const OPENAI_OWNER_REQUEST_BYTES = 500 * 1024;
@@ -80,14 +84,36 @@ const fieldState = (object: Fields, field: string) =>
         ? ('invalid' as const)
         : ('valid' as const);
 
-// Only fixed field states and bounded Numbers survive. The response, unknown
-// keys and data are never forwarded to the diagnostic consumer.
-function usageDiagnostic(reply: unknown, projected: unknown, ordinal?: number) {
+// Hash the exact outgoing JSON with just the model removed. Never include
+// authorization headers, task text, response contents or other wire fields.
+function comparisonDiagnostic(body: string, usage: Fields) {
+  const { model, ...rest } = JSON.parse(body);
+  const digest = (value: unknown) =>
+    createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const details = closed(usage.input_tokens_details) ? usage.input_tokens_details : {};
+  const cached = tokenCount(details.cached_tokens);
+  const input = tokenCount(usage.input_tokens);
+  return {
+    model,
+    requestWithoutModelSha256: digest(rest),
+    systemSha256: digest(rest.input.filter((m: Fields) => m.role === 'system')),
+    toolsSha256: digest(rest.tools),
+    reasoningSha256: rest.reasoning === undefined ? null : digest(rest.reasoning),
+    cachedInputTokens: cached !== null && input !== null && cached <= input ? cached : null
+  };
+}
+function usageDiagnostic(
+  reply: unknown,
+  projected: unknown,
+  ordinal?: number,
+  comparisonBody?: string
+) {
   const root = closed(reply) ? reply : {};
   const raw = root.usage;
   const usage = closed(raw) ? raw : {};
   const projection = closed(projected) ? projected : {};
   return {
+    ...(comparisonBody ? { comparison: comparisonDiagnostic(comparisonBody, usage) } : {}),
     protocol: 'responses' as const,
     stream: false as const,
     ordinal: ordinal ?? null,
@@ -123,7 +149,7 @@ function sameRoute(gateway: unknown, model = route.model): gateway is Fields {
 
 export function matchesOpenAIResponsesRoute(
   gateway: unknown,
-  textRoute: 'default' | 'pinned-public' | 'astra' = 'default'
+  textRoute: 'default' | 'pinned-public' | 'astra' | 'comparison' = 'default'
 ) {
   const expected =
     textRoute === 'astra'
@@ -132,8 +158,10 @@ export function matchesOpenAIResponsesRoute(
         ? publicTextModel
         : OPENAI_RESPONSES_MODEL;
   return (
-    sameRoute(gateway, expected) &&
     closed(gateway) &&
+    (textRoute === 'comparison'
+      ? isComparisonModel(gateway.model) && sameRoute(gateway, gateway.model)
+      : sameRoute(gateway, expected)) &&
     gateway.endpoint === route.endpoint &&
     gateway.apiKeyEnv === route.credentialRef &&
     gateway.stream !== true
@@ -189,12 +217,13 @@ export function validateOpenAIReasoning(items: unknown): asserts items is readon
 
 function encode(
   { messages, tools, reasoningByCall = {}, finalOnly = false }: GatewayInput,
-  maxOutputTokens: number,
+  maxOutputTokens: number | undefined,
   model: string,
   standardTier?: true,
-  selectedImage?: SelectedImage
+  selectedImage?: SelectedImage,
+  comparison = false
 ) {
-  const pinned = model !== OPENAI_RESPONSES_MODEL;
+  const pinned = comparison || model !== OPENAI_RESPONSES_MODEL;
   if (
     pinned &&
     (tools.length ||
@@ -254,7 +283,7 @@ function encode(
     store: false,
     stream: false,
     ...(pinned ? {} : { include: ['reasoning.encrypted_content'] }),
-    ...(model === OPENAI_ASTRA_TEXT_MODEL ? { reasoning: { effort: 'low' } } : {}),
+    ...(!comparison && model === OPENAI_ASTRA_TEXT_MODEL ? { reasoning: { effort: 'low' } } : {}),
     max_output_tokens: maxOutputTokens,
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
@@ -274,7 +303,8 @@ function project(
   reply: unknown,
   key: string,
   model: string,
-  strictMaximumOutput?: number
+  strictMaximumOutput?: number,
+  comparison = false
 ): Proposal {
   if (
     !closed(reply) ||
@@ -289,7 +319,7 @@ function project(
     fail('OPENAI_RESPONSES_OUTPUT_INVALID');
   if (reply.model !== model)
     fail(
-      model === OPENAI_RESPONSES_MODEL
+      !comparison && model === OPENAI_RESPONSES_MODEL
         ? 'OPENAI_RESPONSES_OUTPUT_INVALID'
         : 'OPENAI_RESPONSES_MODEL_MISMATCH'
     );
@@ -310,7 +340,7 @@ function project(
         encrypted_content: i.encrypted_content
       });
     } else if (i.type === 'function_call') {
-      if (model !== OPENAI_RESPONSES_MODEL) fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
+      if (comparison || model !== OPENAI_RESPONSES_MODEL) fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
       if (i.status !== 'completed' || !callId(i.call_id)) fail('OPENAI_RESPONSES_OUTPUT_INVALID');
       calls.push({
         id: i.call_id,
@@ -392,7 +422,8 @@ export function createOpenAIResponsesGateway({
   requireExactUsage,
   observeUsageShape,
   standardTier,
-  pinnedTextModel
+  pinnedTextModel,
+  comparisonTextModel
 }: ResponsesConfig = {}) {
   if (
     (selectedImage &&
@@ -406,10 +437,11 @@ export function createOpenAIResponsesGateway({
     typeof apiKey !== 'string' ||
     !apiKey ||
     /[\r\n]/.test(apiKey) ||
-    typeof maxOutputTokens !== 'number' ||
-    !Number.isSafeInteger(maxOutputTokens) ||
-    maxOutputTokens < 256 ||
-    maxOutputTokens > 32768 ||
+    (!(comparisonTextModel !== undefined && maxOutputTokens === undefined) &&
+      (typeof maxOutputTokens !== 'number' ||
+        !Number.isSafeInteger(maxOutputTokens) ||
+        maxOutputTokens < 256 ||
+        maxOutputTokens > 32768)) ||
     !Number.isSafeInteger(maxInputBytes) ||
     maxInputBytes < 1 ||
     maxInputBytes > CHAT_REQUEST_MAX_BYTES ||
@@ -418,18 +450,21 @@ export function createOpenAIResponsesGateway({
     finalOnlyMaxInputBytes > CHAT_REQUEST_MAX_BYTES
   )
     fail('OPENAI_RESPONSES_CONFIG_INVALID');
+  const comparison = comparisonTextModel !== undefined;
   if (
-    pinnedTextModel !== undefined &&
-    (!isPinnedTextModel(pinnedTextModel) ||
+    (comparison || pinnedTextModel !== undefined) &&
+    ((comparison
+      ? !isComparisonModel(comparisonTextModel) || pinnedTextModel !== undefined
+      : !isPinnedTextModel(pinnedTextModel)) ||
       selectedImage ||
       privateReference ||
       ownerRecentContext ||
       standardTier)
   )
     fail('OPENAI_RESPONSES_PINNED_MODEL_INVALID');
-  const model = pinnedTextModel ?? OPENAI_RESPONSES_MODEL;
+  const model = comparisonTextModel ?? pinnedTextModel ?? OPENAI_RESPONSES_MODEL;
   const encodeRequest = (input: GatewayInput) =>
-    encode(input, maxOutputTokens, model, standardTier, selectedImage);
+    encode(input, maxOutputTokens, model, standardTier, selectedImage, comparison);
   const gateway = {
     mode: 'live' as const,
     inputBudget: Object.freeze({
@@ -562,7 +597,8 @@ export function createOpenAIResponsesGateway({
               reply,
               apiKey,
               model,
-              requireExactUsage ? maxOutputTokens : undefined
+              requireExactUsage ? maxOutputTokens : undefined,
+              comparison
             );
             // Admission consumes usage by identity of the returned proposal.
             const proposal = selectedImage
@@ -571,7 +607,12 @@ export function createOpenAIResponsesGateway({
             captureProviderUsage(proposal, reservation, 'responses', model, proposal.usage);
             try {
               observeUsageShape?.(
-                usageDiagnostic(reply, proposal.usage, reservation?.modelOrdinal)
+                usageDiagnostic(
+                  reply,
+                  proposal.usage,
+                  reservation?.modelOrdinal,
+                  comparison ? body : undefined
+                )
               );
             } catch {}
             try {

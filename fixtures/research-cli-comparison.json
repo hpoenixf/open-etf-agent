@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "research-project@1",
+  "gateway": {
+    "mode": "live",
+    "provider": "openai-direct",
+    "protocol": "responses",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "model": "gpt-6-luna",
+    "apiKeyEnv": "ETF_OPENAI_API_KEY"
+  },
+  "openAIResponsesProfile": "text-only-comparison@1",
+  "capabilities": ["report"]
+}
