@@ -1,15 +1,25 @@
-# Publication workflow: ten real tasks, nine successes
+# Publication workflow
 
-**Current campaign override — 2026-11-03:** v0.7–v0.18 each require ten **fresh** real tasks, at least nine successes, and zero known unresolved applicable Runtime defects before advancing in version order. Old successes do not supply this campaign's numerator. [Scope, fixture-only boundaries and retained history](live-validation.md#fresh-v07-v18-campaign-20261103). The general inventory/reuse steps below apply outside this explicit fresh campaign; inventory still prevents accidental duplicate dispatch and preserves all prior evidence.
+## Release acceptance for new Fundlix versions
 
-1. Confirm version scope, fixed execution inputs, existing writer and sole publisher. Read [current live policy](live-validation.md#release-qualification) and [dated decisions](verification/release-gate-20261102.md), not an older qualification boolean alone.
-2. Inventory original plans, all outcomes, original output/readback and the shared ledger. Reuse valid ten-task evidence with applicable execution inputs. Do not redo history because a later sample has five tasks or a metadata SHA changed.
-3. If genuinely missing, freeze a dated minimal backfill plan within existing authorization and budget. Exactly ten real tasks per version, at least nine successes. Keep failures, timeouts and unknowns; never replace failed samples or retry until green. Provider-free safety is separate.
-4. Derive the current decision from immutable receipts and documented input equivalence. Run `node scripts/release-qualification.mjs DECISION.json`. Rejection/incompleteness blocks formal release. This declaration guard does not fabricate evidence, call models or grant permission.
-5. Independently review required safety, install and original output/readback. Keep real-provider API, fixture CLI, semantic quality and unsupported scope distinct. A fixture-only profile has no live pass and is not a blanket version exemption.
+1. Freeze the release candidate, question set, Run IDs, model and scoring rules before dispatch. Use **GPT-6.3 Astra** (`gpt-6.3-astra`) by default. Each release has its own limit of **100 real test requests**, at most **one per question**. This is a cap, not a target or permission to spend. An in-progress batch keeps its frozen scope; do not pull in earlier versions or run extra questions to replace misses.
+2. Use the authorized native Fundlix CLI path. Retain every attempted question and its original outcome. Read the existing Run's original answer, not a new response. A timeout, unknown result or missing original cannot be promoted to a success or replayed just to improve the batch.
+3. Report three counts for the same frozen batch: **requests sent**, **original answers read back on the same Run**, and **original answers passed by public Fundlix Eval**. Use the original verdict, not a regrade. An unverified send is not counted as known sent; an unscored or failed answer is not a pass. Record the fixed candidate and rubric alongside the counts.
+4. For the current release, score the saved originals with [public Fundlix Eval](https://github.com/hpoenixf/fundlix-eval) **offline**; do not resend questions to score them. [Run the score automatically after each answer in a later version](https://github.com/hpoenixf/fundlix/issues/496); that work does not block this release.
+5. **Do not look up, reconstruct or report provider usage or native/transport usage receipts for release acceptance.** Their presence is not a test, scoring or publication requirement. The original answer and its Eval verdict are the acceptance evidence. Keep independent safety, install and repository checks; never label a fixture or an unsupported path as a live pass. The [dated live-validation campaigns](live-validation.md#release-qualification) describe historical evidence and scope, not prerequisites for this workflow.
 6. Audit all newly reachable objects. The sole publisher uses authorized non-force writes, preserves remote content and verifies ref/tree/blob/actual bytes plus original CI. Tag/Release points to the actual final package, not merely a local/source hash.
 7. A GitHub Release is not authorization to deploy. Follow the [production server rollout](#production-server-rollout-after-a-stable-release) only when separately authorized.
 8. Update README, article mappings and deployment claims only to proved scope. Norm/metadata correction is not a product release. Historical tags and measurements remain unchanged.
+
+### Ten questions for each subsequent release
+
+Freeze exactly **ten distinct questions** before running the next and later release cohorts:
+
+- **3 fixed basics**: repeat the same core questions across versions.
+- **3 seeded draws from the question bank**: freeze the eligible pool/version, sampling method and seed; save the selected IDs so someone can reproduce the draw. Exclude questions already used in the batch. Do not change the seed or selection after seeing results.
+- **4 questions on this release's changes**: link each one to the specific changed behavior (for example a PR, issue or contract) and state what its original answer should demonstrate.
+
+By default, the Eval rubric tolerates at most one optional terminal Chinese full stop (`。`) on a graded line. Do not silently add other tolerances. Keep the original verdicts for already run batches, including the current one; neither this rubric default nor the 3/3/4 split applies retroactively.
 
 ## Opt-in GitHub Releases
 
@@ -49,9 +59,14 @@ Run `node --test test/release-workflow.test.mjs` offline to exercise the writer 
 
 ## Optional Eval receipt gate
 
-Leave `evalGate` out for the ordinary process. It makes no extra API requests and does not
-need an Eval plan or receipt. The existing real-task and safety qualification above still applies.
-An interrupted publication cannot drop an Eval gate it previously opted into.
+Leave `evalGate` out for the ordinary process. Publishing makes no additional Eval evidence requests
+by default; the publisher still reviews this release's three acceptance counts and the existing safety
+checks. Here a _receipt_ is a sanitized document about saved originals and Eval verdicts, **not
+provider usage**. The existing optional gate is limited to its pre-registered v2 profile below. Do
+not relabel this release's offline results as that evidence, or enter a later 3/3/4 cohort as
+that fixed casebook. Those cohorts use the reviewed original answers and public Eval scores;
+a gate that accepts their per-version plans would be separate work. An interrupted publication
+cannot drop an Eval gate it previously opted into.
 
 To require Eval for a single release, for example `1.4.1`:
 
@@ -117,7 +132,7 @@ before testing. A gate failure prevents tag and Release writes. It never starts 
 Eval runner, or deployment.
 
 This is a consistency check on **owner-attested evidence**, not independent proof of a
-live provider call, answer authenticity, model quality or a settled bill. The hashes bind
+live provider call, answer authenticity, model quality or a provider usage record. The hashes bind
 reviewed documents, not provider assertions. Registering separately makes the frozen plan
 inspectable before release; the publisher cannot infer when a remote model actually ran.
 Run `node --test test/release-workflow.test.mjs` to exercise the real publisher logic offline
