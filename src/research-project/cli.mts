@@ -128,6 +128,8 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
   schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
+  run preflight --project DIR
+      Check local configuration and binding for run ask. No model request or Run creation.
   run ask --project DIR --run NEW_ID --question TEXT_FILE --approve-provider --approve-data --approve-cost
       Submit and execute one new source-free direct Responses Run. No fixture or fallback.
       A failed or ambiguous call is not retried; inspect/read back the original Run.
@@ -306,6 +308,7 @@ const specifications = {
     'knowledge-vectors?',
     'skill?'
   ],
+  'run preflight': ['project'],
   'run ask': ['project', 'run', 'question', 'approve-provider', 'approve-data', 'approve-cost'],
   'run work': ['project', 'run', 'embedding-runtime?', 'usage-diagnostics?'],
   'run inspect': ['project', 'run'],
@@ -549,7 +552,9 @@ export function researchError(error: unknown) {
     hint:
       code === 'RESEARCH_OPERATION_FAILED'
         ? 'Check explicit input files, project state and configuration. No provider error body is displayed.'
-        : 'See help and verify the named operation inputs.'
+        : code === 'CLI_API_KEY_ENV_REQUIRED' || code === 'CLI_API_KEY_ENV_INVALID'
+          ? 'Check the authorized model binding named by gateway.apiKeyEnv in the same CLI process. The CLI does not load .env files or reuse Workbench logins.'
+          : 'See help and verify the named operation inputs.'
   };
 }
 function redact(text: string, secret?: string) {
@@ -558,6 +563,25 @@ function redact(text: string, secret?: string) {
   return value
     .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [REDACTED]')
     .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, '[REDACTED]');
+}
+function requireWorkGateway(config: ProjectConfig, directAsk: boolean) {
+  if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+  if (
+    directAsk &&
+    (config.gateway.protocol !== 'responses' ||
+      !isOpenAITextOnly(config) ||
+      config.limits.model !== 1 ||
+      config.limits.maxRounds !== 1)
+  )
+    fail('CLI_ASK_DIRECT_TEXT_PROJECT_REQUIRED');
+  return config.gateway;
+}
+function readWorkBinding(variable: string, directAsk: boolean) {
+  const value = process.env[variable];
+  if (!value) fail('CLI_API_KEY_ENV_REQUIRED');
+  if (directAsk && (!value.trim() || value !== value.trim() || /[\r\n]/.test(value)))
+    fail('CLI_API_KEY_ENV_INVALID');
+  return value;
 }
 export async function runResearchCli(
   args: readonly string[],
@@ -997,30 +1021,31 @@ export async function runResearchCli(
       emit(taskResult(await inspectResearchTask({ projectDir, runId })));
       return 0;
     }
+    if (command === 'run preflight') {
+      const { config } = await inspectResearchProject({ projectDir });
+      const gateway = requireWorkGateway(config, true);
+      readWorkBinding(gateway.apiKeyEnv, true);
+      emit({
+        status: 'local-check-passed',
+        credentialEnv: gateway.apiKeyEnv,
+        model: gateway.model,
+        providerAuthorization: 'not-checked'
+      });
+      return 0;
+    }
     if (command === 'run work' || command === 'run ask') {
       const ask = command === 'run ask';
       const project = ask ? await inspectResearchProject({ projectDir }) : null;
       const config = project
         ? project.config
         : (await inspectResearchTask({ projectDir, runId })).definition.config;
-      if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
-      if (
-        ask &&
-        (config.gateway.protocol !== 'responses' ||
-          !isOpenAITextOnly(config) ||
-          config.limits.model !== 1 ||
-          config.limits.maxRounds !== 1)
-      )
-        fail('CLI_ASK_DIRECT_TEXT_PROJECT_REQUIRED');
+      const gateway = requireWorkGateway(config, ask);
       const diagnostics: OpenAIResponsesUsageDiagnostic[] | null =
         ask || o['usage-diagnostics'] ? [] : null;
-      if (diagnostics && config.gateway.protocol !== 'responses')
+      if (diagnostics && gateway.protocol !== 'responses')
         fail('CLI_USAGE_DIAGNOSTICS_RESPONSES_ONLY');
-      secret = process.env[config.gateway.apiKeyEnv];
-      if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+      secret = readWorkBinding(gateway.apiKeyEnv, ask);
       if (ask && project) {
-        if (!secret.trim() || secret !== secret.trim() || /[\r\n]/.test(secret))
-          fail('CLI_API_KEY_ENV_INVALID');
         const question = await textFile(o.question!, 16000);
         if (question.includes(secret)) fail('CLI_API_KEY_IN_QUESTION');
         await submitResearchTask({
