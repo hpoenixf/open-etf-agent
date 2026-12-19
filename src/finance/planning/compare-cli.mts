@@ -1,3 +1,6 @@
+import { capitalCalls } from './capital-calls.mts';
+import { surrender } from './surrender.mts';
+import { protection } from './protection.mts';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { digest } from '../../portfolio-ledger/model.mts';
@@ -11,7 +14,10 @@ const methods = new Map<string, (raw: unknown) => unknown>([
   ['housing', compareHousing],
   ['career', compareCareer],
   ['goals', checkGoals],
-  ['liquidity', liquidity]
+  ['liquidity', liquidity],
+  ['calls', capitalCalls],
+  ['surrender', surrender],
+  ['protection', protection]
 ]);
 function run(method: string, input: unknown) {
   const execute = methods.get(method);
@@ -36,7 +42,7 @@ try {
   }
 } catch {
   console.error(
-    'Invalid scenario or inconsistent receipt. Usage: compare-cli.mts cash|housing|career|goals|liquidity|verify FILE|-'
+    'Invalid scenario or inconsistent receipt. Usage: compare-cli.mts cash|housing|career|goals|liquidity|calls|surrender|protection|verify FILE|-'
   );
   process.exitCode = 1;
 }
