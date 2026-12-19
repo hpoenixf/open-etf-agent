@@ -1,0 +1,21 @@
+{
+  "plan": {
+    "currentAge": 60,
+    "planThroughAge": 62,
+    "principalCents": 100000000,
+    "monthlySavingCents": 0,
+    "monthlySpendingCents": 0,
+    "annualNetReturnBps": 0,
+    "annualInflationBps": 0,
+    "returnsByAge": [
+      { "age": 60, "bps": -2000 },
+      { "age": 61, "bps": 2500 }
+    ],
+    "nominalExpenses": [
+      { "fromAge": 60, "monthOfAge": 1, "months": 1, "monthlyCents": 10000000 },
+      { "fromAge": 61, "monthOfAge": 1, "months": 1, "monthlyCents": 10000000 }
+    ],
+    "pension": { "kind": "excluded" }
+  },
+  "path": { "stopAge": 60 }
+}
