@@ -201,6 +201,7 @@ export type Controls = {
   embeddingBackend?: unknown;
   localEmbedding?: unknown;
   ownerWebTransport?: object;
+  dailyPublisherPass?: import('../conversation/daily-publisher-recovery.mts').DailyPublisherPass;
   ownerWindSettings?: unknown;
   ownerSearchSettings?: Parameters<
     typeof import('../gui-host/owner-web.mts').openOwnerWeb

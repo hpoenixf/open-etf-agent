@@ -119,6 +119,7 @@ export type Input = Readonly<{
   chartPromptRevision?: string;
   researchControl?: string;
   dailyBriefBudget?: string;
+  dailyPublisherPass?: import('../conversation/daily-publisher-recovery.mts').DailyPublisherPass;
   directResponses?: boolean;
   toolMenu?: import('../tools/research-tool-menu.mts').ResearchToolMenu;
 }>;
