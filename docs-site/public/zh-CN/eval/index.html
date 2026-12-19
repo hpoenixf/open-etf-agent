@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fundlix · 评测 — 怎么知道 Agent 的回答真的变好了？</title>
-<meta name="description" content="先在自己电脑上给十道虚构题评分，再看看真实运行需要留下什么证据、哪些判断最后还得由人做。">
+<meta name="description" content="先看六道离线样题，再读一批十题的评分结果，了解真实运行还要留下哪些证据。">
 <link rel="canonical" href="https://hpoenixf.com/fundlix/zh-CN/eval/">
 <link rel="alternate" hreflang="en" href="https://hpoenixf.com/fundlix/eval/">
 <link rel="alternate" hreflang="zh-CN" href="https://hpoenixf.com/fundlix/zh-CN/eval/">
@@ -10,7 +10,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Fundlix">
 <meta property="og:title" content="Fundlix · 评测 — 怎么知道 Agent 的回答真的变好了？">
-<meta property="og:description" content="先在自己电脑上给十道虚构题评分，再看看真实运行需要留下什么证据、哪些判断最后还得由人做。">
+<meta property="og:description" content="先看六道离线样题，再读一批十题的评分结果，了解真实运行还要留下哪些证据。">
 <meta property="og:url" content="https://hpoenixf.com/fundlix/zh-CN/eval/">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:locale:alternate" content="en_US">
@@ -21,19 +21,19 @@
 <meta property="og:image:alt" content="Fundlix 吉祥物小翎">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Fundlix · 评测 — 怎么知道 Agent 的回答真的变好了？">
-<meta name="twitter:description" content="先在自己电脑上给十道虚构题评分，再看看真实运行需要留下什么证据、哪些判断最后还得由人做。">
+<meta name="twitter:description" content="先看六道离线样题，再读一批十题的评分结果，了解真实运行还要留下哪些证据。">
 <meta name="twitter:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
 <meta name="twitter:image:alt" content="Fundlix 吉祥物小翎">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/zh-CN/eval/","name":"Fundlix · 评测 — 怎么知道 Agent 的回答真的变好了？","description":"先在自己电脑上给十道虚构题评分，再看看真实运行需要留下什么证据、哪些判断最后还得由人做。","inLanguage":"zh-CN","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/zh-CN/eval/","name":"Fundlix · 评测 — 怎么知道 Agent 的回答真的变好了？","description":"先看六道离线样题，再读一批十题的评分结果，了解真实运行还要留下哪些证据。","inLanguage":"zh-CN","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
 <link rel="icon" type="image/png" href="../../assets/xiaoling.png">
 <link rel="stylesheet" href="../../docs.css">
 </head><body><a class="skip" href="#content">跳到正文</a>
 <header class="top"><div class="shell head"><a class="brand" href="../../zh-CN/"><img src="../../assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>
 <nav class="nav" aria-label="产品导航"><a href="../../zh-CN/">首页</a><a href="../../zh-CN/product/">产品能力</a><a href="../../zh-CN/data/">数据层</a><a href="../../zh-CN/eval/" aria-current="page">评测</a><a href="../../zh-CN/suite/">Suite</a><a href="../../zh-CN/try/">试用与文档</a><a href="../../zh-CN/roadmap/">愿景与路线</a><a href="../../zh-CN/reading/">精选阅读</a></nav>
 <div class="utilities"><a href="../../eval/" lang="en" hreflang="en">English</a><a href="https://github.com/hpoenixf/fundlix">GitHub</a></div></div></header>
-<main id="content"><div class="intro"><div class="shell"><div class="eyebrow">Fundlix Eval：离线试跑与真实评测</div><h1>怎么知道 Agent 的回答真的变好了？</h1><p>先在自己电脑上给十道虚构题评分，再看看真实运行需要留下什么证据、哪些判断最后还得由人做。</p></div></div><div class="shell sections"><section class="section" id="offline-demo"><h2>不用密钥，先跑十道题</h2><p>在 Node.js 22 或更新版本的项目里安装 @fundlix/eval，就能离线评测十份合成答复。要给自己的 JSON 数据评分，可以从包中导入 evaluate 和 toMarkdown。</p><pre><code>npm install --save-exact @fundlix/eval@0.3.0
-npx fundlix-eval batch demo demo-cli-batch</code></pre><p>命令会打印结果目录。打开 result.md 看每题按什么规则得分，也可读 result.json 做对比。就算十题全过，也只说明这份合成样例过了规则，不能证明真实模型跑过或给出了可靠的理财判断。</p><p>想看两组答复的差异，可以运行 30 道虚构金融任务的离线对照。命令会输出 JSON 报告。</p><pre><code>npx fundlix-eval pilot demo</code></pre><p class="actions"><a href="https://www.npmjs.com/package/@fundlix/eval" class="button primary">在 npm 查看 @fundlix/eval</a></p><p>也可以直接下载源码，免装依赖跑同一组样题。</p><pre><code>git clone https://github.com/hpoenixf/fundlix-eval.git
+<main id="content"><div class="intro"><div class="shell"><div class="eyebrow">Fundlix Eval：离线试跑与真实评测</div><h1>怎么知道 Agent 的回答真的变好了？</h1><p>先看六道离线样题，再读一批十题的评分结果，了解真实运行还要留下哪些证据。</p></div></div><div class="shell sections"><section class="section" id="offline-demo"><h2>先看六种结果，再试十题批次</h2><p>在空的 Node.js 22+ 项目中运行独立示例。六道合成题里，一题通过、一题未达标、一题触发否决，另外三题因执行失败、等待中或缺少答复而未评分。无需安装 Fundlix，也不用模型密钥。</p><pre><code>npm install --save-exact @fundlix/eval@0.4.0
+npx fundlix-eval</code></pre><p>再用十份合成的 CLI 答复体验 Fundlix 批次评测。每次运行都要换一个新的输出目录。</p><pre><code>npx fundlix-eval batch demo demo-cli-batch</code></pre><p>命令会打印结果目录。打开 result.md 看每题按什么规则得分，也可读 result.json 做对比。就算十题全过，也只说明这份合成样例过了规则，不能证明真实模型跑过或给出了可靠的理财判断。</p><p>想看两组答复的差异，可以运行 30 道虚构金融任务的离线对照。命令会输出 JSON 报告。</p><pre><code>npx fundlix-eval pilot demo</code></pre><p class="actions"><a href="https://www.npmjs.com/package/@fundlix/eval" class="button primary">在 npm 查看 @fundlix/eval</a></p><p>也可以直接下载源码，免装依赖跑同一组样题。</p><pre><code>git clone --branch v0.4.0 https://github.com/hpoenixf/fundlix-eval.git
 cd fundlix-eval
-npm run demo:batch</code></pre><p class="actions"><a href="https://github.com/hpoenixf/fundlix-eval" class="button">在 GitHub 查看 Fundlix Eval</a><a href="https://github.com/hpoenixf/fundlix-eval/blob/main/examples/native/v1.4-cli-cases-v2.json" class="button">查看十道样题与评分规则</a></p></section><section class="section" id="real-runs"><h2>真测从保留原答开始</h2><ol class="protocol"><li><span>发题前，先固定题目、评分规则版本和问题原文。经自己授权的 Fundlix CLI 逐题真跑，原始报告留在本机。</span></li><li><span>把保存的报告交给 Fundlix Eval。缺失、失败、等待中的题仍留在总数里，标为未评分，不记 0 分。有没有实际调用、用了多少，都不能从答复或分数推算。</span></li><li><span>精确规则判不了的推理，计划再让模型按固定规则给理由。遇到判分冲突或证据不清，由人裁决、单独记理由，不改原答。</span></li></ol><p><a href="https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md#直接评测-fundlix-cli-运行结果">查看如何给已有 CLI 报告评分</a></p></section><section class="section" id="not-live"><h2>目前没有上线什么？</h2><p>本站不代跑模型，不收报告上传，也没有实时排行榜。公开 Eval 尚不提供自动模型判分或在线人工复核队列。规则用于发现回归，不判断投资建议是否适合某个人。</p></section><section class="section" id="companions"><h2>三个工具，各做一件事</h2><p>Fundlix Data 保留数据出处，Fundlix 生成研究报告，Eval 核对保存的回答，Suite 记录工程改动的规格和验证过程。</p><p class="actions"><a href="../../zh-CN/try/">去试用 Fundlix</a><a href="../../zh-CN/suite/">只试 Suite 的一个小例子</a></p></section></div></main>
+npm run demo:batch</code></pre><p class="actions"><a href="https://github.com/hpoenixf/fundlix-eval" class="button">在 GitHub 查看 Fundlix Eval</a><a href="https://github.com/hpoenixf/fundlix-eval/blob/v0.4.0/examples/native/v1.4-cli-cases-v2.json" class="button">查看十道样题与评分规则</a></p></section><section class="section" id="real-runs"><h2>真测从保留原答开始</h2><ol class="protocol"><li><span>发题前，先固定题目、评分规则版本和问题原文。经自己授权的 Fundlix CLI 逐题真跑，原始报告留在本机。</span></li><li><span>把保存的报告交给 Fundlix Eval。缺失、失败、等待中的题仍留在总数里，标为未评分，不记 0 分。有没有实际调用、用了多少，都不能从答复或分数推算。</span></li><li><span>精确规则判不了的推理，计划再让模型按固定规则给理由。遇到判分冲突或证据不清，由人裁决、单独记理由，不改原答。</span></li></ol><p><a href="https://github.com/hpoenixf/fundlix-eval/blob/v0.4.0/docs/cli.zh-CN.md#直接评测-fundlix-cli-运行结果">查看如何给已有 CLI 报告评分</a></p></section><section class="section" id="not-live"><h2>目前没有上线什么？</h2><p>本站不代跑模型，不收报告上传，也没有实时排行榜。公开 Eval 尚不提供自动模型判分或在线人工复核队列。规则用于发现回归，不判断投资建议是否适合某个人。</p></section><section class="section" id="companions"><h2>从数据出处到工程验收</h2><p>Fundlix Data 保留数据出处，Fundlix 生成研究报告，Eval 核对保存的回答，Suite 记录工程改动的规格和验证过程。</p><p class="actions"><a href="../../zh-CN/try/">去试用 Fundlix</a><a href="../../zh-CN/suite/">试用 Suite，查看研发路线图</a></p></section></div></main>
 <footer class="foot"><div class="shell"><span>产品站 · 不提供投资建议</span><span><a href="https://hpoenixf.com/eff-agent-article/open-etf-agent">技术文章站</a> · <a href="https://github.com/hpoenixf/fundlix">GitHub</a></span></div></footer>
 </body></html>

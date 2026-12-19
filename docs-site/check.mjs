@@ -123,7 +123,7 @@ for (const prefix of ['', zh]) {
   const hasLink = (html, page, exact) =>
     [...html.matchAll(/\bhref="([^"]+)"/g)].some(([, href]) => new URL(href, base + page).href === exact);
   const data = docs.get(prefix + 'data/');
-  for (const fragment of ['npm install --save-exact @fundlix/data@1.0.0', 'https://www.npmjs.com/package/@fundlix/data', 'https://github.com/hpoenixf/fundlix-data', 'npx fundlix-data --example', '--source rows.json --from', 'boc-usd-cad --on', 'check-eur-usd --on', 'id="custom-source"'])
+  for (const fragment of ['npm install --save-exact @fundlix/data@1.3.0', 'https://www.npmjs.com/package/@fundlix/data', 'https://github.com/hpoenixf/fundlix-data', 'npx fundlix-data --example', '--source rows.json --from', 'boc-usd-cad --on', 'check-eur-usd --on', 'id="custom-source"'])
     assert.ok(data.includes(fragment), prefix + ' data page: ' + fragment);
   assert.doesNotMatch(data, /尚未发布到 npm|public release pending|fundlix-data-0\.1\.0\.tgz/);
   for (const route of ['', 'product/']) {
@@ -138,8 +138,18 @@ for (const prefix of ['', zh]) {
   const evalHtml = docs.get(evalPage);
   const productHtml = docs.get(productPage);
   const suiteHtml = docs.get(suitePage);
-  for (const fragment of ['npm install --save-exact @fundlix/eval@0.3.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
+  for (const fragment of ['npm install --save-exact @fundlix/eval@0.4.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
+  const suiteRoot = 'https://github.com/hpoenixf/agent-engineering-suite';
+  for (const id of ['quick-demo', 'module-guide', 'suite-roadmap', 'release-example'])
+    assert.equal(suiteHtml.split('id="' + id + '"').length - 1, 1, suitePage + ' unique ' + id);
+  for (const name of ['architecture', 'grilling', 'spec-flow', 'history', 'code-review', 'roadmap', 'maturity', 'workflow', 'docs-maintenance'])
+    assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/blob/main/skills/aes-' + name + '/SKILL.md'), name);
+  assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/issues/3'));
+  assert.ok(suiteHtml.includes('evidence lint') && suiteHtml.includes('1.1') && suiteHtml.includes('structuralOnly'));
+  assert.ok(data.includes('fundlix-data/issues/7') && data.includes('fundlix-data/blob/v1.3.0/RELEASE.md'));
+  assert.ok(evalHtml.includes('npx fundlix-eval</code>'));
+  assert.ok(evalHtml.includes('fundlix-eval/blob/v0.4.0/docs/cli' + (prefix ? '.zh-CN' : '') + '.md#'));
   assert.ok(evalHtml.includes('npm run demo:batch'), evalPage + ' runnable offline sample');
   assert.ok(evalHtml.includes('result.md') && evalHtml.includes('result.json'), evalPage + ' what to open');
   assert.ok(evalHtml.includes('href="https://github.com/hpoenixf/fundlix-eval"'), evalPage + ' public Eval');

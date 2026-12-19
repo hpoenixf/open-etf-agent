@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chapters, copy, matrix, navOrder, slugs } from './content.mjs';
+import { chapters, copy, matrix, navOrder, packages, slugs } from './content.mjs';
 import { checkedIvvDisclosure, feePercentage, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
@@ -107,8 +107,8 @@ function overview(lang) {
     matrix[lang].relation,
     ...projects.map(([, name], j) => name + ' · ' + matrix[lang].roles[j][1]),
     '@fundlix/data · ' + matrix[lang].package,
-    'npm install --save-exact @fundlix/data@1.0.0',
-    'npm install --save-exact @fundlix/eval@0.3.0',
+    installPackage('data'),
+    installPackage('eval'),
     '',
     ...navOrder.map((i) => c.labels[i] + ': ' + url(lang, i)),
     c.github + ': ' + repository,
@@ -220,7 +220,9 @@ function intro(c, i) {
 }
 
 const dataRepository = repository + '-data';
-const dataRevision = 'v1.0.0';
+const dataRevision = 'v' + packages.data;
+const evalRevision = 'v' + packages.eval;
+const installPackage = (name) => 'npm install --save-exact @fundlix/' + name + '@' + packages[name];
 const projects = [
   [7, 'Fundlix Data', 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0'],
   [1, 'Fundlix', 'M4 3h12v6M4 3v18h9M8 8h4M8 12h2M20 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 18l3 3'],
@@ -243,7 +245,7 @@ function productMatrix(lang, i) {
 function dataPage(lang, inner) {
   const m = matrix[lang];
   const zh = lang === 'zh';
-  const guide = dataRepository + '/blob/' + dataRevision + (zh ? '/README.zh-CN.md' : '/README.md');
+  const guide = dataRepository + '/blob/' + dataRevision + (zh ? '/CONNECT.zh-CN.md' : '/CONNECT.md');
   const day = '2026-12-16';
   const period = '?startPeriod=' + day + '&endPeriod=' + day + '&format=';
   const sources = [
@@ -257,7 +259,7 @@ function dataPage(lang, inner) {
     '<small>' + text(m.note) + '</small></figure>';
   const install = [
     'npm init -y',
-    'npm install --save-exact @fundlix/data@1.0.0',
+    installPackage('data'),
     'npx fundlix-data'
   ];
   return [
@@ -276,7 +278,7 @@ function dataPage(lang, inner) {
     section(m.funds, cols(m.types.map(([name, detail]) => card(name, detail)), true) +
       '<p class="actions">' + link(guide, m.guide + ' →') + '</p>', 'metrics') +
     section(m.status, para(m.progress) + '<p class="actions">' +
-      link(repository + '/issues/481', m.roadmap) + link(dataRepository + '/blob/' + dataRevision + '/RELEASE.md', m.receipt) +
+      link(dataRepository + '/issues/7', m.comparison) + link(repository + '/issues/481', m.roadmap) + link(dataRepository + '/blob/' + dataRevision + '/RELEASE.md', m.receipt) +
       link(inner(0) + '#ecosystem', m.title + ' →') + '</p>', 'release')
   ];
 }
@@ -519,32 +521,33 @@ function pageContent(lang, i) {
 
   if (i === 5) {
     const e = c.evaluation;
-    const readme = isZh ? 'README.zh-CN.md' : 'README.md';
+    const cliGuide = isZh ? 'docs/cli.zh-CN.md' : 'docs/cli.md';
     const savedReports = isZh ? '直接评测-fundlix-cli-运行结果' : 'score-a-fundlix-cli-report';
     return [
       intro(c, i),
       section(
         e.demoTitle,
         para(e.demoDetail) +
-          code('npm install --save-exact @fundlix/eval@0.3.0\nnpx fundlix-eval batch demo demo-cli-batch') +
+          code(installPackage('eval') + '\nnpx fundlix-eval') +
+          para(e.batch) + code('npx fundlix-eval batch demo demo-cli-batch') +
           para(e.results) + para(e.pilot) + code('npx fundlix-eval pilot demo') +
           '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/eval', e.npm, 'button primary') + '</p>' +
           para(e.sourceDemo) +
           code(
-            'git clone ' + evalRepository + '.git\n' +
+            'git clone --branch ' + evalRevision + ' ' + evalRepository + '.git\n' +
             'cd fundlix-eval\n' +
             'npm run demo:batch'
           ) +
           '<p class="actions">' +
           link(evalRepository, e.github, 'button') +
-          link(evalRepository + '/blob/main/examples/native/v1.4-cli-cases-v2.json', e.cases, 'button') +
+          link(evalRepository + '/blob/' + evalRevision + '/examples/native/v1.4-cli-cases-v2.json', e.cases, 'button') +
           '</p>',
         'offline-demo'
       ) +
         section(
           e.liveTitle,
           list(e.steps, 'protocol') +
-            '<p>' + link(evalRepository + '/blob/main/' + readme + '#' + savedReports, e.realGuide) + '</p>',
+            '<p>' + link(evalRepository + '/blob/' + evalRevision + '/' + cliGuide + '#' + savedReports, e.realGuide) + '</p>',
           'real-runs'
         ) +
         section(e.unavailableTitle, para(e.unavailable), 'not-live') +
@@ -562,6 +565,10 @@ function pageContent(lang, i) {
 
   if (i === 6) {
     const s = c.suite;
+    const modules = s.groups.map(([title, detail, names]) =>
+      card(title, detail, '<ul>' + names.map((name) => '<li>' +
+        link(suiteRepository + '/blob/main/skills/aes-' + name + '/SKILL.md', name) + '</li>').join('') + '</ul>')
+    );
     return [
       intro(c, i),
       section(
@@ -574,11 +581,30 @@ function pageContent(lang, i) {
             'node bin/agent-engineering-suite.mjs demo'
           ) +
           '<p class="actions">' +
+          link('#module-guide', s.choose, 'button primary') +
+          link('#suite-roadmap', s.roadmap, 'button') +
+          '</p>' +
+          para(s.pass) +
+          '<details><summary>' + text(s.missing) + '</summary>' + para(s.scratch) +
+          code([
+            'scratch=$(mktemp -d) &&',
+            '  cp -R skills/aes-spec-flow/toolkit/examples/changes "$scratch/" &&',
+            '  node bin/agent-engineering-suite.mjs evidence lint --root "$scratch" --changes-dir changes --change example --stage apply'
+          ].join('\n')) + para(s.failure) + '</details>',
+        'quick-demo'
+      ) +
+        section(s.example, para(s.lesson) + '<p>' +
+          link(repository + '/releases/tag/v1.4.4', s.receipt) + '</p>', 'release-example') +
+        section(s.choose, cols(modules, true) + '<p class="actions">' +
           link(suiteRepository, s.github, 'button primary') +
           link(tech(lang, 'agent-engineering-suite'), s.explain, 'button') +
           '</p>',
-        'quick-demo'
-      ) +
+          'module-guide'
+        ) +
+        section(s.roadmap, para(s.next) + '<p class="actions">' +
+          link(suiteRepository + '/issues/3', s.board, 'button primary') +
+          link(suiteRepository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22', s.starter, 'button') +
+          '</p>', 'suite-roadmap') +
         section(
           isZh ? '想试本地安装？' : 'Prefer a local install?',
           para(s.distribution) +

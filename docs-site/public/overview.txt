@@ -16,9 +16,9 @@ Fundlix Data · Check a value against its source, date and unit.
 Fundlix · Follow a claim back to its evidence and reopen the report.
 Fundlix Eval · Score saved answers and inspect the differences between runs.
 Agent Engineering Suite · Connect a change to its specification and review evidence.
-@fundlix/data · 1.0.0 on npm
-npm install --save-exact @fundlix/data@1.0.0
-npm install --save-exact @fundlix/eval@0.3.0
+@fundlix/data · 1.3.0 on npm
+npm install --save-exact @fundlix/data@1.3.0
+npm install --save-exact @fundlix/eval@0.4.0
 
 Home: https://hpoenixf.com/fundlix/
 Product: https://hpoenixf.com/fundlix/product/
