@@ -230,7 +230,10 @@ function fixture(options = {}) {
       assert.deepEqual(init.body, deployed.files.get(name));
       posts.push('asset:' + name);
       assert.equal(releases[0].draft, true);
-      assert.equal(assets.some((asset) => asset.name === name), false);
+      assert.equal(
+        assets.some((asset) => asset.name === name),
+        false
+      );
       if (deployed.denyAsset === name) return { ok: false, status: 403 };
       assets.push(mockAsset(name, init.body));
       if (deployed.lostAsset === name) throw new Error('asset response lost');
@@ -873,7 +876,10 @@ test('resume missing draft assets without overwriting conflicting assets', async
   const f = fixture(options);
   await assert.rejects(f.run(), /upload failed: HTTP 403/);
   assert.equal(f.currentRelease().draft, true);
-  assert.deepEqual(f.assets.map((asset) => asset.name), [bundleName]);
+  assert.deepEqual(
+    f.assets.map((asset) => asset.name),
+    [bundleName]
+  );
   assert.ok(!f.posts.includes('publish-draft'));
   const resume = {
     ...options,
