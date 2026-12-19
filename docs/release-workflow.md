@@ -59,7 +59,7 @@ After the applicable qualification and review above, the sole publisher may use
 3. The release run calls Verify, Quickstart, PostgreSQL (including all four HTTP
    contention checks) and owner-memory pgvector on the same push SHA in parallel.
    These read-only runs are intentionally independent of ordinary push/path filters.
-   Only the final job has `contents: write`. It does not check out code or load artifacts.
+   Only the final job has `contents: write`. It never checks out or executes candidate code.
    It checks the merged PR, exact request, version increase, latest release and current
    main before writing. Keep main stable until the run finishes.
 4. Verify the published tag and public Release against that SHA. An interrupted run can
@@ -76,6 +76,32 @@ or releases; do not depend on bot-generated events for follow-up verification.
 See GitHub's [trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
 and [same-commit workflow calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
 Run `node --test test/release-workflow.test.mjs` offline to exercise the writer against a simulated API.
+
+## Optional tested Linux bundle
+
+On `release/<version>`, prepare one immutable [candidate download](deployment-recovery.md#obtain-a-candidate-archive-without-rebuilding-it-on-a-server).
+Qualify Stage against those exact bytes. In the same owner-approved release
+intent, add `"deploymentAsset": { "artifactId": <numeric Actions artifact ID>,
+"sha256": "<Stage-tested tarball SHA-256>" }`. Keep `candidateSha` as the
+tested first parent; the artifact's producing run must be the successful,
+manually dispatched Quickstart workflow for that same commit and branch.
+Do not use the Actions ZIP digest for the inner tarball field.
+
+The publisher verifies the approved tarball and checksum before creating a
+tag or draft. Only `fundlix-linux-x64.tar.gz` and `SHA256SUMS` are uploaded.
+It reads both digests back while the release is still a draft, then promotes
+that draft to stable. An interrupted run reconciles the existing draft and
+same digests before writing, never replaces conflicting assets or retags.
+A completed release or its main back-merge verifies the recorded digests
+without needing the temporary Actions artifact. After publication, verify
+the unauthenticated public download and fresh CLI install separately.
+
+This route needs `actions: read` on the existing publish job to download
+the earlier candidate. Nothing here enables that permission automatically.
+Without it, or with an expired artifact, the opted-in route fails closed.
+Do not switch to a new credential, rebuild the release tag, or drop the
+intent to make that check pass. Legacy source-only release intents without
+the field continue to use the existing path.
 
 ## Optional Eval receipt gate
 

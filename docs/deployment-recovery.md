@@ -44,6 +44,24 @@ state stay outside the release directory.
    snapshot and recovery plan; do not start an older process against a newer
    schema unless its compatibility was checked.
 
+### Obtain a candidate archive without rebuilding it on a server
+
+On `release/<version>`, run the **Clean Agent and Workspace Quickstart**
+workflow manually for the frozen commit. The existing Linux x64 / Node
+26.15.1 lane builds and tests one distribution. Its Actions artifact
+`fundlix-release-linux-x64-<commit>` contains only
+`fundlix-linux-x64.tar.gz` and `SHA256SUMS`. The tarball is the unchanged
+output of the reviewed builder, not a second build. Record the run/artifact
+IDs and check the tarball digest against the checksum; the Actions ZIP
+digest is a different value. Stage should consume this exact archive.
+
+This candidate artifact is not a public Release download and does not
+automatically deploy or authorize publication. Promote those exact bytes,
+not a fresh build of the official tag; the tag may add release metadata
+to the tested commit. Do not point external users to a curl install until
+both files are present under the official release's Assets and a fresh
+download verifies the same tarball digest.
+
 ## Fresh-host recovery
 
 - Restore infrastructure from pinned templates: OS/architecture, Node,
