@@ -72,9 +72,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v1.4.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.2) · Original answers and release checks.** Freeze the next ten checks and score saved CLI originals without resending. [Scope and verification](docs/handoffs/v1.4.2-release-preflight.md)
 - **[v1.4.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.1) · Astra CLI and offline Eval.** Opt into source-free GPT-6.3 Astra runs and score saved answers offline. [Scope and verification](docs/handoffs/v1.4.1-astra-cli-eval.md)
 - **[v1.4.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.0) · Research CLI diagnostics and offline Eval.** Inspect what direct Responses reported about token usage without altering the saved answer or guessing missing values. [Score saved CLI answers offline](https://github.com/hpoenixf/fundlix-eval/tree/835f25606173fb33803b2909d09a762d53244f2b). [Scope and verification](docs/handoffs/v1.4.0-cli-usage-diagnostics.md)
-- **[v1.3.14](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.14) · Optional official sources and offline verification.** An opt-in Fed snapshot, offline portfolio export checks, and Markdown for saved Eval comparisons.
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 

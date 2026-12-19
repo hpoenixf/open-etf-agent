@@ -1,5 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
+- [v1.4.2 · Original answers and release checks](../handoffs/v1.4.2-release-preflight.md)
 - [v1.4.1 · Astra CLI and offline Eval](../handoffs/v1.4.1-astra-cli-eval.md)
 - [v1.4.0 · Research CLI diagnostics and offline Eval](../handoffs/v1.4.0-cli-usage-diagnostics.md)
 - [v1.3.14 · Optional official sources and offline verification](../handoffs/v1.3.14-optional-official-sources.md)
