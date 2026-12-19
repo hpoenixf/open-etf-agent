@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as family from '../../fixtures/family-review/demo.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
@@ -162,6 +163,12 @@ export async function exercisePostgresAccountProduct({
       .replace('\\set ON_ERROR_STOP on\n', '')
       .replaceAll(':"runtime_role"', '"fixture_project_runtime"')
   );
+  const household = await readFile('scripts/deploy/postgres-household.sql', 'utf8');
+  await admin.query(
+    household
+      .replace('\\set ON_ERROR_STOP on\n', '')
+      .replaceAll(':"runtime_role"', '"fixture_project_runtime"')
+  );
   const runtimeUrl =
     'postgresql://fixture_project_runtime:' + password + '@127.0.0.1:' + port + '/postgres';
   const envNames = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
@@ -236,6 +243,48 @@ export async function exercisePostgresAccountProduct({
     assert.equal(wa.data.projectId, config.owners[0].projectId);
     assert.equal(wb.data.projectId, config.owners[1].projectId);
     assert.notEqual(wa.data.projectId, wb.data.projectId);
+    // Exercise the account server's actual authenticated composition and a cold CLI restart.
+    const projectId = wa.data.projectId;
+    const familyCall = (cookie, request) =>
+      call(app, '/api/account/family-review', { cookie, body: { projectId, request } });
+    assert.equal((await familyCall(a, { action: 'index' })).status, 403);
+    const now = Date.now();
+    await writeFile(
+      join(projectRoot, 'household-' + projectId + '.json'),
+      JSON.stringify({
+        owner: accountProjectBasename(subjects[0]),
+        projectId,
+        householdId: randomUUID(),
+        expiresAt: now + 3600000,
+        revoked: [],
+        operations: ['read', 'confirm'],
+        reviewAccounts: []
+      }),
+      { mode: 0o600, flag: 'wx' }
+    );
+    const approve = async (value) => {
+      const draft = await familyCall(a, { action: 'preview', value, parent: null });
+      assert.equal(draft.status, 200, draft.text);
+      const version = draft.data.draft.version;
+      assert.equal((await familyCall(a, { action: 'review', version })).status, 200);
+      assert.equal(
+        (await familyCall(a, { action: 'confirm', version, confirm: true })).status,
+        200
+      );
+      return version;
+    };
+    const ledger = await approve(family.ledger());
+    const grant = await approve({
+      ...family.grant(ledger),
+      recipient: accountProjectBasename(subjects[1]),
+      startsAt: now,
+      expiresAt: now + 600000
+    });
+    const access = { action: 'shared', grant, purpose: 'asset-review', operation: 'read' };
+    assert.deepEqual((await familyCall(b, access)).data.summary, [
+      { id: 'treasury', cents: 100000000 }
+    ]);
+    assert.equal((await familyCall(b, { action: 'read', version: ledger })).status, 403);
     const original = await report(app, wa.data, a);
     assert.equal((await call(app, original.path, { cookie: b })).status, 404);
     const out = await call(app, '/api/auth/sign-out', { body: {}, cookie: a });
@@ -247,6 +296,13 @@ export async function exercisePostgresAccountProduct({
     const configPath = join(at, 'product-fixture.json');
     await writeFile(configPath, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
     app = await launch(configPath);
+    assert.equal((await familyCall(a, { action: 'index' })).status, 401);
+    assert.equal((await familyCall(b, access)).status, 200);
+    assert.equal(
+      (await familyCall(active, { action: 'revoke', version: grant, confirm: true })).status,
+      200
+    );
+    assert.equal((await familyCall(b, access)).status, 403);
     const cold = await call(app, original.path, { cookie: active });
     assert.equal(cold.status, 200);
     assert.equal(sha(cold.text), original.hash);

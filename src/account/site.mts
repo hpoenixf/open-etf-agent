@@ -31,6 +31,7 @@ export interface AccountSiteOptions {
   // Trusted composition supplies already-mounted Workspaces indexed by the
   // account subject hash. HTTP never creates, migrates, or chooses a store.
   preparedWorkspaces: ReadonlyMap<string, AccountWorkspace>;
+  familyReview?: (actor: string, request: unknown) => Promise<unknown>;
 }
 
 type AuthAction = 'sign-in' | 'sign-out';
@@ -153,18 +154,18 @@ function checkRequest(req: IncomingMessage, canonical: URL) {
     throw err(400, 'ACCOUNT_IDENTITY_OVERRIDE');
   return url;
 }
-async function authBody(req: IncomingMessage, action: AuthAction) {
+async function readJson(req: IncomingMessage, limit: number) {
   if (
     req.headers['content-type']?.split(';')[0] !== 'application/json' ||
     req.headers['content-encoding'] !== undefined
   )
     throw err(415, 'ACCOUNT_JSON_REQUIRED');
-  if (Number(req.headers['content-length']) > 4096) throw err(413, 'ACCOUNT_INPUT_LIMIT');
+  if (Number(req.headers['content-length']) > limit) throw err(413, 'ACCOUNT_INPUT_LIMIT');
   const pieces: Uint8Array[] = [];
   let bytes = 0;
   for await (const chunk of req) {
     bytes += chunk.length;
-    if (bytes > 4096) throw err(413, 'ACCOUNT_INPUT_LIMIT');
+    if (bytes > limit) throw err(413, 'ACCOUNT_INPUT_LIMIT');
     pieces.push(chunk);
   }
   let value: unknown;
@@ -174,6 +175,10 @@ async function authBody(req: IncomingMessage, action: AuthAction) {
     throw err(400, 'ACCOUNT_INPUT');
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw err(400, 'ACCOUNT_INPUT');
+  return value;
+}
+async function authBody(req: IncomingMessage, action: AuthAction) {
+  const value = await readJson(req, 4096);
   const keys = Object.keys(value).sort().join(',');
   if (action === 'sign-out') {
     if (keys !== '') throw err(400, 'ACCOUNT_INPUT');
@@ -235,7 +240,7 @@ const loginAssets = new Map<string, [string, string]>([
 ]);
 export async function startAccountSite(options: AccountSiteOptions) {
   const canonical = canonicalAccountOrigin(options?.origin);
-  const { auth, port = 0, preparedWorkspaces } = options;
+  const { auth, port = 0, preparedWorkspaces, familyReview } = options;
   if (
     !Number.isInteger(port) ||
     port < 0 ||
@@ -368,6 +373,18 @@ export async function startAccountSite(options: AccountSiteOptions) {
         throw err(401, 'ACCOUNT_REQUIRED');
       }
       if (closing) throw err(503, 'ACCOUNT_SITE_CLOSING');
+      if (url.pathname === '/api/account/family-review') {
+        if (!familyReview || !session || req.method !== 'POST' || url.search)
+          throw err(404, 'NOT_FOUND');
+        const request = await readJson(req, 128 * 1024);
+        try {
+          const result = await familyReview(accountProjectBasename(session.user.id), request);
+          json(res, 200, result);
+          return;
+        } catch {
+          throw err(403, 'FAMILY_REVIEW_UNAVAILABLE');
+        }
+      }
       return await selected.handle(req, res);
     } catch (e) {
       if (!res.headersSent && !res.destroyed) {

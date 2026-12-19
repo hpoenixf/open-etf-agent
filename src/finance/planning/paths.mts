@@ -50,7 +50,15 @@ export function compareHousing(raw: unknown) {
   });
 }
 
-const hours = z.number().min(0).max(168);
+export const hours = z.number().min(0).max(168);
+export function weeklyEffort(available: number | null, commitments: number[]) {
+  const requested = commitments.reduce((n, h) => n + h, 0);
+  return {
+    requested,
+    available,
+    excess: available === null ? null : Math.max(0, requested - available)
+  };
+}
 const career = z.strictObject({
   baseline: plan,
   availableHours: hours,
@@ -106,10 +114,10 @@ export function compareCareer(raw: unknown) {
           : (differences.find((d, i) => i > firstLoss && d.cumulativeCents >= 0)?.month ?? null);
       const constraints = {
         relocationConflict: !canMove && details.relocates,
-        weeklyExcessHours: Math.max(
-          0,
-          details.activities.reduce((n, a) => n + a.hours, 0) - availableHours
-        ),
+        weeklyExcessHours: weeklyEffort(
+          availableHours,
+          details.activities.map((a) => a.hours)
+        ).excess!,
         familyShortHours: Math.max(0, minimumFamilyHours - details.familyHours)
       };
       const confirmedSchedule = details.confirmSchedule
