@@ -1,0 +1,23 @@
+[
+  {
+    "metric": "fund.unit-nav",
+    "title": "Demo unit NAV",
+    "revision": "1",
+    "subject": "SSE:510300",
+    "unit": "currency-per-share",
+    "currency": "CNY",
+    "basis": "per-share-unadjusted",
+    "rows": [
+      {
+        "observedOn": "2028-02-29",
+        "disclosedOn": "2028-03-01",
+        "value": "1.2345",
+        "source": {
+          "provider": "fixture",
+          "reference": "synthetic:unit-nav",
+          "identityEvidence": "synthetic"
+        }
+      }
+    ]
+  }
+]

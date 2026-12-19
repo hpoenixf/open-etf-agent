@@ -1,0 +1,19 @@
+{
+  "name": "@fundlix/data-bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.mjs",
+    "./contract": "./query.schema.json"
+  },
+  "bin": {
+    "fundlix-bridge": "./cli.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "cli.mjs",
+    "query.schema.json",
+    "example.json"
+  ]
+}

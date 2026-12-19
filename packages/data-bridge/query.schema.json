@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "on": { "type": "string", "format": "date" },
+    "knownBy": { "type": ["string", "null"], "format": "date" }
+  },
+  "required": ["on"],
+  "additionalProperties": false
+}

@@ -32,7 +32,8 @@
     "format": "prettier --write \"src/**/*.{mjs,cjs,js,mts}\" \"test/**/*.{mjs,cjs,js}\"",
     "format:check": "prettier --check \"src/**/*.{mjs,cjs,js,mts}\" \"test/**/*.{mjs,cjs,js}\"",
     "lint": "eslint \"src/**/*.{mjs,cjs,js,mts}\" \"test/**/*.{mjs,cjs,js}\"",
-    "typecheck": "tsc --project tsconfig.json --noEmit"
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "data:bridge": "node packages/data-bridge/cli.mjs"
   },
   "dependencies": {
     "@fundlix/data": "1.0.0",
