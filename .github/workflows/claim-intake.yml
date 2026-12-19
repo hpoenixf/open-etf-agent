@@ -8,6 +8,10 @@ on:
       - .github/workflows/claim-intake.yml
       - scripts/ci/claim-intake.mjs
       - scripts/ci/claim-intake.test.mjs
+      - scripts/ci/contributor-lifecycle.mjs
+      - scripts/ci/contributor-lifecycle.test.mjs
+  pull_request_target:
+    types: [opened, ready_for_review, closed]
 
 permissions:
   contents: read
@@ -17,13 +21,13 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: node --test scripts/ci/claim-intake.test.mjs
+      - run: node --test scripts/ci/claim-intake.test.mjs scripts/ci/contributor-lifecycle.test.mjs
 
   intake:
-    if: github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.type == 'User' && github.event.comment.body == '/claim'
+    if: github.repository_id == '1434437757' && github.repository == 'hpoenixf/fundlix' && github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.type == 'User' && github.event.comment.body == '/claim'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     concurrency:
@@ -35,11 +39,33 @@ jobs:
       issues: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # issue_comment's github.sha is on the default branch, not a commenter ref.
           ref: ${{ github.sha }}
           persist-credentials: false
-      - run: node scripts/ci/claim-intake.mjs
+      - run: node scripts/ci/contributor-lifecycle.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  acknowledge_pull:
+    if: github.repository_id == '1434437757' && github.repository == 'hpoenixf/fundlix' && github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.user.type == 'User' && (github.event.action != 'closed' || github.event.pull_request.merged == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: fundlix-contributor-pull-${{ github.event.pull_request.number }}
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # For pull_request_target this is the default-branch commit, never the fork head/merge ref.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: node scripts/ci/contributor-lifecycle.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}

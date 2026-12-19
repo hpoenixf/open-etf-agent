@@ -24,3 +24,32 @@ Create `runtime-suite-weights.json` from the timing rows' `path` and
 files as the complete suite with no duplicates. Compare actual GitHub job
 durations and test totals to the previous serial run; predicted shard loads
 and one-machine pilot timings do not measure hosted CI wall time.
+
+## Contributor replies
+
+The starter-issue bot handles an explicit `/claim` without changing who qualifies
+or how starter slots are replenished. It confirms a claim only after the existing
+assignment checks pass. When it cannot confirm, it can reply with the current next
+step: wait for review, resolve an existing claim, or choose another issue.
+
+An external contributor's PR targeting `main` can get one receipt on opening
+or becoming ready for review, and one thank-you after the API confirms it merged.
+An explicit same-repository issue reference (or a structured `FLX-123:` title)
+must resolve to a real issue. A `Refs` or `Partial` reference never counts as
+closing the issue. A closed but unmerged PR does not get a merge reply. A merge
+reply attributes an issue closure only when GitHub's latest close event explicitly
+identifies this exact pull request. A later close time on its own proves nothing;
+an unavailable, partial or conflicting timeline is shown only as related follow-up.
+
+Privileged jobs use only the trusted default-branch checkout and public GitHub
+metadata. They never run the fork's code, install its dependencies, change
+permissions, or repost past conversations. A serial queue and trusted comment
+markers suppress duplicate events. An uncertain comment write is read back
+once and is never retried blindly. Unavailable or truncated metadata is not
+treated as evidence. This workflow does not create issues or replenish slots.
+
+Run the offline cases with:
+
+```sh
+node --test scripts/ci/claim-intake.test.mjs scripts/ci/contributor-lifecycle.test.mjs
+```
