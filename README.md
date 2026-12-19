@@ -76,9 +76,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v1.5.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.5.0) · Research replay and opt-in public data.** [Scope and verification](docs/handoffs/v1.5.0-release-preflight.md)
 - **[v1.4.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.4) · Docker Compose packaging fix.** Restores the optional Data Bridge in the built image. [PR #543](https://github.com/hpoenixf/fundlix/pull/543)
 - **[v1.4.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.3) · Optional CLI credentials and data connectors.** [Scope and Stage verification](docs/handoffs/v1.4.3-release-preflight.md)
-- **[v1.4.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.2) · Original answers and release checks.** Freeze the next ten checks and score saved CLI originals without resending. [Scope and verification](docs/handoffs/v1.4.2-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
