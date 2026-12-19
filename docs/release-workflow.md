@@ -10,6 +10,14 @@ Starting with the next release, review the scope **before approving a publish re
 
 If the roadmap scope, code, version number, question set or available evidence do not line up, stop before approving or updating `.github/release.json`. Correct the scope, version or cases, then re-pin the affected candidate and recheck; **do not create the tag** while the discrepancy is unresolved. This review is a release preparation step, not a change to GitHub protections or a substitute for the normal publisher. Its introduction does not reopen the already completed cohort.
 
+### Version notes and linked changes
+
+Starting with the next release, include a versioned change list and link to it from the GitHub Release at its tag, not to a moving `main` page. Use [Apache Kafka's versioned release announcements](https://kafka.apache.org/blog/releases/) as a reference for discoverable, per-version notes. Group the changes as **Features**, **Fixes**, **Compatibility**, **Deprecations**, and **Tests**.
+
+- Inventory the previous official stable tag through the frozen candidate with `git log --first-parent <previous-stable-tag>..<candidate-sha>`. Verify which PRs landed using their merge or squash commit and the final diff. Exclude planned or unmerged work and do not present reverted work as a shipped change. Identify direct commits as such rather than inventing a PR.
+- Each entry states the actual change, links its PR and identifies the verified Issue relationship. Distinguish `Closes #N` from `Refs #N`; a reference or partial implementation is not a closure. Where no Issue link can be verified, write **No linked Issue**. Do not infer links from similar titles.
+- Reconcile the final notes with the frozen candidate before approving the publish request. Keep prior releases unchanged; this inventory does not apply retroactively to the current release.
+
 ## Release acceptance for new Fundlix versions
 
 1. Freeze the release candidate, question set, Run IDs, model and scoring rules before dispatch. Use **GPT-6.3 Astra** (`gpt-6.3-astra`) by default. Each release has its own limit of **100 real test requests**, at most **one per question**. This is a cap, not a target or permission to spend. An in-progress batch keeps its frozen scope; do not pull in earlier versions or run extra questions to replace misses.
