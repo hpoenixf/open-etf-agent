@@ -109,6 +109,7 @@ export const copy = {
       demoDetail:
         'Install @fundlix/eval in a Node.js 22+ project. The demo scores ten synthetic answers offline. To score your own JSON files, import evaluate and toMarkdown from the package.',
       npm: 'View @fundlix/eval on npm',
+      pilot: 'For a larger offline exercise, compare two candidate answers on 30 fictional finance tasks. The report prints as JSON.',
       sourceDemo: 'You can also run the same demo from source without installing dependencies.',
       results:
         'Open result.md for the criteria and verdicts, or result.json for machine-readable output, in the result directory printed by the command. These are synthetic answers. Even ten passes tell you nothing about whether an actual model ran or gave sound financial advice.',
@@ -320,6 +321,7 @@ export const copy = {
       demoDetail:
         '在 Node.js 22 或更新版本的项目里安装 @fundlix/eval，就能离线评测十份合成答复。要给自己的 JSON 数据评分，可以从包中导入 evaluate 和 toMarkdown。',
       npm: '在 npm 查看 @fundlix/eval',
+      pilot: '想看两组答复的差异，可以运行 30 道虚构金融任务的离线对照。命令会输出 JSON 报告。',
       sourceDemo: '也可以直接下载源码，免装依赖跑同一组样题。',
       results:
         '命令会打印结果目录。打开 result.md 看每题按什么规则得分，也可读 result.json 做对比。就算十题全过，也只说明这份合成样例过了规则，不能证明真实模型跑过或给出了可靠的理财判断。',
@@ -450,10 +452,13 @@ export const matrix = {
       ['Evaluation', 'Score saved answers and inspect the differences between runs.', 'Try @fundlix/eval'],
       ['Engineering tools', 'Connect a change to its specification and review evidence.', 'Run a structure check']
     ],
-    package: 'Local npm package · public release pending',
+    package: '1.0.0 on npm',
     github: 'View the source',
-    install: 'Install the local package',
-    installHint: 'Use Node.js 24.24.0 and npm. This example builds a pinned source revision, installs its tarball in a new project and runs a synthetic ETF example offline.',
+    npm: 'View @fundlix/data on npm',
+    custom: 'Use your own data',
+    customHint: 'Export a sample, then replace the observations with a local JSON array. Each row keeps its own source. Omit --source to use the original sample again.',
+    install: 'Install Fundlix Data from npm',
+    installHint: 'Use Node.js 24.24.0 and npm in an empty project. The package has no runtime dependencies. Once installed, the ETF example runs offline.',
     offline: 'The example reports a unit NAV of 1.2345 and a separate closing price of 1.3200 for the same ETF and day. The default query selects NAV. Neither number is a live quote.',
     live: 'Check a real observation without a key',
     liveHint: 'From the consumer directory, ask the Bank of Canada for CAD per US dollar. Then compare USD per euro through two channels that publish the same ECB reference rate.',
@@ -467,7 +472,7 @@ export const matrix = {
     ],
     guide: 'Provider setup and usage',
     status: 'What is ready for 2.0?',
-    progress: 'The standalone repository builds an installable tarball. The Fundlix SEC CLI passed compatibility checks with synthetic filings. A public npm release, adoption of that registry version by Fundlix and a same-day HiThink comparison with the fund manager remain open.',
+    progress: 'Data 1.0.0 is on npm. The Fundlix source checkout installs it automatically. Run npm run data for the offline example. We checked one share class against two disclosures from the same manager. The independent HiThink comparison still needs authorized access.',
     roadmap: 'Track the data roadmap',
     receipt: 'Check the installation tests'
   },
@@ -480,10 +485,13 @@ export const matrix = {
       ['评测工具', '给保存的回答评分，查看两次运行的差异。', '试用 @fundlix/eval'],
       ['工程工具', '把一次改动的规格、决策和评审证据放在一起。', '运行一次结构检查']
     ],
-    package: '可本地安装 · 尚未发布到 npm',
+    package: '1.0.0 已在 npm 发布',
     github: '查看独立仓库',
-    install: '在空项目里安装本地 npm 包',
-    installHint: '以下示例使用 Node.js 24.24.0 和 npm。先从固定提交构建安装包，再在新目录里安装。最后一条命令只读取包内的合成样例。',
+    npm: '在 npm 查看 @fundlix/data',
+    custom: '换成自己的数据',
+    customHint: '先导出样例。将自己的记录按 observations 的格式保存为本地 JSON 数组，每条保留出处。去掉 --source 即可恢复样例。',
+    install: '从 npm 安装 Fundlix Data',
+    installHint: '在空目录中使用 Node.js 24.24.0 和 npm。数据包没有运行时依赖。安装后，无需联网或密钥就能运行 ETF 样例。',
     offline: '同一只 ETF、同一天，样例里的单位净值是 1.2345，场内收盘价是 1.3200。默认查询返回单位净值。两个数都来自合成样例。',
     live: '免 Key 核对一条真实数据',
     liveHint: '在刚建好的目录里，先查加拿大央行公布的美元兑加元参考汇率。第二条命令会从欧洲央行和德国联邦银行分别查询同一笔欧元参考汇率。',
@@ -497,7 +505,7 @@ export const matrix = {
     ],
     guide: '查看数据源配置与用法',
     status: '数据层离 2.0 还有多远？',
-    progress: '独立仓库已能构建本地安装包。Fundlix 的 SEC 命令行已用合成财报通过兼容测试。接下来还要用同花顺与基金管理人的同日披露核对净值、公开发布 npm 包，并让 Fundlix 使用该固定版本。',
+    progress: 'Data 1.0.0 已在 npm 发布。安装 Fundlix 源码项目时会自动装好，运行 npm run data 即可试用。我们核对了同一管理人披露的一份日净值和一份季报。同花顺的独立核对仍需授权。',
     roadmap: '跟踪数据层路线图',
     receipt: '查看安装验证步骤'
   }

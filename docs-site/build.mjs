@@ -107,6 +107,8 @@ function overview(lang) {
     matrix[lang].relation,
     ...projects.map(([, name], j) => name + ' · ' + matrix[lang].roles[j][1]),
     '@fundlix/data · ' + matrix[lang].package,
+    'npm install --save-exact @fundlix/data@1.0.0',
+    'npm install --save-exact @fundlix/eval@0.3.0',
     '',
     ...navOrder.map((i) => c.labels[i] + ': ' + url(lang, i)),
     c.github + ': ' + repository,
@@ -218,7 +220,7 @@ function intro(c, i) {
 }
 
 const dataRepository = repository + '-data';
-const dataRevision = '50f0d2c9c2e05be946ede497e84a73c10ae66d1d';
+const dataRevision = 'v1.0.0';
 const projects = [
   [7, 'Fundlix Data', 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0'],
   [1, 'Fundlix', 'M4 3h12v6M4 3v18h9M8 8h4M8 12h2M20 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 18l3 3'],
@@ -254,25 +256,23 @@ function dataPage(lang, inner) {
       '<span>' + base + '</span><strong>' + value + '</strong></div>').join('') +
     '<small>' + text(m.note) + '</small></figure>';
   const install = [
-    'git clone ' + dataRepository + '.git',
-    'cd fundlix-data',
-    'git checkout --detach ' + dataRevision,
-    'npm ci --ignore-scripts',
-    'npm run verify:package',
-    'npm pack --ignore-scripts',
-    'mkdir ../fundlix-consumer && cd ../fundlix-consumer',
     'npm init -y',
-    'npm install --offline --ignore-scripts ../fundlix-data/fundlix-data-0.1.0.tgz',
-    './node_modules/.bin/fundlix-data'
+    'npm install --save-exact @fundlix/data@1.0.0',
+    'npx fundlix-data'
   ];
   return [
     intro(copy[lang], 7),
-    section(m.install, '<div class="split"><div>' + tag(m.package, 'pilot') +
+    section(m.install, '<div class="split"><div>' + tag(m.package) +
       para(m.installHint) + code(install.join('\n')) + para(m.offline) + '</div>' +
-      '<div>' + table + '<p class="actions">' + link(dataRepository, m.github, 'button primary') +
+      '<div>' + table + '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/data', m.npm, 'button primary') +
+      link(dataRepository, m.github, 'button') +
       link('https://www.npmjs.com/org/fundlix', '@fundlix ↗', 'button') + '</p></div></div>', 'install') +
-    section(m.live, para(m.liveHint) + code('./node_modules/.bin/fundlix-data boc-usd-cad --on ' + day +
-      '\n./node_modules/.bin/fundlix-data check-eur-usd --on ' + day), 'reference-rates') +
+    section(m.custom, para(m.customHint) +
+      code('npx fundlix-data --example > sample.json\n' +
+        'node -e "console.log(JSON.stringify(require(\'./sample.json\').observations))" > rows.json\n' +
+        'npx fundlix-data --input sample.json --source rows.json --from 2028-02-28'), 'custom-source') +
+    section(m.live, para(m.liveHint) + code('npx fundlix-data boc-usd-cad --on ' + day +
+      '\nnpx fundlix-data check-eur-usd --on ' + day), 'reference-rates') +
     section(m.funds, cols(m.types.map(([name, detail]) => card(name, detail)), true) +
       '<p class="actions">' + link(guide, m.guide + ' →') + '</p>', 'metrics') +
     section(m.status, para(m.progress) + '<p class="actions">' +
@@ -526,8 +526,8 @@ function pageContent(lang, i) {
       section(
         e.demoTitle,
         para(e.demoDetail) +
-          code('npm install @fundlix/eval@0.1.0\nnpx fundlix-eval batch demo demo-cli-batch') +
-          para(e.results) +
+          code('npm install --save-exact @fundlix/eval@0.3.0\nnpx fundlix-eval batch demo demo-cli-batch') +
+          para(e.results) + para(e.pilot) + code('npx fundlix-eval pilot demo') +
           '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/eval', e.npm, 'button primary') + '</p>' +
           para(e.sourceDemo) +
           code(
