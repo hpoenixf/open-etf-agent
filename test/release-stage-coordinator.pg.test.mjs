@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createReleaseStageCoordinator,
-  releaseStageSchema,
+  releaseStageSchema
 } from '../scripts/release-stage-coordinator.mjs';
 
 const url = process.env.FUNDLIX_STAGE_COORDINATOR_TEST_URL;
-test('isolated PostgreSQL: concurrent claims, restart and read-only result order', { skip: !url },
+test(
+  'isolated PostgreSQL: concurrent claims, restart and read-only result order',
+  { skip: !url },
   async () => {
     // Deliberately accept only a local, separately named, disposable test DB.
     const config = new URL(url);
@@ -27,8 +29,11 @@ test('isolated PostgreSQL: concurrent claims, restart and read-only result order
       const provision = await poolA.connect();
       try {
         await provision.query('BEGIN');
-        const { rows: [identity] } = await provision.query(
-          'SELECT current_database() AS db, current_user AS role, session_user AS login');
+        const {
+          rows: [identity]
+        } = await provision.query(
+          'SELECT current_database() AS db, current_user AS role, session_user AS login'
+        );
         assert.deepEqual(identity, { db: database, role, login: role });
         for (const query of releaseStageSchema) await provision.query(query);
         await provision.query('COMMIT');
@@ -42,20 +47,31 @@ test('isolated PostgreSQL: concurrent claims, restart and read-only result order
       const b = createReleaseStageCoordinator({ pool: poolB, database, role });
       const digest = 'a'.repeat(64);
       const plan = {
-        schema: 'fundlix-release-preflight-plan@2', version: '0.0.91',
-        candidateSha: '1'.repeat(40), candidateTree: '2'.repeat(40),
+        schema: 'fundlix-release-preflight-plan@2',
+        version: '0.0.91',
+        candidateSha: '1'.repeat(40),
+        candidateTree: '2'.repeat(40),
         profile: { model: 'gpt-6.3-astra', maxRequestsPerVersion: 100, maxRequestsPerCase: 1 },
         cases: Array.from({ length: 10 }, (_, i) => ({
-          caseId: 'test-' + i, group: i < 3 ? 'fixed' : i < 6 ? 'seeded' : 'change',
-          promptSha256: digest, rubricSha256: digest, rubricVersion: '2',
-        })),
+          caseId: 'test-' + i,
+          group: i < 3 ? 'fixed' : i < 6 ? 'seeded' : 'change',
+          promptSha256: digest,
+          rubricSha256: digest,
+          rubricVersion: '2'
+        }))
       };
       const runIds = plan.cases.map((_, i) => 'test-run-' + i);
-      const cohort = await a.freezeCohort({ cohort: 'local-test',
-        parallel: 2, budget: 2, runIds, planBytes: Buffer.from(JSON.stringify(plan)) });
+      const cohort = await a.freezeCohort({
+        cohort: 'local-test',
+        parallel: 2,
+        budget: 2,
+        runIds,
+        planBytes: Buffer.from(JSON.stringify(plan))
+      });
       const ref = (i) => ({ ...cohort, ...plan.cases[i], runId: runIds[i] });
       const dispatches = await Promise.all(
-        Array.from({ length: 8 }, (_, i) => (i % 2 ? a : b).claim(ref(0))));
+        Array.from({ length: 8 }, (_, i) => (i % 2 ? a : b).claim(ref(0)))
+      );
       assert.equal(dispatches.filter((row) => row.dispatch).length, 1);
       await poolA.end();
       aClosed = true; // observe from a separate pool after the claimant disappears
@@ -67,11 +83,17 @@ test('isolated PostgreSQL: concurrent claims, restart and read-only result order
       await assert.rejects(b.claim(ref(2)), { code: 'VERSION_BUDGET_EXHAUSTED' });
       await b.settle(ref(0), { state: 'sent', originalDigest: digest, verdict: 'fail' });
       const report = await b.report(cohort);
-      assert.deepEqual(report.cases.map((row) => row.caseId), plan.cases.map((row) => row.caseId));
-      assert.deepEqual([report.denominator, report.sent, report.originals, report.qualified],
-        [10, 2, 2, 1]);
+      assert.deepEqual(
+        report.cases.map((row) => row.caseId),
+        plan.cases.map((row) => row.caseId)
+      );
+      assert.deepEqual(
+        [report.denominator, report.sent, report.originals, report.qualified],
+        [10, 2, 2, 1]
+      );
     } finally {
       if (!aClosed) await poolA.end();
       await poolB.end();
     }
-  });
+  }
+);
