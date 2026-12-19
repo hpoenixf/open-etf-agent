@@ -13,7 +13,7 @@ import {
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { buildPlan } from '../scripts/release-preflight-plan.mjs';
+import { buildPlan, releasePlanEvidence } from '../scripts/release-preflight-plan.mjs';
 
 const sourceFolder = resolve('test-output');
 const script = resolve('scripts/release-preflight-plan.mjs');
@@ -47,8 +47,9 @@ function fixture(t, topology = 'direct') {
   mkdirSync(sourceFolder, { recursive: true, mode: 0o700 });
   const repo = mkdtempSync(join(sourceFolder, 'release-plan-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args) =>
+  const gitInput = (input, ...args) =>
     execFileSync('git', args, {
+      input,
       encoding: 'utf8',
       cwd: repo,
       env: {
@@ -61,6 +62,7 @@ function fixture(t, topology = 'direct') {
         GIT_NO_LAZY_FETCH: '1'
       }
     }).trim();
+  const git = (...args) => gitInput(undefined, ...args);
   const put = (path, contents) => writeFileSync(join(repo, path), contents);
   const commit = (message) => {
     git('add', '.');
@@ -71,22 +73,49 @@ function fixture(t, topology = 'direct') {
   git('config', 'user.name', 'Public fixture');
   git('config', 'user.email', 'fixture@example.invalid');
   put('package.json', '{"version":"1.4.1"}\n');
+  const overlapping = ['overlap', 'conflict'].includes(topology);
+  if (overlapping) put('overlap.md', 'Original shared content\n');
   commit('Fixture common base');
+  let sideBase;
   if (topology !== 'direct') {
     git('switch', '-qc', 'stable-release');
+    if (topology === 'outside-base') {
+      put('shared.md', 'Merged to main as a side commit, not its first parent\n');
+      sideBase = commit('Earlier release-side ancestor');
+    }
     put('stable.md', 'Published fixture contents\n');
+    if (overlapping) put('overlap.md', 'Same future content\n');
     commit('Released fixture');
   }
   const prior = git('rev-parse', 'HEAD');
   git('tag', 'v1.4.1');
   git('tag', 'v1.4.0'); // deliberately does not match package version at the tag
-  let boundary = null;
+  let boundary = null,
+    mainChange = null;
   if (topology !== 'direct') {
     git('switch', '-q', 'main');
-    if (topology === 'different-tree') {
+    if (
+      [
+        'different-tree',
+        'overlap',
+        'conflict',
+        'fabricated',
+        'empty-tree',
+        'outside-base'
+      ].includes(topology)
+    ) {
       put('main-only.md', 'An unrelated concurrent change\n');
-      commit('Additional main work');
+      mkdirSync(join(repo, 'public'));
+      put('public/预览.md', 'A real UTF-8 path not used as an evidence pointer\n');
+      if (overlapping) {
+        put(
+          'overlap.md',
+          topology === 'overlap' ? 'Same future content\n' : 'Conflicting main content\n'
+        );
+      }
+      mainChange = commit('Additional main work');
     }
+    if (sideBase) git('merge', '--no-ff', '-qm', 'Bring over shared ancestry only', sideBase);
     if (topology === 'foreign-parent') {
       git('switch', '-qc', 'foreign-release');
       put('stable.md', 'Published fixture contents\n');
@@ -98,11 +127,36 @@ function fixture(t, topology = 'direct') {
     git(
       'merge',
       '--no-ff',
+      ...(topology === 'conflict' ? ['-s', 'ours'] : []),
       '-qm',
       'Back-merge release',
       topology === 'foreign-parent' ? 'foreign-release' : 'stable-release'
     );
+    if (topology === 'fabricated') {
+      put('anchor-only.md', 'Unexpected manual change in the anchor\n');
+      rmSync(join(repo, 'main-only.md'));
+      git('add', '.');
+      git('commit', '--amend', '--no-edit', '-q');
+    }
     boundary = git('rev-parse', 'HEAD');
+    if (topology === 'empty-tree') {
+      const empty = gitInput('', 'mktree');
+      const tree = gitInput(
+        git('ls-tree', boundary) + '\n040000 tree ' + empty + '\tempty-fixture\n',
+        'mktree'
+      );
+      boundary = git(
+        'commit-tree',
+        tree,
+        '-p',
+        mainChange,
+        '-p',
+        prior,
+        '-m',
+        'Noncanonical empty subtree'
+      );
+      git('update-ref', 'refs/heads/main', boundary);
+    }
   }
   const changes = newIds.map((caseId, i) => {
     const path = 'changed-' + (i + 1) + '.md';
@@ -129,7 +183,7 @@ function fixture(t, topology = 'direct') {
     b = casebook,
     evalRoot = exactEval ?? join(repo, 'missing-eval')
   ) => buildPlan({ repo, evalRoot, request: r, casebookBytes: toBytes(b) });
-  return { repo, git, put, commit, request, evaluate, prior, boundary };
+  return { repo, git, put, commit, request, evaluate, prior, boundary, mainChange };
 }
 
 test('reject stale/unsupported version and require baseline package identity', async (t) => {
@@ -259,12 +313,69 @@ test(
   }
 );
 
-test('back-merge with a different tree or a foreign second parent fails closed', async (t) => {
-  for (const topology of ['different-tree', 'foreign-parent']) {
-    const { evaluate } = fixture(t, topology);
-    await assert.rejects(evaluate(), /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/, topology);
+test('retain actual main commits in clean unlike back-merges, including identical edits', (t) => {
+  for (const topology of ['different-tree', 'overlap']) {
+    const { repo, git, request, prior, boundary, mainChange } = fixture(t, topology);
+    assert.notEqual(git('rev-parse', boundary + '^{tree}'), git('rev-parse', prior + '^{tree}'));
+    assert.deepEqual(
+      releasePlanEvidence.firstParentReleaseRange(repo, prior, request.candidateSha),
+      [...request.changes.map((change) => change.commit).reverse(), mainChange]
+    );
   }
 });
+
+test('foreign, conflicting, fabricated and malformed back-merge trees fail closed', async (t) => {
+  for (const [topology, reason] of [
+    ['foreign-parent', /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/],
+    ['conflict', /RELEASE_BACKMERGE_PATH_CONFLICT/],
+    ['fabricated', /RELEASE_BACKMERGE_TREE_MISMATCH/],
+    ['empty-tree', /RELEASE_BACKMERGE_TREE_INVALID/],
+    ['outside-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/]
+  ]) {
+    const { evaluate } = fixture(t, topology);
+    await assert.rejects(evaluate(), reason, topology);
+  }
+});
+
+test(
+  'the frozen planner binds an actual main-only change and excludes the anchor and reverted paths',
+  { skip: !exactEval },
+  async (t) => {
+    const { repo, git, commit, request, evaluate, boundary, mainChange } = fixture(
+      t,
+      'different-tree'
+    );
+    const row = { ...request.changes[0], commit: mainChange, path: 'main-only.md' };
+    const current = { ...request, changes: [row, ...request.changes.slice(1)] };
+    const result = await evaluate(current);
+    assert.deepEqual(result.cases[6].change, {
+      commit: mainChange,
+      path: row.path,
+      assertion: row.assertion
+    });
+    await assert.rejects(
+      evaluate({
+        ...current,
+        changes: [{ ...row, commit: boundary }, ...current.changes.slice(1)]
+      }),
+      /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/
+    );
+    await assert.rejects(
+      evaluate({
+        ...current,
+        changes: [{ ...row, path: 'stable.md' }, ...current.changes.slice(1)]
+      }),
+      /CHANGE_PATH_NOT_IN_COMMIT_AND_NET_DIFF/
+    );
+    rmSync(join(repo, row.path));
+    const next = commit('Remove earlier main work from final tree');
+    assert.equal(git('rev-parse', 'HEAD'), next);
+    await assert.rejects(
+      evaluate({ ...current, candidateSha: next }),
+      /CHANGE_PATH_NOT_IN_COMMIT_AND_NET_DIFF/
+    );
+  }
+);
 
 test('do not execute a substituted selector even when the path is supplied explicitly', async (t) => {
   const { repo, request, evaluate } = fixture(t);
