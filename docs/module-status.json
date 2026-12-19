@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.4.0",
-  "reviewedSource": "50288f9f8bd5c7a7210a8e7b1339ce1db7c2b6bc",
+  "reviewedVersion": "1.4.1",
+  "reviewedSource": "bebae49f39158065104c857b4a5b7087bc74abae",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.4.0-cli-usage-diagnostics.md",
+  "evidence": "docs/handoffs/v1.4.1-astra-cli-eval.md",
   "layers": [
     {
       "id": "L1",
@@ -155,12 +155,12 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "en": "Inspect new model usage fields",
-        "zh": "查看新请求回报的用量字段"
+        "en": "Direct text-only Astra profile",
+        "zh": "Astra 直连纯文本模式"
       },
       "boundary": {
-        "en": "Responses only; no backfill",
-        "zh": "仅直连 Responses；不补算旧记录"
+        "en": "Explicit profile; original CLI answers",
+        "zh": "显式启用；原 Run 回读"
       },
       "status": "enhanced",
       "source": "src/research-project/project.mts",
