@@ -18,7 +18,6 @@ on:
       - src/**/*.mts
   push:
     branches: ['release/*']
-    paths-ignore: ['.github/release.json', 'README.md', 'README.zh-CN.md']
   workflow_dispatch:
 
 permissions:
