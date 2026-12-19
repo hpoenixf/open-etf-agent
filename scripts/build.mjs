@@ -40,17 +40,6 @@ await mkdir('dist', { recursive: true }); await safeDirectory('dist');
 try {
   await checkBrowserTree(browserOutput);
   for (const folder of ['src', 'fixtures']) await copyTree(folder, join('dist', folder));
-  // Legacy SEC CLI re-exports the portable package's only reader implementation.
-  const secSource = 'packages/fundlix-data/src/sec-edgar-annual-revenue.mts';
-  const secTarget = join('dist', secSource);
-  await mkdir(dirname(secTarget), { recursive: true });
-  await safeDirectory(dirname(secTarget));
-  const bytes = await readFile(secSource, 'utf8');
-  if (!(await lstat(secSource)).isFile()) throw new Error('Build accepts an ordinary SEC reader only');
-  try { if ((await lstat(secTarget)).isSymbolicLink()) throw new Error('Refuse symlink SEC reader target'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  await syntax.check(secSource, bytes);
-  await copyFile(secSource, secTarget);
 } finally {
   await syntax.close();
 }

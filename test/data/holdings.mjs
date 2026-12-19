@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readHiThinkHoldings } from '../src/index.mts';
+import { readHiThinkHoldings } from '@fundlix/data';
 
 const ms = (date) => Date.parse(date + 'T00:00:00+08:00');
 const history = { asset: 'stock', end: '2026-06-30', reportType: 'quarter' };

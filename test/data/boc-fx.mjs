@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readBankOfCanadaUsdCad as read } from '../src/index.mts';
+import { readBankOfCanadaUsdCad as read } from '@fundlix/data';
 
 const date = '2025-10-01';
 const response = (obj) =>

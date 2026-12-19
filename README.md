@@ -40,6 +40,8 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
+The standard install includes Fundlix Data. Run `npm run data` for an offline ETF example or [use your own data source](docs/fund-data.md).
+
 The [synthetic report](docs/financial-report.en.md#run-the-offline-example) links back to the original sample PDF pages.
 
 <a id="try-workspace"></a>
