@@ -80,7 +80,12 @@ export type ProjectConfig = {
     evidenceReadOutcomes?: boolean;
   };
   openAIResponsesProfile?:
-    'text-only@1' | 'text-only-pinned@1' | 'text-only-astra@1' | 'text-only-comparison@1';
+    | 'text-only@1'
+    | 'text-only-pinned@1'
+    | 'text-only-astra@1'
+    | 'text-only-comparison@1'
+    | 'astra-public-sofr@1';
+  publicSofrDate?: string;
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
   ownerReasoningEffort?: string;
@@ -206,6 +211,7 @@ export type Controls = {
     typeof import('../gui-host/owner-web.mts').openOwnerWeb
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
+  publicSofrHost?: object;
   observeGuiRun?: (event: unknown) => unknown;
   observeOpenAIResponsesUsage?: DirectOptions['observeUsageShape'];
   ownerAdmission?: boolean;

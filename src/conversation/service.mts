@@ -1,4 +1,8 @@
 import {
+  PROFILE as PUBLIC_SOFR_PROFILE,
+  readPublicSofrEvidence
+} from '../data/public-sofr-profile.mjs';
+import {
   type AnswerReference,
   eligibleAnswer,
   isAnswerReference,
@@ -758,11 +762,14 @@ export async function submitConversationMessage({
   )
     fail('CONVERSATION_INVALID_TEXT');
   const freeform = sourceManifestSha256 === null;
+  const sourceFreeConfig = freeform
+    ? (await inspectResearchProject({ projectDir: loc.projectDir })).config
+    : undefined;
   if (
     freeform
-      ? !supportsOwnerFreeform(
-          (await inspectResearchProject({ projectDir: loc.projectDir })).config
-        ) ||
+      ? !sourceFreeConfig ||
+        (!supportsOwnerFreeform(sourceFreeConfig) &&
+          sourceFreeConfig.openAIResponsesProfile !== PUBLIC_SOFR_PROFILE) ||
         parent !== null ||
         review !== null ||
         continuationOfMessageId !== null
@@ -1318,24 +1325,25 @@ export async function submitConversationMessage({
       )
     )
       fail('CONVERSATION_GEMINI_PUBLIC_SCOPE');
-    const question = geminiPublicSha256
-      ? text
-      : daily
-        ? buildDailyQuestion(text, daily, priorText, dailyBrief)
-        : input.answerReference
-          ? withSelectedAnswer(text, citedText ?? invalidAnswerReference())
-          : freeform
-            ? buildOwnerFollowupQuestion(
-                text,
-                await ownerPreviousTurns(loc, messageId, admittedProject.configSha256)
-              )
-            : PREFIX +
-              JSON.stringify({
-                request: text,
-                previousReport: context,
-                advisoryReview: advice,
-                ...(continuation ? { continuation } : {})
-              });
+    const question =
+      geminiPublicSha256 || admittedProject.config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE
+        ? text
+        : daily
+          ? buildDailyQuestion(text, daily, priorText, dailyBrief)
+          : input.answerReference
+            ? withSelectedAnswer(text, citedText ?? invalidAnswerReference())
+            : freeform
+              ? buildOwnerFollowupQuestion(
+                  text,
+                  await ownerPreviousTurns(loc, messageId, admittedProject.configSha256)
+                )
+              : PREFIX +
+                JSON.stringify({
+                  request: text,
+                  previousReport: context,
+                  advisoryReview: advice,
+                  ...(continuation ? { continuation } : {})
+                });
     if (Buffer.byteLength(question) > 16000) fail('CONVERSATION_CONTEXT_TOO_LARGE');
     // Freeze the display label with the authenticated intent, never reconstruct it
     // from the current deployment's settings when opening a saved brief.
@@ -1418,8 +1426,10 @@ export async function submitConversationMessage({
     // This is the new-Run path only. Existing admissions retain the Project's frozen loop.
     harness: dailyBriefHarness,
     dailyBriefBudget:
-      record.input.dailyResearch !== undefined &&
-      (record.appliedSkillId === 'auto' || Boolean(dailyBriefLabel(record.input.text))),
+      admittedProject.config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE
+        ? undefined
+        : record.input.dailyResearch !== undefined &&
+          (record.appliedSkillId === 'auto' || Boolean(dailyBriefLabel(record.input.text))),
     sourceManifestSha256: record.input.sourceManifestSha256,
     authorization,
     memoryMode: undefined,
@@ -1703,6 +1713,20 @@ export async function readConversationSources({
   if (!publication) return { status, published: false };
   if (publication.receipt.runId !== record.runId || publication.receipt.rootId !== record.runId)
     fail('CONVERSATION_TASK_MISMATCH');
+  if (definition.config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE) {
+    const evidence = readPublicSofrEvidence(run, definition.config.publicSofrDate);
+    return {
+      published: true,
+      view: {
+        availability: evidence?.status === 'available' ? 'available' : 'unavailable',
+        readSources: [],
+        ...(evidence ? { publicData: evidence } : {}),
+        projectId: loc.meta.projectId,
+        conversationId,
+        messageId
+      }
+    };
+  }
   let sources;
   try {
     sources = await readOwnerWebSources({

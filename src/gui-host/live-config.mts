@@ -1,3 +1,4 @@
+import { PROFILE as PUBLIC_SOFR_PROFILE, isSofrDate } from '../data/public-sofr-profile.mjs';
 import { openAIResponsesCredential } from '../providers/openai-responses.mts';
 import { validateResearchConfig } from '../research-project/project.mts';
 import {
@@ -23,6 +24,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
       'gateway',
       'limits',
       'pdfEvidence',
+      'publicSofr',
       'connectivity',
       'reasoningEffortProfile',
       'goMimoFallback',
@@ -53,10 +55,20 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
       input.gateway.provider === OPENCODE_GO_OWNER_PROVIDER)
   )
     fail('GUI_PDF_EVIDENCE_CONFIG_INVALID');
+  const publicSofr = Object.hasOwn(input, 'publicSofr');
+  if (
+    publicSofr &&
+    (!shape(input, ['gateway', 'limits', 'publicSofr']) ||
+      !shape(input.publicSofr, ['profile', 'requestedOn']) ||
+      input.publicSofr.profile !== PUBLIC_SOFR_PROFILE ||
+      !isSofrDate(input.publicSofr.requestedOn) ||
+      input.gateway.protocol !== 'responses')
+  )
+    fail('GUI_PUBLIC_SOFR_CONFIG_INVALID');
   const responses = input.gateway.protocol === 'responses';
   if (
     responses
-      ? !pdfEvidence
+      ? !pdfEvidence && !publicSofr
       : Object.hasOwn(input.gateway, 'protocol') || Object.hasOwn(input.gateway, 'maxOutputTokens')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
@@ -70,6 +82,12 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     capabilities: pdfEvidence ? ['report', 'pdf'] : ['report'],
     contextBytes: 1048576,
     limits: input.limits,
+    ...(publicSofr && shape(input.publicSofr, ['profile', 'requestedOn'])
+      ? {
+          openAIResponsesProfile: PUBLIC_SOFR_PROFILE,
+          publicSofrDate: input.publicSofr.requestedOn
+        }
+      : {}),
     ...(input.reasoningEffortProfile === undefined
       ? {}
       : { ownerReasoningEffort: input.reasoningEffortProfile }),

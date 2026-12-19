@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
+  isPublicSofrRun,
+  openPublicSofrRun,
+  TOOL as SOFR_TOOL
+} from '../data/public-sofr-profile.mjs';
+import {
   visualPacket,
   visualStage,
   checkVisualProposal,
@@ -38,6 +43,7 @@ type ResponsesConfig = TransportOptions & {
   standardTier?: true;
   pinnedTextModel?: string;
   comparisonTextModel?: string;
+  publicSofrRun?: ReturnType<typeof openPublicSofrRun>;
 };
 type InputItem =
   | ReasoningItem
@@ -174,9 +180,11 @@ export function matchesOpenAIResponsesRoute(
 export function hasPrimaryResponsesBinding(bindings: unknown) {
   return (
     closed(bindings) &&
-    sameRoute(bindings.gateway) &&
+    closed(bindings.gateway) &&
     typeof bindings.gateway.version === 'string' &&
-    /^project-[a-f0-9]{64}$/.test(bindings.gateway.version)
+    ((/^project-[a-f0-9]{64}$/.test(bindings.gateway.version) && sameRoute(bindings.gateway)) ||
+      (/^project-astra-public-sofr@[1]-[a-f0-9]{64}$/.test(bindings.gateway.version) &&
+        sameRoute(bindings.gateway, OPENAI_ASTRA_TEXT_MODEL)))
   );
 }
 
@@ -221,9 +229,10 @@ function encode(
   model: string,
   standardTier?: true,
   selectedImage?: SelectedImage,
-  comparison = false
+  comparison = false,
+  publicSofr = false
 ) {
-  const pinned = comparison || model !== OPENAI_RESPONSES_MODEL;
+  const pinned = comparison || (!publicSofr && model !== OPENAI_RESPONSES_MODEL);
   if (
     pinned &&
     (tools.length ||
@@ -304,7 +313,8 @@ function project(
   key: string,
   model: string,
   strictMaximumOutput?: number,
-  comparison = false
+  comparison = false,
+  publicSofr = false
 ): Proposal {
   if (
     !closed(reply) ||
@@ -340,7 +350,9 @@ function project(
         encrypted_content: i.encrypted_content
       });
     } else if (i.type === 'function_call') {
-      if (comparison || model !== OPENAI_RESPONSES_MODEL) fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
+      if (comparison || (!publicSofr && model !== OPENAI_RESPONSES_MODEL))
+        fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
+      if (publicSofr && i.name !== SOFR_TOOL) fail('PUBLIC_DATA_CALL_SCOPE');
       if (i.status !== 'completed' || !callId(i.call_id)) fail('OPENAI_RESPONSES_OUTPUT_INVALID');
       calls.push({
         id: i.call_id,
@@ -423,7 +435,8 @@ export function createOpenAIResponsesGateway({
   observeUsageShape,
   standardTier,
   pinnedTextModel,
-  comparisonTextModel
+  comparisonTextModel,
+  publicSofrRun
 }: ResponsesConfig = {}) {
   if (
     (selectedImage &&
@@ -450,6 +463,20 @@ export function createOpenAIResponsesGateway({
     finalOnlyMaxInputBytes > CHAT_REQUEST_MAX_BYTES
   )
     fail('OPENAI_RESPONSES_CONFIG_INVALID');
+  const publicSofr = publicSofrRun !== undefined;
+  if (
+    publicSofr &&
+    (!isPublicSofrRun(publicSofrRun) ||
+      !publicSofrRun.current() ||
+      authorization?.dataApproved !== true ||
+      pinnedTextModel !== undefined ||
+      comparisonTextModel !== undefined ||
+      selectedImage ||
+      privateReference ||
+      ownerRecentContext ||
+      standardTier)
+  )
+    fail('PUBLIC_DATA_PROFILE_INVALID');
   const comparison = comparisonTextModel !== undefined;
   if (
     (comparison || pinnedTextModel !== undefined) &&
@@ -462,9 +489,23 @@ export function createOpenAIResponsesGateway({
       standardTier)
   )
     fail('OPENAI_RESPONSES_PINNED_MODEL_INVALID');
-  const model = comparisonTextModel ?? pinnedTextModel ?? OPENAI_RESPONSES_MODEL;
+  const model = publicSofr
+    ? OPENAI_ASTRA_TEXT_MODEL
+    : (comparisonTextModel ?? pinnedTextModel ?? OPENAI_RESPONSES_MODEL);
   const encodeRequest = (input: GatewayInput) =>
-    encode(input, maxOutputTokens, model, standardTier, selectedImage, comparison);
+    encode(
+      publicSofr && input.messages.some((m) => m.role === 'tool')
+        ? { ...input, tools: [], finalOnly: true }
+        : input,
+      maxOutputTokens,
+      model,
+      standardTier,
+      selectedImage,
+      comparison,
+      publicSofr
+    );
+  let sentPublicTurns = 0;
+  let admittedPromptDigest: string | undefined;
   const gateway = {
     mode: 'live' as const,
     inputBudget: Object.freeze({
@@ -501,6 +542,26 @@ export function createOpenAIResponsesGateway({
           (finalOnly && reservation.modelOrdinal !== 3))
       )
         fail('PDF_VISUAL_RESERVATION');
+      const publicPhase = publicSofrRun?.phase(input);
+      const firstAssistant =
+        publicPhase === 2 ? messages.findIndex((m) => m.role === 'assistant') : messages.length;
+      const promptDigest = publicSofrRun
+        ? createHash('sha256')
+            .update(JSON.stringify(messages.slice(0, firstAssistant)))
+            .digest('hex')
+        : undefined;
+      if (publicPhase === 2 && promptDigest !== admittedPromptDigest)
+        fail('PUBLIC_DATA_ORIGINAL_PROMPT_CHANGED');
+      if (
+        publicSofrRun &&
+        (!reservation ||
+          reservation.rootId !== publicSofrRun.runId ||
+          reservation.runId !== publicSofrRun.runId ||
+          reservation.modelOrdinal !== publicPhase ||
+          (reservation.purpose && reservation.purpose !== 'main') ||
+          sentPublicTurns + 1 !== publicPhase)
+      )
+        fail('PUBLIC_DATA_RESERVATION_INVALID');
       let body = encodeRequest(input);
       const at = Date.now();
       let response: Response | undefined;
@@ -545,6 +606,12 @@ export function createOpenAIResponsesGateway({
               (finalOnly === true ? finalOnlyMaxInputBytes : maxInputBytes)
             )
               fail('PROVIDER_INPUT_BYTE_LIMIT');
+            if (publicSofrRun) {
+              if (!publicSofrRun.current() || sentPublicTurns + 1 !== publicPhase)
+                fail('PUBLIC_DATA_RESERVATION_INVALID');
+              if (publicPhase === 1) admittedPromptDigest = promptDigest;
+              sentPublicTurns++;
+            }
             response = await fetchImpl(
               new URL(OPENAI_RESPONSES_ENDPOINT),
               {
@@ -598,8 +665,22 @@ export function createOpenAIResponsesGateway({
               apiKey,
               model,
               requireExactUsage ? maxOutputTokens : undefined,
-              comparison
+              comparison,
+              publicSofr
             );
+            if (publicSofrRun) {
+              if (
+                !publicSofrRun.current() ||
+                (publicPhase === 2 && decoded.kind !== 'final') ||
+                (publicPhase === 1 &&
+                  (decoded.kind !== 'calls' ||
+                    decoded.calls.length !== 1 ||
+                    decoded.calls[0]?.name !== SOFR_TOOL ||
+                    Object.keys(decoded.calls[0].arguments).length !== 1 ||
+                    decoded.calls[0].arguments.on !== publicSofrRun.requestedOn))
+              )
+                fail('PUBLIC_DATA_CALL_SCOPE');
+            }
             // Admission consumes usage by identity of the returned proposal.
             const proposal = selectedImage
               ? checkVisualProposal(selectedImage.receipt, reservation!.modelOrdinal, decoded)
