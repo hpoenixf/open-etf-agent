@@ -15,9 +15,12 @@ npm run research -- run ask --project ./runs/real-cli --run live-first --questio
 
 如果要自定义，复制示例 JSON 到自己的配置目录，不写 Key。允许的两组配置是：
 
-| 项目类型 | `openAIResponsesProfile` | `gateway.model` |
-| --- | --- | --- |
-| 公开快照（新建项目显式选用） | `text-only-pinned@1` | `gpt-5.4-mini-2026-03-17` |
+| 项目类型                       | `openAIResponsesProfile` | `gateway.model`           |
+| ------------------------------ | ------------------------ | ------------------------- |
+| 公开快照（新建项目显式选用）   | `text-only-pinned@1`     | `gpt-5.4-mini-2026-03-17` |
+| Astra 验收（新建项目显式选用） | `text-only-astra@1`      | `gpt-6.3-astra`           |
+
+Astra 使用官方模型 ID，不声称锁定不可变快照；使用 `fixtures/research-cli-live-astra.json`，要求现有获授权的 API 项目本身有模型权限。CLI 校验响应的模型 ID 与该路线一致，不能使用 Terra 或其他模型替代。
 | 原有 Terra 入口 | `text-only@1` | `gpt-6.1-terra` |
 
 保留官方 Responses 地址与 `ETF_OPENAI_API_KEY` 变量名。最稳妥的是在 [OpenAI Platform](https://platform.openai.com/) 选中同一个 API Project，确认它有此快照的权限；文档列出模型与当前账户能调用是两回事。若服务商拒绝，先查看并保留原 Run，不会退回别的模型。固定快照必须与响应的模型 ID 完全一致，不能改成短别名。

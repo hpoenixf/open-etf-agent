@@ -198,7 +198,8 @@ cannot be executed by this CLI. Repeat work to resume the SAME run; do not resub
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
 --manifest none selects a separately configured source-free mode. The native
-OpenAI text-only Project uses openAIResponsesProfile "text-only@1" or "text-only-pinned@1" and capabilities
+OpenAI text-only Project uses an explicit openAIResponsesProfile
+("text-only@1", "text-only-pinned@1", or "text-only-astra@1") and capabilities
 ["report"]; no PDF, public fetch, memory, tools, or report artifact is attached.
 The OpenCode owner mode remains separate. Both require the usual live approvals.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file

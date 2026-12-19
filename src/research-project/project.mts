@@ -824,7 +824,14 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
       'openAIResponsesProfile'
     ]);
     if (
-      !matchesOpenAIResponsesRoute(g, input.openAIResponsesProfile === 'text-only-pinned@1') ||
+      !matchesOpenAIResponsesRoute(
+        g,
+        input.openAIResponsesProfile === 'text-only-astra@1'
+          ? 'astra'
+          : input.openAIResponsesProfile === 'text-only-pinned@1'
+            ? 'pinned-public'
+            : 'default'
+      ) ||
       !integer(g.maxOutputTokens, 256, 32768) ||
       (isOpenAITextOnly(input)
         ? input.capabilities.length !== 1 || input.capabilities[0] !== 'report'
@@ -1408,7 +1415,8 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
 export function isOpenAITextOnly(config: ConfigInput) {
   return (
     config.openAIResponsesProfile === 'text-only@1' ||
-    config.openAIResponsesProfile === 'text-only-pinned@1'
+    config.openAIResponsesProfile === 'text-only-pinned@1' ||
+    config.openAIResponsesProfile === 'text-only-astra@1'
   );
 }
 
@@ -1942,7 +1950,8 @@ async function assemble(
             ? createOpenAIResponsesGateway({
                 ...transport,
                 observeUsageShape: observeOpenAIResponsesUsage,
-                ...(config.openAIResponsesProfile === 'text-only-pinned@1'
+                ...(config.openAIResponsesProfile === 'text-only-pinned@1' ||
+                config.openAIResponsesProfile === 'text-only-astra@1'
                   ? { pinnedTextModel: config.gateway.model }
                   : {}),
                 selectedImage,
