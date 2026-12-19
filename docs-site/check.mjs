@@ -79,7 +79,7 @@ for (const [page, html] of docs) {
     assert.ok(overview.startsWith('Fundlix · ' + localized.headings[0][0] + '\n'), label + ' text title');
     assert.ok(overview.includes('\n' + localized.headings[0][1] + '\n'), label + ' text description');
     assert.ok(overview.includes('\n' + localized.demoLine + '\n' + localized.limits + '\n'), label + ' text limits');
-    for (const slug of ['try/', 'eval/', 'suite/', 'roadmap/'])
+    for (const slug of ['try/', 'data/', 'eval/', 'suite/', 'roadmap/'])
       assert.ok(overview.includes(label + slug + '\n'), label + ' text links: ' + slug);
     assert.ok(!/<\/?[a-z]/i.test(overview), label + ' overview is plain text');
     const images = [...html.matchAll(/<img\s+([^>]+)>/g)];
@@ -120,14 +120,24 @@ for (const [page, html] of docs) {
 }
 
 for (const prefix of ['', zh]) {
+  const hasLink = (html, page, exact) =>
+    [...html.matchAll(/\bhref="([^"]+)"/g)].some(([, href]) => new URL(href, base + page).href === exact);
+  const data = docs.get(prefix + 'data/');
+  for (const fragment of ['@fundlix/data', 'https://www.npmjs.com/org/fundlix', 'https://github.com/hpoenixf/fundlix-data', 'npm run verify:package', 'boc-usd-cad --on', 'check-eur-usd --on', 'fundlix-data-0.1.0.tgz', prefix ? '尚未发布到 npm' : 'public release pending'])
+    assert.ok(data.includes(fragment), prefix + ' data page: ' + fragment);
+  assert.doesNotMatch(data, /npm (?:i|install) @fundlix\/data|npmjs.com\/package\/@fundlix/);
+  for (const route of ['', 'product/']) {
+    const block = docs.get(prefix + route).match(/id="ecosystem">([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(block);
+    for (const slug of ['data/', 'product/', 'eval/', 'suite/'])
+      assert.ok(hasLink(block, prefix + route, base + prefix + slug + (slug === 'product/' ? '#capabilities' : '')), prefix + route + ' project link ' + slug);
+  }
   const evalPage = prefix + 'eval/';
   const productPage = prefix + 'product/';
   const suitePage = prefix + 'suite/';
   const evalHtml = docs.get(evalPage);
   const productHtml = docs.get(productPage);
   const suiteHtml = docs.get(suitePage);
-  const hasLink = (html, page, exact) =>
-    [...html.matchAll(/\bhref="([^"]+)"/g)].some(([, href]) => new URL(href, base + page).href === exact);
   assert.ok(evalHtml.includes('npm run demo:batch'), evalPage + ' runnable offline sample');
   assert.ok(evalHtml.includes('result.md') && evalHtml.includes('result.json'), evalPage + ' what to open');
   assert.ok(evalHtml.includes('href="https://github.com/hpoenixf/fundlix-eval"'), evalPage + ' public Eval');
@@ -222,5 +232,5 @@ assert.match(
 );
 console.log(
   pages.length + ' canonical pages, ' + expectedFiles.length +
-    ' allowlisted files, reciprocal locales, plain-text overviews, nested links, Eval and Suite, legacy anchors, sitemap and assets verified'
+    ' allowlisted files, reciprocal locales, plain-text overviews, nested links, Data, Eval and Suite, legacy anchors, sitemap and assets verified'
 );

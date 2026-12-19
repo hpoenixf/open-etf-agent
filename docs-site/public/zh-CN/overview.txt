@@ -10,11 +10,20 @@ Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到
 使用合成资料试用 · 不需要模型密钥
 自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。
 
+Fundlix 产品矩阵
+从一条有出处的数据开始，在工作台生成研究报告，再用 Eval 复核保存的回答。开发者可以用 Suite 记录和验证各项目的改动。四个工具都能单独使用。
+Fundlix Data · 核对数值的来源、日期和单位，区分净值与成交价。
+Fundlix · 从报告里的结论回到原始证据，随时重开研究结果。
+Fundlix Eval · 给保存的回答评分，查看两次运行的差异。
+Agent Engineering Suite · 把一次改动的规格、决策和评审证据放在一起。
+@fundlix/data · 可本地安装 · 尚未发布到 npm
+
 首页: https://hpoenixf.com/fundlix/zh-CN/
 产品能力: https://hpoenixf.com/fundlix/zh-CN/product/
-试用与文档: https://hpoenixf.com/fundlix/zh-CN/try/
+数据层: https://hpoenixf.com/fundlix/zh-CN/data/
 评测: https://hpoenixf.com/fundlix/zh-CN/eval/
 Suite: https://hpoenixf.com/fundlix/zh-CN/suite/
+试用与文档: https://hpoenixf.com/fundlix/zh-CN/try/
 愿景与路线: https://hpoenixf.com/fundlix/zh-CN/roadmap/
 精选阅读: https://hpoenixf.com/fundlix/zh-CN/reading/
 GitHub: https://github.com/hpoenixf/fundlix

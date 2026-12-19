@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fundlix · Data — Where did this number come from?</title>
+<meta name="description" content="Fundlix Data keeps the date, unit and source with each observation. Try a public exchange rate, then check how a fund’s unit NAV differs from its closing price.">
+<link rel="canonical" href="https://hpoenixf.com/fundlix/data/">
+<link rel="alternate" hreflang="en" href="https://hpoenixf.com/fundlix/data/">
+<link rel="alternate" hreflang="zh-CN" href="https://hpoenixf.com/fundlix/zh-CN/data/">
+<link rel="alternate" hreflang="x-default" href="https://hpoenixf.com/fundlix/data/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fundlix">
+<meta property="og:title" content="Fundlix · Data — Where did this number come from?">
+<meta property="og:description" content="Fundlix Data keeps the date, unit and source with each observation. Try a public exchange rate, then check how a fund’s unit NAV differs from its closing price.">
+<meta property="og:url" content="https://hpoenixf.com/fundlix/data/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta property="og:image:width" content="1254">
+<meta property="og:image:height" content="1254">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="Xiaoling, the Fundlix mascot">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Fundlix · Data — Where did this number come from?">
+<meta name="twitter:description" content="Fundlix Data keeps the date, unit and source with each observation. Try a public exchange rate, then check how a fund’s unit NAV differs from its closing price.">
+<meta name="twitter:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
+<meta name="twitter:image:alt" content="Xiaoling, the Fundlix mascot">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/data/","name":"Fundlix · Data — Where did this number come from?","description":"Fundlix Data keeps the date, unit and source with each observation. Try a public exchange rate, then check how a fund’s unit NAV differs from its closing price.","inLanguage":"en","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
+<link rel="icon" type="image/png" href="../assets/xiaoling.png">
+<link rel="stylesheet" href="../docs.css">
+</head><body><a class="skip" href="#content">Skip to content</a>
+<header class="top"><div class="shell head"><a class="brand" href="../"><img src="../assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>
+<nav class="nav" aria-label="Product navigation"><a href="../">Home</a><a href="../product/">Product</a><a href="../data/" aria-current="page">Data</a><a href="../eval/">Eval</a><a href="../suite/">Suite</a><a href="../try/">Try it</a><a href="../roadmap/">Roadmap</a><a href="../reading/">Reading</a></nav>
+<div class="utilities"><a href="../zh-CN/data/" lang="zh-CN" hreflang="zh-CN">简体中文</a><a href="https://github.com/hpoenixf/fundlix">GitHub</a></div></div></header>
+<main id="content"><div class="intro"><div class="shell"><div class="eyebrow package-name">Fundlix Data · @fundlix/data</div><h1>Where did this number come from?</h1><p>Fundlix Data keeps the date, unit and source with each observation. Try a public exchange rate, then check how a fund’s unit NAV differs from its closing price.</p></div></div><div class="shell sections"><section class="section" id="install"><h2>Install the local package</h2><div class="split"><div><span class="tag pilot">Local npm package · public release pending</span><p>Use Node.js 24.24.0 and npm. This example builds a pinned source revision, installs its tarball in a new project and runs a synthetic ETF example offline.</p><pre><code>git clone https://github.com/hpoenixf/fundlix-data.git
+cd fundlix-data
+git checkout --detach 50f0d2c9c2e05be946ede497e84a73c10ae66d1d
+npm ci --ignore-scripts
+npm run verify:package
+npm pack --ignore-scripts
+mkdir ../fundlix-consumer &amp;&amp; cd ../fundlix-consumer
+npm init -y
+npm install --offline --ignore-scripts ../fundlix-data/fundlix-data-0.1.0.tgz
+./node_modules/.bin/fundlix-data</code></pre><p>The example reports a unit NAV of 1.2345 and a separate closing price of 1.3200 for the same ETF and day. The default query selects NAV. Neither number is a live quote.</p></div><div><figure class="rates"><figcaption>Reference observations · 16 Dec 2026</figcaption><div><a href="https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?start_date=2026-12-16&amp;end_date=2026-12-16">Bank of Canada ↗</a><span>1 USD</span><strong>1.4470 CAD</strong></div><div><a href="https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=2026-12-16&amp;endPeriod=2026-12-16&amp;format=csvdata">ECB ↗</a><span>1 EUR</span><strong>1.0704 USD</strong></div><div><a href="https://api.statistiken.bundesbank.de/rest/data/BBEX3/D.USD.EUR.BB.AC.000?startPeriod=2026-12-16&amp;endPeriod=2026-12-16&amp;format=csv">Bundesbank ↗</a><span>1 EUR</span><strong>1.0704 USD</strong></div><small>These dated observations were checked on 19 Dec 2026. The two European channels share one fixing. Missing dates stay missing.</small></figure><p class="actions"><a href="https://github.com/hpoenixf/fundlix-data" class="button primary">View the source</a><a href="https://www.npmjs.com/org/fundlix" class="button">@fundlix ↗</a></p></div></div></section><section class="section" id="reference-rates"><h2>Check a real observation without a key</h2><p>From the consumer directory, ask the Bank of Canada for CAD per US dollar. Then compare USD per euro through two channels that publish the same ECB reference rate.</p><pre><code>./node_modules/.bin/fundlix-data boc-usd-cad --on 2026-12-16
+./node_modules/.bin/fundlix-data check-eur-usd --on 2026-12-16</code></pre></section><section class="section" id="metrics"><h2>Which fund number do you need?</h2><div class="cards three"><article class="card"><h3>Unit NAV</h3><p>Match the fund, share class, currency and valuation day. With personal HiThink access you can query a month of values. An undated snapshot cannot establish a valuation date.</p></article><article class="card"><h3>Exchange close</h3><p>The existing Fundlix Wind tool reads unadjusted closes for listed funds. It requires your own entitlement. A close cannot fill a gap in NAV.</p></article><article class="card"><h3>Disclosed holdings</h3><p>Check the reporting period and publication date. A top holdings list is partial. A historical view excludes disclosures that were late or could not be dated.</p></article></div><p class="actions"><a href="https://github.com/hpoenixf/fundlix-data/blob/50f0d2c9c2e05be946ede497e84a73c10ae66d1d/README.md">Provider setup and usage →</a></p></section><section class="section" id="release"><h2>What is ready for 2.0?</h2><p>The standalone repository builds an installable tarball. The Fundlix SEC CLI passed compatibility checks with synthetic filings. A public npm release, adoption of that registry version by Fundlix and a same-day HiThink comparison with the fund manager remain open.</p><p class="actions"><a href="https://github.com/hpoenixf/fundlix/issues/481">Track the data roadmap</a><a href="https://github.com/hpoenixf/fundlix-data/blob/50f0d2c9c2e05be946ede497e84a73c10ae66d1d/RELEASE.md">Check the installation tests</a><a href="../#ecosystem">The Fundlix ecosystem →</a></p></section></div></main>
+<footer class="foot"><div class="shell"><span>Product site · not investment advice</span><span><a href="https://hpoenixf.com/eff-agent-article/en/open-etf-agent">Engineering articles</a> · <a href="https://github.com/hpoenixf/fundlix">GitHub</a></span></div></footer>
+</body></html>
