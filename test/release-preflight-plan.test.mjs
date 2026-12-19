@@ -95,7 +95,13 @@ function fixture(t, topology = 'direct') {
       assert.equal(git('rev-parse', unrelated + '^{tree}'), git('rev-parse', prior + '^{tree}'));
       git('switch', '-q', 'main');
     }
-    git('merge', '--no-ff', '-qm', 'Back-merge release', topology === 'foreign-parent' ? 'foreign-release' : 'stable-release');
+    git(
+      'merge',
+      '--no-ff',
+      '-qm',
+      'Back-merge release',
+      topology === 'foreign-parent' ? 'foreign-release' : 'stable-release'
+    );
     boundary = git('rev-parse', 'HEAD');
   }
   const changes = newIds.map((caseId, i) => {
@@ -222,15 +228,34 @@ test(
     assert.equal(plan.previousSha, prior);
     assert.deepEqual(
       plan.cases.map((c) => c.group),
-      ['fixed', 'fixed', 'fixed', 'seeded', 'seeded', 'seeded', 'change', 'change', 'change', 'change']
+      [
+        'fixed',
+        'fixed',
+        'fixed',
+        'seeded',
+        'seeded',
+        'seeded',
+        'change',
+        'change',
+        'change',
+        'change'
+      ]
     );
-    assert.deepEqual(plan.cases.slice(6).map((c) => ({ caseId: c.caseId, ...c.change })), request.changes);
+    assert.deepEqual(
+      plan.cases.slice(6).map((c) => ({ caseId: c.caseId, ...c.change })),
+      request.changes
+    );
     await assert.rejects(
-      evaluate({ ...request, changes: [{ ...request.changes[0], commit: boundary }, ...request.changes.slice(1)] }),
+      evaluate({
+        ...request,
+        changes: [{ ...request.changes[0], commit: boundary }, ...request.changes.slice(1)]
+      }),
       /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/
     );
-    await assert.rejects(evaluate({ ...request, candidateSha: boundary }),
-      /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/);
+    await assert.rejects(
+      evaluate({ ...request, candidateSha: boundary }),
+      /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/
+    );
   }
 );
 

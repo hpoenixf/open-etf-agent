@@ -192,7 +192,12 @@ test('same-tree stable back-merge is not a notes entry and outside the PR scope'
   assert.equal(JSON.stringify(notes).includes(boundary), false);
   const extra = { ...evidence.entries[0], pr: null, commit: boundary };
   assert.throws(
-    () => releaseNotes({ repo, planBytes, evidence: { ...evidence, entries: [...evidence.entries, extra] } }),
+    () =>
+      releaseNotes({
+        repo,
+        planBytes,
+        evidence: { ...evidence, entries: [...evidence.entries, extra] }
+      }),
     /SCOPE_FIRST_PARENT_COVERAGE/
   );
   const pulls = [{ ...evidence.pulls[0], mergeCommit: boundary }, ...evidence.pulls.slice(1)];
