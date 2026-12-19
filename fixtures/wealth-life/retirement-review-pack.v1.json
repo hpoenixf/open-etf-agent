@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "fundlix-retirement-review-pack@1",
+  "id": "retirement-synthetic",
+  "enabled": true,
+  "tool": "retirement-gap",
+  "rules": {
+    "version": "1",
+    "implementationSha256": "dd4650879cefcf80c32f128caf42e3bb9dd59cfc8291441117f0353224271495"
+  },
+  "question": {
+    "revision": 1,
+    "text": "如果你用一年转型，暂停储蓄会让原来的养老计划差多少？"
+  }
+}
