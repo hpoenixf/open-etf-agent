@@ -1,5 +1,15 @@
 # Publication workflow
 
+## Pre-release scope review
+
+Starting with the next release, review the scope **before approving a publish request**. Compare the latest stable release with the exact proposed source, not with a feature list. Use the current roadmap milestone and its agreed deliverables as the reference:
+
+- Record the base tag and full candidate commit. For each planned delivery, link the actual diff, issue or PR and its verification. Mark work that is deferred, still partial or not yet tested; it cannot support a release claim.
+- List compatibility changes separately: runtime or installation requirements, CLI/API behavior, defaults, and data or configuration changes. Distinguish verified compatibility from untested paths, and note any operator action needed.
+- Choose and record the version number from the actual scope and compatibility impact. Pin the candidate before sending live questions. Map the four change-specific questions below to the real diff, and verify that the complete frozen question set supports the release claim.
+
+If the roadmap scope, code, version number, question set or available evidence do not line up, stop before approving or updating `.github/release.json`. Correct the scope, version or cases, then re-pin the affected candidate and recheck; **do not create the tag** while the discrepancy is unresolved. This review is a release preparation step, not a change to GitHub protections or a substitute for the normal publisher. Its introduction does not reopen the already completed cohort.
+
 ## Release acceptance for new Fundlix versions
 
 1. Freeze the release candidate, question set, Run IDs, model and scoring rules before dispatch. Use **GPT-6.3 Astra** (`gpt-6.3-astra`) by default. Each release has its own limit of **100 real test requests**, at most **one per question**. This is a cap, not a target or permission to spend. An in-progress batch keeps its frozen scope; do not pull in earlier versions or run extra questions to replace misses.
