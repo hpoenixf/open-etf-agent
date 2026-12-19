@@ -75,9 +75,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v1.5.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.5.0) · 研究回放与按需接入公开数据。** [范围与验收](docs/handoffs/v1.5.0-release-preflight.md)
 - **[v1.4.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.4) · 修复 Docker Compose 打包。** 恢复成品镜像中的可选 Data Bridge。[PR #543](https://github.com/hpoenixf/fundlix/pull/543)
 - **[v1.4.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.3) · 可选 CLI 凭据与数据连接器。** [范围与预发验收](docs/handoffs/v1.4.3-release-preflight.md)
-- **[v1.4.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.2) · 原答验收与发版核对。** 冻结十题，回读并评分，不重发已完成的问题。[范围和验收](docs/handoffs/v1.4.2-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
