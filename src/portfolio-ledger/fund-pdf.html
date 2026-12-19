@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>持仓核对 · Fundlix</title>
+    <style>
+      *{box-sizing:border-box}body{margin:0;background:#f7f8f4;color:#173a36;font:16px/1.55 system-ui,sans-serif}main{max-width:73rem;margin:auto;padding:1.25rem}
+      header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #cfddd6;padding-bottom:.6rem}header strong{letter-spacing:.04em}h1{font-size:clamp(1.5rem,4vw,2.25rem);margin:1.25rem 0 .3rem}
+      p{margin:.4rem 0 1rem}button,input{font:inherit;border-radius:.45rem;border:1px solid #94afa5;padding:.45rem .6rem;max-width:100%}button{background:#12634e;color:white;font-weight:600;cursor:pointer}button:disabled{opacity:.45;cursor:default}
+      #cancel{background:white;color:#174739}a{color:#0b624e;text-underline-offset:.18rem}
+      #totals:not(:empty){background:#e1eee8;border-left:4px solid #207659;padding:1rem;font-variant-numeric:tabular-nums;white-space:pre-line;margin:1rem 0}
+      #items{display:grid;gap:.85rem}article{border:1px solid #cddcd5;background:white;border-radius:.85rem;padding:1rem}article>div{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));margin-top:.6rem}
+      label{display:inline-block;font-size:.88rem;color:#355851}label input:not([type=checkbox]){display:block;font-size:1rem;width:100%}small{display:block;overflow-wrap:anywhere;color:#854722}article label:first-child{margin-right:.8rem}
+      #notes{color:#8b3c1f;white-space:pre-line;overflow-wrap:anywhere}footer{position:sticky;bottom:0;background:#f7f8f4;padding:.8rem 0;border-top:1px solid #ccdad4}footer>*{margin:.25rem .5rem .25rem 0}
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><strong>Fundlix / 持仓核对</strong><button id="cancel">取消并清空</button></header>
+      <h1>核对一份基金持仓证明</h1>
+      <p>
+        当前仅验证合成的支付宝文字表格。限 1 MB、16
+        页。文件只在本机处理，确认前不入账。请保留原文件，以便按摘要和页码回看。
+      </p>
+      <label>选择 PDF<input type="file" accept="application/pdf" id="pdf" /></label>
+      <label
+        >本地账户别名<input id="account" autocomplete="off" placeholder="例如 fund-A，勿填真实账号"
+      /></label>
+      <p id="totals" role="status"></p>
+      <p id="notes" role="alert"></p>
+      <section id="items"></section>
+      <footer hidden>
+        <button id="review">重新核对</button
+        ><label
+          ><input
+            id="accept"
+            type="checkbox"
+          />已逐行复核原页、修订、异常和覆盖范围，同意保存此版本</label
+        ><button id="save" disabled>确认入账</button>
+      </footer>
+    </main>
+    <script type="module" src="/review.mjs"></script>
+  </body>
+</html>

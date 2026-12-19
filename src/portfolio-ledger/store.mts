@@ -356,6 +356,17 @@ export function createPortfolioLedger<Context = unknown>({
       })
     );
   }
+  async function readConfirmed(context: Context, versionId: string) {
+    if (typeof versionId !== 'string' || !versionId) fail('INVALID_PORTFOLIO_VERSION');
+    return operation(
+      context,
+      (db) => {
+        const version = getVersion(db, { versionId });
+        return version ? { status: 'available' as const, version } : { status: 'empty' as const };
+      },
+      true
+    );
+  }
   async function confirmedVersions(context: Context) {
     return operation(context, (db) => ({
       status: 'available' as const,
@@ -580,6 +591,7 @@ export function createPortfolioLedger<Context = unknown>({
     previewRestore,
     confirmRestore,
     confirmedVersions,
+    readConfirmed,
     prepare,
     prepareFile,
     review,
