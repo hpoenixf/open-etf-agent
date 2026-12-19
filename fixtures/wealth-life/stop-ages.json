@@ -1,0 +1,19 @@
+{
+  "plan": {
+    "currentAge": 40,
+    "planThroughAge": 80,
+    "principalCents": 60000000,
+    "totalAssetsCents": 100000000,
+    "monthlySavingCents": 1000000,
+    "monthlySpendingCents": 500000,
+    "annualNetReturnBps": 0,
+    "annualInflationBps": 0,
+    "pension": { "kind": "excluded" }
+  },
+  "firstAge": 40,
+  "lastAge": 59,
+  "partTime": { "untilAge": 60, "monthlyCents": 250000 },
+  "resume": { "fromAge": 60, "untilAge": 65, "monthlyCents": 600000 },
+  "basicMonthlyCents": 400000,
+  "idealMonthlyCents": 700000
+}

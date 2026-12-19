@@ -1,0 +1,15 @@
+{
+  "region": "DEMO-BAY",
+  "effectiveOn": "2026-12-31",
+  "asOf": "2026-12-21",
+  "stopAge": 60,
+  "plan": {
+    "currentAge": 50,
+    "planThroughAge": 70,
+    "principalCents": 18000000,
+    "monthlySavingCents": 300000,
+    "monthlySpendingCents": 800000,
+    "annualNetReturnBps": 0,
+    "annualInflationBps": 0
+  }
+}

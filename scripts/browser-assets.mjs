@@ -17,6 +17,7 @@ const browserAssets = new Map(
     'home-recommendations',
     'schedule-management-page',
     'saved-research',
+    'planning-panel',
     'portfolio-intent',
     'public-pdf-navigation',
     'guest',
