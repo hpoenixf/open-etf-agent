@@ -21,8 +21,8 @@
 | 项目 | 能帮你做什么 | 从哪开始 |
 | --- | --- | --- |
 | **Fundlix** | 跑一条投资研究，沿引用核对来源，回头还能打开同一份原报告。 | [试用工作台](#try-workspace) · [离线 CLI](#quickstart) |
-| **[Fundlix Data](https://github.com/hpoenixf/fundlix-data)** | 读取带来源、日期和单位的金融数据，也能对比两个来源。缺数就是缺数，有分歧就保留两边的值。 | [快速开始](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) · [接入数据源](https://github.com/hpoenixf/fundlix-data/blob/main/CONNECT.md) |
-| **[Fundlix Eval](https://github.com/hpoenixf/fundlix-eval)** | 按规则检查已保存的原答、对比不同运行结果，不用让 Agent 把题再答一遍。 | [离线示例](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) · [评测实验](https://github.com/hpoenixf/fundlix-eval/blob/main/docs/studies.md) |
+| **[Fundlix Data](https://github.com/hpoenixf/fundlix-data)** | 读取带来源、日期和单位的金融数据，也能对比两个来源。缺数就是缺数，有分歧就保留两边的值。 | [快速开始](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) · [接入数据源](https://github.com/hpoenixf/fundlix-data/blob/main/CONNECT.zh-CN.md) |
+| **[Fundlix Eval](https://github.com/hpoenixf/fundlix-eval)** | 按规则检查已保存的原答、对比不同运行结果，不用让 Agent 把题再答一遍。 | [离线示例](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) · [模型与单双 Agent 实测](https://github.com/hpoenixf/fundlix-eval/blob/main/docs/studies.md) |
 
 **怎么配合：** Data 提供数据，Fundlix 生成研究报告，Eval 检查保存的原答。Data 和 Eval 也可以分别通过 npm 安装。离线示例不需要 Key；真实数据源和可选的模型阅卷要另行配置。
 
@@ -49,7 +49,7 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
-安装时会自动带上 Fundlix Data。运行 `npm run data` 可以查看离线 ETF 样例，也可以[接入自己的数据源](docs/fund-data.md)。已经有保存的原答？可以[单独安装 Fundlix Eval](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md)评分。
+从当前 `main` 分支安装会带上 Fundlix Data。运行 `npm run data` 可以查看离线 ETF 样例，也可以[接入自己的数据源](docs/fund-data.md)。如果检出的是正式版 `v1.4.2`，请[单独安装 Data](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md)。已经有保存的原答？可以[单独安装 Fundlix Eval](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md)评分。
 
 **看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
 

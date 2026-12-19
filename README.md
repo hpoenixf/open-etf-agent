@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | **Fundlix** | Runs the research, shows the sources, and lets you reopen the original report. | [Try the workspace](#try-workspace) · [Offline CLI](#quickstart) |
 | **[Fundlix Data](https://github.com/hpoenixf/fundlix-data)** | Reads financial data with its source, observation date, and units. Compare observations without hiding missing values or disagreements. | [Data quickstart](https://github.com/hpoenixf/fundlix-data#fundlix-data) · [Connect a source](https://github.com/hpoenixf/fundlix-data/blob/main/CONNECT.md) |
-| **[Fundlix Eval](https://github.com/hpoenixf/fundlix-eval)** | Scores saved answers against explicit rules and compares runs without asking the agent the same question again. | [Offline demo](https://github.com/hpoenixf/fundlix-eval#install-from-npm) · [Evaluation studies](https://github.com/hpoenixf/fundlix-eval/blob/main/docs/studies.md) |
+| **[Fundlix Eval](https://github.com/hpoenixf/fundlix-eval)** | Scores saved answers against explicit rules and compares runs without asking the agent the same question again. | [Offline demo](https://github.com/hpoenixf/fundlix-eval#install-from-npm) · [Model and workflow comparisons](https://github.com/hpoenixf/fundlix-eval/blob/main/docs/studies.md) |
 
 **How they fit:** Data supplies observations, Fundlix produces a report, and Eval checks the saved answer. Data and Eval are also available separately on npm. Their offline examples use no API keys; live sources and optional model judging have their own setup.
 
@@ -51,7 +51,7 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
-The standard install includes Fundlix Data. Run `npm run data` for an offline ETF example, or [connect your own source](docs/fund-data.md). To score an answer you have already saved, [install Fundlix Eval separately](https://github.com/hpoenixf/fundlix-eval#install-from-npm).
+The current `main` branch includes Fundlix Data. Run `npm run data` for an offline ETF example, or [connect your own source](docs/fund-data.md). If you checked out `v1.4.2`, [install Data separately](https://github.com/hpoenixf/fundlix-data#fundlix-data). To score an answer you have already saved, [install Fundlix Eval separately](https://github.com/hpoenixf/fundlix-eval#install-from-npm).
 
 The [synthetic report](docs/financial-report.en.md#run-the-offline-example) links back to the original sample PDF pages.
 
