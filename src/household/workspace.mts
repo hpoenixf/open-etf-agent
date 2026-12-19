@@ -5,7 +5,7 @@ import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { readPrivatePortfolioJson } from '../portfolio-ledger/statement.mts';
 import { readGrant } from '../portfolio-ledger/workspace-query.mts';
 import { digest } from '../portfolio-ledger/model.mts';
-import { facts, monthView, version, balances, type Facts } from './facts.mts';
+import { id, facts, monthView, version, balances, type Facts } from './facts.mts';
 import { overview, review } from './review.mts';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -16,7 +16,8 @@ const binding = z.strictObject({
   householdId: uuid,
   expiresAt: z.int(),
   operations: z.array(z.enum(['read', 'confirm'])),
-  revoked: z.array(hash)
+  revoked: z.array(hash),
+  reviewAccounts: z.array(id).max(64).optional()
 });
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const request = z.discriminatedUnion('action', [
@@ -58,26 +59,29 @@ type Event =
   | { kind: 'resolve'; version: string; month: string; handled: boolean }
   | { kind: 'baseline'; version: string };
 type Host = { projectDir: string; projectId: string; connectionString: string };
+export async function householdAuthority(host: Host, write: boolean, now: () => number) {
+  const { projectDir, projectId } = host;
+  const grant = binding.parse(
+    await readPrivatePortfolioJson(
+      join(projectDir, '..', 'household-' + uuid.parse(projectId) + '.json')
+    )
+  );
+  if (
+    grant.owner !== basename(projectDir) ||
+    grant.projectId !== projectId ||
+    grant.expiresAt <= now() ||
+    !grant.operations.includes('read') ||
+    (write && !grant.operations.includes('confirm'))
+  )
+    throw Error('Denied');
+  return grant;
+}
+
 export async function household(host: Host, raw: unknown, now = Date.now) {
   const body = request.parse(raw);
   const write = ['prepare', 'review', 'confirm', 'resolve', 'baseline'].includes(body.action);
   const { projectDir, projectId, connectionString } = host;
-  async function authorize() {
-    const grant = binding.parse(
-      await readPrivatePortfolioJson(
-        join(projectDir, '..', 'household-' + uuid.parse(projectId) + '.json')
-      )
-    );
-    if (
-      grant.owner !== basename(projectDir) ||
-      grant.projectId !== projectId ||
-      grant.expiresAt <= now() ||
-      !grant.operations.includes('read') ||
-      (write && !grant.operations.includes('confirm'))
-    )
-      throw Error('Denied');
-    return grant;
-  }
+  const authorize = () => householdAuthority(host, write, now);
   const authority = await authorize();
   if (
     ('version' in body && authority.revoked.includes(body.version)) ||

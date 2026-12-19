@@ -1,3 +1,4 @@
+import { createFamilyReview } from '../household/family-review.mts';
 import { join } from 'node:path';
 import { createLocalGuiWorkspace } from '../gui-host/server.mts';
 import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
@@ -88,7 +89,8 @@ export async function readPostgresAccountSiteConfig(
 export async function startPostgresAccountSite(input: PostgresAccountSiteOptions) {
   const config = parse(input);
   canonicalAccountOrigin(config.origin);
-  if (!configuredProjectPostgresUrl()) fail('ACCOUNT_PG_RUNTIME_REQUIRED');
+  const connectionString = configuredProjectPostgresUrl();
+  if (!connectionString) fail('ACCOUNT_PG_RUNTIME_REQUIRED');
   const auth = await openPostgresBetterAuth(
     config,
     config.owners.map(({ subject }) => subject)
@@ -111,7 +113,14 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
       origin: config.origin,
       port: config.port,
       auth,
-      preparedWorkspaces: workspaces
+      preparedWorkspaces: workspaces,
+      familyReview: createFamilyReview(
+        config.owners.map(({ subject, projectId }) => ({
+          projectDir: join(root, accountProjectBasename(subject)),
+          projectId,
+          connectionString
+        }))
+      )
     });
     let closing: Promise<void> | undefined;
     return Object.freeze({
