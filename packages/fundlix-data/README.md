@@ -1,0 +1,39 @@
+# Fundlix Data · 独立包候选 / portable package candidate
+
+面向研究的只读数据接口。把数值、指标、来源和日期一并保存：单位净值、累计净值、复权净值和场内收盘价不是一回事。无 Fundlix Runtime、界面、账户、PostgreSQL 或模型依赖。候选名 `@fundlix/data` 尚未发布；先从源码生成 tarball 验证，不从 npm 公网冒充已经可装。
+
+```sh
+# Node 26.15.1 is the checked reference environment. In this package directory:
+npm ci --ignore-scripts
+npm run build
+node --test test/*.test.mjs
+npm pack --ignore-scripts
+# In an empty consumer directory:
+npm install --offline --ignore-scripts /path/to/fundlix-data-0.1.0.tgz
+./node_modules/.bin/fundlix-data
+```
+
+默认命令用明确标注的合成数据，零网络、不读取任何 Key。示例同日有 1.2345 的单位净值和 1.3200 的成交收盘价，不是实盘数值。可选 `--input FILE` 读取同结构本地文件。从 ESM 导入 `selectFundObservation`、`FundIdentity`、`FundObservation` 与 `FundQuery`；单位、币种、估值日、报告期、已知披露日和取数时刻可独立读取。缺值不补零，未披露或披露日期未知不用于历史当时已知计算。此包没有将现金或未覆盖持仓推算为收益。
+
+## 真实免 Key：SEC EDGAR
+
+安装后的命令包含一个实用的官方财报读取器，不需数据账号或模型。按 [SEC fair-access 要求](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data) 设置你获准提供给 SEC 的姓名或组织及联系邮箱：
+
+```sh
+FUNDLIX_SEC_USER_AGENT='Your Name you@your-domain.example' \
+  ./node_modules/.bin/fundlix-data sec-edgar --issuer AAPL --period-end 2025-09-27
+```
+
+首版只查 Apple 的一个财期和一个合并年报营收指标。返回官方 filing URL、财期、币种、单位及证据摘要。最多两个固定目标 GET，不联网回退，不扫描市场；缺合格联系人不请求。公开年报可用于手动核对，但安装验证不等于这台机器已成功访问 SEC API。
+
+## 自备合法授权：同花顺 / Wind
+
+- **同花顺**：先看[官方基金 REST 契约](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/fund/fund-performance.md#performance-nav)、[认证与额度](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/README.md)，本人在[官方管理台](https://fuyao.aicubes.cn/admin/)核权限。在宿主的安全凭据配置中设置 `HITHINK_FINANCE_API_KEY`，不是命令参数。由用户核对管理人原披露的公募场外基金完整 thscode、份额类别、记账币种和估值日后，才运行：
+  `./node_modules/.bin/fundlix-data hithink-nav --live VERIFIED_THSCODE A YYYY-MM-DD CNY`。
+  一次只做一个月序列的一个只读 GET，只取指定日单位净值；不追单据、不请求最新日期快照或交易、资金账户接口。单标的响应不一定回显代码，结果标 `request-only`；不会把接口响应时间当披露日期。缺 Key、无权、日/秒限额、缺日和上游错误不返回数值，不自动重试、不共享缓存、不自动付费。
+- **Wind**：按[Wind 官方基金工具文档](https://github.com/Wind-Alice/AliceMarket/blob/ab8fa4cfc7904fa28d2a7297cd293d192eda3b5e/skills/wind-mcp-skill/references/fund.md)和[Fundlix 现有 Wind 指南](https://github.com/hpoenixf/fundlix/blob/main/docs/wind-fund-mcp.zh-CN.md)核许可，由本人在本机配置 `WIND_API_KEY`。当前 Wind 仍走 Fundlix 原 CLI（`npm run wind:fund -- --help`）；独立包未移入 Wind，不承诺免费。已有接口是场内未复权日收盘价，不拿来回答场外单位净值。
+- **给编码助手的指令**：先跑安装后的无 Key demo；如用户选 SEC，只向 SEC 官方传用户确认的联系人；如用户选同花顺或 Wind，让用户在本地通过官方授权，绝不要求他把 Key 粘贴进聊天、日志、模型、截图或 Git。核对出处、观测日和指标口径；权限拿不到或限流就保留失败状态，不能代申请、自动订阅、猜基金代码或回填虚假值。仅保存用户有权使用的最少结果，不把软件许可证当数据授权。
+
+## 2.0 候选成熟度
+
+本目录可单独迁移：`src/` + `examples/` + `test/` + `package.json` + `package-lock.json` + `tsconfig.json` + 本文与许可证。现阶段是真实 SEC 接口代码、一个同花顺首例候选、供应商无关数据契约与合成回归，未发包。正式拆仓仍需 npm 名称/所有权与发布授权、独立 CI、发布产物来源及版本兼容、至少一笔已授权同花顺值对照管理人同日同份额披露，记录价格/净值、币种和精度。Wind 原生适配、多源比对、持仓穿透、默认付费、全市场覆盖和数据再分发不是本切片。

@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "fundlix-fund-observation-fixture@1",
+  "query": {
+    "fund": { "market": "SSE", "code": "510300", "shareClass": null },
+    "metric": "unit-nav",
+    "on": "2028-02-29",
+    "knownBy": null
+  },
+  "observations": [
+    {
+      "fund": { "market": "SSE", "code": "510300", "shareClass": null },
+      "metric": "unit-nav",
+      "basis": "per-share-unadjusted",
+      "currency": "CNY",
+      "unit": "currency-per-share",
+      "value": "1.2345",
+      "observedOn": "2028-02-29",
+      "reportPeriodEnd": null,
+      "disclosedOn": "2028-03-01",
+      "retrievedAt": "2028-03-01T10:00:00.000Z",
+      "status": "available",
+      "source": {
+        "provider": "fixture",
+        "reference": "synthetic:unit-nav",
+        "identityEvidence": "synthetic"
+      }
+    },
+    {
+      "fund": { "market": "SSE", "code": "510300", "shareClass": null },
+      "metric": "close",
+      "basis": "close-unadjusted",
+      "currency": "CNY",
+      "unit": "currency-per-share",
+      "value": "1.3200",
+      "observedOn": "2028-02-29",
+      "reportPeriodEnd": null,
+      "disclosedOn": null,
+      "retrievedAt": "2028-03-01T10:00:00.000Z",
+      "status": "available",
+      "source": {
+        "provider": "fixture",
+        "reference": "synthetic:daily-close",
+        "identityEvidence": "synthetic"
+      }
+    },
+    {
+      "fund": { "market": "SZSE", "code": "510300", "shareClass": null },
+      "metric": "unit-nav",
+      "basis": "per-share-unadjusted",
+      "currency": "CNY",
+      "unit": "currency-per-share",
+      "value": "2.4488",
+      "observedOn": "2028-02-29",
+      "reportPeriodEnd": null,
+      "disclosedOn": "2028-03-01",
+      "retrievedAt": "2028-03-01T10:00:00.000Z",
+      "status": "available",
+      "source": {
+        "provider": "fixture",
+        "reference": "synthetic:cross-market-test",
+        "identityEvidence": "synthetic"
+      }
+    },
+    {
+      "fund": { "market": "SSE", "code": "510300", "shareClass": null },
+      "metric": "holding-weight",
+      "basis": "fund-net-assets",
+      "currency": null,
+      "unit": "percent",
+      "value": "0",
+      "observedOn": "2027-12-31",
+      "reportPeriodEnd": "2027-12-31",
+      "disclosedOn": "2028-03-01",
+      "retrievedAt": "2028-03-01T10:00:00.000Z",
+      "status": "available",
+      "source": {
+        "provider": "fixture",
+        "reference": "synthetic:published-zero-weight",
+        "identityEvidence": "synthetic"
+      }
+    }
+  ]
+}

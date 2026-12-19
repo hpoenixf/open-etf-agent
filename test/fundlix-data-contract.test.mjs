@@ -1,0 +1,2 @@
+// Include the independently movable package tests in existing Fundlix runtime CI.
+import '../packages/fundlix-data/test/contract.test.mjs';

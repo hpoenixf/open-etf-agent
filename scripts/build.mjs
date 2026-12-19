@@ -2,7 +2,7 @@ import { sync } from './sync-module-map.mjs';
 // Refresh the reviewed module presentation during normal release builds.
 await sync();
 import { mkdir, readdir, copyFile, lstat, readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { openSyntaxChecker } from './build-syntax.mjs';
@@ -40,6 +40,17 @@ await mkdir('dist', { recursive: true }); await safeDirectory('dist');
 try {
   await checkBrowserTree(browserOutput);
   for (const folder of ['src', 'fixtures']) await copyTree(folder, join('dist', folder));
+  // Legacy SEC CLI re-exports the portable package's only reader implementation.
+  const secSource = 'packages/fundlix-data/src/sec-edgar-annual-revenue.mts';
+  const secTarget = join('dist', secSource);
+  await mkdir(dirname(secTarget), { recursive: true });
+  await safeDirectory(dirname(secTarget));
+  const bytes = await readFile(secSource, 'utf8');
+  if (!(await lstat(secSource)).isFile()) throw new Error('Build accepts an ordinary SEC reader only');
+  try { if ((await lstat(secTarget)).isSymbolicLink()) throw new Error('Refuse symlink SEC reader target'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  await syntax.check(secSource, bytes);
+  await copyFile(secSource, secTarget);
 } finally {
   await syntax.close();
 }
