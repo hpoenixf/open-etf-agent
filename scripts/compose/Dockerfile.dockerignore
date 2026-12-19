@@ -12,6 +12,7 @@
 !src/**
 !scripts/
 !scripts/**
+!packages/fundlix-data/src/sec-edgar-annual-revenue.mts
 **/.env*
 **/*.pem
 **/*.key
