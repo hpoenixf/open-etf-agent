@@ -6,6 +6,7 @@ COPY README.md README.zh-CN.md ./
 COPY docs ./docs
 COPY fixtures ./fixtures
 COPY src ./src
+COPY packages/data-bridge ./packages/data-bridge
 COPY scripts ./scripts
 RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
