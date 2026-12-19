@@ -123,9 +123,9 @@ for (const prefix of ['', zh]) {
   const hasLink = (html, page, exact) =>
     [...html.matchAll(/\bhref="([^"]+)"/g)].some(([, href]) => new URL(href, base + page).href === exact);
   const data = docs.get(prefix + 'data/');
-  for (const fragment of ['@fundlix/data', 'https://www.npmjs.com/org/fundlix', 'https://github.com/hpoenixf/fundlix-data', 'npm run verify:package', 'boc-usd-cad --on', 'check-eur-usd --on', 'fundlix-data-0.1.0.tgz', prefix ? '尚未发布到 npm' : 'public release pending'])
+  for (const fragment of ['npm install --save-exact @fundlix/data@1.0.0', 'https://www.npmjs.com/package/@fundlix/data', 'https://github.com/hpoenixf/fundlix-data', 'npx fundlix-data --example', '--source rows.json --from', 'boc-usd-cad --on', 'check-eur-usd --on', 'id="custom-source"'])
     assert.ok(data.includes(fragment), prefix + ' data page: ' + fragment);
-  assert.doesNotMatch(data, /npm (?:i|install) @fundlix\/data|npmjs.com\/package\/@fundlix/);
+  assert.doesNotMatch(data, /尚未发布到 npm|public release pending|fundlix-data-0\.1\.0\.tgz/);
   for (const route of ['', 'product/']) {
     const block = docs.get(prefix + route).match(/id="ecosystem">([\s\S]*?)<\/section>/)?.[1];
     assert.ok(block);
@@ -138,7 +138,7 @@ for (const prefix of ['', zh]) {
   const evalHtml = docs.get(evalPage);
   const productHtml = docs.get(productPage);
   const suiteHtml = docs.get(suitePage);
-  for (const fragment of ['npm install @fundlix/eval@0.1.0', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
+  for (const fragment of ['npm install --save-exact @fundlix/eval@0.3.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
   assert.ok(evalHtml.includes('npm run demo:batch'), evalPage + ' runnable offline sample');
   assert.ok(evalHtml.includes('result.md') && evalHtml.includes('result.json'), evalPage + ' what to open');
