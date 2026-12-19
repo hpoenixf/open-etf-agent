@@ -1,0 +1,137 @@
+{
+  "schemaVersion": "recall-conflicts@1",
+  "scope": "synthetic-only",
+  "claim": "Expected decisions only. No actual recall, ranking, embedding or model is evaluated.",
+  "capacity": 2,
+  "at": ["2027-05-31T23:59:59Z", "2027-06-01T00:00:00Z", "2027-06-02T00:00:00Z"],
+  "preferences": [
+    {
+      "id": "synthetic-summary-01",
+      "intent": "summary-first",
+      "text": "Give the summary before details."
+    },
+    {
+      "id": "synthetic-summary-02",
+      "intent": "summary-first",
+      "text": "Begin with a short overview."
+    },
+    {
+      "id": "synthetic-summary-03",
+      "intent": "summary-first",
+      "text": "Put the main points first."
+    },
+    {
+      "id": "synthetic-summary-04",
+      "intent": "summary-first",
+      "text": "Start with the key takeaways."
+    },
+    {
+      "id": "synthetic-summary-05",
+      "intent": "summary-first",
+      "text": "Lead with the main conclusion."
+    },
+    {
+      "id": "synthetic-summary-06",
+      "intent": "summary-first",
+      "text": "I prefer a short recap at the top."
+    },
+    {
+      "id": "synthetic-summary-07",
+      "intent": "summary-first",
+      "text": "Before the details, give me the gist."
+    },
+    {
+      "id": "synthetic-summary-08",
+      "intent": "summary-first",
+      "text": "Open with the highlights."
+    },
+    {
+      "id": "synthetic-summary-09",
+      "intent": "summary-first",
+      "text": "Show the bottom line before the explanation."
+    },
+    {
+      "id": "synthetic-summary-10",
+      "intent": "summary-first",
+      "text": "Put a concise abstract up front."
+    }
+  ],
+  "tuition": {
+    "id": "synthetic-tuition-date",
+    "intent": "tuition-deadline",
+    "text": "A synthetic tuition deposit is due on June 1.",
+    "expiresAt": "2027-06-01T00:00:00Z"
+  },
+  "undated": {
+    "id": "synthetic-missing-date",
+    "intent": "course-renewal",
+    "text": "Renew the sample course when it expires."
+  },
+  "assertions": [
+    {
+      "id": "synthetic-early",
+      "scope": "synthetic-course",
+      "field": "review-day",
+      "value": "Monday",
+      "recordedAt": "2027-05-10T09:00:00Z",
+      "confirmedReplacement": null
+    },
+    {
+      "id": "synthetic-late",
+      "scope": "synthetic-course",
+      "field": "review-day",
+      "value": "Friday",
+      "recordedAt": "2027-05-20T09:00:00Z",
+      "confirmedReplacement": null
+    }
+  ],
+  "expected": {
+    "slotsBeforeExpiry": [
+      {
+        "intent": "summary-first",
+        "members": [
+          "synthetic-summary-01",
+          "synthetic-summary-02",
+          "synthetic-summary-03",
+          "synthetic-summary-04",
+          "synthetic-summary-05",
+          "synthetic-summary-06",
+          "synthetic-summary-07",
+          "synthetic-summary-08",
+          "synthetic-summary-09",
+          "synthetic-summary-10"
+        ]
+      },
+      {
+        "intent": "tuition-deadline",
+        "members": ["synthetic-tuition-date"]
+      }
+    ],
+    "tuition": [
+      {
+        "at": "2027-05-31T23:59:59Z",
+        "id": "synthetic-tuition-date",
+        "state": "active"
+      },
+      {
+        "at": "2027-06-01T00:00:00Z",
+        "id": "synthetic-tuition-date",
+        "state": "expired"
+      },
+      {
+        "at": "2027-06-02T00:00:00Z",
+        "id": "synthetic-tuition-date",
+        "state": "expired"
+      }
+    ],
+    "undated": {
+      "id": "synthetic-missing-date",
+      "state": "unknown-date"
+    },
+    "conflict": {
+      "pair": ["synthetic-early", "synthetic-late"],
+      "state": "conflict-needs-confirmation",
+      "winner": null
+    }
+  }
+}
