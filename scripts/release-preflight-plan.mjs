@@ -417,7 +417,10 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
 
 // Projection only: the verified plan owns membership and order, never the bank's
 // order. Only its exact v2 source case objects are copied, with no rubric edit.
-async function prepareNative(plan, casebookBytes, evalRoot, batch, runPrefix) {
+export async function prepareNative(
+  plan, casebookBytes, evalRoot, batch, runPrefix, { sourceType = 'operator-capture' } = {}
+) {
+  require(['operator-capture', 'synthetic-fixture'].includes(sourceType), 'NATIVE_SOURCE_TYPE_INVALID');
   require(digest(casebookBytes) === plan.eval.casebookSha256, 'NATIVE_SOURCE_BANK_MISMATCH');
   require(/^[a-z0-9][a-z0-9-]{0,61}$/.test(runPrefix), 'NATIVE_RUN_PREFIX_INVALID');
   const source = doc(casebookBytes),
@@ -425,7 +428,7 @@ async function prepareNative(plan, casebookBytes, evalRoot, batch, runPrefix) {
   const lookup = new Map(source.cases.map((c) => [c.id, c]));
   const manifest = {
     schema: 'fundlix-cli-report-manifest@1',
-    sourceType: 'operator-capture',
+    sourceType,
     cases: []
   };
   const book = { schema: source.schema, cases: [] },
@@ -473,6 +476,12 @@ async function prepareNative(plan, casebookBytes, evalRoot, batch, runPrefix) {
   return casebookSha256;
 }
 
+export function verifyFrozenPlanBytes(plan, bytes) {
+  const expected = Buffer.from(json(plan));
+  require(Buffer.isBuffer(bytes) && bytes.equals(expected), 'FROZEN_PLAN_MISMATCH');
+  return digest(expected);
+}
+
 async function main([
   action,
   repo,
@@ -503,8 +512,8 @@ async function main([
     process.stdout.write(bytes);
     return;
   }
-  require(read(planPath, 256 * 1024).equals(Buffer.from(bytes)), 'FROZEN_PLAN_MISMATCH');
-  const verified = { valid: true, planSha256: digest(bytes), planned: 10 };
+  const planSha256 = verifyFrozenPlanBytes(p, read(planPath, 256 * 1024));
+  const verified = { valid: true, planSha256, planned: 10 };
   if (action === 'prepare-native') {
     const casebookSha256 = await prepareNative(p, casebookBytes, evalRoot, batch, prefix);
     process.stdout.write(json({ ...verified, casebookSha256 }));
