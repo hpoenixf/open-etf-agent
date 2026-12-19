@@ -15,6 +15,12 @@ npm install --offline --ignore-scripts /path/to/fundlix-data-0.1.0.tgz
 
 默认命令用明确标注的合成数据，零网络、不读取任何 Key。示例同日有 1.2345 的单位净值和 1.3200 的成交收盘价，不是实盘数值。可选 `--input FILE` 读取同结构本地文件。从 ESM 导入 `selectFundObservation`、`FundIdentity`、`FundObservation` 与 `FundQuery`；单位、币种、估值日、报告期、已知披露日和取数时刻可独立读取。缺值不补零，未披露或披露日期未知不用于历史当时已知计算。此包没有将现金或未覆盖持仓推算为收益。
 
+### 免注册、免 Key：一天的官方参考汇率 / A first online read
+
+`fundlix-data boc-usd-cad --on 2025-10-01` 从[加拿大央行 Valet](https://www.bankofcanada.ca/valet-api-how-to/)只读查询这一天的美元兑加元（每 1 美元折合多少加元）。不用注册、提供联系人或 Key。该值是研究用的每日参考率，不是基金净值、实时成交价，也不是 SEC 财务数据。无数据返回 `not-reported` 和 null，断网或限流不拿离线例子顶替。日期是原序列日期，`retrievedAt` 只是取数时间。默认无参命令保持离线，不会联系此服务。
+
+One explicit GET; no credentials, no retry or fallback. Credit the Bank of Canada, note any transformations, and consult its [terms](https://www.bankofcanada.ca/terms/), including the prior notice of free availability when used through a paid product. The package contains no downloaded rate history. To give an agent a first task: run the default offline example; when online data is wanted, run the dated command above and return the requested date, source, status, units and value as reported. Do not replace an unavailable answer with the previous business day.
+
 ## 真实免 Key：SEC EDGAR
 
 安装后的命令包含一个实用的官方财报读取器，不需数据账号或模型。按 [SEC fair-access 要求](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data) 设置你获准提供给 SEC 的姓名或组织及联系邮箱：
@@ -36,4 +42,4 @@ FUNDLIX_SEC_USER_AGENT='Your Name you@your-domain.example' \
 
 ## 2.0 候选成熟度
 
-本目录可单独迁移：`src/` + `examples/` + `test/` + `package.json` + `package-lock.json` + `tsconfig.json` + 本文与许可证。现阶段是真实 SEC 接口代码、一个同花顺首例候选、供应商无关数据契约与合成回归，未发包。正式拆仓仍需 npm 名称/所有权与发布授权、独立 CI、发布产物来源及版本兼容、至少一笔已授权同花顺值对照管理人同日同份额披露，记录价格/净值、币种和精度。Wind 原生适配、多源比对、持仓穿透、默认付费、全市场覆盖和数据再分发不是本切片。
+本目录可单独迁移：`src/` + `examples/` + `test/` + `package.json` + `package-lock.json` + `tsconfig.json` + 本文与许可证。现阶段有 SEC 接口代码、加拿大央行历史参考汇率的只读适配、一个同花顺首例候选、供应商无关数据契约与合成回归，未发包。正式拆仓仍需 npm 名称/所有权与发布授权、独立 CI、发布产物来源及版本兼容、至少一笔已授权同花顺值对照管理人同日同份额披露，记录价格/净值、币种和精度。Wind 原生适配、多源比对、持仓穿透、默认付费、全市场覆盖和数据再分发不是本切片。
