@@ -13,8 +13,18 @@
 
 **Fundlix 是可自部署的财富管理与投资研究工作台。** 查一份资料，沿引用核对原文，再打开当时的报告，不用让模型重做。原名 Open ETF Agent。
 
-- **想试产品？** [打开本地研究工作台](#try-workspace)。可用 Docker Compose 同时启动应用和 PostgreSQL；合成示例不用模型密钥。
-- **想学 Agent 怎么工作？** [运行离线 CLI 示例](#quickstart)。不需要数据库或密钥，跑完可查看报告、证据索引和执行记录。也可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research)。
+**先跑一条研究。** [打开免 Key 的本地工作台](#try-workspace)，或[运行不用数据库的离线 CLI](#quickstart)。想了解背后的设计，可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research)。
+
+<a id="fundlix-ecosystem"></a>
+## Fundlix 的三个项目
+
+| 项目 | 能帮你做什么 | 从哪开始 |
+| --- | --- | --- |
+| **Fundlix** | 跑一条投资研究，沿引用核对来源，回头还能打开同一份原报告。 | [试用工作台](#try-workspace) · [离线 CLI](#quickstart) |
+| **[Fundlix Data](https://github.com/hpoenixf/fundlix-data)** | 读取带来源、日期和单位的金融数据，也能对比两个来源。缺数就是缺数，有分歧就保留两边的值。 | [快速开始](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) · [接入数据源](https://github.com/hpoenixf/fundlix-data/blob/main/CONNECT.md) |
+| **[Fundlix Eval](https://github.com/hpoenixf/fundlix-eval)** | 按规则检查已保存的原答、对比不同运行结果，不用让 Agent 把题再答一遍。 | [离线示例](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) · [评测实验](https://github.com/hpoenixf/fundlix-eval/blob/main/docs/studies.md) |
+
+**怎么配合：** Data 提供数据，Fundlix 生成研究报告，Eval 检查保存的原答。Data 和 Eval 也可以分别通过 npm 安装。离线示例不需要 Key；真实数据源和可选的模型阅卷要另行配置。
 
 [产品文档与试用](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [架构与可运行模块](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [免安装：核对 IVV 费用原表](https://hpoenixf.com/fundlix/zh-CN/try/#ivv-disclosure)
 
@@ -39,7 +49,7 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
-安装时会自动带上 Fundlix Data。运行 `npm run data` 即可离线查看 ETF 样例，也可以[切换自己的数据源](docs/fund-data.md)。
+安装时会自动带上 Fundlix Data。运行 `npm run data` 可以查看离线 ETF 样例，也可以[接入自己的数据源](docs/fund-data.md)。已经有保存的原答？可以[单独安装 Fundlix Eval](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md)评分。
 
 **看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
 
