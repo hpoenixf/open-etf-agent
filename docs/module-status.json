@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "1.4.3",
-  "reviewedSource": "b078ce08bdb0e001e386d3a0f2a2797179d5f422",
+  "reviewedVersion": "1.4.4",
+  "reviewedSource": "ae642528fcd34e3cd016de4e87a3e2de2d2a8728",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v1.4.3-release-preflight.md",
+  "evidence": "docs/handoffs/v1.4.4-release-preflight.md",
   "layers": [
     {
       "id": "L1",
@@ -162,7 +162,7 @@
         "en": "Explicit key, same Run, no judge",
         "zh": "显式输入凭据、同 Run 交接；不调用评审模型"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/research-project/eval-handoff.mts",
       "kind": "module",
       "article": {
