@@ -141,11 +141,19 @@ for (const prefix of ['', zh]) {
   for (const fragment of ['npm install --save-exact @fundlix/eval@0.4.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
   const suiteRoot = 'https://github.com/hpoenixf/agent-engineering-suite';
-  for (const id of ['quick-demo', 'module-guide', 'suite-roadmap', 'release-example'])
+  for (const id of ['quick-demo', 'module-guide', 'suite-roadmap', 'suite-commands', 'release-example'])
     assert.equal(suiteHtml.split('id="' + id + '"').length - 1, 1, suitePage + ' unique ' + id);
   for (const name of ['architecture', 'grilling', 'spec-flow', 'history', 'code-review', 'roadmap', 'maturity', 'workflow', 'docs-maintenance'])
     assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/blob/main/skills/aes-' + name + '/SKILL.md'), name);
   assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/issues/3'));
+  assert.ok(hasLink(productHtml, productPage, base + suitePage + '#suite-commands'));
+  assert.ok(hasLink(docs.get(prefix + 'roadmap/'), prefix + 'roadmap/', base + suitePage + '#suite-roadmap'));
+  for (const command of ['work', 'release', 'incident', 'recovery'])
+    assert.ok(suiteHtml.includes('>' + command + '</span>'), suitePage + ' ' + command);
+  for (const directory of ['work-overlap', 'release-evidence', 'ops', 'contribution-availability', 'review-wait'])
+    assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/tree/main/examples/' + directory));
+  for (const expected of ['fundlix-1.4.4.json', 'report-42', 'retryAuthorized', 'different-revision', 'not-observed'])
+    assert.ok(suiteHtml.includes(expected), suitePage + ' missing ' + expected);
   assert.ok(suiteHtml.includes('evidence lint') && suiteHtml.includes('1.1') && suiteHtml.includes('structuralOnly'));
   assert.ok(data.includes('fundlix-data/issues/7') && data.includes('fundlix-data/blob/v1.3.0/RELEASE.md'));
   assert.ok(evalHtml.includes('npx fundlix-eval</code>'));

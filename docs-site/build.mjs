@@ -110,6 +110,10 @@ function overview(lang) {
     installPackage('data'),
     installPackage('eval'),
     '',
+    c.suite.title,
+    ...c.suite.commands.map(([title], j) => '- ' + suiteTasks[j][0] + ' · ' + title),
+    suiteRepository,
+    '',
     ...navOrder.map((i) => c.labels[i] + ': ' + url(lang, i)),
     c.github + ': ' + repository,
     ''
@@ -283,6 +287,37 @@ function dataPage(lang, inner) {
   ];
 }
 
+const suiteTasks = [
+  ['work', 'work-overlap', 'node examples/work-overlap/example.mjs'],
+  ['release', 'release-evidence', 'node bin/agent-engineering-suite.mjs release examples/release-evidence/example.json'],
+  ['incident', 'ops', 'node bin/agent-engineering-suite.mjs incident examples/ops/window.json'],
+  ['recovery', 'ops', 'node bin/agent-engineering-suite.mjs recovery examples/ops/restart.json']
+];
+
+function suiteIntro(c) {
+  const [title, description, label] = c.headings[6];
+  const s = c.suite;
+  const services = ['Web', 'Worker', 'Scheduler'].map((name, j) =>
+    '<div><dt>' + name + '</dt><dd>' + text(s.states[j]) + '</dd></div>'
+  ).join('');
+  return '<div class="intro"><div class="shell suite-intro"><div><div class="eyebrow">' +
+    text(label) + '</div><h1>' + text(title) + '</h1>' + para(description) +
+    '<div class="actions">' + link('#quick-demo', s.start, 'button primary') +
+    link('#suite-commands', s.scenarios, 'button') + '</div></div>' +
+    '<aside class="suite-snapshot"><small>' + text(s.snapshot) + '</small><h2>' +
+    text(s.question) + '</h2><dl>' + services + '</dl>' + para(s.takeaway) + '</aside></div></div>';
+}
+
+function suiteExamples(s) {
+  return cols(s.commands.map(([question, detail, result], j) => {
+    const [command, directory, example] = suiteTasks[j];
+    return card(question, detail,
+      '<details><summary>' + text(s.inspect) + '</summary>' + code(example) +
+      para(result) + '<p>' + link(suiteRepository + '/tree/main/examples/' + directory, s.input + ' →') +
+      '</p></details>', tag(command));
+  }));
+}
+
 function pageContent(lang, i) {
   const c = copy[lang];
   const isZh = lang === 'zh';
@@ -390,7 +425,8 @@ function pageContent(lang, i) {
           c.suite.title,
           para(c.suite.detail) +
             '<p class="actions">' +
-            link(inner(6), c.evaluation.suite) +
+            link(inner(6), c.evaluation.suite, 'button primary') +
+            link(inner(6) + '#suite-commands', c.suite.scenarios, 'button') +
             link(inner(5), c.suite.eval) +
             '</p>',
           'developer-suite'
@@ -496,6 +532,8 @@ function pageContent(lang, i) {
       intro(c, i),
       section(matrix[lang].status, para(matrix[lang].progress) +
         link(inner(7) + '#release', matrix[lang].roadmap + ' →'), 'data-roadmap') +
+      section(c.suite.roadmap, para(c.suite.next) +
+        link(inner(6) + '#suite-roadmap', c.suite.board + ' →'), 'engineering-roadmap') +
       section(
         c.roadmapTitle,
         cols(
@@ -570,20 +608,15 @@ function pageContent(lang, i) {
         link(suiteRepository + '/blob/main/skills/aes-' + name + '/SKILL.md', name) + '</li>').join('') + '</ul>')
     );
     return [
-      intro(c, i),
+      suiteIntro(c),
       section(
-        s.title,
-        para(s.detail) +
-          para(s.requirements) +
+        s.demo,
+        para(s.requirements) +
           code(
             'git clone ' + suiteRepository + '.git\n' +
             'cd agent-engineering-suite\n' +
             'node bin/agent-engineering-suite.mjs demo'
           ) +
-          '<p class="actions">' +
-          link('#module-guide', s.choose, 'button primary') +
-          link('#suite-roadmap', s.roadmap, 'button') +
-          '</p>' +
           para(s.pass) +
           '<details><summary>' + text(s.missing) + '</summary>' + para(s.scratch) +
           code([
@@ -593,8 +626,12 @@ function pageContent(lang, i) {
           ].join('\n')) + para(s.failure) + '</details>',
         'quick-demo'
       ) +
-        section(s.example, para(s.lesson) + '<p>' +
-          link(repository + '/releases/tag/v1.4.4', s.receipt) + '</p>', 'release-example') +
+        section(s.scenarios, para(s.setup) + suiteExamples(s), 'suite-commands') +
+        section(s.example, para(s.lesson) + para(s.scores) +
+          code('node bin/agent-engineering-suite.mjs release examples/release-evidence/fundlix-1.4.4.json') +
+          '<p class="actions">' + link(repository + '/releases/tag/v1.4.4', s.receipt) +
+          link(suiteRepository + '/blob/main/examples/release-evidence/fundlix-1.4.4.json', s.caseLink) +
+          '</p>', 'release-example') +
         section(s.choose, cols(modules, true) + '<p class="actions">' +
           link(suiteRepository, s.github, 'button primary') +
           link(tech(lang, 'agent-engineering-suite'), s.explain, 'button') +
@@ -602,13 +639,16 @@ function pageContent(lang, i) {
           'module-guide'
         ) +
         section(s.roadmap, para(s.next) + '<p class="actions">' +
+          link(suiteRepository + '/tree/main/examples/contribution-availability', s.claims) +
+          link(suiteRepository + '/tree/main/examples/review-wait', s.wait) + '</p><p class="actions">' +
           link(suiteRepository + '/issues/3', s.board, 'button primary') +
           link(suiteRepository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22', s.starter, 'button') +
           '</p>', 'suite-roadmap') +
         section(
           isZh ? '想试本地安装？' : 'Prefer a local install?',
           para(s.distribution) +
-            '<p>' + link(suiteRepository + '/blob/main/docs/npm-preview.md', s.preview) + '</p>',
+            '<p class="actions">' + link(suiteRepository + '/blob/main/docs/installation.md', s.install) +
+            link(suiteRepository + '/blob/main/docs/npm-preview.md', s.preview) + '</p>',
           'local-package'
         ) +
         section(

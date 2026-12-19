@@ -15,10 +15,17 @@ Start with a dated observation, trace it through a report, then evaluate the sav
 Fundlix Data · Check a value against its source, date and unit.
 Fundlix · Follow a claim back to its evidence and reopen the report.
 Fundlix Eval · Score saved answers and inspect the differences between runs.
-Agent Engineering Suite · Connect a change to its specification and review evidence.
+Agent Engineering Suite · Coordinate coding agents, check deployed versions and investigate failures.
 @fundlix/data · 1.3.0 on npm
 npm install --save-exact @fundlix/data@1.3.0
 npm install --save-exact @fundlix/eval@0.4.0
+
+Agent Engineering Suite for developers
+- work · Who edits this file first?
+- release · Which build was deployed?
+- incident · Which jobs still need attention?
+- recovery · Is it safe to send the report again?
+https://github.com/hpoenixf/agent-engineering-suite
 
 Home: https://hpoenixf.com/fundlix/
 Product: https://hpoenixf.com/fundlix/product/
