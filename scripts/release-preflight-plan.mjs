@@ -68,6 +68,7 @@ function git(repo, ...args) {
       LANG: 'C',
       GIT_ALLOW_PROTOCOL: '',
       GIT_NO_LAZY_FETCH: '1',
+      GIT_NO_REPLACE_OBJECTS: '1',
       GIT_TERMINAL_PROMPT: '0',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: '/dev/null'
@@ -107,9 +108,53 @@ const boundedText = (v, n) =>
   v.length <= n &&
   !/[\r\n\u0000-\u001f]/u.test(v);
 
+// Both readers use the exact stable tag plus the same bounded first-parent
+// attribution range. A content-identical release back-merge is a boundary,
+// never a new release change. A side branch alone is not a release boundary.
+function firstParentReleaseRange(repo, prior, candidate) {
+  const noBoundary = 'STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY';
+  require(hex.test(prior) && hex.test(candidate) && prior !== candidate, noBoundary);
+  const history = git(
+    repo,
+    'log',
+    '--first-parent',
+    '--max-count=4097',
+    '--no-notes',
+    '--no-show-signature',
+    '--format=%H%x09%T%x09%P',
+    candidate
+  )
+    .replace(/\n$/u, '')
+    .split('\n')
+    .map((row) => {
+      const parts = row.split('\t');
+      const [sha, tree, parentList] = parts;
+      const parents = parentList?.split(' ').filter(Boolean) ?? [];
+      require(parts.length === 3 &&
+        hex.test(sha) &&
+        hex.test(tree) &&
+        parents.every((parent) => hex.test(parent)), noBoundary);
+      return { sha, tree, parents };
+    });
+  require(history[0]?.sha === candidate && history.length <= 4097, noBoundary);
+  const end = history.findIndex((row) => row.sha === prior);
+  if (end > 0) return history.slice(0, end).map((row) => row.sha);
+
+  const backMerges = history
+    .map((row, index) => ({ ...row, index }))
+    .filter(({ parents }) => parents.length === 2 && parents[1] === prior && parents[0] !== prior);
+  require(backMerges.length === 1 && backMerges[0].index > 0, noBoundary);
+  const anchor = backMerges[0];
+  const stableTree = line(git(repo, 'rev-parse', '--verify', prior + '^{tree}'));
+  require(hex.test(stableTree) && anchor.tree === stableTree, noBoundary);
+  git(repo, 'merge-base', '--is-ancestor', prior, candidate);
+  return history.slice(0, anchor.index).map((row) => row.sha);
+}
+
 export const releasePlanEvidence = Object.freeze({
   boundedText,
   digest,
+  firstParentReleaseRange,
   git,
   hex,
   id,
@@ -192,18 +237,14 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
   require(actual === candidateSha &&
     hex.test(priorSha) &&
     priorSha !== actual, 'INVALID_GIT_RANGE');
-  const history = git(repo, 'rev-list', '--first-parent', '--max-count=4097', actual)
-    .trim()
-    .split('\n');
-  const i = history.indexOf(priorSha);
-  require(i > 0 && i <= 4096, 'STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY');
+  const history = firstParentReleaseRange(repo, priorSha, actual);
   const baselinePackage = doc(Buffer.from(git(repo, 'show', priorSha + ':package.json')));
   const candidatePackage = doc(Buffer.from(git(repo, 'show', actual + ':package.json')));
   require(baselinePackage.version === previousTag.slice(1) &&
     [baselinePackage.version, version].includes(
       candidatePackage.version
     ), 'PACKAGE_VERSION_DOES_NOT_MATCH_BASELINE_OR_REQUEST');
-  const firstParent = new Set(history.slice(0, i)),
+  const firstParent = new Set(history),
     net = paths(repo, priorSha, actual),
     pathCache = new Map();
   for (const c of changes) {

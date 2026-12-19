@@ -2,8 +2,20 @@
 import { pathToFileURL } from 'node:url';
 import { releasePlanEvidence } from './release-preflight-plan.mjs';
 
-const { boundedText, digest, git, hex, id, paths, read, require, safePath, shape, stable } =
-  releasePlanEvidence;
+const {
+  boundedText,
+  digest,
+  firstParentReleaseRange,
+  git,
+  hex,
+  id,
+  paths,
+  read,
+  require,
+  safePath,
+  shape,
+  stable
+} = releasePlanEvidence;
 const project = 'https://github.com/hpoenixf/fundlix';
 const issueNumber = (v) => Number.isSafeInteger(v) && v > 0;
 const hash256 = (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
@@ -93,12 +105,9 @@ export function releaseNotes({ repo, planBytes, evidence }) {
     git(repo, 'rev-parse', candidate + '^{tree}').trim() === plan.candidateTree &&
     pkg(prior) === plan.previousTag.slice(1) &&
     pkg(candidate) === plan.version, 'FINAL_CANDIDATE_OR_VERSION_MISMATCH');
-  const history = git(repo, 'rev-list', '--first-parent', '--max-count=4097', candidate)
-    .trim()
-    .split('\n');
-  const end = history.indexOf(prior);
-  require(end > 0 && evidence.entries.length === end, 'SCOPE_FIRST_PARENT_COVERAGE');
-  const first = new Set(history.slice(0, end)),
+  const history = firstParentReleaseRange(repo, prior, candidate);
+  require(evidence.entries.length === history.length, 'SCOPE_FIRST_PARENT_COVERAGE');
+  const first = new Set(history),
     net = paths(repo, prior, candidate);
   const issueIndex = new Set();
   for (const x of evidence.issues) {
@@ -179,7 +188,7 @@ export function releaseNotes({ repo, planBytes, evidence }) {
   for (const group of [...categories, 'Not shipped']) {
     lines.push(`## ${group}`, '');
     let count = 0;
-    for (const c of history.slice(0, end).reverse()) {
+    for (const c of history.toReversed()) {
       const row = entries.get(c);
       if (row.category !== group) continue;
       count++;

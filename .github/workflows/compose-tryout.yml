@@ -15,6 +15,7 @@ on:
       - scripts/deploy/postgres-runtime.sql
       - src/**
       - fixtures/**
+      - packages/data-bridge/**
       - package*.json
   workflow_dispatch:
 
@@ -54,6 +55,8 @@ jobs:
             --label org.opencontainers.image.version="$version" .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' "$image")" = 'linux/amd64 node'
           test "$(docker run --rm --network none --entrypoint node "$image" --version)" = v26.15.1
+          docker run --rm --network none --entrypoint node "$image" --input-type=module -e \
+            'import { localProvider } from "/app/dist/packages/data-bridge/index.mjs"; if (typeof localProvider !== "function") process.exit(1);'
           id=$(docker image inspect --format '{{.Id}}' "$image")
           printf 'PREVIEW_IMAGE_ID=%s\n' "$id" >> "$GITHUB_ENV"
 

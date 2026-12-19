@@ -43,7 +43,7 @@ if (exactEval) {
 }
 const casebook = { schema: 'fundlix-eval-cases@1', cases };
 
-function fixture(t) {
+function fixture(t, topology = 'direct') {
   mkdirSync(sourceFolder, { recursive: true, mode: 0o700 });
   const repo = mkdtempSync(join(sourceFolder, 'release-plan-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
@@ -71,9 +71,39 @@ function fixture(t) {
   git('config', 'user.name', 'Public fixture');
   git('config', 'user.email', 'fixture@example.invalid');
   put('package.json', '{"version":"1.4.1"}\n');
-  commit('Fixture tag base');
+  commit('Fixture common base');
+  if (topology !== 'direct') {
+    git('switch', '-qc', 'stable-release');
+    put('stable.md', 'Published fixture contents\n');
+    commit('Released fixture');
+  }
+  const prior = git('rev-parse', 'HEAD');
   git('tag', 'v1.4.1');
   git('tag', 'v1.4.0'); // deliberately does not match package version at the tag
+  let boundary = null;
+  if (topology !== 'direct') {
+    git('switch', '-q', 'main');
+    if (topology === 'different-tree') {
+      put('main-only.md', 'An unrelated concurrent change\n');
+      commit('Additional main work');
+    }
+    if (topology === 'foreign-parent') {
+      git('switch', '-qc', 'foreign-release');
+      put('stable.md', 'Published fixture contents\n');
+      const unrelated = commit('Foreign commit with identical content');
+      assert.notEqual(unrelated, prior);
+      assert.equal(git('rev-parse', unrelated + '^{tree}'), git('rev-parse', prior + '^{tree}'));
+      git('switch', '-q', 'main');
+    }
+    git(
+      'merge',
+      '--no-ff',
+      '-qm',
+      'Back-merge release',
+      topology === 'foreign-parent' ? 'foreign-release' : 'stable-release'
+    );
+    boundary = git('rev-parse', 'HEAD');
+  }
   const changes = newIds.map((caseId, i) => {
     const path = 'changed-' + (i + 1) + '.md';
     put(path, 'Public change ' + (i + 1) + '\n');
@@ -99,7 +129,7 @@ function fixture(t) {
     b = casebook,
     evalRoot = exactEval ?? join(repo, 'missing-eval')
   ) => buildPlan({ repo, evalRoot, request: r, casebookBytes: toBytes(b) });
-  return { repo, git, put, commit, request, evaluate };
+  return { repo, git, put, commit, request, evaluate, prior, boundary };
 }
 
 test('reject stale/unsupported version and require baseline package identity', async (t) => {
@@ -185,6 +215,55 @@ test('a side commit is not first-parent evidence, even after a merge', async (t)
     }),
     /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/
   );
+});
+
+test(
+  'exact same-tree back-merge anchors the three cohorts but is not change evidence',
+  { skip: !exactEval },
+  async (t) => {
+    const { git, request, evaluate, prior, boundary } = fixture(t, 'same-tree');
+    assert.equal(git('rev-parse', boundary + '^2'), prior);
+    assert.equal(git('rev-parse', boundary + '^{tree}'), git('rev-parse', prior + '^{tree}'));
+    const plan = await evaluate();
+    assert.equal(plan.previousSha, prior);
+    assert.deepEqual(
+      plan.cases.map((c) => c.group),
+      [
+        'fixed',
+        'fixed',
+        'fixed',
+        'seeded',
+        'seeded',
+        'seeded',
+        'change',
+        'change',
+        'change',
+        'change'
+      ]
+    );
+    assert.deepEqual(
+      plan.cases.slice(6).map((c) => ({ caseId: c.caseId, ...c.change })),
+      request.changes
+    );
+    await assert.rejects(
+      evaluate({
+        ...request,
+        changes: [{ ...request.changes[0], commit: boundary }, ...request.changes.slice(1)]
+      }),
+      /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/
+    );
+    await assert.rejects(
+      evaluate({ ...request, candidateSha: boundary }),
+      /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/
+    );
+  }
+);
+
+test('back-merge with a different tree or a foreign second parent fails closed', async (t) => {
+  for (const topology of ['different-tree', 'foreign-parent']) {
+    const { evaluate } = fixture(t, topology);
+    await assert.rejects(evaluate(), /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/, topology);
+  }
 });
 
 test('do not execute a substituted selector even when the path is supplied explicitly', async (t) => {

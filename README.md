@@ -65,7 +65,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v1.4.3** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v1.4.4** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -76,9 +76,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v1.4.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.4) · Docker Compose packaging fix.** Restores the optional Data Bridge in the built image. [PR #543](https://github.com/hpoenixf/fundlix/pull/543)
 - **[v1.4.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.3) · Optional CLI credentials and data connectors.** [Scope and Stage verification](docs/handoffs/v1.4.3-release-preflight.md)
 - **[v1.4.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.2) · Original answers and release checks.** Freeze the next ten checks and score saved CLI originals without resending. [Scope and verification](docs/handoffs/v1.4.2-release-preflight.md)
-- **[v1.4.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.1) · Astra CLI and offline Eval.** Opt into source-free GPT-6.3 Astra runs and score saved answers offline. [Scope and verification](docs/handoffs/v1.4.1-astra-cli-eval.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
