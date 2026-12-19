@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readBankOfCanadaUsdCad } from './boc-fx.mts';
 import { readFileSync } from 'node:fs';
 import { exact, parseInput } from './input.mts';
 import { selectFundObservation } from './fund-observation.mts';
@@ -9,9 +10,13 @@ const args = process.argv.slice(2);
 try {
   if (args.length === 1 && args[0] === '--help')
     console.log(
-      'Usage: fundlix-data [--input FILE|-] (local)\n       fundlix-data hithink-nav --live VERIFIED_THSCODE SHARE_CLASS DATE CURRENCY (requires authorized Key)\n       fundlix-data sec-edgar --issuer AAPL --period-end YYYY-MM-DD (SEC contact, no Key)'
+      'Usage: fundlix-data [--input FILE|-] (local)\n       fundlix-data hithink-nav --live VERIFIED_THSCODE SHARE_CLASS DATE CURRENCY (requires authorized Key)\n       fundlix-data sec-edgar --issuer AAPL --period-end YYYY-MM-DD (SEC contact, no Key)\n       fundlix-data boc-usd-cad --on YYYY-MM-DD (public, no Key)'
     );
-  else if (
+  else if (args.length === 3 && args[0] === 'boc-usd-cad' && args[1] === '--on') {
+    const result = await readBankOfCanadaUsdCad(args[2]);
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status !== 'available') process.exitCode = 1;
+  } else if (
     args.length === 5 &&
     args[0] === 'sec-edgar' &&
     args[1] === '--issuer' &&

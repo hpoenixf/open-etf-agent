@@ -15,6 +15,12 @@ npm install --offline --ignore-scripts /path/to/fundlix-data-0.1.0.tgz
 
 默认命令用明确标注的合成数据，零网络、不读取任何 Key。示例同日有 1.2345 的单位净值和 1.3200 的成交收盘价，不是实盘数值。可选 `--input FILE` 读取同结构本地文件。从 ESM 导入 `selectFundObservation`、`FundIdentity`、`FundObservation` 与 `FundQuery`；单位、币种、估值日、报告期、已知披露日和取数时刻可独立读取。缺值不补零，未披露或披露日期未知不用于历史当时已知计算。此包没有将现金或未覆盖持仓推算为收益。
 
+### 免注册、免 Key：一天的官方参考汇率 / A first online read
+
+`fundlix-data boc-usd-cad --on 2025-10-01` 从[加拿大央行 Valet](https://www.bankofcanada.ca/valet-api-how-to/)只读查询这一天的美元兑加元（每 1 美元折合多少加元）。不用注册、提供联系人或 Key。该值是研究用的每日参考率，不是基金净值、实时成交价，也不是 SEC 财务数据。无数据返回 `not-reported` 和 null，断网或限流不拿离线例子顶替。日期是原序列日期，`retrievedAt` 只是取数时间。默认无参命令保持离线，不会联系此服务。
+
+One explicit GET; no credentials, no retry or fallback. Credit the Bank of Canada, note any transformations, and consult its [terms](https://www.bankofcanada.ca/terms/), including the prior notice of free availability when used through a paid product. The package contains no downloaded rate history. To give an agent a first task: run the default offline example; when online data is wanted, run the dated command above and return the requested date, source, status, units and value as reported. Do not replace an unavailable answer with the previous business day.
+
 ## 真实免 Key：SEC EDGAR
 
 安装后的命令包含一个实用的官方财报读取器，不需数据账号或模型。按 [SEC fair-access 要求](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data) 设置你获准提供给 SEC 的姓名或组织及联系邮箱：
@@ -31,8 +37,10 @@ FUNDLIX_SEC_USER_AGENT='Your Name you@your-domain.example' \
 - **同花顺**：先看[官方基金 REST 契约](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/fund/fund-performance.md#performance-nav)、[认证与额度](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/README.md)，本人在[官方管理台](https://fuyao.aicubes.cn/admin/)核权限。在宿主的安全凭据配置中设置 `HITHINK_FINANCE_API_KEY`，不是命令参数。由用户核对管理人原披露的公募场外基金完整 thscode、份额类别、记账币种和估值日后，才运行：
   `./node_modules/.bin/fundlix-data hithink-nav --live VERIFIED_THSCODE A YYYY-MM-DD CNY`。
   一次只做一个月序列的一个只读 GET，只取指定日单位净值；不追单据、不请求最新日期快照或交易、资金账户接口。单标的响应不一定回显代码，结果标 `request-only`；不会把接口响应时间当披露日期。缺 Key、无权、日/秒限额、缺日和上游错误不返回数值，不自动重试、不共享缓存、不自动付费。
-- **Wind**：按[Wind 官方基金工具文档](https://github.com/Wind-Alice/AliceMarket/blob/ab8fa4cfc7904fa28d2a7297cd293d192eda3b5e/skills/wind-mcp-skill/references/fund.md)和[Fundlix 现有 Wind 指南](https://github.com/hpoenixf/fundlix/blob/main/docs/wind-fund-mcp.zh-CN.md)核许可，由本人在本机配置 `WIND_API_KEY`。当前 Wind 仍走 Fundlix 原 CLI（`npm run wind:fund -- --help`）；独立包未移入 Wind，不承诺免费。已有接口是场内未复权日收盘价，不拿来回答场外单位净值。
+- **Wind**：先从 [Wind Client API 官方入口](https://www.wind.com.cn/portal/zh/ClientApi/index.html) 核对你已有产品的许可。当前示例使用 [Wind 官方基金工具文档](https://github.com/Wind-Alice/AliceMarket/blob/ab8fa4cfc7904fa28d2a7297cd293d192eda3b5e/skills/wind-mcp-skill/references/fund.md)和[Fundlix 现有 Wind 指南](https://github.com/hpoenixf/fundlix/blob/main/docs/wind-fund-mcp.zh-CN.md)核许可，由本人在本机配置 `WIND_API_KEY`。当前 Wind 仍走 Fundlix 原 CLI（`npm run wind:fund -- --help`）；独立包未移入 Wind，不承诺免费。已有接口是场内未复权日收盘价，不拿来回答场外单位净值。
 - **给编码助手的指令**：先跑安装后的无 Key demo；如用户选 SEC，只向 SEC 官方传用户确认的联系人；如用户选同花顺或 Wind，让用户在本地通过官方授权，绝不要求他把 Key 粘贴进聊天、日志、模型、截图或 Git。核对出处、观测日和指标口径；权限拿不到或限流就保留失败状态，不能代申请、自动订阅、猜基金代码或回填虚假值。仅保存用户有权使用的最少结果，不把软件许可证当数据授权。
+
+**For users and coding agents:** Without a licensed account, use the offline sample or the no-key Bank of Canada command above. With an existing HiThink or Wind entitlement, use the vendor's official sign-in and let the account holder configure the local secret. Once an authorized user has verified the market/identifier, share class, currency and day, make one explicit read using the documented command. Do not sign up, spend money, paste keys into chat, infer a fund code, or treat a missing value as zero. The [Wind CLI example with an exact instrument and dates](https://github.com/hpoenixf/fundlix/blob/main/docs/wind-fund-mcp.zh-CN.md) is in the host repo, not the standalone npm tarball. A request-only symbol match or an exchange closing price does not validate a fund's published unit NAV.
 
 ## 基金重仓与历史股债持仓
 
@@ -65,7 +73,7 @@ const historical = await readHiThinkHoldings({
 
 ## 2.0 候选成熟度
 
-本目录可单独迁移：`src/` + `examples/` + `test/` + `package.json` + `package-lock.json` + `tsconfig.json` + 本文与许可证。现阶段是真实 SEC 接口代码、一个同花顺首例候选、供应商无关数据契约与合成回归，未发包。正式拆仓仍需 npm 名称/所有权与发布授权、独立 CI、发布产物来源及版本兼容、至少一笔已授权同花顺值对照管理人同日同份额披露，记录价格/净值、币种和精度。Wind 原生适配、多源比对、持仓穿透、默认付费、全市场覆盖和数据再分发不是本切片。
+本目录可单独迁移：`src/` + `examples/` + `test/` + `package.json` + `package-lock.json` + `tsconfig.json` + 本文与许可证。现阶段包含 SEC、加拿大央行汇率、同花顺净值与持仓接口、供应商无关数据契约与合成回归，未发包。正式拆仓仍需 npm 名称/所有权与发布授权、独立 CI、发布产物来源及版本兼容、至少一笔已授权同花顺值对照管理人同日同份额披露，记录价格/净值、币种和精度。Wind 原生适配、多源比对、持仓穿透、默认付费、全市场覆盖和数据再分发不是本切片。
 
 ## 基金身份与公开披露抽查（2026-12-19）
 
