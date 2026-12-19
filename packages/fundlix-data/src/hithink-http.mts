@@ -1,12 +1,7 @@
 import { object, parseInput } from './input.mts';
 
 export type FailureState =
-  | 'missing'
-  | 'forbidden'
-  | 'rate-limited'
-  | 'daily-limited'
-  | 'unavailable'
-  | 'invalid-response';
+  'missing' | 'forbidden' | 'rate-limited' | 'daily-limited' | 'unavailable' | 'invalid-response';
 
 export type Transport = {
   apiKey?: string;
