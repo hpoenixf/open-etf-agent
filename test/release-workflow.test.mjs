@@ -32,10 +32,10 @@ const release = {
   published_at: '2026-12-15T00:00:00Z'
 };
 
-test('only main intent pushes, all four successful same-commit workflows, isolated writer', () => {
+test('only main and release branch intent pushes, all four successful same-commit workflows, isolated writer', () => {
   assert.match(
     yaml,
-    /on:\n  push:\n    branches: \[main\]\n    paths: \['\.github\/release\.json'\]/
+    /on:\n  push:\n    branches: \[main, 'release\/\*'\]\n    paths: \['\.github\/release\.json'\]/
   );
   assert.doesNotMatch(yaml, /^  (pull_request.*|workflow_.*|release|create):/m);
   assert.match(yaml, /needs: \[verify, quickstart, postgres, memory\]/);
@@ -66,7 +66,9 @@ test('only main intent pushes, all four successful same-commit workflows, isolat
       "(github.repository == 'hpoenixf/open-etf-agent' || github.repository == 'hpoenixf/fundlix') &&"
     )
   );
-  assert.match(writer, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(writer, /github\.event_name == 'push'/);
+  assert.match(writer, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(writer, /startsWith\(github\.ref, 'refs\/heads\/release\/'\)/);
   assert.match(writer, /github\.sha == github\.event\.after && !github\.event\.forced/);
   assert.match(writer, /!github\.event\.created && !github\.event\.deleted/);
   assert.match(writer, /contents: write/);
@@ -77,7 +79,8 @@ test('only main intent pushes, all four successful same-commit workflows, isolat
 test('native macOS verifies the same release-intent push independently', () => {
   const portable = workflow('quickstart');
   const macos = workflow('macos-release-verification');
-  const pushTrigger = "  push:\n    branches: [main]\n    paths: ['.github/release.json']";
+  const pushTrigger =
+    "  push:\n    branches: [main, 'release/*']\n    paths: ['.github/release.json']";
   assert.ok(yaml.includes(pushTrigger));
   assert.ok(macos.includes(pushTrigger));
   assert.doesNotMatch(yaml, /macos-release-verification|macos-latest|macos-15/);
@@ -187,11 +190,12 @@ function fixture(options = {}) {
   const posts = [];
   const requests = [];
   const repo = options.repo ?? originalRepo;
+  const branch = options.branch ?? 'main';
   const event = {
     merged: true,
     merged_by: { login: owner },
     merge_commit_sha: sha,
-    base: { ref: 'main', repo: repository(repo) },
+    base: { ref: branch, repo: repository(repo) },
     head: { sha: head, repo: repository(repo) },
     ...options.pr
   };
@@ -218,6 +222,20 @@ function fixture(options = {}) {
         encoding: 'base64',
         content: encoded(value).toString('base64')
       });
+    const readme = /^contents\/(README(?:\.zh-CN)?\.md)\?ref=(.+)$/.exec(path);
+    if (readme) {
+      const zh = readme[1] === 'README.zh-CN.md';
+      const heading = zh ? '**最近三个 GitHub 正式发布**' : '**Three recent GitHub releases**';
+      const summary = readme[2] === sha && options.branchReadmeDrift ? 'unsanctioned' : 'Intro';
+      const entry = readme[2] === before ? 'old rows' : 'new rows';
+      return ok({
+        type: 'file',
+        encoding: 'base64',
+        content: Buffer.from(summary + '\n' + heading + '\n\n' + entry + '\n\nArchive\n').toString(
+          'base64'
+        )
+      });
+    }
     if (init.method === 'POST') {
       const body = JSON.parse(init.body);
       posts.push(path);
@@ -256,13 +274,38 @@ function fixture(options = {}) {
     switch (path) {
       case 'commits/' + sha:
         return ok({ sha, parents: [{ sha: before }], commit: { tree: { sha: liveTree } } });
+      case 'commits/' + before:
+        return ok({ sha: before, commit: { tree: { sha: candidateTree } } });
+      case 'commits/' + tag:
+        return ok({ sha: candidate });
+      case 'compare/' + candidate + '...' + sha:
+        return ok({ merge_base_commit: { sha: options.backMergeMissingTag ? head : candidate } });
       case 'commits/' + candidate:
         assert.ok(evalData);
         return ok({ sha: candidate, commit: { tree: { sha: candidateTree } } });
       case 'git/trees/' + liveTree + '?recursive=1':
-        return ok(evalData.getTree(liveTree, sha));
+        return evalData
+          ? ok(evalData.getTree(liveTree, sha))
+          : ok({
+              sha: liveTree,
+              truncated: false,
+              tree: [
+                {
+                  path: 'src/cli.mts',
+                  type: 'blob',
+                  mode: '100644',
+                  sha: options.branchDrift ? head : candidate
+                }
+              ]
+            });
       case 'git/trees/' + candidateTree + '?recursive=1':
-        return ok(evalData.getTree(candidateTree, candidate));
+        return evalData
+          ? ok(evalData.getTree(candidateTree, candidate))
+          : ok({
+              sha: candidateTree,
+              truncated: Boolean(options.branchTruncated),
+              tree: [{ path: 'src/cli.mts', type: 'blob', mode: '100644', sha: candidate }]
+            });
       case 'commits/' + sha + '/pulls':
         return ok(options.direct ? [] : [{ merge_commit_sha: sha, number: 99 }]);
       case 'pulls/99':
@@ -273,6 +316,7 @@ function fixture(options = {}) {
           version: '1.1.18',
           notes,
           ...(evalData ? { evalGate: evalData.evalGate } : {}),
+          ...(branch !== 'main' ? { candidateSha: before } : {}),
           ...options.intent
         });
       case 'contents/' + planPath + '?ref=' + before:
@@ -311,7 +355,7 @@ function fixture(options = {}) {
             ...(options.eval.changedLock ? { 'node_modules/changed': { version: '1.0.0' } } : {})
           }
         });
-      case 'git/ref/heads/main':
+      case 'git/ref/heads/' + branch:
         return ok({ object: { sha: ++reads === options.moved ? head : sha } });
       case 'git/ref/tags/' + tag:
         return ref ? ok({ ref: 'refs/tags/' + tag, object: ref }) : { ok: false, status: 404 };
@@ -332,6 +376,7 @@ function fixture(options = {}) {
     const process = {
       env: {
         GITHUB_SHA: sha,
+        GITHUB_REF: 'refs/heads/' + branch,
         BEFORE: before,
         GITHUB_TOKEN: 'fake',
         GITHUB_REPOSITORY: repo,
@@ -500,7 +545,7 @@ test('publish once with verbatim notes, reconcile lost acknowledgements, never r
 test('tag rules, main advancing mid-write and unknown publication stop without blind retry', async () => {
   for (const [options, pattern] of [
     [{ denied: 'git/refs' }, /HTTP 403/],
-    [{ moved: 2 }, /Superseded main; review partial tag .* manually/],
+    [{ moved: 2 }, /Superseded release branch; review partial tag .* manually/],
     [{ unknown: true, noCommit: true }, /lost response/]
   ]) {
     const f = fixture(options);
@@ -612,4 +657,40 @@ test('invalid opt-in cannot be mistaken for legacy, and recovery cannot drop an 
   });
   await assert.rejects(f.run(), /Do not remove the Eval gate/);
   assert.deepEqual(f.posts, []);
+});
+
+test('isolated release publishes only the Stage-tested first parent with unchanged files', async () => {
+  const base = { branch: 'release/1.1.18', oldVersion: '1.1.18' };
+  const passed = fixture(base);
+  await passed.run();
+  assert.deepEqual(passed.posts, ['git/refs', 'releases']);
+  for (const options of [
+    { intent: { candidateSha: candidate } },
+    { branch: 'release/1.1.19' },
+    { branchDrift: true },
+    { branchReadmeDrift: true },
+    { branchTruncated: true },
+    { moved: 1 },
+    { workflowChange: true },
+    { oldVersion: '1.1.17' }
+  ]) {
+    const f = fixture({ ...base, ...options });
+    await assert.rejects(f.run());
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+test('main back-merge never republishes a release and requires its published tag as an ancestor', async () => {
+  const base = { intent: { candidateSha: before }, releases: [release], workflowChange: true };
+  const valid = fixture(base);
+  await valid.run();
+  assert.deepEqual(valid.posts, []);
+  for (const options of [
+    { backMergeMissingTag: true },
+    { releases: [{ ...release, draft: true }] }
+  ]) {
+    const f = fixture({ ...base, ...options });
+    await assert.rejects(f.run());
+    assert.deepEqual(f.posts, []);
+  }
 });

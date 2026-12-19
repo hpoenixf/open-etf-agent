@@ -39,6 +39,16 @@ This creates a submitted task with **zero model dispatches**. `run work` deliber
 
 Options are single-use; unknown options, repeated options and unexpected positional arguments fail. IDs are validated by the application. JSON and text files must be explicit ordinary files. Question files are limited to 16000 UTF-8 bytes. Configuration contains references and non-secret identities, not credentials.
 
+## Optional BYOK through a local pipe
+
+By default, the existing configured environment variable (for example your own OpenAI API key variable) still works. On live `run ask` or `run work`, `--key-stdin` accepts just one bearer credential from a trusted launcher over a local pipe. Unset the configured key environment variable before using stdin; if both sources are present, the command refuses to choose between them. The existing `run ask` remains the text-only Responses shortcut; other approved provider protocols use `run submit` and `run work`. A question is still a separate ordinary text file; `--question -` is not supported. Empty, malformed, oversized, or ambiguous input stops the run rather than falling back. The key goes into provider authorization, not the question, output, run report or project config. Do not log terminal traces while using a real key.
+
+For an optional OpenBao KV v2 integration, first authenticate with your own least-privilege session to your own trusted HTTPS service, then run:
+
+    node src/openbao-byok-cli.mjs YOUR_MOUNT YOUR_RELATIVE_PATH run work --project research-example/live-project --run comparison
+
+When running the built archive, use `node dist/src/openbao-byok-cli.mjs`. This resolves only that path's `value` field, once. The example does not log in, create credentials, or change any policy; deny/unavailable stops rather than using cached or default credentials. Existing provider, data and cost approvals are unchanged. Offline `npm run agent -- --case document-compare` needs neither a key nor OpenBao.
+
 ## Run with an authorized real provider
 
 Create a **new** project using your own reviewed configuration. Replace the gateway object with:
@@ -55,7 +65,7 @@ Create a **new** project using your own reviewed configuration. Replace the gate
 }
 ```
 
-The example endpoint is intentionally nonfunctional. Supply the provider's actual approved HTTPS endpoint and model. The endpoint cannot contain user credentials, query parameters or a fragment. Arrange `RESEARCH_API_KEY` in the process environment through your existing authorized credential workflow. Do not place its value in configuration, source documents, shell examples, project files or Git. The CLI reads only the environment variable named by the saved run's gateway configuration, only for `work`; it never loads `.env` files or persists the key. Errors omit provider bodies and stacks; avoid including credentials in any user-authored input.
+The example endpoint is intentionally nonfunctional. Supply the provider's actual approved HTTPS endpoint and model. The endpoint cannot contain user credentials, query parameters or a fragment. Arrange `RESEARCH_API_KEY` in the process environment through your existing authorized credential workflow. Do not place its value in configuration, source documents, shell examples, project files or Git. By default, live execution reads the environment variable named by the saved gateway configuration; it never loads `.env` files or persists the key. Errors omit provider bodies and stacks; avoid including credentials in any user-authored input.
 
 Save the reviewed full configuration as `research-example/live-config.json`, then:
 

@@ -39,6 +39,16 @@ node src/research-cli.mjs run inspect --project research-example/project --run f
 
 所有选项只能出现一次；未知选项、重复选项和多余位置参数都会拒绝。应用验证 ID。配置、问题和资料列表必须是明确指定的普通文件；问题最多 16000 UTF-8 字节。配置只记录非秘密身份和引用，不放认证值。
 
+## 可选：通过本机管道使用自己的 Key
+
+默认仍使用已配的环境变量，例如你自己的 OpenAI Key。只有真实 `run ask` / `run work` 支持显式 `--key-stdin`，由可信的本机启动器通过管道传入一个 Key。用管道前先清掉配置指定的 Key 环境变量，同时有两个来源会拒绝。`run ask` 仍是 Responses 的纯文本快捷入口；其他支持的协议沿用 `run submit` + `run work`。题目仍要单独的普通文本文件，不支持 `--question -`。空值、格式无效、超长或冲突都失败，不回退其它凭据。Key 只用于调用授权，不要放进题目、结果、运行报告、项目配置或终端跟踪。
+
+可选使用 OpenBao KV v2：通过自己的可信 HTTPS 实例与最小读取权限完成登录后，运行：
+
+    node src/openbao-byok-cli.mjs YOUR_MOUNT YOUR_RELATIVE_PATH run work --project research-example/live-project --run comparison
+
+使用发行归档时入口为 `node dist/src/openbao-byok-cli.mjs`。示例只读一个指定路径上的 `value`，不执行登录、建凭据或改权限；读取失败不启动任务。模型、数据与费用的原有批准不变。离线 `npm run agent -- --case document-compare` 仍不需要 Key 或 OpenBao。
+
 ## 接入已授权的真实提供方
 
 另建项目，不修改上面的已有项目。将配置中的 gateway 换为：

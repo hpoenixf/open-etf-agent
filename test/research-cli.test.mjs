@@ -572,3 +572,90 @@ test('CLI --skill pins the explicit method without a depth switch or model dispa
     1
   );
 });
+
+test('work passes stdin credentials to the configured chat-completions gateway with no env fallback', async (t) => {
+  const f = await fixture(t);
+  const endpoint = 'https://provider.example.invalid/v1/chat/completions';
+  const credential = 'fixture-bearer-only';
+  await writeFile(
+    f.configPath,
+    JSON.stringify({
+      ...config,
+      gateway: {
+        mode: 'live',
+        provider: 'example',
+        protocol: 'chat-completions',
+        model: 'example-model',
+        endpoint,
+        apiKeyEnv: 'RESEARCH_CLI_BYOK_FIXTURE_KEY'
+      }
+    })
+  );
+  assert.equal(
+    (await cli(['project', 'init', '--project', f.project, '--config', f.configPath])).code,
+    0
+  );
+  const source = await cli(['source', 'import', '--project', f.project, '--files', f.files]);
+  assert.equal(source.code, 0, source.err);
+  const submitted = await cli([
+    'run',
+    'submit',
+    '--project',
+    f.project,
+    '--run',
+    'stdin-chat',
+    '--question',
+    f.question,
+    '--manifest',
+    source.json.manifestSha256,
+    '--approve-provider',
+    '--approve-data',
+    '--approve-cost'
+  ]);
+  assert.equal(submitted.code, 0, submitted.err);
+  const evidence = join(f.directory, 'mock-transport.txt');
+  const preload =
+    'data:text/javascript,' +
+    encodeURIComponent(`
+    import { appendFileSync } from 'node:fs';
+    globalThis.fetch = async (url, options) => {
+      if (String(url) !== ${JSON.stringify(endpoint)}) process.exit(97);
+      if (options.headers.authorization !== 'Bearer ' + ${JSON.stringify(credential)}) process.exit(98);
+      if (options.body.includes(${JSON.stringify(credential)})) process.exit(99);
+      appendFileSync(${JSON.stringify(evidence)}, 'authorized\\n');
+      return Response.json({ marker: 'body-must-not-be-displayed', auth: ${JSON.stringify(credential)} }, {status: 401});
+    };`);
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      preload,
+      'src/research-cli.mjs',
+      'run',
+      'work',
+      '--project',
+      f.project,
+      '--run',
+      'stdin-chat',
+      '--key-stdin'
+    ],
+    {
+      env: { PATH: process.env.PATH },
+      input: credential,
+      timeout: 15000,
+      encoding: 'utf8'
+    }
+  );
+  // run work reports a terminal outcome as JSON (a zero CLI exit is not a pass).
+  assert.equal(child.status, 0, child.stderr || child.stdout);
+  const receipt = JSON.parse(child.stdout);
+  assert.equal(receipt.code, 'PROVIDER_HTTP_401');
+  assert.equal(receipt.run.status, 'failed');
+  assert.deepEqual(receipt.run.rootUsage, { model: 1, tool: 0 });
+  assert.ok(!JSON.stringify({ stdout: child.stdout, stderr: child.stderr }).includes(credential));
+  assert.ok(!JSON.stringify(child).includes('body-must-not-be-displayed'));
+  assert.equal(
+    await import('node:fs/promises').then((m) => m.readFile(evidence, 'utf8')),
+    'authorized\n'
+  );
+});
