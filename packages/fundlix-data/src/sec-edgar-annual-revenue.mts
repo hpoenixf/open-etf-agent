@@ -101,15 +101,15 @@ function extractRevenue(input: unknown, filing: Filing) {
   const units = field(fact.units);
   need(Array.isArray(units.USD), 'SEC_REVENUE_USD_MISSING');
   const matches = new Map<string, { start: string; end: string; value: number }>();
-  const comparativeValues = new Set<number>();
+  const comparisons: { start: string; value: number }[] = [];
   for (const raw of units.USD) {
     const row = field(raw);
     if (row.end !== filing.reportDate) continue;
     const sameAccession = row.accn === filing.accession;
-    // Later annual reports may repeat the comparative year. Do not silently
+    // Later annual reports and amendments may repeat the comparative year. Do not silently
     // swap the original filing for a different number in a later report.
     const laterAnnual =
-      row.form === '10-K' &&
+      (row.form === '10-K' || row.form === '10-K/A') &&
       typeof row.filed === 'string' &&
       asDate(row.filed) !== undefined &&
       row.filed > filing.filed;
@@ -119,7 +119,7 @@ function extractRevenue(input: unknown, filing: Filing) {
     const days = elapsedDays(start, filing.reportDate);
     if (days < yearBounds[0] || days > yearBounds[1]) continue;
     need(
-      row.form === '10-K' &&
+      (!sameAccession || row.form === '10-K') &&
         row.fp === 'FY' &&
         Number.isSafeInteger(row.val) &&
         (!sameAccession || row.filed === filing.filed),
@@ -127,7 +127,7 @@ function extractRevenue(input: unknown, filing: Filing) {
     );
     const value = row.val as number;
     if (!sameAccession) {
-      comparativeValues.add(value);
+      comparisons.push({ start, value });
       continue;
     }
     matches.set(start + ':' + value, { start, end: filing.reportDate, value });
@@ -136,7 +136,7 @@ function extractRevenue(input: unknown, filing: Filing) {
   need(matches.size === 1, 'SEC_AMBIGUOUS_ANNUAL_FACT');
   const exact = matches.values().next().value!;
   need(
-    [...comparativeValues].every((value) => value === exact.value),
+    comparisons.every(({ start, value }) => start !== exact.start || value === exact.value),
     'SEC_COMPARATIVE_REVISION_REVIEW'
   );
   return {

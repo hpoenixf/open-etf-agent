@@ -3,11 +3,14 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { createSecEdgarReader, SecEdgarError } from '../src/finance/sec-edgar-annual-revenue.mts';
+import { createSecEdgarReader as packageReader } from '../packages/fundlix-data/src/index.mts';
 import { runSecEdgar } from '../src/sec-edgar-cli.mjs';
 import {
   period,
   factRecord,
   amendedSubmissions,
+  laterAmendment,
+  laterAmendedSubmissions,
   companyfacts,
   submissions
 } from './fixtures/sec-edgar-annual-revenue.mjs';
@@ -19,11 +22,15 @@ const inputUrls = [
 ];
 const b = (data) => JSON.stringify(data);
 const refuse = (promise, code) => assert.rejects(promise, { name: 'Error', message: code });
-function setup(responses = [submissions(), companyfacts()], userAgent = ua) {
+function setup(
+  responses = [submissions(), companyfacts()],
+  userAgent = ua,
+  createReader = createSecEdgarReader
+) {
   const requests = [],
     waits = [];
   let stamp = Date.parse('2026-12-18T00:00:00Z');
-  const reader = createSecEdgarReader({
+  const reader = createReader({
     userAgent,
     now: () => stamp,
     pause: async (ms) => {
@@ -157,6 +164,44 @@ test('conflicting original facts, amendments, and changed later comparatives are
   ]) {
     const f = setup(docs);
     await refuse(f.reader.annualRevenue(period), code);
+  }
+});
+
+test('CLI and package review only conflicting comparisons for the exact annual period', async () => {
+  const changed = { ...laterAmendment, val: factRecord.val + 1 };
+  const ordinary = { ...changed, form: '10-K', accn: '0000320193-26-000102', filed: '2026-10-30' };
+  for (const [filings, rows, code] of [
+    [submissions(), [ordinary], 'SEC_COMPARATIVE_REVISION_REVIEW'],
+    [laterAmendedSubmissions(), [changed], 'SEC_COMPARATIVE_REVISION_REVIEW'],
+    [laterAmendedSubmissions(), [laterAmendment], null],
+    [laterAmendedSubmissions(), [{ ...changed, start: '2024-09-28' }], null],
+    [submissions(), [{ ...ordinary, start: '2024-09-28' }], null],
+    [laterAmendedSubmissions(), [{ ...changed, start: '2025-06-28', fp: 'Q4' }], null],
+    [amendedSubmissions(), [], 'SEC_AMENDED_FILING_REVIEW']
+  ]) {
+    const docs = [filings, companyfacts([...rows, factRecord])];
+    let out = '',
+      err = '';
+    const status = await runSecEdgar(
+      ['--issuer', period.issuer, '--period-end', period.periodEnd],
+      {
+        reader: setup(docs).reader,
+        stdout: { write: (s) => (out += s) },
+        stderr: { write: (s) => (err += s) }
+      }
+    );
+    const result = setup(docs, ua, packageReader).reader.annualRevenue(period);
+    if (code) {
+      await assert.rejects(result, { code });
+      assert.equal(status, 1);
+      assert.equal(out, '');
+      assert.equal(err, code + '\n');
+    } else {
+      assert.equal(status, 0);
+      assert.equal(err, '');
+      assert.deepEqual(JSON.parse(out), await result);
+      assert.equal(JSON.parse(out).metric.value, factRecord.val);
+    }
   }
 });
 
