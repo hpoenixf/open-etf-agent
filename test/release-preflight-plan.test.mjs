@@ -6,11 +6,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { buildPlan, releasePlanEvidence } from '../scripts/release-preflight-plan.mjs';
@@ -678,3 +679,267 @@ test(
     assert.equal(reopened.stdout, observed.stdout);
   }
 );
+
+const rehearsalScript = resolve('scripts/release-preflight-rehearse.mjs');
+const rehearsalObserverRoot = fixtureObserver && dirname(dirname(resolve(fixtureObserver)));
+const outputDirective =
+  'Output contract: exactly one physical line, without Markdown or extra text.';
+const canRehearse = exactEval && rehearsalObserverRoot;
+
+function rehearsalFixture(t, { version = '2.0.7', stalePackage = false, changePrompt } = {}) {
+  const candidate = fixture(t);
+  const { repo, git, put, commit } = candidate;
+  const work = mkdtempSync(join(sourceFolder, 'release-rehearsal-input-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const scratch = join(work, 'scratch');
+  mkdirSync(scratch, { mode: 0o700 });
+  if (!stalePackage) {
+    put('package.json', JSON.stringify({ version }) + '\n');
+    commit('Confirm exact fixture release package version');
+  }
+  const request = { ...candidate.request, version, candidateSha: git('rev-parse', 'HEAD') };
+  const book = {
+    ...casebook,
+    cases: [...cases].reverse().map((c) =>
+      !newIds.includes(c.id)
+        ? c
+        : {
+            ...c,
+            prompt: changePrompt?.(c) ?? c.prompt + '\n' + outputDirective
+          }
+    )
+  };
+  const req = join(work, 'request.json');
+  const bankFile = join(work, 'source-casebook.json');
+  const planFile = join(work, 'frozen-plan.json');
+  const fixtureFile = join(work, 'rehearsal-fixtures.json');
+  const refFile = join(work, 'upstream-ref.txt');
+  writeFileSync(req, toBytes(request));
+  writeFileSync(bankFile, toBytes(book));
+  const built = spawnSync(
+    process.execPath,
+    [script, 'build', repo, resolve(exactEval), req, bankFile],
+    { encoding: 'utf8', timeout: 12000 }
+  );
+  assertStatus(built, 0);
+  writeFileSync(planFile, built.stdout);
+  const plan = readJson(planFile);
+  const lookup = new Map(book.cases.map((c) => [c.id, c]));
+  const fixtureBody = {
+    schema: 'fundlix-release-rehearsal-fixtures@1',
+    cases: plan.cases.map(({ caseId, caseVersion, rubricVersion, promptSha256, rubricSha256 }) => ({
+      caseId,
+      caseVersion,
+      rubricVersion,
+      promptSha256,
+      rubricSha256,
+      positive: lookup.get(caseId).rubric.criteria[0].acceptedLines[0],
+      negative: 'Deliberately wrong synthetic fixture.'
+    }))
+  };
+  const refText = request.candidateSha + '\trefs/heads/release/' + version + '\n';
+  writeFileSync(fixtureFile, toBytes(fixtureBody));
+  writeFileSync(refFile, refText);
+  return {
+    ...candidate,
+    repo,
+    scratch,
+    work,
+    plan,
+    planFile,
+    fixtureFile,
+    fixtureBody,
+    refFile,
+    refText,
+    rehearse(observerRoot = rehearsalObserverRoot, ...proof) {
+      return spawnSync(
+        process.execPath,
+        [
+          rehearsalScript,
+          repo,
+          resolve(exactEval),
+          observerRoot,
+          req,
+          bankFile,
+          planFile,
+          fixtureFile,
+          refFile,
+          scratch,
+          ...proof
+        ],
+        { encoding: 'utf8', timeout: 20000, env: { PATH: process.env.PATH } }
+      );
+    }
+  };
+}
+
+test(
+  'published Eval rehearsal checks all projected ten in all five synthetic scenarios',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t);
+    const r = f.rehearse();
+    assertStatus(r, 0);
+    const proof = JSON.parse(r.stdout);
+    assert.equal(proof.schema, 'fundlix-release-rehearsal-proof@1');
+    assert.equal(proof.sourceType, 'synthetic-fixture');
+    assert.equal(proof.version, '2.0.7');
+    assert.equal(proof.ref, 'refs/heads/release/2.0.7');
+    assert.equal(proof.candidateSha, f.plan.candidateSha);
+    assert.equal(proof.candidateTree, f.plan.candidateTree);
+    assert.equal(proof.planSha256, hash(readFileSync(f.planFile)));
+    assert.equal(proof.fixturesSha256, hash(readFileSync(f.fixtureFile)));
+    assert.equal(proof.evalSelectorCommit, '5d5c7f2f83ba06f8aa537e71c360c398e110284a');
+    assert.equal(proof.evalObserverCommit, '5784d8239bef35aae05135d39d3674c36889354c');
+    assert.equal(proof.modelCalls, 0);
+    assert.equal(proof.cases, 10);
+    assert.deepEqual(
+      proof.scenarios.map((s) => [s.name, s.verdict, s.verified]),
+      [
+        ['positive', 'pass', 10],
+        ['wrong-or-missing', 'fail', 10],
+        ['terminal-zh-period', 'pass', 10],
+        ['internal-newline', 'fail', 10],
+        ['conflicting-extra-value', 'fail', 10]
+      ]
+    );
+    assert.deepEqual(readdirSync(f.scratch), []);
+    assert.equal(f.git('status', '--porcelain'), '');
+    const repeated = f.rehearse();
+    assertStatus(repeated, 0);
+    assert.equal(repeated.stdout, r.stdout);
+    const recordedProof = join(f.work, 'recorded-proof.json');
+    writeFileSync(recordedProof, r.stdout);
+    const verified = f.rehearse(rehearsalObserverRoot, '--expect-proof', recordedProof);
+    assertStatus(verified, 0);
+    assert.equal(verified.stdout, r.stdout);
+    f.fixtureBody.cases[3].negative = 'Another wrong synthetic fixture.';
+    writeFileSync(f.fixtureFile, toBytes(f.fixtureBody));
+    const changed = f.rehearse();
+    assertStatus(changed, 0);
+    assert.notEqual(JSON.parse(changed.stdout).fixturesSha256, proof.fixturesSha256);
+    const stale = f.rehearse(rehearsalObserverRoot, '--expect-proof', recordedProof);
+    assertStatus(stale, 1);
+    assert.match(stale.stderr, /FROZEN_REHEARSAL_PROOF_MISMATCH/);
+    assert.equal(stale.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'rehearsal rejects the previous package version even though planning may allow it',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t, { version: '2.1.3', stalePackage: true });
+    const r = f.rehearse();
+    assertStatus(r, 1);
+    assert.match(r.stderr, /RELEASE_PACKAGE_VERSION_MISMATCH/);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'rehearsal rejects moved/misnamed refs, a forged tree, and a dirty checkout before staging',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t);
+    const assertStop = (code) => {
+      const r = f.rehearse();
+      assertStatus(r, 1);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, code);
+      assert.deepEqual(readdirSync(f.scratch), []);
+    };
+    writeFileSync(f.refFile, '9'.repeat(40) + '\trefs/heads/release/2.0.7\n');
+    assertStop(/RELEASE_REF_MISMATCH/);
+    writeFileSync(f.refFile, f.refText.replace('release/2.0.7', 'main'));
+    assertStop(/RELEASE_REF_MISMATCH/);
+    writeFileSync(f.refFile, f.refText);
+    const original = readFileSync(f.planFile);
+    writeFileSync(f.planFile, jsonFixture({ ...f.plan, candidateTree: 'f'.repeat(40) }));
+    assertStop(/FROZEN_PLAN_MISMATCH/);
+    writeFileSync(f.planFile, original);
+    f.put('not-in-the-candidate.txt', 'Do not launch detached from the clean check.');
+    assertStop(/RELEASE_CHECKOUT_MISMATCH/);
+  }
+);
+
+const jsonFixture = (value) => JSON.stringify(value, null, 2) + '\n';
+
+test(
+  'a prompt requiring multiple lines cannot be qualified with a valid single-line positive',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t, {
+      changePrompt: (c) => c.prompt + '\n请只输出两行。\n' + outputDirective
+    });
+    const r = f.rehearse();
+    assertStatus(r, 1);
+    assert.match(r.stderr, /PROMPT_CONFLICTS_WITH_SINGLE_LINE/);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'a new release-linked prompt must contain the single-line directive itself',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t, { changePrompt: (c) => c.prompt });
+    const r = f.rehearse();
+    assertStatus(r, 1);
+    assert.match(r.stderr, /PROMPT_SINGLE_LINE_DIRECTIVE_REQUIRED/);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'rehearsal rejects missing, drifted or non-discriminating answer fixtures',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t);
+    const check = (body, error) => {
+      writeFileSync(f.fixtureFile, toBytes(body));
+      const r = f.rehearse();
+      assertStatus(r, 1);
+      assert.match(r.stderr, error);
+      assert.equal(r.stdout, '');
+      assert.deepEqual(readdirSync(f.scratch), []);
+    };
+    check({ ...f.fixtureBody, cases: f.fixtureBody.cases.slice(1) }, /FIXTURE_SET_MISMATCH/);
+    const cases = structuredClone(f.fixtureBody.cases);
+    cases[0].rubricSha256 = 'f'.repeat(64);
+    check({ ...f.fixtureBody, cases }, /FIXTURE_CASE_FINGERPRINT_MISMATCH/);
+    const falseNegative = structuredClone(f.fixtureBody.cases);
+    // NFKC/case-insensitive grading sees this technically different text as an accepted line.
+    falseNegative[3].negative = falseNegative[3].positive.toUpperCase();
+    check({ ...f.fixtureBody, cases: falseNegative }, /PINNED_EVALUATOR_FIXTURE_VERDICT_MISMATCH/);
+  }
+);
+
+test('rehearsal never executes an altered observer dependency', { skip: !canRehearse }, (t) => {
+  const f = rehearsalFixture(t);
+  const fake = join(f.work, 'untrusted-observer');
+  for (const p of [
+    'integrations/observe.mjs',
+    'src/evaluate.mjs',
+    'src/native-report-adapter.mjs'
+  ]) {
+    const dest = join(fake, p);
+    mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+    const b = readFileSync(join(rehearsalObserverRoot, p));
+    writeFileSync(
+      dest,
+      p.endsWith('native-report-adapter.mjs')
+        ? Buffer.concat([b, Buffer.from('\nthrow Error("untrusted source must not run");\n')])
+        : b
+    );
+  }
+  const r = f.rehearse(fake);
+  assertStatus(r, 1);
+  assert.match(r.stderr, /EVAL_OBSERVER_SOURCE_MISMATCH/);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(readdirSync(f.scratch), []);
+});
