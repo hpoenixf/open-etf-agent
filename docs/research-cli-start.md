@@ -30,3 +30,15 @@ Astra 使用官方模型 ID，不声称锁定不可变快照；使用 `fixtures/
 ## English
 
 `npm run agent -- --case document-compare` uses a fixture and needs no key. The commands above use one explicit [GPT-5.4 mini Responses snapshot](https://developers.openai.com/api/docs/models/gpt-5.4-mini) on a new text-only Project. Use the exact model from the table; choose it only if the same provider project/key can access it. The existing Terra profile is unchanged. Use your own authorized `ETF_OPENAI_API_KEY` through the environment or a secret manager, not in a question, argument, configuration file or Git. The three flags explicitly authorize the provider, the question data and one bounded request. A failed or ambiguous request never falls back to a fixture. Inspect or reopen the same Run instead of submitting it again. The existing explicit `run submit` / `run work` workflow is unchanged.
+
+### 原答发布后自动交给 Fundlix Eval（可选）
+
+在 [Fundlix Eval](https://github.com/hpoenixf/fundlix-eval) 中先为新的十题建立私有 v2 批次，并在独立终端运行 `node integrations/observe.mjs watch "$batch"`。使用清单中的 Run ID 与对应题面文件，在原来的 `run ask` 或 `run work` 命令末尾加 `--eval-batch "$batch"`。一旦有已发布原答，CLI 会原子写入清单对应的位置，由 Eval 单独评分；不等待评分，也不查用量。不要把报告目录提交到 Git。
+
+已经运行过的题不要重新提问。用下面的只读命令补交同一 Run 的原答：
+
+```sh
+npm run research -- run report --project "$project" --run "$run" --eval-batch "$batch"
+```
+
+目录须属于当前操作者且仅限本人访问，Run 和实际题面必须与发题前的清单一致。如转交失败，CLI 原答及其状态不变，原因写入 stderr。本入口不会启用在线 Judge。

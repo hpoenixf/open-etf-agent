@@ -345,3 +345,47 @@ test('Astra CLI exact model: one original, bound usage, fail closed on Terra', a
   assert.match(nope.stdout, /OPENAI_RESPONSES_MODEL_MISMATCH/);
   assert.equal(await readFile(f.wire, 'utf8'), '1\n1\n');
 });
+
+test('the opt-in Eval handoff saves the pre-bound original and report replay makes no model request', async (t) => {
+  const f = await fixture(t),
+    batch = join(f.dir, 'eval-batch'),
+    reports = join(batch, 'reports'),
+    runId = 'eval-1';
+  await mkdir(batch, { mode: 0o700 });
+  await mkdir(reports, { mode: 0o700 });
+  const manifest = {
+    schema: 'fundlix-cli-report-manifest@1',
+    sourceType: 'operator-capture',
+    cases: [
+      {
+        caseId: 'fixture-a',
+        caseVersion: '1',
+        rubricVersion: '2',
+        runId,
+        promptSha256: createHash('sha256')
+          .update(await readFile(f.q))
+          .digest('hex'),
+        report: null
+      }
+    ]
+  };
+  await writeFile(join(batch, 'manifest.json'), JSON.stringify(manifest));
+  const run = await f.invoke([...f.args(runId), '--eval-batch', batch], f.mock(), fixtureKey);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.stderr, '');
+  const outputFile = join(reports, 'fixture-a.report.json'),
+    bytes = await readFile(outputFile);
+  assert.deepEqual(JSON.parse(bytes), JSON.parse(run.stdout).output);
+  const read = ['run', 'report', '--project', f.project, '--run', runId, '--eval-batch', batch];
+  const replay = await f.invoke(read);
+  assert.equal(replay.code, 0, replay.stderr);
+  assert.equal(replay.stderr, '');
+  assert.deepEqual(await readFile(outputFile), bytes);
+  manifest.cases[0].promptSha256 = '0'.repeat(64);
+  await writeFile(join(batch, 'manifest.json'), JSON.stringify(manifest));
+  const refused = await f.invoke(read);
+  assert.equal(refused.code, 0);
+  assert.match(refused.stderr, /CLI_EVAL_QUESTION_NOT_BOUND/);
+  assert.deepEqual(await readFile(outputFile), bytes);
+  assert.equal(await readFile(f.wire, 'utf8'), '1\n');
+});
