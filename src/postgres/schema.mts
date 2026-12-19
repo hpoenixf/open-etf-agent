@@ -63,6 +63,7 @@ export const mutableTables = Object.freeze([
 export const optionalTables = Object.freeze([
   'request_usage',
   'answer_feedback_events',
+  'household_events',
   'research_delivery_parts',
   'research_follow_up_events',
   ...dailyTables,

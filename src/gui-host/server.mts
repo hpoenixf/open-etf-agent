@@ -1,3 +1,4 @@
+import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
 import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
 import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
@@ -718,6 +719,7 @@ async function openWorkspace(
   };
   const authenticatedOwnerResearch =
     authenticatedMount && freeform && demo.persistence === 'postgres@1';
+  const householdEnabled = authenticatedMount && qualifiedTables.includes('household_events');
   const feedbackEnabled = authenticatedMount && qualifiedTables.includes('answer_feedback_events');
   const savedResearch = authenticatedMount;
   const savedAssets: [string, [string, string]][] = savedResearch
@@ -1978,6 +1980,22 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      if (pathname === '/api/owner/household') {
+        if (!householdEnabled || !postgresUrl || !timelineScope) reject(404, 'NOT_FOUND');
+        if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const input = await inputFor(req);
+        try {
+          const view = await household(
+            { projectDir, projectId: demo.projectId, connectionString: postgresUrl },
+            input
+          );
+          return send(200, view, undefined, timelineHeaders);
+        } catch {
+          return send(403, { error: 'HOUSEHOLD_REQUEST_UNAVAILABLE' }, undefined, timelineHeaders);
+        }
+      }
       if (pathname === '/api/owner/portfolio/query' || pathname === '/api/owner/portfolio/panel') {
         if (!authenticatedMount || !timelineScope) reject(404, 'NOT_FOUND');
         if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
@@ -2126,6 +2144,7 @@ async function openWorkspace(
               'read-web-sources',
               ...(savedResearch ? ['owner-saved-research'] : []),
               ...(authenticatedMount ? ['owner-timeline'] : []),
+              ...(householdEnabled ? ['owner-household'] : []),
               ...((await home?.available(req, origin))
                 ? ['home-recommendations', 'home-recommendations-schedule']
                 : []),

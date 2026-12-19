@@ -704,6 +704,273 @@ type Panel = {
     pending: { source: string; received: string; fund: Interest }[];
   };
 };
+type HouseholdHome = {
+  head: string | null;
+  current: { asOf: string } | null;
+  baseline: string | null;
+  versions: { version: string; asOf: string }[];
+  pending: { draft: string; asOf: string; expires: number }[];
+};
+function householdPanel(scope: string) {
+  const dialog = make('dialog');
+  dialog.id = 'household-panel';
+  dialog.setAttribute('aria-label', '家庭账本');
+  const close = make('button', '关闭', 'secondary');
+  close.onclick = () => dialog.close();
+  const title = make('header');
+  title.append(make('h2', '家庭账本'), close);
+  const body = make('section'),
+    result = make('pre'),
+    summary = make('section'),
+    notice = make('p', '读取中…', 'muted');
+  dialog.append(title, notice, body, summary, result);
+  const dismiss = () => {
+    if (document.hidden) dialog.close();
+  };
+  dialog.onclose = () => {
+    document.removeEventListener('visibilitychange', dismiss);
+    dialog.remove();
+  };
+  document.addEventListener('visibilitychange', dismiss);
+  document.body.append(dialog);
+  dialog.showModal();
+  const request = <T,>(data: unknown) => api<T>('/api/owner/household', data, 15000, scope);
+  function action(text: string, run: () => Promise<void>) {
+    const button = make('button', text, 'secondary');
+    button.onclick = () => void perform(run);
+    return button;
+  }
+  let busy = false;
+  async function perform(run: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    summary.replaceChildren();
+    result.textContent = '';
+    notice.textContent = '正在核对…';
+    try {
+      await run();
+      notice.textContent = '金额单位为分。仅供本人核对，不发送给模型。';
+    } catch {
+      body.replaceChildren(action('重新读取', open));
+      result.textContent = '';
+      notice.textContent = '请求未完成，请检查权限、数据格式和版本，重新读取后再操作。';
+    } finally {
+      busy = false;
+    }
+  }
+  const show = (value: unknown) => {
+    const view = value as {
+      detail?: {
+        month: string;
+        income: number;
+        expense: number;
+        interest: number;
+        principal: number;
+        knownSavingCents: number;
+        complete: boolean;
+        missing: string[];
+        preferenceDifferenceCents: number | null;
+      };
+      history?: boolean[];
+      totals?: { cashCents: number; debtCents: number };
+      balances?: { cashCents: number; debtCents: number };
+      overlap?: string[];
+      knownSecuritiesCents?: number | null;
+      netCents?: number | null;
+      coverage?: string;
+      mode?: string;
+      actualSavingCents?: number;
+      plannedSavingCents?: number;
+      unexplainedIncludingInteractionsCents?: number | null;
+    };
+    const line = (s: string) => summary.append(make('p', s));
+    const money = (v: number | undefined | null) =>
+      v == null
+        ? '待核对'
+        : (v / 100).toLocaleString('zh-CN', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+          }) + ' 元';
+    const totals = view.totals ?? view.balances;
+    if (totals) line('现金 ' + money(totals.cashCents) + ' · 负债 ' + money(totals.debtCents));
+    if (view.coverage) {
+      line('证券市值 ' + money(view.knownSecuritiesCents) + ' · 净资产 ' + money(view.netCents));
+      if (view.overlap?.length) line('账户重叠，请人工核对 ' + view.overlap.join('、'));
+      if (view.coverage === 'manual-only') line('只包含手工数据，未接入持仓。');
+      if (view.coverage === 'partial') line('覆盖不完整，仅列已知金额。');
+    }
+    if (view.detail) {
+      const m = view.detail;
+      line(m.month + ' · ' + (view.history?.at(-1) ? '已处理' : '待核对'));
+      line('收入 ' + money(m.income) + ' · 支出 ' + money(m.expense));
+      line('贷款本金 ' + money(m.principal) + ' · 利息 ' + money(m.interest));
+      line(
+        '已知储蓄 ' + money(m.knownSavingCents) + ' · 较期望 ' + money(m.preferenceDifferenceCents)
+      );
+      if (!m.complete) line('资料不足，不计算完整储蓄率。待匹配 ' + m.missing.length + ' 项。');
+    }
+    if (view.mode === 'confirmed') {
+      line(
+        '计划储蓄 ' +
+          money(view.plannedSavingCents) +
+          ' · 实际储蓄 ' +
+          money(view.actualSavingCents)
+      );
+      line('未解释差额（含交互影响） ' + money(view.unexplainedIncludingInteractionsCents));
+    } else if (view.mode)
+      line(
+        view.mode === 'plans-only'
+          ? '仅比较两版计划，未核对实绩。'
+          : '覆盖期或资料不完整，暂不计算实际偏差。'
+      );
+    result.textContent = JSON.stringify(value, null, 2);
+  };
+  async function review(draft: string) {
+    const view = await request<{ preview?: string }>({ action: 'review', draft });
+    if (!view.preview) return open();
+    body.replaceChildren(
+      make('h3', '复核完整快照'),
+      make('p', '确认后追加一个版本，原版保留。请核对下方各行及来源。'),
+      action('返回', open),
+      action('确认入账', async () => {
+        await request({ action: 'confirm', draft, preview: view.preview, confirm: true });
+        await open();
+      })
+    );
+    show(view);
+  }
+  async function open() {
+    const home = await request<HouseholdHome>({ action: 'open' });
+    body.replaceChildren(make('h3', '已确认版本 · ' + home.versions.length));
+    for (const pending of home.pending)
+      body.append(action('继续复核 ' + pending.asOf, () => review(pending.draft)));
+    const editor = make('textarea');
+    editor.setAttribute('aria-label', '账本快照 JSON');
+    editor.spellcheck = false;
+    editor.value = JSON.stringify(
+      home.current ?? {
+        from: '',
+        asOf: '',
+        currency: 'CNY',
+        complete: false,
+        planVersion: '',
+        reason: '',
+        balances: [],
+        plans: [],
+        payments: [],
+        desiredSavingCents: null,
+        assumptions: null,
+        objectives: [],
+        uncovered: []
+      },
+      null,
+      2
+    );
+    const file = make('input');
+    file.type = 'file';
+    file.accept = '.json';
+    file.setAttribute('aria-label', '选择账本 JSON');
+    file.onchange = () =>
+      void perform(async () => {
+        const selected = file.files?.[0];
+        if (!selected || selected.size > 16000) throw Error();
+        editor.value = JSON.stringify(JSON.parse(await selected.text()), null, 2);
+      });
+    body.append(
+      make('p', '手工填写或导入完整 JSON，代号不授予访问权限。请勿填姓名、证件或银行凭据。'),
+      file,
+      editor,
+      action('预检并保存草稿', async () => {
+        const d = await request<{ draft: string }>({
+          action: 'prepare',
+          input: JSON.parse(editor.value),
+          parent: home.head
+        });
+        body.replaceChildren(
+          make('h3', '草稿已保存'),
+          action('复核明细', () => review(d.draft)),
+          action('返回', open)
+        );
+        show(d);
+      })
+    );
+    if (!home.versions.length) return;
+    function choose(label: string, defaultValue: string | null) {
+      const select = make('select');
+      select.setAttribute('aria-label', label);
+      for (const { version, asOf } of home.versions)
+        select.add(new Option(asOf + ' · ' + version.slice(0, 10), version));
+      if (defaultValue) select.value = defaultValue;
+      select.onchange = () => {
+        result.textContent = '';
+        summary.replaceChildren();
+      };
+      return select;
+    }
+    const active = choose('核对版本', home.head),
+      base = choose('对照版本', home.baseline);
+    const month = make('input');
+    month.type = 'month';
+    month.setAttribute('aria-label', '核对月份');
+    month.value = home.current?.asOf.slice(0, 7) ?? '';
+    const months = make('input');
+    months.placeholder = '实绩月份，逗号分隔，留空只比较计划';
+    months.setAttribute('aria-label', '实绩月份');
+    const snapshots = make('input');
+    snapshots.placeholder = '可选持仓版本，逗号分隔';
+    snapshots.setAttribute('aria-label', '持仓版本');
+    const split = (s: string) =>
+      s
+        .split(/[,，]/)
+        .map((v) => v.trim())
+        .filter(Boolean);
+    const inspect = (text: string, data: () => unknown) =>
+      action(text, async () => {
+        show(await request(data()));
+        summary.scrollIntoView({ block: 'start' });
+      });
+    body.append(
+      make('h3', '月度核对'),
+      active,
+      month,
+      inspect('查看收支', () => ({ action: 'monthly', version: active.value, month: month.value })),
+      inspect('标为已处理', () => ({
+        action: 'resolve',
+        version: active.value,
+        month: month.value,
+        handled: true
+      })),
+      inspect('重新待核', () => ({
+        action: 'resolve',
+        version: active.value,
+        month: month.value,
+        handled: false
+      })),
+      make('h3', '资产和负债'),
+      snapshots,
+      inspect('查看总览', () => ({
+        action: 'overview',
+        version: active.value,
+        holdings: split(snapshots.value)
+      })),
+      make('h3', '复盘 · 对照版本'),
+      base,
+      months,
+      inspect('比较两版', () => ({
+        action: 'compare',
+        original: base.value,
+        current: active.value,
+        months: split(months.value)
+      })),
+      action('确认将核对版本设为基线', async () => {
+        await request({ action: 'baseline', version: active.value, confirm: true });
+        await open();
+      })
+    );
+  }
+  void perform(open);
+}
+
 function portfolioPanel(scope: string) {
   const dialog = make('dialog');
   dialog.id = 'portfolio-panel';
@@ -2468,6 +2735,16 @@ async function load() {
   state.workspace = workspace;
   byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
   const portfolioScope = workspace.usageScope;
+  if (
+    portfolioScope &&
+    workspace.capabilities.includes('owner-household') &&
+    !document.getElementById('household-link')
+  ) {
+    const button = make('button', '家庭账本', 'secondary');
+    button.id = 'household-link';
+    button.onclick = () => householdPanel(portfolioScope);
+    byId('owner-timeline-link').after(button);
+  }
   if (portfolioScope && !document.getElementById('portfolio-link')) {
     const button = make('button', '自选与复盘', 'secondary');
     button.id = 'portfolio-link';
