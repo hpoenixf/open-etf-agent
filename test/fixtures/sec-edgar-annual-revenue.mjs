@@ -46,3 +46,16 @@ export const amendedSubmissions = () =>
     ['0000320193-25-000103', '2025-11-10', '2025-09-27', '10-K/A', 'aapl-20250927amendment.htm'],
     ...formRecord
   ]);
+
+export const laterAmendment = {
+  ...factRecord,
+  accn: '0000320193-26-000103',
+  filed: '2026-11-05',
+  fy: 2026,
+  form: '10-K/A'
+};
+export const laterAmendedSubmissions = () =>
+  submissions([
+    [laterAmendment.accn, laterAmendment.filed, '2026-09-26', '10-K/A', 'aapl-20260926a.htm'],
+    ...formRecord
+  ]);
